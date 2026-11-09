@@ -24,6 +24,8 @@ export interface MoreContribution {
 /** What a desktop plugin adds. Main-process hooks return a function that unregisters them. */
 export interface DesktopPlugin {
   id: string
+  /** Plugin ids that must be enabled for this plugin's screens, settings and More entry to show (it extends them). */
+  requires?: string[]
   screens?: ScreenContribution[]
   settings?: SettingsContribution[]
   more?: MoreContribution
@@ -61,10 +63,11 @@ export function createPluginHost() {
     for (const [id, d] of defs) {
       if (!enabled.has(id)) continue
       on.push(id)
+      main.push({ pluginId: id, ipc: !!d.ipc, shortcuts: !!d.shortcuts, windows: !!d.windows })
+      if (d.requires?.some((r) => !enabled.has(r))) continue
       for (const s of d.screens ?? []) screens.push({ ...s, pluginId: id })
       for (const s of d.settings ?? []) settings.push({ ...s, pluginId: id })
       if (d.more) more.push({ ...d.more, pluginId: id })
-      main.push({ pluginId: id, ipc: !!d.ipc, shortcuts: !!d.shortcuts, windows: !!d.windows })
     }
     return { enabled: on, screens, settings, more, main }
   }
@@ -121,62 +124,27 @@ export function createPluginHost() {
 export type PluginHost = ReturnType<typeof createPluginHost>
 export const desktopPlugins = createPluginHost()
 
-/** Live voice. The main process adds `ipc` / `shortcuts` / `windows` before enabling. */
-export const voiceDesktop: DesktopPlugin = {
-  id: 'voice',
-  screens: [
-    { id: 'host', kind: 'panel', slot: 'shell' },
-    { id: 'widget', kind: 'panel', slot: 'chat' },
-  ],
-  settings: [
-    { id: 'voice', title: 'Voice', place: 'voice' },
-    { id: 'engines', title: 'Voice engines', place: 'voice-advanced' },
-  ],
-  more: { id: 'voice', label: 'Voice', to: 'settings:general' },
-}
 
-/** Menu-bar pill. A different slot from the voice widget, so enabling it leaves that widget up. */
-export const notchDesktop: DesktopPlugin = {
-  id: 'notch',
-  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
-  settings: [{ id: 'notch', title: 'Notch', place: 'notch' }],
-  more: { id: 'notch', label: 'Notch', to: 'settings:general' },
-}
 
-/** Meeting notes. Settings stay on the Meetings app page. The main process adds `ipc` / `shortcuts` / `windows`. */
-export const meetingsDesktop: DesktopPlugin = {
-  id: 'meetings',
-  screens: [
-    { id: 'host', kind: 'panel', slot: 'shell' },
-    { id: 'overlay', kind: 'route', slot: 'overlay' },
-  ],
-  more: { id: 'meetings', label: 'Meetings' },
-}
+
 
 /** Server plugins whose enabled state owns the coding desktop contributions. */
 export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'codex', 'code'] as const
 
-/** Coding sessions. The main process adds `ipc` and does not stop sessions when this turns off. */
-export const codingDesktop: DesktopPlugin = {
-  id: 'coding',
-  screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
-  settings: [], // sessions always open in Terminal; no setting
-  more: { id: 'coding', label: 'Coding', to: 'settings:general' },
-}
 
-/** Desktop plugin ids to mount. Coding is on only while every coding server plugin is on. */
+/**
+ * Desktop plugin ids to mount. Coding is on only while every coding server plugin is on.
+ * Dictation extends voice: unmounting it with voice also drops its global shortcut, whose settings would be hidden.
+ */
 export function enabledDesktopIds(registered: readonly string[], disabled: readonly string[]): string[] {
   const off = new Set(disabled)
   const codingOn = CODING_SERVER_IDS.every((id) => !off.has(id))
-  return registered.filter((id) => (id === 'coding' ? codingOn : !off.has(id)))
+  return registered.filter((id) => (id === 'coding' ? codingOn : !off.has(id) && (id !== 'dictation' || !off.has('voice'))))
 }
 
-export const VOICE_THREAD_KEY = 'boathouse.voice.thread'
-/** Collapsed until the owner opens it. `1` is the session value for open. */
-export const voiceThreadOpen = (stored: string | null): boolean => stored === '1'
-export const voiceThreadStored = (open: boolean): string => (open ? '1' : '0')
 
 /** Panels for one slot. Every enabled plugin's panel stays; a notch pill does not replace the voice widget. */
 export function panelsIn(snap: PluginSnapshot, slot: string) {
   return snap.screens.filter((s) => s.kind === 'panel' && s.slot === slot)
 }
+

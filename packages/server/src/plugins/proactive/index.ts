@@ -6,12 +6,12 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { clean } from '../../inbox.js'
 import { localMinutes, toMinutes } from '../../heartbeat.js'
-import { routineIntent } from '../../feel.js'
+import { routineIntent } from '../../gateapi.js'
 import { promiseOf, followUp, digestBody } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { transition, type Act } from './state.js'
-import { getConfig, HOURS, nudges, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
+import { getConfig, HOURS, nudges, overlapOn, recordOwnerMessage, retireConflicts, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -135,6 +135,7 @@ export function postMorning(ctx: Ctx, now = new Date()): boolean {
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
   recordOwnerMessage(ctx, e.agentId, e.messageText)
+  if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
   if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
@@ -184,7 +185,7 @@ async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void
     case 'draft': {
       if (!rec.threadId) throw new HttpError(400, 'Only email can be drafted')
       const from = clean(rec.waitingOn ?? 'the sender', 60)
-      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
+      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), queue: true, text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
       return done('done')
     }
     case 'done': return done('done')
@@ -196,6 +197,7 @@ async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void
 
 const proactive: PluginManifest = {
   id: 'proactive',
+  halt: () => 0, // start() reacts to task/routine events and sweeps; sweep()/runSweep() already return early while settings.halted
   name: 'Proactive',
   icon: 'bell',
   version: '1.0.0',
@@ -207,9 +209,10 @@ const proactive: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['watches', 'nudges', 'proactive_config'],
+  settings: { fields: [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', desc: 'Leave a note in the Inbox when two events on your calendar overlap. Recurring events get one note for the whole series.', default: true }] },
   inbox: {
     act,
-    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open').map((n) => rowOf(ctx, n)),
+    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open' && (n.kind !== 'conflict' || overlapOn(ctx))).map((n) => rowOf(ctx, n)),
   },
   routes: (app, ctx) => {
     app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
@@ -228,6 +231,7 @@ const proactive: PluginManifest = {
     const off = ctx.hub.subscribe((ch, p) => {
       if (ch === 'task') onTask(ctx, p as Task)
       else if (ch === 'routine') onRoutine(ctx, p as Routine)
+      else if (ch === 'settings' && !overlapOn(ctx)) retireConflicts(ctx) // clears cards at once, even with check-ins off
     })
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
     const timer = setInterval(() => {

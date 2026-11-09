@@ -6,14 +6,17 @@ import type { CodeMergeJob } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { notifyFailure } from '../../errors.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { branchOf, diffFiles, git, isClean } from './git.js'
 import { buildEnv, liveRec, save } from './runner.js'
 import { env as clock, merges, repoOf, sessions, type Rec } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const QA_TIMEOUT_MS = 20 * 60_000
 const TAIL = 20 * 1024
+const NO_TESTS = 'Warning: no tests ran (the repo has no test script, only typecheck ran).'
 
 /** Test seam: the QA command runner (stdout and stderr interleaved; `out` is the last 20 KB). */
 export const env = {
@@ -34,8 +37,16 @@ export const env = {
 }
 
 // ---- worker: one promise chain per ctx, so jobs run strictly one at a time in creation order ----
-const chains = new WeakMap<Ctx, Promise<void>>()
-const kick = (ctx: Ctx): void => void chains.set(ctx, (chains.get(ctx) ?? Promise.resolve()).then(() => runNext(ctx)).catch(() => {}))
+const chains = new CtxWeakMap<Promise<void>>()
+const kick = (ctx: Ctx): void => void chains.set(ctx, (chains.get(ctx) ?? Promise.resolve()).then(() => runNext(ctx)).catch((e) => {
+  // runNext itself threw (store/IO), outside runJob's try: never leave a job stuck "running".
+  const msg = scrub(ctx, errMsg(e))
+  for (const j of merges(ctx).list().filter((x) => x.state === 'running')) {
+    try { update(ctx, j, { state: 'failed', error: `Merge worker error: ${msg}`.slice(0, 300) }) } catch { /* store down */ }
+    const s = recOf(ctx, j.sessionId)
+    notifyFailure(ctx, { id: `merge-worker:${j.id}`, agentId: s?.agentId, title: 'Merge job failed', summary: `The merge queue hit an error and stopped "${s?.title ?? 'a session'}". Queue it again.`, source: 'claude-code', scope: 'merge', err: e })
+  }
+}))
 /** Resolves when every job queued so far has finished. */
 export const idle = async (ctx: Ctx): Promise<void> => {
   for (let c = chains.get(ctx); c; ) {
@@ -67,14 +78,24 @@ function update(ctx: Ctx, job: CodeMergeJob, patch: Partial<CodeMergeJob>): void
 const ping = (ctx: Ctx, agentId: string, message: string): void =>
   void Promise.resolve(ntfyNotifier.push(ctx, agentId, { title: 'Claude Code', message })).catch(() => {})
 
-/** `repo.qa`, else `pnpm typecheck && pnpm test` from package.json scripts (or whichever exists). */
-function qaCommandFor(cwd: string, configured?: string): string | undefined {
-  if (configured) return configured
+/** `repo.qa` (owner-set, origin 'repo'), else `pnpm typecheck && pnpm test` from the session worktree's package.json scripts (origin 'worktree': the agent could have written them). */
+export function qaCommandFor(cwd: string, configured?: string): { cmd: string; origin: 'repo' | 'worktree' } | undefined {
+  if (configured) return { cmd: configured, origin: 'repo' }
   try {
     const scripts = (JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
     const cmds = ['typecheck', 'test'].filter((k) => scripts[k]).map((k) => `pnpm ${k}`)
-    return cmds.length ? cmds.join(' && ') : undefined
+    return cmds.length ? { cmd: cmds.join(' && '), origin: 'worktree' } : undefined
   } catch { return undefined }
+}
+
+const QA_INPUTS = /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|(^|\/)scripts\//
+/** E20: the exact QA command when running it unasked would run something the agent could have written (worktree-derived, or the diff touches package.json, a lockfile or scripts/). */
+export async function qaReview(ctx: Ctx, s: Rec): Promise<string | undefined> {
+  const repo = repoOf(ctx, s.repoId)
+  const q = qaCommandFor(s.cwd, repo?.qa)
+  if (!repo || !q) return undefined
+  const touched = q.origin === 'worktree' || (await diffFiles(s.cwd, repo.base).catch(() => [])).some((f) => QA_INPUTS.test(f.path))
+  return touched ? q.cmd : undefined
 }
 
 /** Drains the queue: oldest queued job first, until none is left. */
@@ -104,7 +125,7 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
   if (!(await isClean(job.cwd))) return fail(`Uncommitted changes on ${branch}; steer the session to commit first`)
 
   // 2. QA
-  const qa = qaCommandFor(job.cwd, repo.qa)
+  const qa = qaCommandFor(job.cwd, repo.qa)?.cmd
   if (!qa) return fail('No QA command for this repo')
   update(ctx, job, { qaCommand: qa })
   const head = (await git(job.cwd, ['rev-parse', 'HEAD'])).trim()
@@ -134,11 +155,21 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
     if (!paths.length) throw e
     return update(ctx, job, { state: 'conflict', error: `Conflicts: ${paths.join(', ')}` })
   }
-  update(ctx, job, { state: 'merged', mergedInto: into })
+  // 4. QA again on the merged tree: the branch passing says nothing about the combination. Failure undoes the merge commit.
+  const post = await env.sh(qa, target, QA_TIMEOUT_MS, buildEnv(ctx, 'cli'))
+  if (post.exit !== 0) {
+    await git(target, ['reset', '--hard', 'ORIG_HEAD']) // set by the merge just above; target was clean before it
+    fail(`QA failed on the merged result in ${into} (exit ${post.exit}); the merge was undone`, { qaExit: post.exit, qaTail: scrub(ctx, tailOf(post.out, TAIL)) })
+    ping(ctx, s.agentId, `QA failed after merge: ${s.title}`.slice(0, 100))
+    return
+  }
+  const noTests = !repo.qa && !/\btest\b/.test(qa) // auto-detected and no test script: only typecheck ran
+  const tail = scrub(ctx, tailOf(post.out, TAIL))
+  update(ctx, job, { state: 'merged', mergedInto: into, qaTail: noTests ? `${NO_TESTS}\n${tail}`.trim() : tail })
   try { // the merge is done: a failing notification must not flip the job to failed
     ctx.inbox.publish({
       id: `merge:${job.id}`, pluginId: 'claude-code', agentId: s.agentId, kind: 'result', title: `Ready to push: ${s.title}`,
-      summary: `Merged ${branch} into ${into}. Push?`, actionable: true, href: s.cardId ? `chat/${s.agentId}?entry=${s.cardId}` : `chat/${s.agentId}`,
+      summary: `Merged ${branch} into ${into}. Push?${noTests ? ` ${NO_TESTS}` : ''}`, actionable: true, href: s.cardId ? `chat/${s.agentId}?entry=${s.cardId}` : `chat/${s.agentId}`,
       actions: [{ id: 'push', label: 'Push' }],
     })
     ping(ctx, s.agentId, 'QA passed, ready to push')

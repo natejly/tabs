@@ -50,9 +50,9 @@ export function createTouchId(d: TouchIdDeps) {
   return {
     available,
     /** Prompt, then resolve the approval with the proof. */
-    async approve(approvalId: string, nonce: string, reason: string): Promise<void> {
+    async approve(approvalId: string, nonce: string, reason: string, actionHash: string): Promise<void> {
       const key = await ready(reason)
-      const r = await d.post(`/api/approvals/${approvalId}/resolve`, { resolution: 'allow-once', proof: proof(nonce, key) })
+      const r = await d.post(`/api/approvals/${approvalId}/resolve`, { resolution: 'allow-once', actionHash, proof: proof(nonce, key) })
       if (!r.ok) throw new Error(errOf(r, 'Not approved'))
     },
     /** Prompt, then return a one-shot {nonce, proof} (to loosen a secret) without fetching the value. */

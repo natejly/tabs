@@ -38,7 +38,7 @@ test('multipart: auth, normal upload, bad types, fakes; no size cap', { timeout:
   assert.equal(f.pages, 2)
   assert.equal('text' in f, false)
   assert.match(((await diskFiles(ctx).get(f.id))!).text, /Hello page one/)
-  const bad = await up(app, a, 'deck.pptx', Buffer.from('x'))
+  const bad = await up(app, a, 'deck.pptm', Buffer.from('x'))
   assert.equal(bad.status, 400)
   assert.match(((await bad.json()) as { error: string }).error, /PDF, DOCX, XLSX/)
   const fake = await up(app, a, 'fake.pdf', png())
@@ -52,8 +52,8 @@ test('binary files: listed with kind, read by line, read-only, no versions, coun
   const f = await (await up(app, a, 'book.xlsx', xlsx(5))).json() as BotFile
   assert.deepEqual(f.sheets, ['Data', 'Calc'])
   assert.match(await call(ctx, a, 'file_list', {}), new RegExp(`${f.id} · book\\.xlsx · [\\d.]+ KB · v1 · xlsx, sheets: Data, Calc`))
-  assert.match(await call(ctx, a, 'file_read', { id: f.id }), /^version 1\n## Data/)
-  assert.match(await call(ctx, a, 'file_read', { id: f.id, from: 1, to: 1 }), /^version 1 \(lines 1-1 of \d+\)\n## Data$/)
+  assert.match(await call(ctx, a, 'file_read', { id: f.id }), /^version 1\nSheets: Data, Calc\n\n## Data/)
+  assert.match(await call(ctx, a, 'file_read', { id: f.id, from: 1, to: 1 }), /^version 1 \(lines 1-1 of \d+\)\nSheets: Data, Calc$/)
   await assert.rejects(call(ctx, a, 'file_edit', { id: f.id, baseVersion: 1, ops: [{ op: 'rename', name: 'x.md' }] }), /Binary files are read-only; create a text file instead\./)
   assert.equal((await app.request(`/api/files/${f.id}`, { method: 'PUT', headers: { ...A, 'content-type': 'application/json' }, body: JSON.stringify({ baseVersion: 1, text: 'x' }) })).status, 400)
   assert.equal(diskFiles(ctx).versions.list(f.id).length, 0)
@@ -122,14 +122,16 @@ test('grid route: sheets and capped rows for files and attachments; not for pdfs
   assert.equal((await app.request(`/api/files/${p.id}/grid`, { headers: A })).status, 400)
 }))
 
-test('attachments: upload, delete frees the blob, sent survives, 24 h sweep, images refused', () => withCtx(async ({ ctx, a, app }) => {
+test('attachments: upload, delete frees the blob, sent survives, 24 h sweep, images accepted', () => withCtx(async ({ ctx, a, app }) => {
   const r = await up(app, a, 'hello.pdf', hello(), '/api/attachments')
   const ref = await r.json() as AttachmentRef
   assert.deepEqual(ref, { id: ref.id, name: 'hello.pdf', kind: 'pdf', size: hello().length, pages: 2 })
   assert.equal(blobs(ctx).length, 1)
   assert.equal((await app.request(`/api/attachments/${ref.id}`, { method: 'DELETE', headers: A })).status, 200)
   assert.deepEqual(blobs(ctx), [])
-  assert.equal((await up(app, a, 'pixel.png', png(), '/api/attachments')).status, 400)
+  const img = await up(app, a, 'pixel.png', png(), '/api/attachments') // images are attachments too (attread.test.ts covers limits)
+  assert.equal(img.status, 200)
+  assert.equal((await app.request(`/api/attachments/${((await img.json()) as AttachmentRef).id}`, { method: 'DELETE', headers: A })).status, 200)
 
   const old = await (await up(app, a, 'old.pdf', pdf(['old']), '/api/attachments')).json() as AttachmentRef
   const sent = await (await up(app, a, 'sent.pdf', pdf(['sent']), '/api/attachments')).json() as AttachmentRef

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@boathouse/protocol'
+import { leaveAppBundle } from '@boathouse/protocol/dataroot'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
@@ -15,6 +16,8 @@ const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.BOATHOUSE_SERVER_URL || 'http://localhost:4000'
 const root = dataRoot()
+const left = leaveAppBundle(root) // shells and tools inherit cwd; never the signed bundle
+if (left) log(left)
 const envCredential = process.env.BOATHOUSE_UC_CREDENTIAL
 scrubProcessEnv() // D2: nothing secret stays in the daemon's own env (or leaks into shells)
 
@@ -98,11 +101,14 @@ async function main() {
     ac.abort()
     setTimeout(() => process.exit(0), 300).unref()
   }
+  let lastTick = Date.now()
   setInterval(() => {
+    const now = Date.now()
     const why = exitReason({
       ownPid: process.pid, daemon: readDaemonState(root), supervised, supervisor: readSupervisor(root),
-      startedAt: me.startedAt, inflight: executor.inflight, now: Date.now(),
+      startedAt: me.startedAt, inflight: executor.inflight, now, lastTick,
     })
+    lastTick = now
     if (why) quit(why)
   }, STATE_CHECK_MS).unref()
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => quit(sig))

@@ -1,18 +1,21 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
-import type { ChromeStatus } from './lib/chromeStatus'
+import { redact } from '@boathouse/protocol/redact'
+import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
+import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { OnboardingStatus, OnboardingStep, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
-import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
+import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
-import { MOCK_SETUP } from './lib/meetings/mock'
+import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { shownError } from './lib/visibility'
+import { isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -36,7 +39,7 @@ export class ApiError extends Error {
 }
 
 /** `GET /api/apps/mcp/servers/:id` */
-export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpServerInfo { url: string; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
 export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
@@ -205,7 +208,9 @@ async function thumb(type: string, id: string, v?: number): Promise<Blob> {
 }
 export interface GenUiMeta { id: string; agentId: string; title: string; version: number; createdAt: number; updatedAt: number; fallback: string; sessionId: string; tainted?: boolean; source?: string }
 export type GenUiItem = GenUiMeta & { spec: string; data?: unknown }
-export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
+export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string | undefined)[][]; truncated?: boolean }
+export interface SlidesDoc { slides: { title: string; text: string[]; notes: string }[]; total: number; warnings: string[] }
+export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
 
 export const api = {
@@ -213,6 +218,8 @@ export const api = {
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
   /** Raw newest text per Bot id (expanded sidebar previews); older servers and mock mode have none. */
   agentPreviews: async () => (isMock() ? {} : req<Record<string, string>>('GET', '/api/agents/previews')),
+  /** Bots whose newest outcome is an error (agent id -> session id); older servers and mock mode have none. */
+  failedChats: async () => (isMock() ? {} : req<Record<string, { sessionId: string; seq: number }>>('GET', '/api/agents/failed')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
@@ -242,8 +249,8 @@ export const api = {
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
-  resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>
-    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+  resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
+    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
@@ -255,12 +262,15 @@ export const api = {
   },
   pendingApprovals: () => req<PendingApproval[]>('GET', '/api/approvals'),
   denyAllApprovals: () => req<{ denied: number }>('POST', '/api/approvals/deny-all'),
-  makeRule: (approvalId: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`),
+  makeRule: (approvalId: string, actionHash: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`, { actionHash }),
   // audit / usage / safety
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
   recentErrors: async () => (await req<{ errors: { ts: string; source?: string; scope: string; msg: string; botId?: string; stack?: string }[] }>('GET', '/api/errors')).errors ?? [],
+  healthSummary: () => req<HealthSummary>('GET', '/api/health/summary'),
+  /** Fire and forget; the server only counts it. */
+  reportReconnects: (count: number) => req('POST', '/api/health/events', { type: 'reconnect', count }),
   reportError: (e: { source: 'renderer'; msg: string; stack?: string; botId?: string }) => req('POST', '/api/errors', e),
   search: async (query: string, semantic?: boolean) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query, ...(semantic ? { semantic: 1 } : {}) })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
@@ -280,6 +290,8 @@ export const api = {
     if (window.desktop.resume) await window.desktop.resume()
     else await req('POST', '/api/resume')
   },
+  /** E29: un-pause exactly the routines Stop all paused (the server tags them). */
+  resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),
@@ -290,6 +302,7 @@ export const api = {
   /** Server resolves the source thing and retracts the row over SSE. */
   inboxAction: async (id: string, action: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/action`, { action }) },
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
+  retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
@@ -323,7 +336,7 @@ export const api = {
   // canvases
   canvases: async (agentId?: string) => list<Omit<Canvas, 'html'>>(await req('GET', `/api/canvases${q({ agentId })}`), 'canvases'),
   canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${id}`),
-  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'>>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
+  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'> & { by?: string }>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${id}/state`),
   putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
@@ -442,6 +455,8 @@ export const api = {
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   thumb,
+  slides: (path: string) => req<SlidesDoc>('GET', path),
+  docxHtml: (path: string) => req<DocxDoc>('GET', path),
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
   // Bot-to-Bot exchanges
   exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
@@ -471,16 +486,21 @@ export const api = {
     if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
     go('POST', `/api/files/${id}/commit`, {})
   }).catch(() => {}),
-  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
+  docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
+  revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
   deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
   renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),
   duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/duplicate`),
   renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${id}/rename`, { title }),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
-  saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
+  /** The server merges a partial body; send only what changed. */
+  patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
+  setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
@@ -489,7 +509,7 @@ export const api = {
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
-  revokeDevice: (id: string) => req<void>('DELETE', `/api/devices/${id}`),
+  revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${id}`),
   chromeControlStatus: () => req<ChromeStatus>('GET', '/api/chromectl/status'),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
@@ -507,8 +527,11 @@ export const api = {
   // Chrome import (plugin chromeimport)
   chromeStatus: () => req<{ available: boolean; label?: string; hint?: string }>('GET', '/api/chromeimport/status'),
   chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),
-  chromeImport: (b: { agentId: string; sites: string[]; profile?: string }) => req<ChromeImportResult>('POST', '/api/chromeimport/import', b),
+  chromeImport: (b: { agentId: string; sites: string[]; profile?: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<ChromeImportResult>('POST', '/api/chromeimport/import', b),
   chromeGrants: (agentId: string) => req<ChromeGrant[]>('GET', `/api/chromeimport/grants${q({ agentId })}`),
+  chromeGrantsAll: () => req<ChromeLogin[]>('GET', '/api/chromeimport/grants/all'),
+  chromeSignin: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ opened: true; site: string }>('POST', '/api/chromeimport/signin', b),
+  chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
   chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)
@@ -557,9 +580,10 @@ export const api = {
 
 /** An error for the UI: raw in Dev mode, a plain sentence otherwise (the full error goes to the console). */
 export function errText(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e)
+  const raw = redact(e instanceof Error ? e.message : String(e))
   if (devModeOn()) return raw
+  if (isNetworkError(e)) return OFFLINE_ERROR
   const shown = shownError(raw, false)
-  if (shown !== raw) console.error(e)
+  if (shown !== raw) console.error(redact(String((e as Error)?.stack ?? e)))
   return shown
 }

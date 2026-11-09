@@ -35,9 +35,9 @@ so they can be split later.
 ## 1. Server ("cloud", `packages/server`, port 4000)
 
 Auth: single owner. On first start create `~/.boathouse/server.json` `{token}` (32 random bytes hex, 0600).
-Every `/api/*` and `/events` request needs `Authorization: Bearer <token>` (SSE also accepts `?token=`). The token
+Every `/api/*` and `/events` request needs `Authorization: Bearer <token>` (SSE also takes a single-use ticket from `POST /api/events/ticket`; never `?token=`). The token
 reaches the renderer only through the desktop preload. CORS: allow only the electron-vite dev origin
-(`http://localhost:5173`) and `file://`/`null` origins for the packaged renderer.
+(`http://localhost:5173`) and the `file://` origin (the packaged renderer sends none) for the packaged renderer.
 
 SQLite `~/.boathouse/server.db`. Tables (names are suggestions):
 `agents, sessions, messages (append-only Claude MessageParams per session), entries (transcript), approvals,

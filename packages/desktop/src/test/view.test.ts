@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pickView } from '../renderer/src/lib/code/view'
+import { pickView } from '../renderer/src/plugins/coding/view'
 
 test('coding session view defaults to terminal', () => {
   assert.equal(pickView(null, null), 'terminal')

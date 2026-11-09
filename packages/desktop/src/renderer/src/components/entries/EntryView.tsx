@@ -5,17 +5,22 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
-import { useApp } from '../../context'
+import { notifyError, useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
-import { displayName, fmtSize } from '../../lib/uploads'
+import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
+import { docCard } from '../../lib/thumb'
+import { FileThumb } from '../FileThumb'
+import { DocCard } from '../../plugins/docs/DocCard'
+import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
-import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
+import { canRetry } from '../Workers'
 import { ApprovalCard } from './ApprovalCard'
 import { BotToolCard } from './BotCards'
 import { botToolKind, plain } from '../../lib/exchanges'
@@ -24,22 +29,23 @@ import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
-import { CanvasCard } from './CanvasCard'
+import { CanvasCard } from '../../plugins/canvas/CanvasCard'
 import { FileMenu, useLiveFile } from '../FileMenu'
-import { UiCard } from '../genui/UiCard'
+import { PopOutButton } from '../PopOutButton'
+import { UiCard } from '../../plugins/genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
+import { entryRows } from '../../plugins/rows'
+import { msgTime } from '../../lib/msgTime'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
 const LONG = 12
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
-/** Small subtle label above a routine message: "⏰ Reminder · 1:57 AM". */
+/** Small subtle label above a routine message ("⏰ Reminder"); the time is its tooltip. */
 function MsgTag({ tag, at }: { tag: string; at: number }) {
-  return <div className="msg-tag">{tag} · {clock(at)}</div>
+  return <div className="msg-tag" title={msgTime(at)}>{tag}</div>
 }
 
 /** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
@@ -53,11 +59,19 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
   const lines = result.split('\n'), long = lines.length > LONG
   return (
     <div className="subagent-result">
-      <div className="subagent-head">Subagent finished · <strong>{title}</strong></div>
+      <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
       <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
       {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
     </div>
   )
+}
+
+/** One-tap Retry for a job that failed on a config error; the owner decides, never automatic. */
+function RetryTask({ id }: { id: string }) {
+  const { tasks } = useApp()
+  const t = tasks.find((x) => x.id === id)
+  if (!t || !canRetry(t)) return null
+  return <button type="button" className="btn sm" onClick={() => { api.retryTask(id).catch(notifyError) }}>Retry</button>
 }
 
 export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
@@ -76,7 +90,7 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 }
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
-  const { openInLibrary } = useApp()
+  const { openInLibrary, settings } = useApp()
   const { entries } = useContext(ChatEntries)
   const now = useNow(60_000)
   const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
@@ -107,23 +121,27 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
       </ul>
     </details>
   )
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={versions || undefined} />
-  return <FileCard entry={entry} body={b} now={now} flash={flash} history={versions || undefined} onOpen={() => openArtifact()} />
+  const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
+  const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={hist2} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={hist2} onOpen={() => openArtifact()} />
 }
 
 function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
   const live = useLiveFile(b.type, b.id, b.title)
   const gone = live.deleted
+  const kind = b.type === 'file' ? kindOfName(live.name) : undefined
+  const c = docCard(b.type, live.name, kind)
   return (
-    <div className={`quiet-card${flash ? ' flash' : ''}`}>
-      <span className="quiet-label"><Icon name="file" size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
-      <strong className="truncate" style={gone ? { textDecoration: 'line-through' } : undefined}>{live.name}</strong>
-      <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
-      <span className="spacer" />
-      {!gone && history}
-      <button className="btn sm ghost" disabled={gone} onClick={onOpen}>Open</button>
-      {!gone && <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />}
-    </div>
+    <DocCard name={live.name} label={c.label} icon={c.icon} gone={gone} flash={flash} onOpen={onOpen}
+      thumb={<FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
+      actions={gone ? undefined : <>
+        <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+        <span className="spacer" />
+        {history}
+        <PopOutButton item={{ type: b.type as 'file', id: b.id, title: live.name, version: b.version, kind }} />
+        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open', 'popout']} />
+      </>} />
   )
 }
 
@@ -195,7 +213,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
 export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
-  const { agents, openInLibrary, devMode, navigate } = useApp()
+  const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
@@ -233,13 +251,10 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               </div>
             )}
             {b.attachments && b.attachments.length > 0 && (
-              <div className="doc-chips">
+              <div className="doc-cards">
                 {b.attachments.map((a) => (
-                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
-                    <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
-                    <span className="truncate">{displayName(a.name)}</span>
-                    <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
-                  </button>
+                  <DocCard key={a.id} name={displayName(a.name)} {...docCard('attachment', a.name, a.kind)} label={`${docCard('attachment', a.name, a.kind).label} · ${a.pages ? `${a.pages} p` : fmtSize(a.size)}`} onOpen={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}
+                    thumb={<FileThumb large type="attachment" id={a.id} kind={a.kind} title={a.name} />} />
                 ))}
               </div>
             )}
@@ -268,7 +283,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming} caret={devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
@@ -282,7 +297,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'tool_call':
       return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} /></>
     case 'approval':
-      return <>{byline}<ApprovalCard approval={b} agentId={entry.agentId} /></>
+      return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
       return (
         <div className="meta-row hint">Routine {b.event} · {b.name}</div>
@@ -300,9 +315,10 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
-          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Helper' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
           {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
+          {b.event === 'failed' && <RetryTask id={b.taskId} />}
         </div>
       )
     case 'document':
@@ -328,10 +344,13 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         )
       }
       return b.open
-        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate)}>{b.text}</button>
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }, entry.agentId))}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
-    case 'notice':
+    case 'notice': {
+      const nb = noticeBlock(b.text)
+      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body">{nb.body}</div></details></div>
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
+    }
     case 'error': {
       const v = errorView(b, devMode)
       const again = retryText(entries)
@@ -354,6 +373,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return <OutboxCard o={b} />
     case 'widget':
       if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
+      { const Row = entryRows[b.type]; if (Row) return <Row entry={{ ...entry, body: b }} /> }
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
       return null

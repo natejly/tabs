@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { errMsg } from './util.js'
 import { log } from './log.js'
+import { freeBytes } from './uploads/blobs.js'
+import { DISK_BACKUP_MIN_FREE } from './uploads/limits.js'
 
 export type DB = Database.Database
 
@@ -20,11 +22,43 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 // agents, routines, tasks, machines, approvals: JSON docs via Coll.
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions', 'inbox']
 
+const corrupt = (e: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string })?.code ?? '')
+
+/** The bad file (plus -wal/-shm) is moved aside to server.db.corrupt-<ts>, never deleted; the newest backup that passes integrity_check takes its place. Returns its name, or undefined when there is none. */
+function restoreFromBackup(dataRoot: string): string | undefined {
+  const file = path.join(dataRoot, 'server.db'), ts = stamp()
+  for (const x of ['', '-wal', '-shm']) if (fs.existsSync(file + x)) fs.renameSync(file + x, `${file}.corrupt-${ts}${x}`)
+  const dir = path.join(dataRoot, 'backups')
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^server-.*\.db$/.test(n)).map((n) => ({ n, m: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.m - a.m).map((x) => x.n) : [] // newest by mtime: names sort server-pre-* over server-auto-* regardless of age
+  for (const n of names) {
+    try {
+      const t = new Database(path.join(dir, n), { readonly: true })
+      const ok = t.pragma('integrity_check', { simple: true }) === 'ok'
+      t.close()
+      if (!ok) continue
+      fs.copyFileSync(path.join(dir, n), file)
+      return n
+    } catch { /* unreadable backup: try the next older one */ }
+  }
+  return undefined
+}
+
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
+  try { return openDbOnce(dataRoot, extra) } catch (e) {
+    if (dataRoot === ':memory:' || !corrupt(e)) throw e
+    const restored = restoreFromBackup(dataRoot)
+    log.error('db', `[db] server.db is corrupt (${errMsg(e)}); moved aside to server.db.corrupt-*. ${restored ? `Restored from backups/${restored}; changes since that backup are lost.` : 'No usable backup; refusing to start on an empty database. Restore a backup by hand.'}`)
+    if (!restored) throw e
+    return openDbOnce(dataRoot, extra)
+  }
+}
+
+function openDbOnce(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] }): DB {
   const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
   const hadData = !!file && fs.existsSync(file) && fs.statSync(file).size > 0
   const db = new Database(file ?? dataRoot)
   db.pragma('journal_mode = WAL')
+  db.pragma('busy_timeout = 5000') // a second connection (backup, tool, helper) waits for the write lock instead of throwing SQLITE_BUSY
   db.exec(SCHEMA)
   for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
   for (const s of extra.schema) db.exec(s)
@@ -85,7 +119,10 @@ export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_0
     try {
       const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => auto.test(n)).sort() : []
       const last = names.length ? fs.statSync(path.join(dir, names[names.length - 1]!)).mtimeMs : 0
-      if (Date.now() - last >= everyMs) backupDb(db, dataRoot, 'auto')
+      if (Date.now() - last >= everyMs) {
+        if (freeBytes(dataRoot) < DISK_BACKUP_MIN_FREE) log.warn('backup', '[backup] automatic database backup skipped: under 2 GB free') // prunes below still free space
+        else backupDb(db, dataRoot, 'auto')
+      }
       pruneBackups(dir, keep, auto)
       pruneBackups(dir, 3, pre)
     } catch (e) { log.error('backup', '[backup] failed:', { extra: errMsg(e) }) }

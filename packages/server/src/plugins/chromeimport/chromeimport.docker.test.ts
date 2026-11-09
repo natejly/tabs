@@ -60,3 +60,22 @@ test('real box browser: fixture cookies are injected over CDP, read back by CDP,
     cleanup()
   }
 })
+
+test('real box: Default/Cookies is a link into RAM, no regular cookie file is on disk, and the RAM file holds the DB after a setCookies', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
+  const box = createDockerBox(IMAGE)
+  const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
+  Object.assign(box, { display, pipe: display.openPipe })
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
+  const bot = ctx.agents.create({ name: 'Ram' })
+  try {
+    await browserFor(ctx, bot).ensure(bot.id)
+    const cdp = (await browserFor(ctx, bot).cdp(bot.id))!
+    try { await cdp.send('Storage.setCookies', { cookies: [{ name: 'ram', value: 'fixture-ram-value', domain: 'fixture-ram.test', path: '/', expires: Math.floor(Date.now() / 1000) + 3600 }] }) } finally { cdp.close() }
+    await new Promise((r) => setTimeout(r, 3000)) // Chromium flushes the cookie DB lazily
+    const r = await box.exec(bot.id, 'readlink /home/chrome/.chrome-profile/Default/Cookies; find /home/chrome/.chrome-profile \\( -name "Cookies*" -o -name Network \\) ! -type l -type f; echo --; stat -c %s /dev/shm/chrome-net/Cookies', { as: 'screen' })
+    const [links, size] = r.output.split('--')
+    assert.match(links!, /^\/dev\/shm\/chrome-net\/Cookies\n$/, 'a link, and no regular Cookies* file anywhere under the profile')
+    assert.ok(Number(size!.trim()) > 0, 'the RAM file is non-empty')
+    assert.notEqual((await box.exec(bot.id, 'ls /home/chrome /dev/shm/chrome-net')).exitCode, 0, 'the Bot user cannot list them')
+  } finally { await box.reset(bot.id); cleanup() }
+})

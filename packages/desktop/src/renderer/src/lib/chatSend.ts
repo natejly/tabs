@@ -1,4 +1,4 @@
-import { PLAIN_ERROR } from './visibility'
+import { OFFLINE_ERROR, PLAIN_ERROR } from './visibility'
 
 /** Send always shows; stop button is gone. */
 export function composerButtons(_busy: boolean, _hasContent: boolean): { stop: boolean; send: boolean } {
@@ -24,5 +24,5 @@ export function retryPayload<T extends { messageId: string; queue?: boolean }>(f
 /** Send failures and a chat that will not load. A stopped turn keeps its own sentence. */
 export function surfaceError(raw: string, dev: boolean): string {
   if (dev || /^stopped\b/i.test(raw.trim())) return raw
-  return PLAIN_ERROR
+  return raw === OFFLINE_ERROR ? raw : PLAIN_ERROR
 }

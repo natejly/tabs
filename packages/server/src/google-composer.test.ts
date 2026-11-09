@@ -267,7 +267,7 @@ test('owner edits From while approving gmail_send: any connected account works, 
   await waitFor(() => m.ctx.tx.page(main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
   const ap = () => m.ctx.tx.page(main.id).find((e) => e.body.kind === 'approval')!.body as any
   assert.match(ap().summary, /From: me@example\.com/)
-  const res = (b: object) => post(`/api/approvals/${ap().approvalId}/resolve`, b)
+  const res = (b: object) => post(`/api/approvals/${ap().approvalId}/resolve`, { actionHash: ap().actionHash, ...b })
   const rv = ap().review
   assert.equal(rv.type, 'google.compose')
   assert.deepEqual([rv.data.kind, rv.data.from.email, rv.data.to, rv.data.subject], ['send', 'me@example.com', ['a@x.com'], 'S'])

@@ -1,8 +1,9 @@
 import type { Ctx } from '../../ctx.js'
-import type { Review } from '../../approvals.js'
+import type { Review } from '../../gateapi.js'
 import { HttpError } from '../../util.js'
 import { accounts, g } from './client.js'
 import { isDateOnly, withZone } from './time.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const CAL = 'https://www.googleapis.com/calendar/v3'
 const enc = encodeURIComponent
@@ -12,7 +13,7 @@ const DAY_CAP = 50
 const day = (d: string, n = 0) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + n)).toISOString().slice(0, 10)
 
 export type GEv = {
-  id?: string; iCalUID?: string; description?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] }; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
+  id?: string; iCalUID?: string; recurringEventId?: string; description?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] }; summary?: string; location?: string; htmlLink?: string; status?: string; hangoutLink?: string
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
   attendees?: { email: string; displayName?: string; responseStatus?: string; self?: boolean }[]; organizer?: { self?: boolean }
   /** Set on events merged from the owner's calendars. */
@@ -32,7 +33,7 @@ export interface CalPref { id: string; included: boolean }
 export const calPrefs = (ctx: Ctx) => ctx.store<CalPref>('google_cal_pref')
 const prefKey = (accountId: string, calId: string) => `${accountId}:${calId}`
 
-const listed = new WeakMap<Ctx, Map<string, { at: number; who: number; list: Cal[] }>>()
+const listed = new CtxWeakMap<Map<string, { at: number; who: number; list: Cal[] }>>()
 const LIST_TTL_MS = 30_000
 const PRIMARY: Cal = { id: 'primary', name: 'Calendar', primary: true, selected: true, hidden: false, writable: true }
 

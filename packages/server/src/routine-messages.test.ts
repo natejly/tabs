@@ -24,8 +24,9 @@ test('reminder: fires with no model run, one tagged Bot message, same text as th
   await withCtx([], async ({ ctx, claude, main, pushes }) => {
     const pro = proactivityOf(ctx.agents.get(main)!)
     ctx.settings.put({ timezone: 'UTC' })
-    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
-    const h = 10
+    // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
+    const base = new Date()
+    const h = base.getUTCHours()
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...pro, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 3)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Find jobs', prompt: 'unused', reminder: 'Time to look for jobs.', trigger: { kind: 'once', at: Date.now() + HOUR } })
@@ -70,8 +71,8 @@ test('work routine: result is a routine_report named for the routine; quiet post
     await ctx.triggers.fireRoutine(r.id)
     const cards = bodies(ctx, main).filter((b) => b.kind === 'routine_report')
     assert.equal(cards.length, 1)
-    assert.equal(pushes[0]!.title, 'Morning inbox check')
-    assert.equal(pushes[0]!.message, 'Mom emailed.')
+    assert.equal(pushes[0]!.title, ctx.agents.get(main)!.name)
+    assert.equal(pushes[0]!.message, 'Report from Morning inbox check') // E25: headline only
     const prompt = JSON.stringify(claude.calls[0]!.messages)
     assert.match(prompt, /speaking directly to the owner/)
     assert.match(prompt, /no meta narration/i)
@@ -188,8 +189,9 @@ test('untrusted reminder: tainted tool call stores prompt "Reminder", delivers p
 test('quiet hours: two held work reports make exactly one digest entry listing both', async () => {
   await withCtx([[toolUse('a', 'routine_report', { message: 'First news.' })], [text('ok')], [toolUse('b', 'routine_report', { message: 'Second news.' })], [text('ok')]], async ({ ctx, main }) => {
     ctx.settings.put({ timezone: 'UTC' })
-    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
-    const h = 10
+    // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
+    const base = new Date()
+    const h = base.getUTCHours()
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...proactivityOf(ctx.agents.get(main)!), digestTime: null, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 4)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Inbox', prompt: 'check', trigger: { kind: 'webhook' } })
@@ -207,4 +209,48 @@ test('quiet hours: two held work reports make exactly one digest entry listing b
 test('migration: the verbose "Reminder for Nate: it is now time to find jobs (...)" prompt becomes "Time to find jobs."', () => {
   const p = 'Reminder for Nate: it is now time to find jobs (he asked for this 5 minutes ago at 1:52 AM on Oct 21, 2026). Send him a short message telling him it\'s time to look for jobs, and offer to help.'
   assert.equal(reminderFrom({ name: 'Reminder: find jobs', prompt: p, until: false }), 'Time to find jobs.')
+})
+
+test('routine_create / routine_update reject pointer-only prompts', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    const create = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const update = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_update')!
+    const e = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'user_message', text: 'Check the weather forecast every day' } as never)
+    const c = { ctx, t: { tAgentId: main, agent: ctx.agents.get(main)! }, turn: { tainted: false, messageId: e.entryId } } as unknown as ToolCtx
+    await assert.rejects(create.run({ name: 'x', prompt: 'Make that a daily routine plz', cron: '0 9 * * *' }, c), /self-contained/)
+    await assert.rejects(create.run({ name: 'x', prompt: 'check the weather forecast, every day.', cron: '0 9 * * *' }, c), /self-contained/)
+    await create.run({ name: 'Weather', prompt: 'Fetch the forecast for NYC and send a one-line summary', cron: '0 9 * * *' }, c)
+    const r = ctx.scheduler.list(main).find((x) => x.name === 'Weather')!
+    await create.run({ name: 'Rem', reminder: 'Call mom.', trigger: { kind: 'once', at: Date.now() + HOUR } }, c)
+    await assert.rejects(update.run({ id: r.id, prompt: 'do it' }, c), /self-contained/)
+  })
+})
+
+test('routine_create / routine_update prepare (pre-approval) rejects pointer-only prompts', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    const create = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const update = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_update')!
+    const e = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'user_message', text: 'Check the weather forecast every day' } as never)
+    const c = { ctx, t: { tAgentId: main, agent: ctx.agents.get(main)! }, turn: { tainted: false, messageId: e.entryId }, signal: new AbortController().signal } as unknown as Parameters<NonNullable<typeof create.prepare>>[1]
+    await assert.rejects(create.prepare!({ name: 'x', prompt: 'Make that a daily routine plz' }, c), /self-contained/)
+    await assert.rejects(create.prepare!({ name: 'x', prompt: 'Check the weather forecast every day' }, c), /self-contained/)
+    await assert.rejects(update.prepare!({ id: 'r', prompt: 'do it' }, c), /self-contained/)
+    const good = { name: 'W', prompt: 'Fetch the forecast for NYC and send a one-line summary' }
+    assert.equal(await create.prepare!(good, c), good)
+    const rem = { name: 'R', reminder: 'Call mom.', prompt: 'do it' }
+    assert.equal(await create.prepare!(rem, c), rem)
+    const upd = { id: 'r', prompt: good.prompt }
+    assert.equal(await update.prepare!(upd, c), upd)
+  })
+})
+
+test('pointer-only routine_create under Ask is refused before any approval card exists', async () => {
+  await withCtx([[toolUse('t1', 'routine_create', { name: 'x', prompt: 'Make that a daily routine plz', cron: '0 9 * * *' })], [text('ok')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main, { approvalModes: { automation_write: 'needs-approval' } })
+    await ctx.loop.sendPrompt({ agentId: main, messageId: 'm', text: 'Check the weather forecast every day' })
+    await ctx.loop.idle(main)
+    assert.match(JSON.stringify(claude.calls[1]!.messages.at(-1)), /self-contained/)
+    assert.equal(bodies(ctx, main).filter((b) => b.kind === 'approval').length, 0)
+    assert.ok(!ctx.scheduler.list(main).some((r) => r.name === 'x')) // the main Bot may have seeded routines; ours must not exist
+  })
 })

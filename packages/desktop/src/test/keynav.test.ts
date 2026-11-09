@@ -181,3 +181,84 @@ test('paneSwitchOk: free focus or empty field yes, text or editors no', () => {
   assert.equal(paneSwitchOk({ ...(el('[contenteditable]') as object), textContent: 'a' } as unknown as EventTarget), false)
   for (const f of ['.xterm', '.cm-editor', '[data-md-editor]']) assert.equal(paneSwitchOk({ ...(el(f, 'textarea') as object), value: '' } as unknown as EventTarget), false, f)
 })
+
+// ---- window regions ----
+import { regionKey, type RegionCtx } from '../renderer/src/lib/keynav'
+import { itemIndex, orderRegions, stepRegion } from '../renderer/src/lib/regions'
+const rk = (key: string, target: EventTarget | null, ctx: Partial<RegionCtx> & { zone: RegionCtx['zone'] }, o?: Parameters<typeof ev>[2], mac = true, modal = false) =>
+  regionKey(ev(key, target, o), mac, { tabs: false, ...ctx }, modal)
+const txt = (value: string) => ({ value, closest: (s: string) => (s.includes('textarea') ? {} : null) }) as unknown as EventTarget
+const L = 'ArrowLeft', R = 'ArrowRight', cmd = { metaKey: true }
+
+test('regions: order left to right, step without wrapping', () => {
+  const ids = orderRegions([{ id: 'panel', x: 900, y: 0 }, { id: 'tile:b', x: 300, y: 0 }, { id: 'rail', x: 0, y: 0 }, { id: 'tile:c', x: 300, y: 400 }])
+  assert.deepEqual(ids, ['rail', 'tile:b', 'tile:c', 'panel'])
+  assert.equal(stepRegion(ids, 'rail', 1), 'tile:b')
+  assert.equal(stepRegion(ids, 'rail', -1), undefined)
+  assert.equal(stepRegion(ids, 'panel', 1), undefined)
+  assert.equal(stepRegion(ids, 'nope', 1), undefined)
+  assert.equal(itemIndex(-1, 3, 1), 0)
+  assert.equal(itemIndex(2, 3, 1), 2)
+  assert.equal(itemIndex(0, 3, -1), 0)
+  assert.equal(itemIndex(1, 3, 'first'), 0)
+  assert.equal(itemIndex(1, 3, 'last'), 2)
+  assert.equal(itemIndex(0, 0, 1), -1)
+})
+
+test('regions: a 2x2 tile grid steps row-major', () => {
+  const ids = orderRegions([{ id: 'panel', x: 900, y: 0 }, { id: 'tile:d', x: 500, y: 401 }, { id: 'tile:b', x: 500, y: 0 }, { id: 'tile:c', x: 100, y: 400 }, { id: 'rail', x: 0, y: 0 }, { id: 'tile:a', x: 100, y: 0 }])
+  assert.deepEqual(ids, ['rail', 'tile:a', 'tile:b', 'tile:c', 'tile:d', 'panel'])
+})
+
+test('regions: Left/Right and Cmd+Left/Right move off text, empty fields too; Ctrl off the Mac', () => {
+  for (const zone of ['rail', 'chat'] as const) {
+    assert.deepEqual(rk(R, body, { zone }), { t: 'move', dir: 1 })
+    assert.deepEqual(rk(L, body, { zone }), { t: 'move', dir: -1 })
+    assert.deepEqual(rk(R, body, { zone }, cmd), { t: 'move', dir: 1 })
+    assert.deepEqual(rk(L, txt(''), { zone }), { t: 'move', dir: -1 })
+    assert.deepEqual(rk(L, txt(''), { zone }, cmd), { t: 'move', dir: -1 })
+  }
+  assert.deepEqual(rk(R, body, { zone: 'chat' }, { ctrlKey: true }, false), { t: 'move', dir: 1 })
+  assert.equal(rk(R, body, { zone: 'chat' }, { ctrlKey: true }, true), null) // Ctrl is not the app key on the Mac
+  assert.equal(rk(R, body, { zone: 'chat' }, { metaKey: true }, false), null)
+})
+
+test('regions: text in a field keeps the caret; Cmd keeps line start/end', () => {
+  for (const o of [undefined, cmd]) for (const k of [L, R]) assert.equal(rk(k, txt('hi'), { zone: 'chat' }, o), null)
+  assert.equal(rk('ArrowDown', txt(''), { zone: 'rail' }), null) // a text field never lists
+})
+
+test('regions: right panel switches tabs; Cmd leaves it, except typing with text', () => {
+  assert.deepEqual(rk(R, body, { zone: 'panel' }), { t: 'tab', dir: 1 })
+  assert.deepEqual(rk(L, txt(''), { zone: 'panel' }), { t: 'tab', dir: -1 })
+  assert.equal(rk(L, txt('x'), { zone: 'panel' }), null)
+  assert.deepEqual(rk(R, body, { zone: 'panel' }, cmd), { t: 'move', dir: 1 })
+  assert.deepEqual(rk(R, txt('x'), { zone: 'panel' }, cmd), { t: 'tab', dir: 1 })
+  assert.deepEqual(rk(L, txt('x'), { zone: 'panel' }, cmd), { t: 'tab', dir: -1 })
+  const tabs = el('[role="tablist"]', '[role="tab"]')
+  assert.equal(rk(R, tabs, { zone: 'panel', tabs: true }), null) // the tab strip owns plain arrows
+  assert.deepEqual(rk(R, tabs, { zone: 'panel', tabs: true }, cmd), { t: 'move', dir: 1 })
+})
+
+test('regions: never inside terminals, editors, sliders, menus, modals', () => {
+  for (const t of [el('.xterm'), el('.cm-editor'), el('[data-md-editor]'), el('.screen-frame'), el('[role="slider"]'), el('[role="separator"]')])
+    for (const o of [undefined, cmd]) for (const k of [L, R, 'ArrowDown']) assert.equal(rk(k, t, { zone: 'panel' }, o), null)
+  for (const r of ['listbox', 'menu', 'radiogroup', 'tree']) for (const k of [L, R, 'ArrowUp']) assert.equal(rk(k, el(`[role="${r}"]`), { zone: 'rail' }), null)
+  assert.equal(rk(R, body, { zone: 'rail' }, undefined, true, true), null)
+  assert.equal(rk(R, body, { zone: null }), null)
+  assert.equal(rk(R, body, { zone: 'rail' }, { altKey: true }), null)
+  assert.equal(rk(R, body, { zone: 'rail' }, { shiftKey: true }), null)
+})
+
+test('regions: Up/Down/Home/End list in the rail and panel, scroll stays in the chat', () => {
+  for (const zone of ['rail', 'panel'] as const) {
+    assert.deepEqual(rk('ArrowDown', body, { zone }), { t: 'item', to: 1 })
+    assert.deepEqual(rk('ArrowUp', body, { zone }), { t: 'item', to: -1 })
+    assert.deepEqual(rk('Home', body, { zone }), { t: 'item', to: 'first' })
+    assert.deepEqual(rk('End', body, { zone }), { t: 'item', to: 'last' })
+    assert.equal(rk('ArrowDown', body, { zone }, cmd), null)
+  }
+  for (const k of ['ArrowUp', 'ArrowDown', 'Home', 'End']) assert.equal(rk(k, body, { zone: 'chat' }), null)
+  assert.deepEqual(rk('ArrowDown', el('[role="tablist"]'), { zone: 'panel', tabs: true }), { t: 'item', to: 'first' })
+  assert.equal(rk('ArrowUp', el('[role="tablist"]'), { zone: 'panel', tabs: true }), null)
+})

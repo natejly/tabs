@@ -17,6 +17,7 @@ export function toChatRequest(req: TurnRequest, model: string): Record<string, u
   const messages: any[] = [{ role: 'system', content: sysText(req.system) }]
   for (const m of req.messages) {
     let pend: any[] = []
+    const rimg: any[] = [] // result images: one user message after the last tool message, so tool messages stay adjacent
     const flush = () => {
       if (!pend.length) return
       messages.push({ role: 'user', content: pend.every((p) => p.type === 'text') ? pend.map((p) => p.text).join('\n') : pend })
@@ -35,11 +36,12 @@ export function toChatRequest(req: TurnRequest, model: string): Record<string, u
         else if (p.k === 'result') {
           flush()
           messages.push({ role: 'tool', tool_call_id: p.id, content: p.text })
-          pend.push(...p.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } })))
+          rimg.push(...p.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } })))
         }
       } else if (p.k === 'text') text += (text ? '\n' : '') + p.text
       else if (p.k === 'call') calls.push({ id: p.id, type: 'function', function: { name: p.name, arguments: p.args } })
     }
+    pend.push(...rimg)
     flush()
     endAssistant()
   }
@@ -74,11 +76,12 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
   const key = () => o.key() ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
     async stream(req, h) {
-      const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true } }
+      const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true }, ...(req.effort && name === 'Fireworks' ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
+      const t0 = Date.now()
       const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false
-      for await (const e of sse(res)) {
+      for await (const e of sse(res, undefined, { provider: name.toLowerCase(), model: req.model, source: req.source, t0 })) {
         if (e.data === '[DONE]') break
         const d = JSON.parse(e.data)
         if (d.error) throw streamError(name, d, res)
@@ -103,7 +106,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         for (const tc of ch.delta?.tool_calls ?? []) {
           const slot = (acc.calls[tc.index ?? 0] ??= { id: '', name: '', args: '' })
           if (tc.id) slot.id = tc.id
-          if (tc.function?.name) slot.name += tc.function.name
+          if (tc.function?.name) { if (!slot.name) h.tool?.(tc.function.name); slot.name += tc.function.name }
           if (tc.function?.arguments) slot.args += tc.function.arguments
         }
       }
@@ -115,7 +118,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         model: splitModel(req.model).id,
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },
-      })
+      }, req.signal)
       const j = (await res.json()) as any
       const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
       req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })

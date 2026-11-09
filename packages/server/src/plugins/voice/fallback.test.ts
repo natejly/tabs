@@ -9,14 +9,15 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { speechFor } from './speech.js'
 import { transcriberFor } from './index.js'
 import { bridge } from './live.js'
-import { setTools } from './whisper.js'
+import { markVerified } from '../../download.js'
+import { MODEL_SHA256, setTools } from './whisper.js'
 
 beforeEach(() => { delete process.env.OPENAI_API_KEY; setTools({ whisper: '/fake/whisper-cli', brew: null, ffmpeg: null }) })
 afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
 
 const mk = (model = true) => {
   const m = makeCtx(new FakeClaude([]))
-  if (model) { fs.mkdirSync(path.join(m.root, 'whisper'), { recursive: true }); fs.writeFileSync(path.join(m.root, 'whisper', 'ggml-base.en.bin'), 'x') }
+  if (model) { fs.mkdirSync(path.join(m.root, 'whisper'), { recursive: true }); const f = path.join(m.root, 'whisper', 'ggml-base.en.bin'); fs.writeFileSync(f, 'x'); markVerified(f, MODEL_SHA256['base.en']!) }
   m.ctx.settings.put({ capabilities: { transcriber: 'openai' } })
   return m
 }

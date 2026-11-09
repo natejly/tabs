@@ -21,6 +21,24 @@ const read = () => {
 }
 
 describe('log', { concurrency: 1 }, () => {
+  test('BOATHOUSE_STDERR_LOGFILE=1 skips the file append; unset appends', () => {
+    delete process.env.BOATHOUSE_LOG_LEVEL
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-log-dup-'))
+    const f = path.join(d, 'logs', 'server.log')
+    const orig = process.stderr.write
+    process.stderr.write = (() => true) as typeof process.stderr.write
+    try {
+      process.env.BOATHOUSE_STDERR_LOGFILE = '1'
+      initLog(d)
+      log.info('server', 'redirected')
+      assert.equal(fs.existsSync(f), false)
+      delete process.env.BOATHOUSE_STDERR_LOGFILE
+      initLog(d)
+      log.info('server', 'standalone')
+      assert.match(fs.readFileSync(f, 'utf8'), /standalone/)
+    } finally { process.stderr.write = orig; delete process.env.BOATHOUSE_STDERR_LOGFILE; fs.rmSync(d, { recursive: true, force: true }) }
+  })
+
   test('default level is info: debug is dropped, info is a JSON line on stderr and in the log file', () => {
     delete process.env.BOATHOUSE_LOG_LEVEL
     initLog(dir)

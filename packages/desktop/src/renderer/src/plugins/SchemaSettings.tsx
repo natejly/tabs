@@ -1,0 +1,53 @@
+import type { PluginInfo, Settings } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import { useApp } from '../context'
+import type { Save } from '../pages/common'
+import { SettingRow } from '../pages/settingRow'
+import { Switch } from '../ui'
+import { fieldValue } from './schemaValue'
+
+type Schema = NonNullable<PluginInfo['settings']>
+type Field = Schema['fields'][number]
+
+let schemas: Promise<PluginInfo[]> | undefined // shared across mounts: only the first open waits
+
+/** The only write shape: the server merges it into plugins[id] and mirrors the flat legacy key. */
+export const schemaPatch = (id: string, key: string, value: unknown) => ({ plugins: { [id]: { [key]: value } } })
+
+/** Text keeps a draft and saves on blur when changed, not per keystroke. */
+function TextField({ f, value, htmlId, set }: { f: Extract<Field, { kind: 'text' }>; value: string; htmlId: string; set: (v: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => { setDraft(value) }, [value])
+  const blur = () => { if (draft !== value) set(draft) }
+  return f.multiline
+    ? <textarea id={htmlId} rows={6} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={blur} />
+    : <input id={htmlId} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={blur} />
+}
+
+/** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */
+export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setting }: { id: string; /** Registry id of the group: marks its first row. */ setting?: string; fields: Field[]; settings: Pick<Settings, 'plugins'> & Record<string, unknown>; devMode: boolean; save: Save; devOnly?: string[] }) {
+  return (
+    <>
+      {fields.filter((f) => devMode || !devOnly?.includes(f.key)).map((f, i) => {
+        const v = fieldValue(settings, id, f), set = (x: unknown) => save(schemaPatch(id, f.key, x))
+        return (
+          <SettingRow key={f.key} setting={i === 0 ? setting : undefined} label={f.label} desc={f.desc} block={f.kind === 'text' && f.multiline}>
+            {f.kind === 'toggle' ? <Switch checked={v === true} label={f.label} onChange={set} />
+              : (htmlId) => f.kind === 'select' ? <select id={htmlId} value={String(v)} onChange={(e) => set(e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              : f.kind === 'number' ? <input id={htmlId} type="number" min={f.min} max={f.max} value={Number(v)} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= f.min && n <= f.max) set(n) }} />
+              : <TextField f={f} value={String(v)} htmlId={htmlId} set={set} />}
+          </SettingRow>
+        )
+      })}
+    </>
+  )
+}
+
+/** The settings a plugin declares in its manifest, as rows. */
+export function SchemaSettings({ id, save, setting }: { id: string; save: Save; setting?: string }) {
+  const { settings, devMode } = useApp()
+  const [schema, setSchema] = useState<Schema>({ fields: [] })
+  useEffect(() => { (schemas ??= api.plugins().catch((e) => { schemas = undefined; throw e })).then((l) => setSchema(l.find((p) => p.id === id)?.settings ?? { fields: [] })).catch(() => {}) }, [id])
+  return <SchemaForm id={id} fields={schema.fields} devOnly={schema.devOnly} settings={settings as never} devMode={devMode} save={save} setting={setting} />
+}

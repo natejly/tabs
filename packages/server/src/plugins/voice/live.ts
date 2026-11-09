@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import WebSocket, { WebSocketServer } from 'ws'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { makeAuthenticate } from '../../auth.js'
+import { makeAuthenticate, trackSession } from '../../auth.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { log } from '../../log.js'
 import { errMsg } from '../../util.js'
@@ -113,19 +113,21 @@ export function liveUpgrades(ctx: Ctx, deps: LiveDeps = {}) {
       const q = new URL(req.url ?? '/', 'http://x').searchParams
       if (q.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
-      if (!makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)) { ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: '/api/voice/live/ws' }); return refuse(401, 'Unauthorized') }
+      const principal = makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)
+      if (!principal) { ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: '/api/voice/live/ws' }); return refuse(401, 'Unauthorized') }
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       const key = getOpenAiKey(ctx)
       if (!key) return refuse(503, 'Service Unavailable') // fast, before any upgrade: the client's pickTranscriber then uses Apple STT / the file path (local whisper)
       const agent = q.get('agentId') ? ctx.agents.get(q.get('agentId')!) : undefined
       wss.handleUpgrade(req, socket, head, (ws) => {
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
         const b = bridge({ send: (s) => ws.send(s), close: () => ws.close() }, key, { botName: agent?.name, onUsage: (u) => recordStt(ctx, `openai:${LIVE_MODEL}`, 0, u, 'realtime') }, deps)
         ws.on('message', (data, isBinary) => {
           if (isBinary) b.audio(Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer))
           else { try { b.control(JSON.parse(String(data))) } catch { /* ignore junk */ } }
         })
-        ws.on('close', () => b.close())
+        ws.on('close', () => { untrack(); b.close() })
         ws.on('error', () => b.close())
       })
     },

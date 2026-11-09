@@ -375,7 +375,7 @@ test('isolation (composer From): the model cannot name B; the refusal comes befo
   await waitFor(() => approvals().some((e) => (e.body as any).status === 'pending'))
   const ap = approvals()[0]!.body as any
   assert.deepEqual(ap.review.data.accounts.map((x: any) => x.email).sort(), ['a@x.com', 'b@x.com']) // the owner's select only
-  const res = await app.request(`/api/approvals/${ap.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', edits: { account: 'b@x.com' } }) })
+  const res = await app.request(`/api/approvals/${ap.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: ap.actionHash, edits: { account: 'b@x.com' } }) })
   assert.equal(res.status, 200)
   await m.ctx.loop.idle(main.id)
   assert.equal(outbox(m.ctx).list()[0]!.accountId, 'b')
@@ -412,7 +412,7 @@ test('isolation (trigger): new mail in B wakes only routines of Bots allowed to 
   const rOther = s.ctx.scheduler.create(other.id, { name: 'O', prompt: 'p', trigger: trig() })
   const rMainB = s.ctx.scheduler.create(s.main.id, { name: 'MB', prompt: 'p', trigger: trig('@b') }) // names an account its Bot may not use
   const woke: string[] = []
-  s.ctx.triggers.fireRoutine = (async (id: string) => { woke.push(id) }) as never
+  s.ctx.triggers.admit = ((id: string) => (woke.push(id), Promise.resolve())) as never
   assert.deepEqual([...watched(s.ctx)].sort(), ['a', 'b'])
   cursors(s.ctx).put({ id: 'a', historyId: '1' }); cursors(s.ctx).put({ id: 'b', historyId: '1' })
   apiFor = (auth, url) => {

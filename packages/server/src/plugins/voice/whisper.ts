@@ -6,7 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { downloadFile } from '../../download.js'
+import { downloadFile, IntegrityError, verifyPinned } from '../../download.js'
 import type { Provision, Transcriber } from '../../slots.js'
 import { LlamaServer } from '../retrieval/llama.js'
 import { VoiceError } from './errors.js'
@@ -30,7 +30,7 @@ export const MODELS = [
   { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488 },
   { id: 'medium.en', label: 'Medium (English)', mb: 1500 }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600 },
 ]
-// Pinned to a whisper.cpp HF commit; sha256 = the LFS oid there. ponytail: tiny/small/medium/turbo are pinned too, the tdrz model is not (no hash fetched), so it downloads unchecked.
+// Pinned to a whisper.cpp HF commit; sha256 = the LFS oid there.
 const HF_COMMIT = '5359861c739e955e79d9a303bcbc70fb988958b1'
 export const MODEL_SHA256: Record<string, string> = {
   'tiny.en': '921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f',
@@ -38,8 +38,19 @@ export const MODEL_SHA256: Record<string, string> = {
   'small.en': 'c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d',
   'medium.en': 'cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356',
   'large-v3-turbo': '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
+  'small.en-tdrz': 'ceac3ec06d1d98ef71aec665283564631055fd6129b79d8e1be4f9cc33cc54b4', // lives in akashmjn's tinydiarize fork, not ggerganov's repo
 }
-const modelUrl = (id: string) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/${MODEL_SHA256[id] ? HF_COMMIT : 'main'}/ggml-${id}.bin`
+export const modelUrl = (id: string) => id === 'small.en-tdrz'
+  ? 'https://huggingface.co/akashmjn/tinydiarize-whisper.cpp/resolve/d44ba793fc67e509623a88a409723311fa677744/ggml-small.en-tdrz.bin'
+  : `https://huggingface.co/ggerganov/whisper.cpp/resolve/${HF_COMMIT}/ggml-${id}.bin`
+/** Refuse a model file that fails its pinned hash (checked before whisper-cli or whisper-server is given the path). */
+export async function checkModel(ctx: Ctx, id: string): Promise<void> {
+  try { await verifyPinned(modelFile(ctx, id), MODEL_SHA256[id], `whisper ${id} model`) } catch (e) {
+    if (!(e instanceof IntegrityError)) throw e
+    ctx.audit.log('model_integrity_failed', undefined, { model: `whisper:${id}` })
+    throw new VoiceError(502, 'provider', `The whisper ${id} model file failed its integrity check. Download it again in Settings > Voice.`)
+  }
+}
 const KV = 'voice.whisperModel'
 const DEFAULT_MODEL = 'base.en'
 const DIRS = ['/opt/homebrew/bin', '/usr/local/bin']
@@ -165,6 +176,7 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
   const run = async (a: { bytes: Buffer; mime: string }, language: string | undefined, greedy: boolean, prompt?: string) => {
     const bin = findBinary(), id = chosenModel(ctx), model = modelFile(ctx, id)
     if (!bin || !fs.existsSync(model)) throw new VoiceError(503, 'no_key', NOT_SET_UP)
+    await checkModel(ctx, id)
     const ext = EXT[a.mime.split(';')[0]!.trim().toLowerCase()] ?? 'wav'
     const base = path.join(os.tmpdir(), `boathouse-${randomUUID()}`), made: string[] = []
     try {
@@ -206,5 +218,5 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({
   slot: 'transcriber', id: 'local', label: 'Local (whisper.cpp)', description: 'Runs on this computer. No key, works offline.',
   impl: (ctx) => whisperTranscriber(ctx, deps),
-  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > General > Voice.' } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: 'Download the whisper model in Settings > General > Voice.' } : { state: 'ready' }),
+  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice.' } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: 'Download the whisper model in Settings > Voice.' } : { state: 'ready' }),
 })

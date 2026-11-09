@@ -9,6 +9,7 @@ import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
 const BASE = 'https://api.openai.com/v1'
+const REVIEW_TIMEOUT_MS = 120_000
 const REASONING = /^(o\d|gpt-[56])/
 
 export const openaiCaps = (): Caps => ({
@@ -20,16 +21,18 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
   const input: unknown[] = []
   for (const m of req.messages) {
     let pend: unknown[] = []
+    const rimg: unknown[] = [] // result images: one user item after the last output, so function_call_outputs stay adjacent
     const flush = () => { if (pend.length) input.push({ role: 'user', content: pend }); pend = [] }
     const asImage = (i: { mediaType: string; data: string }) => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}` })
     for (const p of parts(m, true)) {
       if (m.role === 'user') {
         if (p.k === 'text') pend.push({ type: 'input_text', text: p.text })
         else if (p.k === 'image') pend.push(asImage(p))
-        else if (p.k === 'result') { flush(); input.push({ type: 'function_call_output', call_id: p.id, output: p.text }); pend.push(...p.images.map(asImage)) }
+        else if (p.k === 'result') { flush(); input.push({ type: 'function_call_output', call_id: p.id, output: p.text }); rimg.push(...p.images.map(asImage)) }
       } else if (p.k === 'text') input.push({ role: 'assistant', content: [{ type: 'output_text', text: p.text }] })
       else if (p.k === 'call') input.push({ type: 'function_call', call_id: p.id, name: p.name, arguments: p.args })
     }
+    pend.push(...rimg)
     flush()
   }
   const { fns, server } = fnTools(req.tools)
@@ -99,13 +102,14 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
   return {
     async stream(req, h) {
       const modelId = splitModel(req.model).id
-      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h)))
+      const t0 = Date.now()
+      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h, { model: req.model, source: req.source, t0 })))
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-      }, undefined, viaPlan ? PLAN_POLICY : undefined))))
+      }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
       if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
@@ -116,9 +120,9 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
 }
 
 // The plan-paid Responses API streams items via output_item.done and completes with output: [].
-export async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }): Promise<any> {
+export async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }, tag?: { model?: string; source?: string; t0?: number }): Promise<any> {
   const items: any[] = []
-  for await (const e of sse(res)) {
+  for await (const e of sse(res, undefined, { provider: 'openai', ...tag })) {
     if (e.data === '[DONE]') break
     const d = JSON.parse(e.data)
     if (d.type === 'response.output_item.added' && d.item?.type === 'message') h?.start('text')

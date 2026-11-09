@@ -54,9 +54,9 @@ test('validation: extension, caps, 50 per Bot, unknown id, other Bot', () => wit
   assert.equal(files(ctx).get(id)!.version, 1)
   for (let i = 0; i < 49; i++) await mk(ctx, a, 't', `f${i}.txt`)
   await assert.rejects(mk(ctx, a, 't', 'over.txt'), /At most 50 files/)
-  await assert.rejects(call(ctx, a, 'file_read', { id: 'nope' }), /No such file/)
+  await assert.rejects(call(ctx, a, 'file_read', { id: 'nope' }), /No such file.*canvas_read/)
   const b = ctx.agents.create({ name: 'B' }).id
-  await assert.rejects(call(ctx, b, 'file_read', { id }), /No such file/)
+  await assert.rejects(call(ctx, b, 'file_read', { id }), /No such file.*canvas_read/)
 }))
 
 test('taint: a file created in a tainted turn records source and reading it taints', () => withCtx(async ({ ctx, a }) => {
@@ -81,7 +81,7 @@ test('context: listed by name · size · version, small files inlined smallest f
   await mk(ctx, a, 'x'.repeat(100_000), 'big.txt') // 25k tokens: over the 20k budget alone
   const d = turn(); d.sources.add('web')
   await call(ctx, a, 'file_create', { name: 'dirty.md', text: 'DIRTY-BODY' }, d)
-  const all = await buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))
+  const all = (await buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))).filter((b) => !b.text.startsWith('You are running on ')) // the serving-model line (providers, ambient) trails the context blocks
   const text = all.map((b) => b.text).join('\n')
   assert.match(text, /s\.md · 10 B · v1/)
   assert.match(text, /big\.txt · 97\.7 KB · v1/)
@@ -90,9 +90,9 @@ test('context: listed by name · size · version, small files inlined smallest f
   assert.ok(!text.includes('x'.repeat(1000)))
   // its own block after the persona
   assert.match(all[all.length - 1]!.text, /^Files of this Bot/)
-  // off when the plugin is off
+  // Files is part of Core: a narrow stored list still gets the block
   ctx.agents.update(a, { plugins: ['core'] })
-  assert.doesNotMatch(await sys(ctx, a), /Files of this Bot \(id/)
+  assert.match(await sys(ctx, a), /Files of this Bot \(id/)
 }))
 
 test('context inlining respects the total budget', () => withCtx(async ({ ctx, a }) => {
@@ -153,7 +153,7 @@ test('cleanup: onAgentDelete and purgeSource', () => withCtx(async ({ ctx, a }) 
 test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
   ctx.agents.update(a, { plugins: ['core'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core'])

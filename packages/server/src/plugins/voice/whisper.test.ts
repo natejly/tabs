@@ -7,14 +7,15 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { VoiceError } from './errors.js'
-import { downloadModel, localStatus, parseTdrz, setModel, setTools, whisperTranscriber } from './whisper.js'
+import { markVerified } from '../../download.js'
+import { MODEL_SHA256, checkModel, downloadModel, localStatus, modelUrl, parseTdrz, setModel, setTools, whisperTranscriber } from './whisper.js'
 
 beforeEach(() => { delete process.env.OPENAI_API_KEY; setTools({ whisper: '/fake/whisper-cli', brew: null, ffmpeg: '/fake/ffmpeg' }) })
 afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
 
 const mk = (model = true) => {
   const m = makeCtx(new FakeClaude([]))
-  if (model) { fs.mkdirSync(path.join(m.root, 'whisper'), { recursive: true }); fs.writeFileSync(path.join(m.root, 'whisper', 'ggml-base.en.bin'), 'x') }
+  if (model) { fs.mkdirSync(path.join(m.root, 'whisper'), { recursive: true }); const f = path.join(m.root, 'whisper', 'ggml-base.en.bin'); fs.writeFileSync(f, 'x'); markVerified(f, MODEL_SHA256['base.en']!) } // stand-in bytes, pre-verified
   return m
 }
 type Call = { file: string; args: string[] }
@@ -75,12 +76,12 @@ test('provision status hints and localStatus', () => {
   const a = mk(), b = mk(false)
   try {
     setTools({ whisper: null, brew: '/fake/brew' })
-    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > General > Voice.', provider: 'local' })
+    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice.', provider: 'local' })
     assert.equal(localStatus(a.ctx).binary, null)
     assert.equal(localStatus(a.ctx).brew, true)
     setTools({ whisper: '/fake/whisper-cli' })
     assert.equal(b.ctx.slots.status('transcriber').state, 'needs_connection')
-    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > General > Voice.')
+    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > Voice.')
     assert.equal(a.ctx.slots.status('transcriber').state, 'ready')
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
@@ -99,14 +100,14 @@ test('download: progress while streaming, rename on success; failure leaves no .
     })
     let url = ''
     const fetch = (async (u: string) => { url = u; return new Response(body, { headers: { 'content-length': '5' } }) }) as unknown as typeof globalThis.fetch
-    const done = downloadModel(ctx, 'small.en-tdrz', { fetch })
+    const done = downloadModel(ctx, 'custom.en', { fetch }) // no pinned hash: kept unchecked
     const t0 = Date.now()
     while (localStatus(ctx).download?.received !== 3) { if (Date.now() - t0 > 3000) assert.fail('no progress'); await new Promise((r) => setTimeout(r, 10)) }
-    assert.deepEqual(localStatus(ctx).download, { model: 'small.en-tdrz', received: 3, total: 5 })
+    assert.deepEqual(localStatus(ctx).download, { model: 'custom.en', received: 3, total: 5 })
     release()
     await done
-    const file = path.join(root, 'whisper', 'ggml-small.en-tdrz.bin')
-    assert.equal(url, 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-tdrz.bin')
+    const file = path.join(root, 'whisper', 'ggml-custom.en.bin')
+    assert.equal(url, 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-custom.en.bin')
     assert.equal(fs.readFileSync(file).length, 5)
     assert.ok(!fs.existsSync(`${file}.part`))
     assert.equal(localStatus(ctx).download, undefined)
@@ -160,7 +161,7 @@ test('owner never chose + OpenAI key: dictation defaults to OpenAI; an explicit 
 test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passed; calls run one at a time', async () => {
   const { ctx, root, cleanup } = mk()
   try {
-    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x')
+    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x'); markVerified(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), MODEL_SHA256['small.en-tdrz']!)
     setModel(ctx, 'small.en-tdrz')
     const f = fakeExec('hello [SPEAKER_TURN] world')
     const t = whisperTranscriber(ctx, f)
@@ -191,7 +192,7 @@ test('a -tdrz model runs without -nt and returns turns plus the wav; partial sta
   const { ctx, root, cleanup } = mk(false)
   try {
     fs.mkdirSync(path.join(root, 'whisper'), { recursive: true })
-    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x')
+    fs.writeFileSync(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), 'x'); markVerified(path.join(root, 'whisper', 'ggml-small.en-tdrz.bin'), MODEL_SHA256['small.en-tdrz']!)
     setModel(ctx, 'small.en-tdrz')
     const f = fakeExec('[00:00:00.000 --> 00:00:01.000]   hi [SPEAKER_TURN]\n[00:00:01.000 --> 00:00:02.000]   yo\n')
     const t = whisperTranscriber(ctx, f)
@@ -235,4 +236,21 @@ test('binary lookup: env override, then the bundled Resources/bin, then PATH', a
     process.env.BOATHOUSE_WHISPER_CLI = '/bin/sh'
     assert.equal(findBinary(), '/bin/sh')
   } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.BOATHOUSE_WHISPER_CLI; else process.env.BOATHOUSE_WHISPER_CLI = envPrev }
+})
+
+test('tdrz is pinned to the tinydiarize repo; a tampered model is refused, audited and set aside before whisper-cli sees it', async () => {
+  assert.match(modelUrl('small.en-tdrz'), /akashmjn\/tinydiarize-whisper\.cpp\/resolve\/d44ba793/)
+  assert.equal(MODEL_SHA256['small.en-tdrz'], 'ceac3ec06d1d98ef71aec665283564631055fd6129b79d8e1be4f9cc33cc54b4')
+  assert.match(modelUrl('base.en'), /ggerganov\/whisper\.cpp\/resolve\/5359861c/)
+  const { ctx, root, cleanup } = mk()
+  try {
+    const f = fakeExec()
+    const file = path.join(root, 'whisper', 'ggml-base.en.bin')
+    fs.writeFileSync(file, 'tampered') // new size/mtime: the sidecar no longer matches, so it is re-hashed and fails
+    await assert.rejects(whisperTranscriber(ctx, f).transcribe(wav), (e: VoiceError) => /integrity check\. Download it again in Settings > Voice/.test(e.message))
+    assert.equal(f.calls.length, 0)
+    assert.ok(!fs.existsSync(file) && fs.existsSync(`${file}.bad`))
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='model_integrity_failed'").get())
+    await assert.rejects(checkModel(ctx, 'tiny.en'), /ENOENT/) // a missing file is not an integrity failure
+  } finally { cleanup() }
 })

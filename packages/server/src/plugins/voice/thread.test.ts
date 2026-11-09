@@ -159,15 +159,40 @@ test('a silent handoff speaks a short ack first, outside said and the voice hist
   } finally { cleanup() }
 })
 
-test('a barge-in flag keeps the handoff ack quiet', async () => {
+test('a barge-in flag only drops the silence timer: a silent handoff is still acked', async () => {
   const claude = new FakeClaude([() => [toolUse('h1', 'voice_task', { task: 'Draft the email' })]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const agent = ctx.agents.ensureMain()
     const deltas: string[] = []
     const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => deltas.push(d), undefined, true)
-    assert.deepEqual(deltas, [])
+    assert.equal(deltas.length, 1)
+    assert.equal(r.said, '')
     assert.equal(r.handoff, true)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
+})
+
+test('latency budget: the handoff ack lands when the tool call starts, not when the message ends', async () => {
+  const claude = new FakeClaude([])
+  let messageEnded = false // ordering, not a clock: under load every duration stretches, but the ack must still come before the message ends
+  claude.stream = async (_req, h) => {
+    await new Promise((r) => setTimeout(r, 50))
+    h.tool?.('voice_task')
+    await new Promise((r) => setTimeout(r, 600))
+    messageEnded = true
+    return { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [toolUse('h1', 'voice_task', { task: 'Draft the email' })], stop_reason: 'tool_use' } as never
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const t0 = Date.now()
+    let first = -1
+    let endedAtAck: boolean | undefined
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', () => { if (first < 0) { first = Date.now() - t0; endedAtAck = messageEnded } }, undefined, true)
+    assert.ok(first >= 0 && endedAtAck === false, `ack at ${first}ms, message ended before it: ${endedAtAck}`)
+    assert.ok(Date.now() - t0 >= 600)
+    assert.equal(r.said, '')
     await ctx.loop.idle(agent.id)
   } finally { cleanup() }
 })

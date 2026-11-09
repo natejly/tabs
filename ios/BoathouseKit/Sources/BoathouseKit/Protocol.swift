@@ -200,10 +200,21 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var grant: Bool?
     /// A "remember" card (label of its button): never offers Always allow.
     public var remember: String?
+    /// The Bot's own model recommendation on a Claude Code approval.
+    public struct Suggestion: Codable, Equatable, Hashable, Sendable { public var decision: String; public var reason: String }
+    public var model: Suggestion?
     /// Plain-English "what and why" for the command; nil on older servers.
     public var intent: String?
-    /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
+    /// What "Allow for this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
     public var chatScope: String?
+    /// A plugin's muted info line (e.g. accounts the Bot is signed in to); nil when none.
+    public var note: String?
+    /// sha256 of what will run; nil on pre-upgrade cards (which can no longer be answered from here).
+    public var actionHash: String?
+    /// The exact auto-review rule "Make rule" would add (unattended cards only).
+    public var rule: String?
+    /// Auto mode's one-line reason for asking, set on pending cards.
+    public var autoReason: String?
 }
 
 public struct ChatRule: Codable, Sendable, Identifiable, Equatable {
@@ -245,6 +256,8 @@ public struct OutboxBody: Codable, Equatable, Hashable, Sendable {
 public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
     public var pluginId: String?; public var type: String; public var data: JSONValue?
     public var fallback: String; public var state: String?; public var note: String?; public var toolUseId: String?
+    /// Server-built card (CardModel); raw JSON so a malformed one can never fail the entry decode. See WidgetCardModel(card:).
+    public var card: JSONValue?
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
@@ -498,11 +511,13 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var planMode: Bool?
     /// Skip permissions: owner turns auto-approve gated tools; cleared by a new chat and on server start.
     public var skipPermissions: Bool?
+    /// Auto mode: a classifier allows, asks or denies each gated call; floors (sends, payments, force-push, secrets, deletes) always ask.
+    public var autoMode: Bool?
     /// Tools the Bot may use without asking (set by "Always allow" on an approval card).
     public var allowTools: [String]?
 
     private enum CodingKeys: String, CodingKey {
-        case allowTools, avatar, avatarBy, planMode, skipPermissions
+        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
         case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
@@ -536,6 +551,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         avatarBy = try? c.decodeIfPresent(String.self, forKey: .avatarBy)
         planMode = try? c.decodeIfPresent(Bool.self, forKey: .planMode)
         skipPermissions = try? c.decodeIfPresent(Bool.self, forKey: .skipPermissions)
+        autoMode = try? c.decodeIfPresent(Bool.self, forKey: .autoMode)
         allowTools = try? c.decodeIfPresent([String].self, forKey: .allowTools)
     }
 }
@@ -558,9 +574,10 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var avatarBy: String?
     public var planMode: Bool?
     public var skipPermissions: Bool?
+    public var autoMode: Bool?
     public var allowTools: [String]?
-    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
-        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions
+    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, autoMode: Bool? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
+        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions; self.autoMode = autoMode
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
@@ -652,6 +669,12 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 public struct InboxAction: Codable, Equatable, Hashable, Sendable {
     public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
+    /// Home device only: the server refuses a paired device's click, so iOS hides it.
+    public var ownerOnly: Bool?
+    /// https link the client opens outside the app instead of calling the action.
+    public var url: String?
+    /// In-app `connect:` link (desktop-only); iOS hides the action.
+    public var navigate: String?
 }
 public struct InboxItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -681,6 +704,12 @@ public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var result: String?
     public var startedAt: Double?
     public var endedAt: Double?
+    public var retryable: Bool?
+    public var retriedAt: Double?
+}
+extension TaskItem {
+    /// Failed, retryable and not yet retried: the same gate as desktop `canRetry`.
+    public var canRetry: Bool { status == "failed" && retryable == true && retriedAt == nil }
 }
 
 public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var at: Double; public var outcome: String; public var text: String? }
@@ -740,11 +769,17 @@ public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
 // MARK: - Misc request/response shapes
 
 public struct PairCompleteRequest: Codable, Sendable { public var code: String; public var label: String; public var platform: String }
-public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String }
-public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String? }
+/// `expiresAt` (ms since epoch, sliding 30 days) is absent from older servers.
+public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
+public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double? }
+/// GET /api/devices row; mirrors protocol `Device`. `kind` is phone|computer|home.
+public struct Device: Codable, Sendable, Identifiable { public var id: String; public var label: String; public var platform: String; public var kind: String; public var online: Bool; public var lastSeen: Double; public var canRunAgents: Bool; public var revocable: Bool; public var expiresAt: Double? }
+/// POST /api/devices/me/refresh: the rotated token (the old one dies in ~60s).
+public struct DeviceRefreshResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
 
 public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always, alwaysChat = "always-chat" }
-public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution }
+public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution; public var actionHash: String }
+public struct MakeRuleRequest: Codable, Sendable { public var actionHash: String }
 
 public struct SendPromptResponse: Codable, Sendable { public var dispatched: Bool?; public var mode: String? }
 public struct InterruptResponse: Codable, Sendable { public var hadActiveRun: Bool? }

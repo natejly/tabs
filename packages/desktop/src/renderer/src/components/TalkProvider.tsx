@@ -24,7 +24,7 @@ import { createTurnStt } from '../lib/talk/stt'
 import { createLiveStt, type LiveStt } from '../lib/talk/liveStt'
 import { createAppleStt, type AppleStt } from '../lib/talk/appleStt'
 import { liveRetryMs, pickTranscriber } from '../lib/talk/sttRoute'
-import { bearerProtocol, wsUrl } from '../lib/screen'
+import { bearerProtocol, wsUrl } from '../plugins/computer/screen'
 import { createSegmenter } from '../lib/talk/vad'
 import { wavBlob } from '../lib/talk/wav'
 import { useEvents } from '../useEvents'
@@ -235,6 +235,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         const my = ++gen
         muteReply = false; cutOff = null; played.length = 0; raw = sent = spoken = ''; chunker.flush(); h.onPhase?.('thinking')
         const signal = turnStop.signal
+        let heardAny = false
         const done = (r: { handoff: boolean; end?: boolean }) => {
           if (my !== gen) return
           speakDelta('', true)
@@ -244,6 +245,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
             void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
             return
           }
+          if (r.handoff && !heardAny && !muteReply) speakHeard("On it, I'll do that in the main chat.") // older server or silent handoff: never status-line only
           const wait = statusLine('Working on it in the main chat', h.dev.current)
           if (r.handoff && wait) pushLine('status', wait)
         }
@@ -253,7 +255,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
           h.toast(errText(e))
           dispatch({ type: 'botBusy', busy: false })
         }
-        const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
+        const onDelta = (d: string) => { if (my !== gen) return; if (d.trim()) heardAny = true; markLat('token'); speakDelta(d, false) }
         markLat('sent', !!hit); cont.sent(a.text)
         if (hit) hit.speak(onDelta).then(done).catch(fail)
         else voiceTurn(agentId, a.text, onDelta, signal, barged, settings.voiceModel).then(done).catch(fail)
@@ -469,6 +471,8 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   // The call survives focus loss, hiding to the tray and switching Bots; only the owner (or unmounting the app-level provider) ends it.
   useEffect(() => () => callRef.current?.close('unmount'), [])
   useEffect(() => on('talk:toggle', (d) => { if (liveRef.current && typeof d === 'string') toggle(d) }), [toggle])
+  // A hold during a live call never runs a command: the call already hears it. Main can only be told to block more.
+  useEffect(() => { void window.desktop?.commands?.callActive(!!call) }, [call])
   useEffect(() => {
     if (!call) return
     return window.desktop?.voice.onPtt?.((phase) => hold(phase === 'down'))

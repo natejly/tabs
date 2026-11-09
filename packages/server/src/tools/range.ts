@@ -7,6 +7,14 @@ export const RANGE_PROPS = {
   heading: S('Read only the section under this heading (markdown "#" or html <h1>-<h6>); matched case-insensitively'),
 }
 
+/** `pages` like "3" or "1-5" (1-based), as host_read_pdf and attachment_read. */
+export const pageRange = (v: string): [number, number] => {
+  const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(v)
+  const from = Number(m?.[1]), to = Number(m?.[2] ?? m?.[1])
+  if (!m || from < 1 || to < from) throw new Error('pages looks like "3" or "1-5"')
+  return [from, to]
+}
+
 const headingOf = (line: string): { level: number; title: string } | undefined => {
   const md = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
   if (md) return { level: md[1]!.length, title: md[2]! }

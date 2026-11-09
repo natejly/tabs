@@ -1,7 +1,7 @@
-import { Menu, Tray, nativeImage } from 'electron'
+import { app, Menu, Tray, nativeImage } from 'electron'
 import { join } from 'node:path'
 import { stopAll, resume } from './control'
-import { statusLabel } from './logic'
+import { badgeLabel, statusLabel } from './logic'
 import { onStateChange, state } from './state'
 
 /** Boathouse mark, black-on-transparent; the "Template" name (+ @2x sibling) makes macOS tint it for the menu bar. */
@@ -26,6 +26,7 @@ export function createTray(showWindow: () => void, quit: () => void): void {
         { label: 'Quit', click: quit },
       ]),
     )
+    app.dock?.setBadge(badgeLabel(state.approvals.size, state.halted))
     tray?.setTitle(state.approvals.size > 0 && !state.halted ? String(state.approvals.size) : '')
   }
   onStateChange(refresh)

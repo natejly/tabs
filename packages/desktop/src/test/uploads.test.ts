@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkUpload, displayName, isBinaryFile, kindOfName, isHtmlName, markdownNotes, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
 import { visibleRows, rowsHeight } from '../renderer/src/lib/sheet'
-import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
+import { containsMath, mermaidClosed } from '../renderer/src/lib/md'
+import { normalizeMathBlocks } from '../renderer/src/lib/mathBlocks'
 import { pageCsp } from '../main/remote'
 
 const MB = 1048576
@@ -13,8 +14,9 @@ test('kindOfName and the accept list come from one table', () => {
   assert.equal(kindOfName('b.xls'), 'xlsx')
   assert.equal(kindOfName('c.jpeg'), 'image')
   assert.equal(kindOfName('d.md'), 'text')
-  assert.equal(kindOfName('e.pptx'), undefined)
-  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
+  assert.equal(kindOfName('e.pptx'), 'pptx')
+  assert.equal(kindOfName('e.pptm'), undefined)
+  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.pptx', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
 })
 
 test('checkUpload: type only; 25 files of any size are accepted', () => {
@@ -31,7 +33,8 @@ test('viewerFor maps kinds to viewers; only pdf/docx/xlsx/image files are binary
   assert.equal(viewerFor('xlsx'), 'sheet')
   assert.equal(viewerFor('csv'), 'sheet')
   assert.equal(viewerFor('image'), 'image')
-  assert.equal(viewerFor('docx'), 'text')
+  assert.equal(viewerFor('docx'), 'docx')
+  assert.equal(viewerFor('pptx'), 'slides')
   assert.equal(viewerFor('md'), 'text')
   assert.deepEqual(['pdf', 'docx', 'xlsx', 'image', 'csv', 'md', 'txt', 'json'].map(isBinaryFile), [true, true, true, true, false, false, false, false])
   assert.equal(markdownNotes('md', 'Meeting'), true)
@@ -62,17 +65,18 @@ test('containsMath is a cheap gate for $, \\( and \\[', () => {
   assert.equal(containsMath('costs $5'), true)
   assert.equal(containsMath('\\(x\\)'), true)
   assert.equal(containsMath('\\[x\\]'), true)
+  assert.equal(containsMath('```math\nx^2\n```'), true)
 })
 
-test('prepMath: real math stays, prices and code do not become math', () => {
-  assert.equal(prepMath('I have $5 and $6 in my wallet'), 'I have \\$5 and \\$6 in my wallet')
-  assert.equal(prepMath('Area is $\\pi r^2$ here'), 'Area is $\\pi r^2$ here')
-  assert.equal(prepMath('$$\nE=mc^2\n$$'), '$$\nE=mc^2\n$$')
-  assert.equal(prepMath('inline \\(a+b\\) and\n\\[c\\]'), 'inline $a+b$ and\n$$\nc\n$$')
-  assert.equal(prepMath('use `$HOME` and $x$'), 'use `$HOME` and $x$')
-  assert.equal(prepMath('```sh\necho $PATH $\n```\n$y$'), '```sh\necho $PATH $\n```\n$y$')
-  assert.equal(prepMath('it is $5.'), 'it is \\$5.')
-  assert.equal(prepMath('already \\$5'), 'already \\$5')
+test('normalizeMathBlocks: real math stays, prices and code do not become math', () => {
+  assert.equal(normalizeMathBlocks('I have $5 and $6 in my wallet'), 'I have \\$5 and $6 in my wallet')
+  assert.equal(normalizeMathBlocks('Area is $\\pi r^2$ here'), 'Area is $\\pi r^2$ here')
+  assert.equal(normalizeMathBlocks('$$\nE=mc^2\n$$'), '$$\nE=mc^2\n$$')
+  assert.equal(normalizeMathBlocks('inline \\(a+b\\) and\n\\[c^2\\]'), 'inline $a+b$ and\n$$\nc^2\n$$') // a bracket pair needs a formula signal (`\\[1\\]` is a citation)
+  assert.equal(normalizeMathBlocks('use `$HOME` and $x$'), 'use `$HOME` and $x$')
+  assert.equal(normalizeMathBlocks('```sh\necho $PATH $\n```\n$y$'), '```sh\necho $PATH $\n```\n$y$')
+  assert.equal(normalizeMathBlocks('it is $5.'), 'it is $5.') // no closing dollar, so the parser keeps it literal
+  assert.equal(normalizeMathBlocks('already \\$5'), 'already \\$5')
 })
 
 test('mermaidClosed: a streaming fence only renders once its closing fence arrived', () => {

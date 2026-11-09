@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister, termSnapshot } from './term.js'
-import { claudeArgs, assertSafeArgs } from './interactive.js'
+import { CARD_HINT, claudeArgs, assertSafeArgs } from './interactive.js'
 import { ttyEnv } from './runner.js'
+import { childEnv } from './term.js'
 
 const ctx = {} as Ctx
 
@@ -73,10 +74,10 @@ test('terminal registry lists newest first per Bot', () => {
 })
 
 test('interactive claude argv: prompt positional, mode mapped, never a bypass flag', () => {
-  assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--', 'fix it'])
-  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--', 'x'])
+  assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--append-system-prompt', CARD_HINT, '--', 'fix it'])
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--append-system-prompt', CARD_HINT, '--', 'x'])
   assert.equal(claudeArgs({ prompt: 'x', mode: 'allowed' })[1], 'default')
-  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'ask', settings: '/s.json' }), ['--permission-mode', 'default', '--settings', '/s.json', '--', 'x'])
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'ask', settings: '/s.json' }), ['--permission-mode', 'default', '--settings', '/s.json', '--append-system-prompt', CARD_HINT, '--', 'x'])
   for (const a of [claudeArgs({ prompt: '--dangerously-skip-permissions', mode: 'ask' })]) assert.ok(!a.slice(0, -1).some((x) => /dangerous|bypass/i.test(x))) // the prompt is after --
   assert.throws(() => assertSafeArgs(['--dangerously-skip-permissions', '--', 'x']))
   assert.throws(() => assertSafeArgs(['--permission-mode', 'bypassPermissions']))
@@ -119,4 +120,19 @@ test('scrollback of ended sessions is dropped past 20 buffers; live ones are kep
   assert.equal(termSnapshot(c, 's0').text, 'out0', 'live session keeps its buffer')
   assert.equal(termSnapshot(c, 's1').text, '', 'oldest ended buffer dropped')
   assert.equal(termSnapshot(c, 's24').text, 'out24')
+})
+
+test('ptyEnv is scrubbed of credential-named vars', async () => {
+  const { ptyEnv } = await import('./term.js')
+  process.env.FAKE_PROVIDER_API_KEY = 'fake-secret'
+  try {
+    const e = ptyEnv()
+    assert.equal(e.FAKE_PROVIDER_API_KEY, undefined)
+    assert.equal(e.TERM, 'xterm-256color')
+  } finally { delete process.env.FAKE_PROVIDER_API_KEY }
+})
+
+test('childEnv drops URL credentials, _SK/_DSN/_CREDENTIALS, KUBECONFIG and BOATHOUSE_* but keeps PATH/HOME/SSH_AUTH_SOCK', () => {
+  const e = childEnv({ PATH: '/usr/bin', HOME: '/h', SSH_AUTH_SOCK: '/s', DATABASE_URL: 'postgres://u:p@h/db', PLAIN_URL: 'https://example.com/x', STRIPE_SK: 'z', SENTRY_DSN: 'd', GOOGLE_APPLICATION_CREDENTIALS: '/c.json', KUBECONFIG: '/k', BOATHOUSE_DATA_ROOT: '/d', BOATHOUSE_SESSION: 's1' })
+  assert.deepEqual(Object.keys(e).sort(), ['BOATHOUSE_SESSION', 'HOME', 'PATH', 'PLAIN_URL', 'SSH_AUTH_SOCK'])
 })

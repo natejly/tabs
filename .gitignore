@@ -13,3 +13,4 @@ playwright-report
 
 # e2e journey screenshots
 e2e/artifacts
+__pycache__/

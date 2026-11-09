@@ -7,7 +7,7 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown> }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -20,6 +20,7 @@ const hasToolResult = (ms: Msg[]): boolean => {
   return !!m && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const hold = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
 const msg = (req: { model: string }, content: unknown[], stop_reason: string, out: number) =>
   ({
     id: 'msg_fake', type: 'message', role: 'assistant', model: req.model, stop_reason, content,
@@ -33,6 +34,9 @@ export function createFakeClaude(): ClaudeClient {
       const script = loadScript()
       if (script.length) {
         if (hasToolResult(req.messages)) {
+          const said = [...req.messages].reverse().map((m) => (m.role === 'user' ? lastUserText([m]) : '')).find((t) => t.trim())?.toLowerCase() ?? '' // the prompt behind the tool result
+          const ms = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))?.[1].holdMs
+          if (ms) await hold(ms, req.signal)
           h.start('text'); h.delta('text', 'Done.')
           return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1)
         }
@@ -40,6 +44,8 @@ export function createFakeClaude(): ClaudeClient {
         const hit = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))
         if (hit) {
           const [key, e] = hit
+          if (e.failWith) throw new Error(e.failWith)
+          if (e.reply) { if (e.holdMs) await hold(e.holdMs, req.signal); h.start('text'); h.delta('text', e.reply); return msg(req, [{ type: 'text', text: e.reply, citations: null }], 'end_turn', 1) }
           const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 24)}_${req.messages.length}`
           if (req.streamTools?.includes(e.tool)) {
             const j = JSON.stringify(e.input), step = Math.ceil(j.length / 4)

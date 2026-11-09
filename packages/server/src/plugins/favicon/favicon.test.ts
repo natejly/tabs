@@ -219,7 +219,7 @@ test('GET /api/favicon sets Cache-Control and serves the image', async () => {
   const bytes = Buffer.from(await ok.arrayBuffer())
   assert.equal(bytes[0], 0x89)
   const miss = await app.request('http://localhost/api/favicon?domain=no-icon.example')
-  assert.equal(miss.status, 404)
+  assert.equal(miss.status, 204)
   assert.equal(miss.headers.get('cache-control'), 'public, max-age=86400')
 })
 

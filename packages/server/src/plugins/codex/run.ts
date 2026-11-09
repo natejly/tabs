@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { redactSecrets } from '../../redact.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,28 +10,29 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { addWorktree, git } from '../claude-code/git.js'
 import type { Proc, Sink } from '../cursor/run.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export type { Sink }
 
-/** 'bypass' is --dangerously-bypass-approvals-and-sandbox. Only `sandboxFor` may produce it, and only for the owner's explicit skipPermissions switch. */
-export type CodexSandbox = 'read-only' | 'workspace-write' | 'danger-full-access' | 'bypass'
+export type CodexSandbox = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type CodexApproval = 'never' | 'on-request'
 
-/** Boathouse code permissions -> Codex sandbox. Default (ask/auto/allowed) is workspace-write; only the owner-only skipPermissions switch bypasses. */
-export const sandboxFor = (p: Pick<CodePermissions, 'skipPermissions'>): CodexSandbox => (p.skipPermissions ? 'bypass' : 'workspace-write')
-
-const BYPASS = '--dangerously-bypass-approvals-and-sandbox'
+/** E15: Codex never runs unsandboxed. Skip on + a user-started, clean turn = workspace-write, approvals never, network off (Codex cannot push; Boathouse pushes after merge). Routine or tainted turns keep on-request. */
+export const sandboxFor = (agent: { skipPermissions?: boolean } | undefined, o: { source?: string; tainted?: boolean } = {}): { sandbox: CodexSandbox; approval: CodexApproval } =>
+  ({ sandbox: 'workspace-write', approval: agent?.skipPermissions && o.source === 'user' && !o.tainted ? 'never' : 'on-request' })
 
 /**
  * codex argv. Headless: `exec --json`, approvals never (nothing can answer a prompt), prompt after `--`.
  * `exec resume` has no -s/-C (the process cwd is the worktree), so sandbox goes through -c there.
  * `interactive` runs the TUI in a pty: approvals on-request, no --json.
  */
-export function codexArgs(o: { prompt: string; cwd: string; sandbox: CodexSandbox; model?: string; resume?: string; interactive?: boolean }): string[] {
+export function codexArgs(o: { prompt: string; cwd: string; sandbox: CodexSandbox; approval?: CodexApproval; model?: string; resume?: string; interactive?: boolean }): string[] {
   const model = o.model ? ['-m', o.model] : []
-  const approval = o.interactive ? 'on-request' : 'never'
-  const cfg = o.sandbox === 'bypass' ? [BYPASS] : ['-c', `sandbox_mode="${o.sandbox}"`, '-c', `approval_policy="${approval}"`]
+  const approval = o.approval ?? (o.interactive ? 'on-request' : 'never')
+  const net = o.approval && o.sandbox === 'workspace-write' ? ['-c', 'sandbox_workspace_write.network_access=false'] : []
+  const cfg = ['-c', `sandbox_mode="${o.sandbox}"`, '-c', `approval_policy="${approval}"`, ...net]
   if (o.resume) return [...(o.interactive ? ['resume'] : ['exec', 'resume', '--json']), ...model, ...cfg, '--', o.resume, o.prompt]
-  const flags = o.sandbox === 'bypass' ? [BYPASS] : ['-s', o.sandbox, ...(o.interactive ? ['-a', 'on-request'] : ['-c', 'approval_policy="never"'])]
+  const flags = ['-s', o.sandbox, ...(o.interactive ? ['-a', approval] : ['-c', `approval_policy="${approval}"`]), ...net]
   return [...(o.interactive ? [] : ['exec', '--json']), ...model, ...flags, '-C', o.cwd, '--', o.prompt]
 }
 
@@ -130,14 +132,14 @@ export function ingest(state: Parsed, line: string): Parsed {
 /** What the main agent may repeat: git status and the run's own lines. */
 export function reportOf(p: Parsed, exitCode: number, gitFiles: string[]): string {
   const failed = exitCode !== 0 || p.ok === false
-  return [
+  return redactSecrets([
     failed ? `codex failed (exit ${exitCode}${p.error ? `: ${p.error}` : ''})` : 'codex finished',
     p.sessionId ? `Session: ${p.sessionId}` : 'Session: none printed',
     gitFiles.length ? `Files changed:\n${gitFiles.map((f) => `- ${f}`).join('\n')}` : 'Files changed: none in git status',
     'Run output:',
     p.lines.join('\n') || '(no output)',
     'Report only this. If a check is not in the run output, it was not run.',
-  ].join('\n')
+  ].join('\n'))
 }
 
 /** An interactive run prints a TUI, not JSON: report git and the exit code, not scraped screen text. */
@@ -160,6 +162,7 @@ export interface Job {
   /** Unset = Codex's own configured default. */
   model?: string
   sandbox: CodexSandbox
+  approval?: CodexApproval
   title: string
   resume?: string
   taskId: string
@@ -198,6 +201,7 @@ export const hooks: Hooks = {
 
 interface Queued { job: Job & { cwd: string }; sink: Sink; owner?: boolean }
 interface Live {
+  paused?: boolean
   cwd: string
   sessionId?: string
   queue: Queued[]
@@ -206,6 +210,7 @@ interface Live {
   agentId: string
   model?: string
   sandbox: CodexSandbox
+  approval?: CodexApproval
   title: string
   cols?: number
   rows?: number
@@ -213,9 +218,9 @@ interface Live {
   pendingOwner: (Job & { cwd: string })[]
 }
 
-const byCtx = new WeakMap<Ctx, Map<string, Live>>()
+const byCtx = new CtxWeakMap<Map<string, Live>>()
 const livesOf = (ctx: Ctx) => byCtx.get(ctx) ?? (byCtx.set(ctx, new Map()), byCtx.get(ctx)!)
-const ownerLines = new WeakMap<Ctx, Map<string, string[]>>()
+const ownerLines = new CtxWeakMap<Map<string, string[]>>()
 const linesOf = (ctx: Ctx) => ownerLines.get(ctx) ?? (ownerLines.set(ctx, new Map()), ownerLines.get(ctx)!)
 const slug = (t: string) => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'codex'
 const quietSink = (): Sink => ({ signal: new AbortController().signal, progress() {}, finish() {} })
@@ -232,7 +237,7 @@ export function runView(ctx: Ctx, taskId: string): { live: boolean; lines: strin
 
 function ownerJob(live: Live, text: string): Job & { cwd: string } {
   return {
-    agentId: live.agentId, repo: live.cwd, cwd: live.cwd, prompt: text, sandbox: live.sandbox, title: live.title, taskId: live.taskId,
+    agentId: live.agentId, repo: live.cwd, cwd: live.cwd, prompt: text, sandbox: live.sandbox, approval: live.approval, title: live.title, taskId: live.taskId,
     ...(live.model ? { model: live.model } : {}), ...(live.sessionId ? { resume: live.sessionId } : {}), ...(live.cols && live.rows ? { term: { cols: live.cols, rows: live.rows } } : {}),
   }
 }
@@ -288,13 +293,14 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 }
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
+  if (sink.signal.aborted) return sink.finish(false, 'Cancelled')
   const bin = h.bin?.() ?? 'codex'
-  const o = { prompt: job.prompt, cwd: job.cwd, sandbox: job.sandbox, model: job.model, resume: job.resume }
+  const o = { prompt: job.prompt, cwd: job.cwd, sandbox: job.sandbox, approval: job.approval, model: job.model, resume: job.resume }
   const pty = job.interactive ? h.spawnPty?.(bin, codexArgs({ ...o, interactive: true }), job.cwd, job.term) ?? null : null
   const proc: Proc = pty ?? h.spawn(bin, codexArgs(o), job.cwd, job.term)
   if (pty) termSource(ctx, job.taskId, 'pty')
   job.onSpawn?.(proc, job.cwd)
-  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, sandbox: job.sandbox, title: job.title, cols: job.term?.cols, rows: job.term?.rows, interactive: !!pty, pendingOwner: [] }
+  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, sandbox: job.sandbox, approval: job.approval, title: job.title, cols: job.term?.cols, rows: job.term?.rows, interactive: !!pty, pendingOwner: [] }
   livesOf(ctx).set(job.agentId, live)
   termRegister(ctx, {
     id: job.taskId, agentId: job.agentId, cli: 'Codex', title: job.title, startedAt: Date.now(),
@@ -331,7 +337,7 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     try { ctx.usage?.record({ agentId: job.agentId, source: 'codex', model: `openai:${job.model ?? 'codex'}`, billing: 'subscription', tokens: { input: parsed.usage?.input ?? 0, output: parsed.usage?.output ?? 0, cacheRead: parsed.usage?.cached ?? 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a run */ }
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
-      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')
+      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${redactSecrets(err.trim())}` : '')
       sink.finish(code === 0 && parsed.ok !== false, summary)
       pump(ctx, live, h)
     }
@@ -345,14 +351,29 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
 /** Pause the one live run for this Bot. */
 export function pauseLive(ctx: Ctx, agentId: string): boolean {
   const live = livesOf(ctx).get(agentId)
-  if (!live) return false
+  if (!live || live.paused) return false
+  live.paused = true
   live.proc.kill('SIGSTOP')
+  return true
+}
+
+/** Undo pauseLive once memory recovers. Returns whether a paused run was continued. */
+export function resumeLive(ctx: Ctx, agentId: string): boolean {
+  const live = livesOf(ctx).get(agentId)
+  if (!live?.paused) return false
+  live.paused = false
+  live.proc.kill('SIGCONT')
   return true
 }
 
 function pump(ctx: Ctx, prev: Live, h: Hooks): void {
   const next = prev.queue.shift()
   if (!next) return
+  if (next.sink.signal.aborted) { // cancelled or halted while queued: a listener on an aborted signal never fires, so never spawn it
+    next.sink.finish(false, 'Cancelled')
+    pump(ctx, prev, h)
+    return
+  }
   const resume = next.job.resume || prev.sessionId
   if (!resume) {
     next.sink.finish(false, 'The run printed no session id, so the follow-up was not started. Nothing was typed into a terminal.')

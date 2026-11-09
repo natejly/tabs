@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
+import { THEMES } from '@boathouse/protocol'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -9,7 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
-  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ({ system: 'Auto', light: 'Light', dark: 'Dark', cream: 'Cream' })['${t}'])?.click()`)
+  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ${JSON.stringify({ system: 'Auto', ...Object.fromEntries(THEMES.map((x) => [x.id, x.label])) })}['${t}'])?.click()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
     await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
@@ -430,7 +431,7 @@ async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: 
     await mock({ kind: 'talk', agentId })
     await shot(wc, `voice-talkpill-${theme}`)
     await mock({ kind: 'off' })
-    wc.send('desktop:navigate', 'settings:general')
+    wc.send('desktop:navigate', 'settings:voice')
     await sleep(900)
     await wc.executeJavaScript(`[...document.querySelectorAll('h1,h2,h3,section,legend')].find((e) => /voice/i.test(e.textContent?.slice(0, 40) ?? ''))?.scrollIntoView()`)
     await shot(wc, `voice-settings-${theme}`)

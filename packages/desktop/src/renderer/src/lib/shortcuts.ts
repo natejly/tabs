@@ -33,12 +33,17 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [
-    ['Mod N', 'New chat'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Mod .', 'Stop the current run'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod N', 'New chat'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
   { group: 'Panels', rows: [['Mod B', 'Show or hide the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
   { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
-  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Left / Mod Right', 'Focus pane left / right'], ['Mod Opt X', 'Close the tile']] },
+  { group: 'Regions (sidebar, chats, details panel)', rows: [
+    ['Left / Right', 'Move to the region on the left / right (not in text)'], ['Mod Left / Mod Right', 'Same, also from an empty message box; with text it moves the caret'],
+    ['Up / Down', 'Previous / next Bot, chat or item in the sidebar and details panel'], ['Home / End', 'First / last item'],
+    ['Left / Right in the details panel', 'Switch its tabs'], ['Mod Left / Mod Right in the details panel', 'Switch its tabs, even while typing'],
+  ] },
+  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Left / Mod Right', 'Focus tile left / right, then the sidebar or panel at the edges'], ['Mod Opt X', 'Close the tile']] },
 ]

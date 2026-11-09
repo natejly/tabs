@@ -41,7 +41,8 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 - `/clear` (alias `/new`): start a new chat.
 - `/stop`: stop the Bot's current work.
-- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Shift+Tab in the composer also cycles Normal, Plan and Skip permissions.
+- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles Normal, Plan, Skip permissions. `/skip` turns on Skip permissions after a confirm; the cycle does not ask.
+- `/auto`: turn Auto on or off for this chat. Auto lets a quick classifier approve routine actions and ask you about the rest; sends, payments, force-push, secret use and Mac deletes always ask.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open Settings → Memory (what each Bot remembers, and the shared notes).
@@ -414,6 +415,7 @@ Each Bot has its own Linux computer (a Docker container). Files it makes there a
 - **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules, .git and files over 100 MB are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
 - **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. In Dev mode, Settings > Computers shows each Bot's computer.
 - Code mode (when installed) can call `deliver` like any other tool.
+- **PowerPoint decks**: every Bot can make and edit .pptx decks with the deck tools (deck_build, deck_check, deck_render, deck_view; the pptx, pptx-edit and pptx-research-talk skills), in a private no-network sandbox, no computer needed. Every slide is rendered to an image and a checker lints the layout (overflow, overlap, small or low-contrast text, stretched pictures, empty placeholders); the Bot looks at the renders and fixes problems before delivering. The finished deck is delivered as a plain file (no preview), so open it in PowerPoint or Keynote.
 
 ## Files and viewers
 

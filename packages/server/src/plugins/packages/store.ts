@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PackageDiff, PackageOrigin, StageResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'
 import { closeSession, forget, manifestFor, servers, type McpServer } from '../mcp/servers.js'
@@ -70,8 +71,14 @@ export function readInstalled(ctx: Ctx, id: string): Extract<Validated, { ok: tr
 }
 /** Pin check: the files on disk still hash to what the owner approved. */
 export function intact(ctx: Ctx, row: Installed): boolean {
-  try { return hashFiles(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { return false }
+  let ok = false
+  try { ok = hashFiles(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { /* missing or unreadable: not intact */ }
+  const k = `${ctx.cfg.dataRoot}|${row.id}|${row.sha256}`
+  if (ok) broken.delete(k)
+  else if (!broken.has(k)) { broken.add(k); ctx.audit.log('pkg_integrity_failed', undefined, { id: row.id, version: row.version, sha256: row.sha256 }) } // once per flip, not per status() call
+  return ok
 }
+const broken = new Set<string>()
 
 // ---- staging ----
 /** Drop expired (or, at boot, all) staged packages and anything half-swapped. */
@@ -128,7 +135,7 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
 
 const setOff = (ctx: Ctx, id: string, off: boolean) => {
   const cur = ctx.settings.get().disabledPlugins
-  if (cur.includes(id) !== off) ctx.settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) })
+  if (cur.includes(id) !== off) rawCtx(ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) }) // kernel write; setOff is also reached by the ungated package install route
 }
 export { setOff }
 

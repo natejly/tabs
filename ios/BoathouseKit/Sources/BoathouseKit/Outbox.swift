@@ -102,7 +102,7 @@ public actor Outbox {
                 remove(messageId: item.messageId)
                 sent.append(item.messageId)
             } catch let e as APIError where !e.isTransient && e != .unauthorized {
-                if let j = list.firstIndex(where: { $0.messageId == snapshot.messageId }) { list[j].lastError = e.localizedDescription; save() }
+                if let j = list.firstIndex(where: { $0.messageId == snapshot.messageId }) { list[j].lastError = Redact.redact(e.localizedDescription); save() }
             } catch {
                 break // offline or unauthorized: keep order, try again on reconnect
             }

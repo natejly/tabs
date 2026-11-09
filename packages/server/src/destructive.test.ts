@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isDestructive } from './destructive.js'
+import { gitForceOrReset, isDestructive } from './destructive.js'
 
 test('isDestructive: flags delete/reset/force shapes, not ordinary commands', () => {
   const yes = [
@@ -45,3 +45,12 @@ test('isDestructive: flags delete/reset/force shapes, not ordinary commands', ()
   for (const c of yes) assert.equal(isDestructive(c), true, c)
   for (const c of no) assert.equal(isDestructive(c), false, c)
 })
+
+test('gitForceOrReset: argv after git; force spellings and hard reset only', () => {
+  const yes = ['push --force origin main', 'push -f', 'push -fu', 'push origin +main', 'push --force-with-lease', 'push --force-w origin main', 'push --force-if-includes', 'push --fo', '-C repo push -f', '-c a=b --git-dir=x push -f', 'reset --hard', 'reset --hard HEAD~1', 'push --delete origin x', 'push -d origin x', 'push origin :branch', 'push --mirror backup']
+  const no = ['push origin main', 'push --no-verify', 'push -u origin main', 'checkout main', 'reset --soft HEAD~1', 'push --fox']
+  for (const c of yes) assert.equal(gitForceOrReset(c.split(' ')), true, c)
+  for (const c of no) assert.equal(gitForceOrReset(c.split(' ')), false, c)
+})
+
+test('isDestructive: xcrun is a wrapper', () => assert.equal(isDestructive('xcrun git reset --hard'), true))

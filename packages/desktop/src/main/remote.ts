@@ -50,3 +50,9 @@ export function parsePairLink(link: string): { url: string; code: string } | und
     if (u.protocol === 'boathouse:' && u.host === 'pair' && isPairableUrl(url) && /^\d{6}$/.test(code)) return { url, code }
   } catch { /* not a URL */ }
 }
+
+/** boathouse://chat/<agentId> -> the id; junk (other hosts, odd characters, extra path) is undefined. */
+export function parseChatLink(link: string): string | undefined {
+  const m = /^boathouse:\/\/chat\/([\w-]{1,64})\/?$/.exec(link)
+  return m?.[1]
+}

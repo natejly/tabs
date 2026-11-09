@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, dropKeys, groupNotes, handledKeys, inboxKeys, parseSeen, remember, SEEN_MAX, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
+import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -43,6 +43,15 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' }), 'Bob'), null)
   assert.ok(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed' }), 'Bob'))
+  const failed = entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT /Users/me/x' })
+  assert.ok(!/ENOENT/.test(notificationFor(failed, 'Bob')!.body))
+  assert.ok(/ENOENT/.test(notificationFor(failed, 'Bob', true)!.body))
+  const g = notificationFor(entry({ kind: 'notice', text: 'Google needs you to sign in again for a@x.co ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).' }), 'Bob')!
+  assert.deepEqual([g.title, g.key, /\]|boathouse:/.test(g.body)], ['Google needs you to sign in again', 'e1:google', false])
+  assert.equal(notificationFor(entry({ kind: 'notice', text: 'Something else' }), 'Bob'), null)
+  const raw = 'Model error (500): fail {"type":"error"}'
+  assert.ok(!/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob')!.body))
+  assert.ok(/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob', true)!.body))
 })
 
 test('groupNotes batches one chat and leaves two chats separate', () => {
@@ -133,7 +142,7 @@ test('the external-open allowlist still rejects x-apple.systempreferences: and o
 test('handledKeys: an answered approval retires its pending notification; a pending one does not', () => {
   const ap = { kind: 'approval', approvalId: 'x', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
   assert.deepEqual(handledKeys(entry(ap)), [])
-  for (const status of ['approved', 'denied', 'expired', 'skipped'] as const) assert.deepEqual(handledKeys(entry({ ...ap, status })), ['e1:pending'])
+  for (const status of ['approved', 'denied', 'expired', 'skipped', 'stopped'] as const) assert.deepEqual(handledKeys(entry({ ...ap, status })), ['e1:pending'])
   assert.deepEqual(handledKeys(entry({ kind: 'error', message: 'x' })), [])
 })
 
@@ -161,4 +170,61 @@ test('seen set persists as bounded JSON and survives garbage', () => {
 test('groupNotes reports the keys each notification covers', () => {
   const g = groupNotes([{ agentId: 'a', agentName: 'Ada', title: 't', body: 'x', key: 'k1' }, { agentId: 'a', agentName: 'Ada', title: 't', body: 'y', key: 'k2' }])
   assert.deepEqual(g[0]!.keys, ['k1', 'k2'])
+})
+
+test('approval notifications reach the owner', () => {
+  const ap = { kind: 'approval', approvalId: 'x1', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
+  const n = notificationFor(entry(ap), 'Bob')!
+  assert.equal(n.approvalId, 'x1')
+  assert.equal(clickTarget({ agentId: 'a', approvalId: n.approvalId }), 'inbox/approval:x1')
+  assert.equal(clickTarget({ agentId: 'a' }), 'chat:a')
+  const note = (approvalId?: string) => ({ agentId: 'a', agentName: 'Bob', title: 't', body: 'b', approvalId })
+  const g = groupNotes([note('p1'), note('p2'), note(), note()])
+  assert.deepEqual(g.map((x) => x.approvalId), ['p1', 'p2', undefined])
+  assert.equal(g[2]!.title, 'Bob: 2 updates')
+  const base = { enabled: true, approval: true, focused: false, visible: true, visibleChat: null, agentId: 'a' }
+  assert.equal(shouldNotify(base), true) // tabbed off
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: 'b' }), true) // other chat on screen
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: null }), true) // not a chat view
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: 'a' }), false) // already looking at it
+  assert.equal(shouldNotify({ ...base, focused: true, visible: false, visibleChat: 'a' }), true)
+  assert.equal(shouldNotify({ ...base, approval: false, focused: true }), false)
+  assert.equal(shouldNotify({ ...base, approval: false }), true)
+  assert.equal(shouldNotify({ ...base, enabled: false }), false)
+  assert.equal(badgeLabel(3, false), '3')
+  assert.equal(badgeLabel(3, true), '')
+  assert.equal(badgeLabel(0, false), '')
+  assert.deepEqual(parseApprovals([{ approvalId: 'a' }, { approvalId: 'b' }, {}]), ['a', 'b'])
+  assert.equal(parseApprovals({ error: 'x' }), null)
+})
+
+test('bestEffort survives a throwing write and warns once per outage', () => {
+  let fail = true
+  const warned: unknown[] = []
+  const w = bestEffort(() => { if (fail) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }) }, (e) => warned.push(e))
+  w(); w(); w()
+  assert.equal(warned.length, 1)
+  fail = false; w()
+  fail = true; w()
+  assert.equal(warned.length, 2)
+})
+
+test('pipeToLog: a failing log neither throws nor stalls the child', async () => {
+  const { pipeToLog } = await import('../main/paths')
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  const { createWriteStream, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'pipe-'))
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() }) as any
+  const log = createWriteStream(join(dir, 'x.log'))
+  pipeToLog(child, log)
+  log.destroy(Object.assign(new Error('x'), { code: 'ENOSPC' }))
+  await new Promise((r) => setTimeout(r, 20))
+  const line = 'x'.repeat(1023) + '\n'
+  for (let i = 0; i < 1024; i++) if (!child.stdout.write(line)) await new Promise((r) => child.stdout.once('drain', r))
+  child.emit('exit')
+  child.stdout.end()
+  rmSync(dir, { recursive: true, force: true })
 })

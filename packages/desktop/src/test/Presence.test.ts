@@ -24,3 +24,16 @@ test('StatusIndicator falls back to Thinking for stock ack activity', () => {
   assert.match(html, /Thinking/)
   assert.doesNotMatch(html, /Working on it/)
 })
+
+test('StatusIndicator with onClick is a status-link button that keeps the shimmer classes and the lead', () => {
+  const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a'), label: 'Working in the background', onClick: () => {}, lead: createElement('i', { className: 'lead-x' }) }))
+  assert.match(html, /<button[^>]*class="activity-line shimmer status-link"/)
+  assert.match(html, /Working in the background/)
+  assert.match(html, /<i class="lead-x"><\/i>/)
+})
+
+test('StatusIndicator on a wake with old entries and no owner turn shows no elapsed time and no No update', () => {
+  const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a'), entryAt: Date.now() - 3 * 3600_000 }))
+  assert.match(html, />Thinking</)
+  assert.doesNotMatch(html, /·|No update/)
+})

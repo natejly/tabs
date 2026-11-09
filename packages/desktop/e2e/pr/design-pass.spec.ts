@@ -37,7 +37,7 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
     await box.fill('Hello! Can you summarize what you can do for me?')
     await box.press('Enter')
     await expect(page.locator('.assistant .md').first()).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 20_000 })
     await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 20_000 })
     await expect(page.locator('.assistant .md').filter({ hasText: 'Mock reply' }).last()).toBeVisible()
   })

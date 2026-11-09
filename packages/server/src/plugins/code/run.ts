@@ -1,3 +1,4 @@
+import { redactSecrets } from '../../redact.js'
 import type { CodeSandbox } from './sandbox.js'
 
 export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, maxParallel: 8 }
@@ -217,7 +218,7 @@ export async function runCode(o: RunOpts): Promise<string> {
     if (timedOut) throw new Error(`${text ? `${text}\n\n` : ''}[timed out after ${Math.round(limits.timeoutMs / 1000)} s of run time]`)
     if (failure !== undefined) throw new Error(`${text ? `${text}\n\n` : ''}Error: ${failure}`)
     if (truncated) return text
-    if (value === undefined && code !== 0) throw new Error(`${text ? `${text}\n\n` : ''}The program exited with code ${code ?? 'unknown'}.${stderr.trim() ? `\n${stderr.trim()}` : ''}`)
+    if (value === undefined && code !== 0) throw new Error(`${text ? `${text}\n\n` : ''}The program exited with code ${code ?? 'unknown'}.${stderr.trim() ? `\n${redactSecrets(stderr.trim())}` : ''}`)
     return text || '(no output)'
   } finally {
     clearTimeout(timer)

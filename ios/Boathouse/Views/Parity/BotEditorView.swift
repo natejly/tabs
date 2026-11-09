@@ -14,7 +14,7 @@ struct BotEditorView: View {
     @State private var photoItem: PhotosPickerItem?
 
     private var agent: Agent? { state.agent(id) }
-    private var runningWorkers: [TaskItem] { workerTasks.filter { $0.status == "running" && $0.kind != "subagent" } }
+    private var runningWorkers: [TaskItem] { workerTasks.filter { ($0.status == "running" || $0.canRetry) && $0.kind != "subagent" } }
 
     var body: some View {
         Group {
@@ -23,7 +23,16 @@ struct BotEditorView: View {
                     if !runningWorkers.isEmpty {
                         Section("Background workers") {
                             ForEach(runningWorkers) { task in
-                                WorkerCardRow(task: task, agentId: id)
+                                if task.canRetry {
+                                    HStack {
+                                        Text(task.title).font(.body).foregroundStyle(Theme.text).lineLimit(1)
+                                        Spacer()
+                                        Text("Failed").font(.caption).foregroundStyle(Theme.text3)
+                                        RetryButton(id: task.id) { workerTasks = (try? await state.api?.tasks(agentId: id)) ?? workerTasks }
+                                    }
+                                } else {
+                                    WorkerCardRow(task: task, agentId: id)
+                                }
                             }
                         }
                     }

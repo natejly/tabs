@@ -1,6 +1,7 @@
 import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
-import { createWriteStream, mkdirSync } from 'node:fs'
+import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
+import { redactLines, rotateLog } from './logic'
 import { join, resolve } from 'node:path'
 
 /** Data root (never ~/.grokbot). Created 0700. An existing ~/.grokbot-clone is kept until ~/.boathouse has data. */
@@ -27,6 +28,11 @@ export function launchSpec(name: 'server' | 'daemon'): { cmd: string; args: stri
   return { cmd: 'node', args: ['--import', 'tsx', 'src/main.ts'], cwd: packageDir(name) }
 }
 
+/** cwd and env for a packaged child. Never cwd = Resources: children inherit it, and a relative write there (Python's __pycache__) breaks the codesign seal. */
+export function packagedFork(env: Record<string, string>, resources: string, root: string): { cwd: string; env: Record<string, string> } {
+  return { cwd: root, env: { PYTHONDONTWRITEBYTECODE: '1', ...env, BOATHOUSE_RESOURCES: resources } }
+}
+
 /**
  * Packaged: the bundle in Resources runs as an Electron utilityProcess (Node environment, child of this app, killed when it quits).
  * BOATHOUSE_RESOURCES tells the server where docs/ and bin/ live. Output goes to logs/<name>.log.
@@ -35,15 +41,23 @@ export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Rec
   env = { ...env }
   delete env.BOATHOUSE_FAKE_PROVIDER // test-harness switches never reach a packaged build
   delete env.BOATHOUSE_NO_DAEMON
+  const spec = packagedFork(env, process.resourcesPath, dataRoot())
   const child = electron.utilityProcess.fork(join(process.resourcesPath, name, `${name}.mjs`), args, {
-    cwd: process.resourcesPath,
-    env: { ...env, BOATHOUSE_RESOURCES: process.resourcesPath },
+    ...spec,
     stdio: 'pipe',
     serviceName: `boathouse-${name}`,
   })
+  rotateLog(join(logsDir(), `${name}.log`))
   const log = createWriteStream(join(logsDir(), `${name}.log`), { flags: 'a', mode: 0o600 })
-  child.stdout?.pipe(log, { end: false })
-  child.stderr?.pipe(log, { end: false })
-  child.once('exit', () => log.end())
+  pipeToLog(child, log)
   return child
+}
+
+/** stdout+stderr of a child -> `log`, redacted line by line (one buffer per stream). Closes `log` shortly after exit so the last chunks land. */
+export function pipeToLog(child: { stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null; once(ev: 'exit', f: () => void): unknown }, log: WriteStream): void {
+  const outs = [child.stdout, child.stderr].map((s) => s?.pipe(redactLines()))
+  outs.forEach((t) => t?.pipe(log, { end: false }))
+  // A full disk errors `log` (unhandled = uncaughtException). pipe() unpipes on that, so drain the transforms or the child stalls on a full pipe.
+  log.on('error', () => outs.forEach((t) => t?.resume()))
+  child.once('exit', () => setTimeout(() => log.end(), 200))
 }

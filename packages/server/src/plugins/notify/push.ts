@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
+import { recordError } from '../../errors.js'
+import { redact } from '../../redact.js'
 import { stripNoReply } from '@boathouse/protocol'
 
 export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
@@ -57,7 +59,8 @@ export const seqId = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_').
 /** App scheme, or the https /open page. Anything else (a bare https host, another path) is dropped. */
 const CLICK = /^(?:(?:boathouse|grokbot-clone):\/\/|https:\/\/[^\s/]+\/open\?)/
 /** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
-export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<void> {
+export async function post(server: string, topic: string, m0: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<void> {
+  const m = { ...m0, message: redact(m0.message), ...(m0.title ? { title: redact(m0.title) } : {}) } // ntfy topics are public
   const res = await net.fetch(`${server}/${topic}`, {
     method: m.image ? 'PUT' : 'POST',
     headers: { ...(m.image ? { Filename: 'screen.jpg', Message: header(m.message.replace(/[\r\n]+/g, ' ').slice(0, 500)) } : {}), ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}), ...(m.id ? { 'X-Sequence-ID': seqId(m.id) } : {}) },
@@ -92,6 +95,7 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
     ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
     return 'sent'
   } catch (e) {
+    recordError(e, { source: 'notify', scope: 'push', botId: agentId })
     ctx.audit.log('notify_failed', agentId, { error: e instanceof Error ? e.name : 'error' })
     return 'failed'
   }

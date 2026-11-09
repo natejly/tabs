@@ -43,7 +43,7 @@ public struct TerminalsPanel: View {
         }
         .task {
             while !Task.isCancelled {
-                do { list = try await source.terminals(agentId: agentId); err = nil } catch { err = error.localizedDescription }
+                do { list = try await source.terminals(agentId: agentId); err = nil } catch { err = Visibility.errorText(error.localizedDescription) }
                 loaded = true
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }

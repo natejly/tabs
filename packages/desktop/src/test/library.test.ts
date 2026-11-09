@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { libraryRows } from '../renderer/src/lib/library'
+import { canvasSection, libraryRows } from '../renderer/src/lib/library'
 
 const doc = (id: string, title: string, createdAt: number) => ({ id, title, format: 'markdown', updatedAt: createdAt }) as never
 const cv = (id: string, title: string, updatedAt: number, agentId = 'a1') => ({ id, title, updatedAt, agentId, version: 1, createdAt: 0 }) as never
@@ -41,4 +41,13 @@ test('library items: side-panel items open in the panel and can be deleted; Goog
   const g = item({ kind: 'google', external: { url: 'https://docs.google.com/document/d/1/edit', provider: 'google' } })
   assert.equal(panelItemOf(g), undefined)
   assert.equal(deletable(g), false)
+})
+
+const it = (id: string, type: 'canvas' | 'doc' | 'file', updatedAt: number) => ({ id, pluginId: 'p', kind: type, title: id, createdAt: 0, updatedAt, author: 'bot', open: { type, id, version: 2 } }) as never
+test('canvasSection keeps only canvases, newest first', () => {
+  assert.deepEqual(canvasSection([it('a', 'canvas', 1), it('d', 'doc', 9), it('b', 'canvas', 5), it('f', 'file', 7)]).map((i) => i.id), ['b', 'a'])
+})
+test('a canvas card opens like a row: panelItemOf maps it to the canvas viewer item', () => {
+  const [c] = canvasSection([it('a', 'canvas', 1)])
+  assert.deepEqual(panelItemOf(c), { type: 'canvas', id: 'a', title: 'a', version: 2, kind: undefined })
 })

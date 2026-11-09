@@ -9,6 +9,7 @@ import { OPENAI_CHEAP, providerOf, splitModel } from './providers/models.js'
 import { readResponse } from './providers/openai.js'
 import { postJson } from './providers/wire.js'
 import { PLAN_POLICY } from './util.js'
+import { offline } from './offline.js'
 import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 /** Default id of the OpenAI model quick checks use (the OpenAI low tier). */
@@ -41,12 +42,12 @@ export const quickModelAvailable = (ctx: Ctx, id = ctx.settings.get().quickCheck
 /** The helper runs only when the owner left it on and the chosen model can answer. */
 export const quickChecksActive = (ctx: Ctx): boolean => ctx.settings.get().quickChecks.enabled && quickModelAvailable(ctx)
 
-export interface Question { name: string; instructions: string; options?: string[] }
+export interface Question { name: string; instructions: string; options?: string[]; descriptions?: Record<string, string> }
 interface Opts { signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number; agentId?: string; source?: string }
 interface UsageLike { input_tokens?: number; output_tokens?: number; prompt_tokens?: number; completion_tokens?: number; input_tokens_details?: { cached_tokens?: number } }
-interface RawA { type?: string; name?: string; probability?: number; option?: string; probabilities?: Record<string, number> }
+export interface RawA { type?: string; name?: string; probability?: number; option?: string; choice?: string; probabilities?: Record<string, number> | { value: string; probability: number }[] }
 
-const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts, billing?: BillingSource, reason?: PayReason) => {
+export const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts, billing?: BillingSource, reason?: PayReason) => {
   const cached = usage?.input_tokens_details?.cached_tokens ?? 0
   const input = usage?.input_tokens ?? usage?.prompt_tokens ?? Math.max(1, Math.ceil(chars / 4))
   const output = usage?.output_tokens ?? usage?.completion_tokens ?? 1
@@ -56,16 +57,21 @@ const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: num
   })
 }
 
+/** Choice questions go out as `choices: [{value, description}]` (the API rejects `options`). */
+const wireQuestion = (q: Question) => q.options
+  ? { type: 'choice', name: q.name, instructions: q.instructions, choices: q.options.map((v) => ({ value: v, description: q.descriptions?.[v] ?? v })) }
+  : { type: 'predicate', name: q.name, instructions: q.instructions }
+
 async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: Opts): Promise<RawA[]> {
   const key = resolveKey(ctx, 'openai')?.key
-  if (!key) throw new Error('No OpenAI key')
+  if (!key || (offline() && !o.fetch)) throw new Error('No OpenAI key') // a sealed server makes no network call; a test's injected fetch still runs
   // /v1/decisions has no plan path, so "ChatGPT plan only" means no call at all while signed in
   const plan = planFor(ctx)
   if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('ChatGPT plan only is on')
   const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
   const body = {
     model: quickOpenAiModel(ctx), input,
-    questions: questions.map((q) => (q.options ? { type: 'choice', name: q.name, instructions: q.instructions, options: q.options } : { type: 'predicate', name: q.name, instructions: q.instructions })),
+    questions: questions.map(wireQuestion),
   }
   const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/decisions', key, body, signal)
   const j = (await res.json()) as { answers?: RawA[]; usage?: UsageLike }
@@ -213,17 +219,28 @@ async function choiceOn(ctx: Ctx, question: string, options: string[], input: st
   }
   const a = answers.find((x) => x.name === 'q') ?? answers[0]
   if (options[0] === 'yes') return a?.type === 'predicate' && typeof a.probability === 'number' ? { option: 'yes', probability: a.probability } : null
-  if (a?.probabilities) {
+  return bestChoice(a, options)
+}
+
+/** Top option of a choice answer: new shape (`choice` + probabilities array), else the legacy map / `option`. */
+export function bestChoice(a: RawA | undefined, options: string[]): { option: string; probability: number } | null {
+  if (!a) return null
+  const ps = Array.isArray(a.probabilities) ? Object.fromEntries(a.probabilities.map((x) => [x.value, x.probability])) : a.probabilities
+  if (ps) {
     let best: { option: string; probability: number } | null = null
     for (const opt of options) {
-      const p = a.probabilities[opt]
+      const p = ps[opt]
       if (typeof p === 'number' && (!best || p > best.probability)) best = { option: opt, probability: p }
     }
-    return best
+    if (best) return best
   }
-  const option = options.find((opt) => opt === a?.option)
-  return option && typeof a?.probability === 'number' ? { option, probability: a.probability } : null
+  const option = options.find((opt) => opt === (a.choice ?? a.option))
+  const p = typeof a.probability === 'number' ? a.probability : undefined
+  return option && p !== undefined ? { option, probability: p } : null
 }
+
+/** ONE raw /v1/decisions call (not gated on the quickChecks setting). Throws on no key, plan-only, HTTP error or timeout. */
+export const decisionsAnswers = (ctx: Ctx, input: string, questions: Question[], o: Opts = {}): Promise<RawA[]> => decisionsCall(ctx, input, questions, o)
 
 /** Yes-probability of `question` about `input`, or null when quick checks are off, the model can't run, or it refused. */
 export async function triage(ctx: Ctx, question: string, input: string, o: Opts = {}): Promise<number | null> {

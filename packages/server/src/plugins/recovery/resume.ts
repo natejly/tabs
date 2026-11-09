@@ -1,3 +1,4 @@
+import { wakeFailed, wakeRuns } from '../../errors.js'
 import type { Ctx } from '../../ctx.js'
 import { uid, HttpError } from '../../util.js'
 import { resume as runnerResume } from '../claude-code/runner.js'
@@ -14,10 +15,10 @@ const note = (ctx: Ctx, agentId: string | undefined, text = NOTE): void => {
   if (a) ctx.tx.add(a.id, a.currentSessionId, { kind: 'assistant_text', text, streaming: false })
 }
 const tell = (ctx: Ctx, agentId: string, text: string): void =>
-  void Promise.resolve(ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch(() => {})
+  void Promise.resolve(ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch((e) => wakeFailed(ctx, agentId, 'A resumed job', e))
 
 /** Resume one journal entry. Throws HttpError: 404 unknown, 409 alive/duplicate/nothing to resume. */
-export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm?: boolean } = {}): Promise<JEntry> {
+export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm?: boolean; resumedBy?: 'owner' } = {}): Promise<JEntry> {
   const e = j.get(id)
   if (!e) throw new HttpError(404, 'No such recovery item')
   if (e.status === 'dismissed' || e.status === 'finished') throw new HttpError(409, 'Nothing left to resume')
@@ -34,7 +35,7 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
     const ask = await env.resumeSession(ctx, rec.id, `Boathouse restarted while you were working. cd into ${rec.cwd} and continue where you left off.`, o.confirm, [rec.cwd])
     if (ask) throw new HttpError(409, `Only ${ask.freeMemoryPct}% of memory is free. Resume it again once memory is free.`)
   } else if (e.kind === 'turn') {
-    if (!ctx.loop.resumeHeld(String(e.agentId))) {
+    if (!ctx.loop.resumeHeld(String(e.agentId), o.resumedBy)) {
       if (!ctx.loop.hasActiveRun(String(e.agentId))) j.setStatus(id, 'finished', now)
       throw new HttpError(409, 'Nothing to resume (the Bot is busy or already answered)')
     }
@@ -42,8 +43,10 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
   } else if (e.kind === 'task') {
     // Background jobs have no checkpoint of their own: the owning Bot decides whether it is still needed.
     if (!e.agentId || !ctx.agents.get(e.agentId)) throw new HttpError(404, 'The Bot is gone')
-    tell(ctx, e.agentId, `[Boathouse] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
-    note(ctx, e.agentId)
+    if (wakeRuns(ctx, e.agentId)) {
+      tell(ctx, e.agentId, `[Boathouse] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
+      note(ctx, e.agentId)
+    } else note(ctx, e.agentId, `Task "${e.title}" was interrupted by a restart and was not re-run, because this Bot's model only runs chats the owner starts. Ask it to re-run the task if it is still needed.`)
   } else {
     const r = ctx.scheduler.get(String(e.data.routineId))
     if (!r) throw new HttpError(404, 'The routine is gone')

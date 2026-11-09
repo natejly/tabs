@@ -26,11 +26,14 @@ struct ApprovalCardView: View {
                 }
                 if let i = approval.intent, !i.isEmpty { Text(i).font(.subheadline) }
                 Text(approval.presentation?.summary ?? approval.summary).font(.footnote).foregroundStyle(Theme.text2)
+                if let m = approval.model { Text("\(state.name(of: agentId)) suggests: \(m.decision == "allow" ? "Approve" : "Ask you") — \(m.reason)").font(.caption).foregroundStyle(Theme.text3) }
                 if let w = approval.presentation?.warning { Text(w).font(.footnote).foregroundStyle(Theme.warn) }
-                if ui.status == .pending, approval.unattended == true || approval.strength == "touchid", let exp = approval.expiresAt {
+                if ui.status == .pending, let exp = approval.expiresAt {
                     Text("Expires in \(ApprovalRules.countdown(ms: exp - nowMs))").font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
                 }
                 if let r = approval.reason, ui.status != .pending { Text(r).font(.caption).foregroundStyle(Theme.text3) }
+                if ui.status == .pending, let r = approval.autoReason, !r.isEmpty { Text("Auto: \(r)").font(.caption).foregroundStyle(Theme.text3) }
+                if let n = approval.note, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Theme.text3) }
                 if let n = ui.note { Text(n).font(.footnote).foregroundStyle(Theme.text3) }
                 if !ui.buttons.isEmpty { buttons(ui.buttons) }
             }
@@ -57,7 +60,7 @@ struct ApprovalCardView: View {
                     case .approve: Button("Approve") { run { await state.resolve(approval, agentId: agentId, .allowOnce) } }.buttonStyle(AccentButtonStyle()).accessibilityLabel("Approve")
                     case .deny: Button("Deny") { run { await state.resolve(approval, agentId: agentId, .deny) } }.buttonStyle(AccentButtonStyle(tone: Theme.text, filled: false)).accessibilityLabel("Deny")
                     case .alwaysAllow: Button("Always allow") { confirmAlways = true }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Always allow")
-                    case .alwaysChat: Button("Always approve in this chat") { run { await state.resolve(approval, agentId: agentId, .alwaysChat) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Always approve in this chat")
+                    case .alwaysChat: Button("Allow for this chat") { run { await state.resolve(approval, agentId: agentId, .alwaysChat) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Allow for this chat")
                     case .makeRule: Button("Make this a rule") { run { await state.makeRule(approval, agentId: agentId) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Make this a rule")
                     }
                 }

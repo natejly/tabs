@@ -2,7 +2,7 @@ import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protoc
 import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { priceOf, providerOf } from './providers/models.js'
+import { FALLBACK_PRICE, priceOf, providerOf } from './providers/models.js'
 
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
 
@@ -14,9 +14,9 @@ export interface Tokens {
   serverTools: number
 }
 
-/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". */
-export function estimateUsd(model: string, t: Tokens): number {
-  const p = priceOf(model)
+/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". `capped` charges them FALLBACK_PRICE: used only by cap accounting (spentToday), never the recorded cost. */
+export function estimateUsd(model: string, t: Tokens, capped = false): number {
+  const p = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
 export const isPriced = (model: string): boolean => !!priceOf(model)
@@ -41,9 +41,9 @@ export const dayOf = (ms: number, timeZone: string): string => {
   }
 }
 
-/** Who paid: the ChatGPT plan, Claude Code, local, or an API key of the model's provider. */
+/** Who paid: the ChatGPT or Claude plan, Claude Code, local, or an API key of the model's provider. */
 export const payerOf = (billing: BillingSource, model: string, source: string): string =>
-  source === 'claude-code' ? 'claude_code' : source === 'codex' || source === 'cursor' ? source : billing === 'subscription' ? 'chatgpt_plan' : billing === 'local' ? 'local' : `${providerOf(model)}_key`
+  source === 'claude-code' ? 'claude_code' : source === 'codex' || source === 'cursor' ? source : billing === 'subscription' ? (providerOf(model) === 'claude-cli' ? 'claude_plan' : 'chatgpt_plan') : billing === 'local' ? 'local' : `${providerOf(model)}_key`
 
 const usd = (n: number) => `$${n.toFixed(2)}`
 
@@ -84,7 +84,7 @@ export class Usage {
 
   record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
-    const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
+    const cost = billing === 'subscription' || billing === 'local' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
     this.db
       .prepare(
@@ -105,7 +105,9 @@ export class Usage {
 
   /** Spend so far today: total, per Bot, per provider, per feature. */
   spentToday(): UsageResponse['today'] {
-    const rows = this.db.prepare('SELECT agent_id, source, model, SUM(usd) AS usd FROM usage WHERE day=? GROUP BY agent_id, source, model').all(this.today()) as { agent_id: string; source: string; model: string; usd: number }[]
+    const hardStop = this.settings().budget.hardStop
+    const rows = (this.db.prepare('SELECT agent_id, source, model, billing, SUM(usd) AS usd, SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cr, SUM(cache_write) AS cw, SUM(server_tools) AS st FROM usage WHERE day=? GROUP BY agent_id, source, model, billing').all(this.today()) as { agent_id: string; source: string; model: string; billing: string; usd: number; input: number; output: number; cr: number; cw: number; st: number }[]).map((r) =>
+      hardStop && r.billing === 'api_key' && !isPriced(r.model) ? { ...r, usd: estimateUsd(r.model, { input: r.input, output: r.output, cacheRead: r.cr, cacheWrite: r.cw, serverTools: r.st }, true) } : r) // A10: unpriced paid models count at FALLBACK_PRICE against caps
     const perBot: Record<string, number> = {}
     const perProvider: Partial<Record<ProviderId, number>> = {}
     const perFeature: Partial<Record<BudgetFeature, number>> = {}

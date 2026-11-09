@@ -53,8 +53,8 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(ChatParity.stoppable([live("a1", "u"), live("a2", "v")]), ["a1", "a2"])
         let approval = Entry(seq: 1, entryId: "p", agentId: "a", body: .approval(ApprovalBody(approvalId: "p", toolUseId: "t", surface: "host_shell", title: "Run", summary: "ls", detail: nil, presentation: nil, status: .pending, decidedBy: nil, reason: nil, expiresAt: nil, unattended: nil, strength: nil, nonce: nil, vault: nil, edited: nil)))
         XCTAssertTrue(ChatParity.wantsHaptic(approval))
-        let handoff = Entry(seq: 1, entryId: "h", agentId: "a", body: .widget(WidgetBody(type: "computer.delivered", fallback: "Delivered")))
-        XCTAssertTrue(ChatParity.wantsHaptic(handoff))
+        let delivered = Entry(seq: 1, entryId: "h", agentId: "a", body: .widget(WidgetBody(type: "computer.delivered", fallback: "Delivered")))
+        XCTAssertFalse(ChatParity.wantsHaptic(delivered))
     }
 
     func testVoiceRouteAndEngine() {

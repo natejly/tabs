@@ -1,8 +1,10 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
-import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
+import { ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import type { SettingsSchema } from '@boathouse/protocol'
+import type { AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
@@ -25,13 +27,14 @@ const patchSchema = z
     effort: z.enum(['low', 'medium', 'high']),
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    theme: z.enum(['system', ...THEME_IDS]),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
-    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
     messageBubbles: z.enum(['auto', 'on', 'off']),
+    docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
     trustedDomains: z.array(z.string().max(255)).max(500).transform(normDomains),
@@ -63,7 +66,9 @@ const patchSchema = z
     quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
     planFallback: z.boolean(),
     planOnly: z.boolean(),
-    rerank: z.boolean(),
+    rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
+    plugins: z.record(z.string().max(100), z.record(z.string().max(100), z.unknown())), // shape only; put() validates against the registered schemas
+    healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -74,7 +79,7 @@ const patchSchema = z
         spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
-        ctxtree: z.boolean(),
+        ctxtree: z.boolean().optional(),
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
@@ -97,7 +102,20 @@ const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
   model: q?.model && quickIds.has(q.model) ? q.model : DEFAULT_QUICK_CHECKS.model,
 })
 
+/** Version of the flat -> settings.plugins[id] copy; bump when a release declares more `legacy` fields. */
+const PLUGINS_V = 2 // 2: retrieval.rerank
+type Field = SettingsSchema['fields'][number]
+const unsafeName = (k: string) => SETTINGS_SAFETY.includes(k) || /skip|approv/i.test(k)
+/** Why `v` is not a valid value for `f`, else undefined. */
+const badValue = (f: Field, v: unknown): string | undefined =>
+  f.kind === 'toggle' ? (typeof v === 'boolean' ? undefined : 'must be true or false')
+  : f.kind === 'select' ? (f.options.some((o) => o.value === v) ? undefined : `must be one of ${f.options.map((o) => o.value).join(', ')}`)
+  : f.kind === 'number' ? (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max ? undefined : `must be a number from ${f.min} to ${f.max}`)
+  : typeof v === 'string' && v.length <= 8000 ? undefined : 'must be text of at most 8000 characters'
+
 export class SettingsStore {
+  /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
+  private schemas = new Map<string, SettingsSchema>()
   constructor(private db: DB) {
     // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
     if (!kvGet(db, 'settings_tz_migrated')) {
@@ -153,6 +171,35 @@ export class SettingsStore {
     }
   }
 
+  /** Boot: remember each plugin's settings schema and copy legacy flat values into settings.plugins[id] (versioned, idempotent, never deletes the flat key so a rollback build still reads it). Throws on a safety key. */
+  registerPluginSchemas(list: { id: string; settings?: SettingsSchema }[]): void {
+    for (const { id, settings } of list) {
+      if (!settings) continue
+      for (const f of settings.fields) for (const k of [f.key, f.legacy]) if (k && unsafeName(k)) throw new Error(`plugin ${id}: settings field "${k}" is a safety key (owner-only)`)
+      this.schemas.set(id, settings)
+    }
+    if (Number(kvGet(this.db, 'settings_plugins_v') ?? 0) >= PLUGINS_V) return
+    const raw = kvGet(this.db, 'settings')
+    if (raw) {
+      const s = JSON.parse(raw) as Record<string, unknown> & { plugins?: Record<string, Record<string, unknown>> }
+      let changed = false
+      const plugins = { ...s.plugins }
+      for (const [id, sch] of this.schemas) for (const f of sch.fields) {
+        if (f.legacy && s[f.legacy] !== undefined && plugins[id]?.[f.key] === undefined) { plugins[id] = { ...plugins[id], [f.key]: s[f.legacy] }; changed = true }
+      }
+      if (changed) kvSet(this.db, 'settings', JSON.stringify({ ...s, plugins }))
+    }
+    kvSet(this.db, 'settings_plugins_v', String(PLUGINS_V))
+  }
+
+  /** A plugin's setting: the stored flat legacy key (an older build may have written it), else plugins[id][key], else the schema default. */
+  pluginSetting(id: string, key: string): unknown {
+    const f = this.schemas.get(id)?.fields.find((x) => x.key === key)
+    const raw = kvGet(this.db, 'settings')
+    const s = (raw ? JSON.parse(raw) : {}) as Record<string, unknown> & { plugins?: Record<string, Record<string, unknown>> }
+    return (f?.legacy ? s[f.legacy] : undefined) ?? s.plugins?.[id]?.[key] ?? f?.default
+  }
+
   /** The effective IANA zone: the owner's choice, else the system's. */
   timezone(): string { return resolveTimezone(this.get().timezone) }
 
@@ -162,7 +209,7 @@ export class SettingsStore {
     const { webPages: _gone, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown }
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     const d = s.autonomyOverride === true ? undefined : autonomyPatch(s.autonomy ?? DEFAULT_SETTINGS.autonomy) // the level decides unless overridden
-    return {
+    const out: Settings = {
       ...DEFAULT_SETTINGS,
       ...s,
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
@@ -177,10 +224,19 @@ export class SettingsStore {
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       quickChecks: quickOf(s.quickChecks),
+      docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
+      healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
+      plugins: s.plugins ?? {},
     }
+    // Dual read: a stored flat key wins (new builds keep it identical to plugins[id], so they only differ when an OLDER build wrote the flat key after a rollback; its write must not be lost); plugins[id] is the fallback.
+    for (const [id, sch] of this.schemas) for (const f of sch.fields) {
+      const v = s.plugins?.[id]?.[f.key]
+      if (f.legacy && v !== undefined && (s as Record<string, unknown>)[f.legacy] === undefined) (out as unknown as Record<string, unknown>)[f.legacy] = v
+    }
+    return out
   }
 
   /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
@@ -195,6 +251,9 @@ export class SettingsStore {
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
+  /** Plugin ids that can never be disabled (wired by ctx); put() strips them from `disabledPlugins`. */
+  lockedOn: () => string[] = () => []
+
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
@@ -203,10 +262,35 @@ export class SettingsStore {
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
+    if (r.data.disabledPlugins) { const l = this.lockedOn(); r.data.disabledPlugins = r.data.disabledPlugins.filter((i) => !l.includes(i)) }
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}
     const np = loop.profile ?? old
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
-    const p = { ...r.data, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
+    const { plugins: echoed, ...flat } = r.data
+    // Whole-object PUT-backs echo plugins: drop unchanged entries so a removed schema field/plugin can't 400 every save (stored values are preserved below).
+    const pp = echoed && Object.fromEntries(Object.entries(echoed).map(([id, vals]) => [id, Object.fromEntries(Object.entries(vals).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cur.plugins?.[id]?.[k])))]).filter(([, vals]) => Object.keys(vals as object).length)) as Record<string, Record<string, unknown>>
+    const p = { ...flat, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
+    // Plugin settings: validate against the schemas (never silently accept), then keep flat legacy keys and plugins[id] in step both ways.
+    const plugins = Object.fromEntries(Object.entries(cur.plugins ?? {}).map(([k, v]) => [k, { ...v }]))
+    for (const [id, vals] of Object.entries(pp ?? {})) {
+      const sch = this.schemas.get(id)
+      if (!sch) throw new HttpError(400, `plugins.${id}: unknown plugin or no settings`)
+      for (const [k, v] of Object.entries(vals)) {
+        const f = sch.fields.find((x) => x.key === k)
+        if (!f) throw new HttpError(400, `plugins.${id}.${k}: unknown setting`)
+        const bad = badValue(f, v)
+        if (bad) throw new HttpError(400, `plugins.${id}.${k}: ${bad}`)
+      }
+    }
+    const flatNext: Record<string, unknown> = {}
+    for (const [id, sch] of this.schemas) for (const f of sch.fields) {
+      const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
+      const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
+      const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
+      if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
+      plugins[id] = { ...plugins[id], [f.key]: v }
+      if (f.legacy) flatNext[f.legacy] = v
+    }
     // A level applies its preset only when it changes (clients PUT the whole object back); explicit modes/decide in the same patch win.
     const lvl = p.autonomy && p.autonomy !== cur.autonomy ? autonomyPatch(p.autonomy) : undefined
     const next: Settings = {
@@ -221,9 +305,13 @@ export class SettingsStore {
       activity: { ...cur.activity, ...p.activity },
       assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
       quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
+      docDiffs: p.docDiffs ?? cur.docDiffs,
       planFallback: p.planFallback ?? cur.planFallback,
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
+      healthDigest: { ...cur.healthDigest, ...p.healthDigest },
+      ...flatNext,
+      plugins,
     }
     // Override off: stored == effective. An explicit decide/auto-review/mode that differs from the level's preset (older client, API) turns the override on instead of being dropped.
     if (!(p.autonomyOverride ?? cur.autonomyOverride)) {
@@ -233,14 +321,18 @@ export class SettingsStore {
       else Object.assign(next, { assistant: { ...next.assistant, ...d.assistant }, autoReview: { ...next.autoReview, ...d.autoReview }, approvalModes: d.approvalModes, autonomyOverride: false })
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return this.get()
+    const out = this.get()
+    this.onChange?.(out)
+    return out
   }
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.globalModel())
+    return this.turnModels.get(agent.id)?.model ?? (agent.model ? normModel(agent.model) : this.globalModel())
   }
 
+  /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
+  onChange?: (s: Settings) => void
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
   keyed?: (p: ProviderId) => boolean
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
@@ -261,10 +353,10 @@ export class SettingsStore {
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */
-  private turnModels = new Map<string, string>()
-  setTurnModel(agentId: string, model: string | null): void { if (model) this.turnModels.set(agentId, model); else this.turnModels.delete(agentId) }
-  /** Clears a turn model; true if one was set (the turn is on the fast model and is being handed to the Bot's own). */
-  dropTurnModel(agentId: string): boolean { return this.turnModels.delete(agentId) }
+  private turnModels = new Map<string, { model: string; by: string }>()
+  setTurnModel(agentId: string, model: string | null, by = 'turn'): void { if (model) this.turnModels.set(agentId, { model, by }); else this.turnModels.delete(agentId) }
+  /** Clears a turn model; returns the plugin id that set it (the turn is on the fast model and is being handed to the Bot's own), else undefined. */
+  dropTurnModel(agentId: string): string | undefined { const by = this.turnModels.get(agentId)?.by; this.turnModels.delete(agentId); return by }
 
   /** What a turn uses: the global settings with the Bot's overrides on top. */
   contextFor(agent?: Agent): ResolvedContext {
@@ -275,6 +367,7 @@ export class SettingsStore {
   /** H7 kill switch flag; deliberately not settable through put(). */
   setHalted(halted: boolean): void {
     kvSet(this.db, 'settings', JSON.stringify({ ...this.get(), halted }))
+    this.onChange?.(this.get())
   }
 
   /** Per-Bot override, then global setting. */

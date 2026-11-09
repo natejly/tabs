@@ -136,17 +136,17 @@ test('purgeSource deletes tagged canvases and their versions', () => withCtx(asy
   assert.equal(ctx.store<CanvasVersion>('canvas_versions').list().length, 1)
 }))
 
-test('prompt carries the guide only with the canvas plugin', () => withCtx(async ({ ctx, a }) => {
+test('prompt carries the canvas guide for every Bot (part of Core), even with a narrow stored list', () => withCtx(async ({ ctx, a }) => {
   const text = async (agent = ctx.agents.get(a)!) => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent))).map((b) => b.text).join('\n')
   assert.ok((await text()).includes(CANVAS_GUIDE))
   ctx.agents.update(a, { plugins: ['core'] })
-  assert.ok(!(await text()).includes(CANVAS_GUIDE))
+  assert.ok((await text()).includes(CANVAS_GUIDE))
 }))
 
 test('migration adds canvas to Bots with docs once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs']) // flag set: not re-added

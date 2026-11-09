@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { filterInbox, inboxCrews, splitSections } from '../lib/inbox'
+import { filterInbox, inboxCrews, inboxRowSummary, inboxRowTitle, showsFullSummary, pendingApprovals, splitSections } from '../lib/inbox'
 import { Avatar, EmptyState, Switch, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
@@ -13,7 +13,7 @@ import { ErrorBanner } from './common'
  * The renderer never invents actions.
  */
 function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) {
-  const { agents, openHref } = useApp()
+  const { agents, openHref, navigate } = useApp()
   const now = useNow(30_000)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -32,15 +32,15 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
       <div className="inbox-body">
         <div className="row">
           {!item.read && <span className="unread-dot" role="img" aria-label="Unread" />}
-          <span className="item-title truncate">{item.title}</span>
+          <span className="item-title truncate">{inboxRowTitle(item, agents)}</span>
         </div>
-        <div className="hint truncate">{item.summary}</div>
+        <div className={showsFullSummary(item) ? 'hint' : 'hint truncate'}>{inboxRowSummary(item)}</div>
         {(item.actions || item.actionable) && (
           <div className="inbox-actions" onClick={(e) => e.stopPropagation()}>
             {item.actions?.map((a, i) => (
               <button
                 key={`${a.id}-${i}`} className={`btn sm${a.style ? ` ${a.style}` : ''}`} disabled={busy !== null} aria-busy={busy === `${a.id}-${i}`}
-                onClick={() => run(`${a.id}-${i}`, () => (a.url ? window.desktop.openExternal(a.url) : api.inboxAction(item.id, a.id)))}
+                onClick={() => run(`${a.id}-${i}`, () => (a.url ? window.desktop.openExternal(a.url) : a.navigate ? Promise.resolve(navigate(a.navigate)) : api.inboxAction(item.id, a.id)))}
               >{a.label}</button>
             ))}
             {!item.actions && <span className="hint">Open to review</span>}
@@ -61,6 +61,16 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
       </div>
     </li>
   )
+}
+
+/** Denies every waiting approval for all Bots (the endpoint is not filtered), so it shows only on the unfiltered list. */
+function DenyAll({ onError }: { onError(e: unknown): void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => { setBusy(true); try { await api.denyAllApprovals() } catch (e) { onError(e) } finally { setBusy(false); setConfirm(false) } }
+  return confirm
+    ? <button className="btn sm danger" disabled={busy} autoFocus title="Denies every waiting approval for all Bots" onBlur={() => setConfirm(false)} onClick={() => void run()}>Deny all waiting?</button>
+    : <button className="btn sm" title="Denies every waiting approval for all Bots" onClick={() => setConfirm(true)}>Deny all</button>
 }
 
 export function Inbox() {
@@ -101,6 +111,7 @@ export function Inbox() {
           <div className="section-head">
             <h2 className="section-title">{s.title}</h2>
             <span className="badge">{s.items.length}</span>
+            {s.title === 'Needs you' && !agentId && !crewId && pendingApprovals(inbox).length > 0 && <><span className="spacer" /><DenyAll onError={setErr} /></>}
           </div>
           <ul className="list">
             {s.items.map((i) => <Row key={i.id} item={i} onError={setErr} />)}

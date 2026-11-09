@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { storeKey, removeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
-import { setTools } from './whisper.js'
+import { markVerified } from '../../download.js'
+import { MODEL_SHA256, setTools } from './whisper.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
 const wav = new Uint8Array([1, 2, 3, 4])
@@ -24,7 +25,7 @@ test('fn dictation: a key uses the Whisper API, no key uses whisper.cpp, and nei
   const local = makeCtx(new FakeClaude([]))
   const keyed = makeCtx(new FakeClaude([]))
   fs.mkdirSync(path.join(local.root, 'whisper'), { recursive: true })
-  fs.writeFileSync(path.join(local.root, 'whisper', 'ggml-base.en.bin'), 'x')
+  const wf = path.join(local.root, 'whisper', 'ggml-base.en.bin'); fs.writeFileSync(wf, 'x'); markVerified(wf, MODEL_SHA256['base.en']!)
   const execs: string[][] = []
   try {
     storeKey(keyed.ctx, 'openai', KEY)
@@ -80,6 +81,7 @@ test('a voice utterance that also calls voice_speak is still one reply', async (
   const { ctx, cleanup } = makeCtx(claude)
   try {
     storeKey(ctx, 'openai', KEY) // voice is ready, so voice_speak is actually in the turn
+    ctx.settings.put({ loop: { toolSearch: 'off' } }) // ctxtree's tools (on by default off Anthropic) push the list past the search threshold, which would defer voice_speak
     const id = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['voice'] }).id
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'v1', text: 'hey how are you', voice: { model: 'fast' } })
     await ctx.loop.idle(id)

@@ -16,7 +16,7 @@ In Boathouse: Settings > Devices > Browser & Mac capture > Create token. It's sh
 1. Open `chrome://extensions`, turn on Developer mode.
 2. Load unpacked > pick `clients/browser-extension`.
 3. With Boathouse running on this Mac, click the Boathouse icon and turn on "Let Boathouse use Chrome": it pairs by itself, no token to paste (see `browser-extension/README.md`). For a Tailscale server: open the options, choose the server, paste the token, Save (Chrome asks permission for a custom URL), then Test connection.
-4. Use the toolbar popup (Send page / Send selection, optional note) or right-click > Send page / selection / link to Boathouse.
+4. Use the side panel (toolbar icon; Send page / Send selection, optional note) or right-click > Send page / selection / link to Boathouse.
 
 ## Safari
 

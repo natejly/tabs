@@ -4,7 +4,7 @@ import { kvGet, kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
-import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
+import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
 
 /** Settings preview sets this on the agent (`context.ts`) so the slider sees a live wake. */
 const contextPreview = Symbol.for('boathouse.contextPreview')
@@ -23,11 +23,11 @@ function kept(blocks: string[], shared: number, own: number): string[] {
   return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
 }
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
+const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) alongside your first real action, not as a step of its own. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
-const RANGE = S('Block id as shown in your memory, like 16-31 (inclusive)')
-const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = the shared owner memory (facts about the owner, read by every Bot); default bot' }
+const RANGE = S('Block id like 16-31')
+const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = shared owner memory; default bot' }
 const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
 
 /** Editing the shared summaries is trusted only in a clean turn the owner started. */
@@ -39,8 +39,8 @@ const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.sources.size ? 'untrus
 const tools: ToolDef[] = [
   {
     name: 'memory_nap',
-    description: 'Answer a due compression: store the one-line summary (max 280 bytes) of a block, exactly as a memory_note result or your memory asked.',
-    properties: { range: RANGE, text: S('The summary, one line, max 280 bytes'), scope: SCOPE },
+    description: 'Store the one-line summary of a due block (max 280 bytes; longer is cut).',
+    properties: { range: RANGE, text: S('The summary, one line'), scope: SCOPE },
     required: ['range', 'text'],
     parentOnly: true,
     summary: (i) => `Compress #${i.range}`,
@@ -54,9 +54,11 @@ const tools: ToolDef[] = [
         if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
         throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
       }
-      m.putNode(a, lo, hi, oneLine(str(i.text, 'text')))
+      const { text, cut } = fitLine(str(i.text, 'text'))
+      m.putNode(a, lo, hi, text)
       const nap = m.nextNap(a)
-      return `${idOf(lo, hi)} saved.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
+      const note = cut ? `, cut from ${cut.from} to ${Buffer.byteLength(text)} bytes at ${cut.at} (the limit is ${ENTRY_BYTES}). Saved: "${text}". If that lost something, memory_forget {range: "${idOf(lo, hi)}"${scope === 'owner' ? ', scope: "owner"' : ''}} and send a shorter one` : ''
+      return `${idOf(lo, hi)} saved${note}.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
     },
   },
   {
@@ -101,6 +103,7 @@ function store(ctx: Ctx): MemoryStore {
       const nap = m.nextNap(key)
       return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
     },
+    check: (text) => { oneLine(text) },
     async recall(agentId, query, o = {}) {
       const own = o.scope === 'owner' ? undefined : m.recall(agentId, query)
       const shared = o.scope === 'bot' ? 'No match.' : m.recall(OWNER, query)
@@ -146,7 +149,7 @@ const optmem: PluginManifest = {
   version: '1.0.0',
   description: 'Local memory: append-only log with a summary tree',
   tools,
-  hot: [],
+  hot: ['memory_nap'], // always listed: memory_note asks for a nap mid-turn, after the tool list is fixed, and a list that changed with the nap would restart a claude-cli process twice a cycle
   outbound: [],
   hidden: true,
   suggestable: false,

@@ -24,6 +24,8 @@ async function stub(page: import('@playwright/test').Page, agentId: string, t: {
 }
 
 test('a live interactive terminal renders xterm and takes typing', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await stub(page, env.throwaway, { live: true, interactive: true })
   await expect(page.locator('[data-testid="code-term"] .xterm')).toBeVisible()
   await page.getByTestId('code-term').click()
@@ -32,6 +34,8 @@ test('a live interactive terminal renders xterm and takes typing', async ({ page
 })
 
 test('an ended terminal is read-only', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await stub(page, env.throwaway, { live: false, interactive: true })
   await expect(page.locator('[data-testid="code-term"] .xterm')).toBeVisible()
   await page.getByTestId('code-term').click()

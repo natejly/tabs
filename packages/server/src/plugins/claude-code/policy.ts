@@ -6,23 +6,32 @@ import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
-import { inside, surfaceFor } from './perms.js'
-import { deterministicIntent } from '../../approvals.js'
-import { liveRec, note, stepOf } from './runner.js'
-import { config, repoOf } from './store.js'
+import { dangerous, inside } from './perms.js'
+import { ask } from './prompts.js'
+import { HALTED, liveRec, stepOf } from './runner.js'
+import { config, repoOf, type Rec } from './store.js'
+import { redactSecrets } from '../../redact.js'
+import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
+import { triage } from '../../decisions.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
-type R = { r: Rule; why: string }
+type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
 
 const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
-const worst = (rs: R[]): R => rs.reduce((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' })
+const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); return rs.some((x) => x.out) ? { ...w, out: true } : w }
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
-const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why })
+const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
-const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains/
+const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
+/** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
+  const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
+  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot))
+}
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
@@ -39,7 +48,18 @@ function pathRule(i: PolicyInput, p: string, write: boolean): R {
 }
 const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
 
-const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr'])
+/** READ_CMDS members that still write a file, run a program or set system state with these flags/operands. */
+const readWrites = (name: string, a: string[]): boolean => {
+  const ops = a.filter((x) => !x.startsWith('-'))
+  return name === 'rg' ? a.some((x) => /^--pre(=|$)/.test(x))
+    : name === 'fd' ? a.some((x) => /^(-x|-X|--exec|--exec-batch)(=|$)/.test(x))
+    : name === 'sort' ? a.some((x) => /^(--output(=|$)|-[a-zA-Z]*o)/.test(x))
+    : name === 'uniq' ? ops.length > 1
+    : name === 'tree' ? a.some((x) => /^-[a-zA-Z]*o$/.test(x))
+    : name === 'date' ? a.some((x) => /^(-s|--set)(=|$)/.test(x))
+    : name === 'hostname' ? ops.length > 0 : false
+}
 const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
 const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
 const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
@@ -81,11 +101,11 @@ function gitRule(i: PolicyInput, a: string[]): R {
     case 'checkout': return flags.includes('-b') || flags.includes('-B') || (!flags.length && args.length === 1) ? A('switches or creates a branch') : G('git checkout')
     case 'branch': return !flags.length || flags.every((f) => ['-a', '-r', '-v', '-vv', '--list', '--show-current', '--merged', '--no-merged', '--contains'].includes(f)) ? A('lists branches') : /^-[dD]$|--delete/.test(flags.join(' ')) ? Q('deletes a branch') : G('git branch change')
     case 'push': {
-      if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return Q('git push of tags, all refs or a deletion')
+      if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return QO('git push of tags, all refs or a deletion')
       const targets = args.slice(1).flatMap((x) => x.split(':'))
-      if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return Q('push to a protected branch')
-      if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return Q('push from a protected branch')
-      return A('non-force push of the task branch')
+      if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return QO('push to a protected branch')
+      if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return QO('push from a protected branch')
+      return QO('git push sends commits to the remote')
     }
     case 'worktree': return args[0] === 'list' ? A('lists worktrees') : G('git worktree')
     case 'rebase': case 'filter-branch': case 'filter-repo': case 'replace': return Q(`git ${sub} rewrites history`)
@@ -97,10 +117,10 @@ function gitRule(i: PolicyInput, a: string[]): R {
 
 function ghRule(a: string[]): R {
   const [grp, act] = a.filter((x) => !x.startsWith('-'))
-  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? Q('gh api write') : A('gh api GET')
+  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? QO('gh api write') : A('gh api GET')
   if (grp === 'pr' && ['view', 'list', 'diff', 'status', 'checks', 'create'].includes(act ?? '')) return A(`gh pr ${act}`)
   if (['issue', 'run', 'repo', 'workflow'].includes(grp ?? '') && ['view', 'list', 'status', 'watch'].includes(act ?? '')) return A(`gh ${grp} ${act}`)
-  if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return Q(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
+  if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return QO(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
   return G(`gh ${grp ?? ''} ${act ?? ''}`.trim())
 }
 
@@ -128,16 +148,16 @@ function argvRule(i: PolicyInput, argv: string[]): R {
     const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
     return k >= 0 && args[k + 1] ? worst(commandRules(i, args[k + 1]!)) : G('runs a shell script')
   }
-  if (NET_OUT.has(name)) return Q(`${name} can send data off this machine or touch the system`)
-  if (DEPLOY_CMDS.has(name)) return Q(`${name} deploys or changes cloud resources`)
+  if (NET_OUT.has(name)) return QO(`${name} can send data off this machine or touch the system`)
+  if (DEPLOY_CMDS.has(name)) return QO(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
     const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
-    if (bad) return Q(`${name} sends data`)
+    if (bad) return QO(`${name} sends data`)
     if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
     const outs = args.flatMap((x, n) => { const m = /^--(?:output|output-document|directory-prefix|output-dir)=(.*)$/.exec(x); return m ? [m[1]!] : /^(--(output|output-document|directory-prefix|output-dir)|-[a-zA-Z]*[oOP])$/.test(x) ? [args[n + 1] ?? ''] : [] }).filter((t) => t && t !== '-')
-    return worst(outs.map((t) => pathRule(i, t, true)).concat(A(`${name} GET`)))
+    return worst(outs.map((t) => pathRule(i, t, true)).concat(QO(`${name} uses the network`)))
   }
-  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? Q('rsync to a remote') : G('rsync')
+  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? QO('rsync to a remote') : G('rsync')
   if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }
   if (name === 'terraform' || name === 'tofu') { const { sub } = subOf(args); return ['plan', 'validate', 'fmt', 'init', 'show', 'output', 'version'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''} changes infrastructure`) }
   if (name === 'docker' || name === 'podman') { const { sub } = subOf(args); return ['ps', 'images', 'logs', 'build', 'inspect', 'version', 'info', 'compose', 'stats', 'top'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''}`.trim()) }
@@ -174,6 +194,7 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   if (name === 'sed' && args.some((x) => /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return G('sed can run commands or write files')
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
+  if (READ_CMDS.has(name) && readWrites(name, args)) return G(`${name} can write or run commands`)
   if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
   if (WRITE_CMDS.has(name)) {
     const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
@@ -182,10 +203,13 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   return G(`${name} is not a known command`)
 }
 
+/** Heredoc bodies are data; fd dups (2>&1) would parse as a command separator. */
+const flatten = (cmd: string): string => cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '')
+
 /** Redirect targets are file writes: split them off, check them, and return the argv without them. */
 function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
-  const flat = cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '') // heredoc bodies are data; fd dups (2>&1) would parse as a command separator
+  const flat = flatten(cmd)
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   for (const argv of parse(flat)) {
@@ -198,12 +222,67 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
     }
     if (clean.length) {
       const n = path.basename(clean[0]!)
+      const wasAway = away, ro = READ_CMDS.has(n) || (n === 'git' && ['status', 'diff', 'log', 'show'].includes(subOf(clean.slice(1)).sub ?? '')) // read-only after a cd away: gray (the model judges), anything else asks
       if (n === 'cd' || n === 'pushd' || n === 'popd') { const d = clean.slice(1).filter((x) => !x.startsWith('-'))[0]; if (n === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true }
-      else if (away && !READ_CMDS.has(n)) out.push(Q('runs after a cd outside the worktree'))
-      out.push(argvRule(i, clean))
+      else if (away && !ro) out.push(Q('runs after a cd outside the worktree'))
+      const v = argvRule(i, clean)
+      out.push(wasAway && ro && v.r === 'allow' ? G('reads outside the worktree') : v)
     }
   }
   return out.length ? out : [G('empty command')]
+}
+
+const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'rev-parse', 'describe', 'shortlog', 'grep', 'cat-file', 'rev-list', 'merge-base'])
+const SIPS_OK = new Set(['-g', '--getProperty', '-1', '--oneLine', '-h', '--help', '-v', '--version', '--formats'])
+/** Strict deterministic allowlist, no model: 'read' = only reads, 'local' = also writes inside the worktree, undefined = anything else. */
+export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
+  const c = classify(i)
+  if (c.out || c.r === 'deny') return undefined
+  const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
+  switch (i.toolName) {
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return c.r === 'allow' || c.r === 'gray' ? 'read' : undefined
+    case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p && pathRule(i, p, true).r === 'allow' ? 'local' : undefined
+    case 'Bash': break
+    default: return undefined
+  }
+  const cmd = s(i.toolInput.command)
+  if (TOKEN.test(cmd) || /`|\$\(|[<>]\(/.test(cmd)) return undefined
+  let res: 'read' | 'local' = 'read', away = false
+  for (const argv of parse(flatten(cmd))) {
+    const clean: string[] = []
+    for (let k = 0; k < argv.length; k++) {
+      const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
+      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      const t = m[2] || argv[++k] || ''
+      if (t.startsWith('&') || t === '/dev/null') continue
+      if (away || pathRule(i, t, true).r !== 'allow') return undefined
+      res = 'local'
+    }
+    if (!clean.length) continue
+    const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
+    if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
+    if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
+    if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
+    else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
+    else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
+    else if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place' || /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return undefined
+    else if (name === 'find' && args.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/.test(x))) return undefined
+    if (args.some((x) => looksPath(x) && pathRule(i, x, false).r === 'ask')) return undefined
+  }
+  return res
+}
+
+/** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
+export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
+
+/**
+ * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
+ * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: a suspicious query).
+ */
+export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
+  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
+  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) || suspicious(q, undefined) }
+  return false
 }
 
 /** Rules only. Gray means no rule decided; `decide` then asks the judge. */
@@ -229,18 +308,34 @@ export async function decide(i: PolicyInput, judge?: Judge): Promise<Verdict> {
   } catch (e) { return { decision: 'ask', reason: `${c.why}; judge failed (${errMsg(e).slice(0, 60)})` } }
 }
 
-export const policyEnv = { judgeMs: 8000, judge: llmJudge as (ctx: Ctx, i: PolicyInput, title: string) => Promise<Verdict> }
+export const policyEnv = { judgeMs: 8000, quick: triage as (ctx: Ctx, question: string, input: string, o?: { agentId?: string; source?: string }) => Promise<number | null> }
+export interface Judged { decision: 'allow' | 'ask'; reason: string; confidence: number; intent?: string }
+const conf = (v: unknown): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : 0)
 
-const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words. Also give intent: one plain-English sentence (at most 15 words) of what the call does and why.'
-async function llmJudge(ctx: Ctx, i: PolicyInput, title: string): Promise<Verdict> {
-  const user = `Task: ${title}\nWorktree: ${i.cwd}\nBranch: ${i.branch ?? '?'}\nTool: ${i.toolName}\nInput: ${JSON.stringify(i.toolInput).slice(0, 1500)}`
-  const schema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' }, intent: { type: 'string' } }, required: ['decision', 'reason', 'intent'], additionalProperties: false }
-  const ac = new AbortController()
-  const t = setTimeout(() => ac.abort(), policyEnv.judgeMs)
+/** One structured call to the Bot's MAIN model, bounded by `judgeMs`; any failure throws (callers treat it as "ask the owner"). */
+async function review(ctx: Ctx, rec: Rec, system: string, user: string, schema: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const agent = ctx.agents.get(rec.agentId)
+  let t: NodeJS.Timeout | undefined
   try {
-    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.lowModel(), system: SYSTEM, user, schema, source: 'cc-approval' }), new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new Error('timeout'))))]) as { decision?: string; reason?: unknown; intent?: unknown }
-    return { decision: r?.decision === 'allow' ? 'allow' : 'ask', reason: s(r?.reason).slice(0, 160) || 'judged by the model', ...(s(r?.intent) ? { intent: s(r?.intent).slice(0, 160) } : {}) }
+    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.modelFor(agent!), system, user, schema, source: 'cc-approval', agentId: rec.agentId }), new Promise<never>((_, no) => { t = setTimeout(() => no(new Error('timeout')), policyEnv.judgeMs) })])
+    return (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
   } finally { clearTimeout(t) }
+}
+const verdictSchema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' }, confidence: { type: 'number' }, intent: { type: 'string' } }, required: ['decision', 'reason', 'confidence', 'intent'], additionalProperties: false }
+const judged = (r: Record<string, unknown>): Judged => ({ decision: r.decision === 'allow' ? 'allow' : 'ask', reason: s(r.reason).slice(0, 160) || 'judged by the model', confidence: conf(r.confidence), ...(s(r.intent) ? { intent: s(r.intent).slice(0, 160) } : {}) })
+
+const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words. Confidence is 0 to 1. Also give intent: one plain-English sentence (at most 15 words) of what the call does and why.'
+export async function judgeTool(ctx: Ctx, rec: Rec, i: PolicyInput, rule: string): Promise<Judged> {
+  return judged(await review(ctx, rec, SYSTEM, `Task: ${rec.title}\nWorktree: ${i.cwd}\nBranch: ${i.branch ?? '?'}\nTool: ${i.toolName}\nRule note: ${rule}\nInput: ${JSON.stringify(i.toolInput).slice(0, 1500)}`, verdictSchema))
+}
+export async function judgePlan(ctx: Ctx, rec: Rec, plan: string): Promise<Judged> {
+  return judged(await review(ctx, rec, 'A coding agent proposes a plan for its task. Reply allow only if the plan clearly fits the task and stays local and reversible; otherwise ask. Reason in under 12 words. Confidence is 0 to 1.', `Task: ${rec.title}\nPlan:\n${plan.slice(0, 4000)}`, verdictSchema))
+}
+/** One label per question (multi-select joined by ", "), or the model's low confidence; the caller checks the labels. */
+export async function judgeAnswers(ctx: Ctx, rec: Rec, qs: unknown): Promise<{ answers: string[]; reason: string; confidence: number }> {
+  const r = await review(ctx, rec, 'A coding agent asks its owner multiple-choice questions. Answer them only if the task makes the right choice clear. Give exactly one offered label per question (join several with ", " for a multi-select question). Reason in under 12 words. Confidence is 0 to 1; use under 0.8 when you are guessing.',
+    `Task: ${rec.title}\nQuestions: ${JSON.stringify(qs).slice(0, 3000)}`, { type: 'object', properties: { answers: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, confidence: { type: 'number' } }, required: ['answers', 'reason', 'confidence'], additionalProperties: false })
+  return { answers: Array.isArray(r.answers) ? r.answers.map(String) : [], reason: s(r.reason).slice(0, 160) || 'judged by the model', confidence: conf(r.confidence) }
 }
 
 /** Per-session secrets for the loopback hook endpoint: not the owner token, gone when the session's watcher stops. */
@@ -248,21 +343,35 @@ const secrets = new Map<string, string>()
 export const newHookSecret = (id: string): string => (secrets.set(id, crypto.randomBytes(24).toString('hex')), secrets.get(id)!)
 export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
-const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
+export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-/** The PreToolUse payload -> Claude Code's hook output, or undefined (passthrough: the TUI's normal prompt). Logs every decision on the session. */
-export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
-  const rec = liveRec(ctx, id)
-  if (!rec || !config(ctx).permissions.agentDecides || h.hook_event_name !== 'PreToolUse' || typeof h.tool_name !== 'string') return
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch })
+const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
+
+/**
+ * The TUI's PreToolUse / PermissionRequest payload -> Claude Code's hook output, or undefined (passthrough: Claude Code's own rules and prompt).
+ * PreToolUse: AskUserQuestion/ExitPlanMode are answered by `ask` (allow + updatedInput); any other tool gets rules only, no model: deny -> deny,
+ * a risky 'ask' rule -> ask (forces the dialog, so PermissionRequest runs), else nothing. PermissionRequest (fires only when the TUI would
+ * prompt) is answered by `ask`: session allow list, rules, the Bot's autonomy, then the owner's card. `signal` aborts when curl gives up.
+ */
+export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<Record<string, unknown> | undefined> {
+  const rec = liveRec(ctx, id), ev = h.hook_event_name
+  if (!rec || (ev !== 'PermissionRequest' && ev !== 'PreToolUse') || typeof h.tool_name !== 'string') return
+  if (ctx.settings.get().halted && ev === 'PreToolUse') return { hookSpecificOutput: { hookEventName: ev, permissionDecision: 'deny', permissionDecisionReason: HALTED } } // F1: Stop all; PermissionRequest denies in ask
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
-  const i: PolicyInput = { toolName: h.tool_name, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }
-  const agent = ctx.agents.get(rec.agentId)
-  const ruled = agent && ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${h.tool_name}`, toolInput, surfaceFor(h.tool_name)) // a rule only replaces the judge: classify's ask/deny stand
-  const v = await decide(i, async (x) => (ruled ? { decision: 'allow', reason: `Always-approved in this chat: ${ruled.label}` } : policyEnv.judge(ctx, x, rec.title)))
-  const what = brief(rec.cwd, h.tool_name, toolInput)
-  const intent = s(toolInput.description) || v.intent || deterministicIntent(h.tool_name, toolInput)
-  note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${intent} (${what}) — ${v.reason}`)
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: v.decision, permissionDecisionReason: v.reason } }
+  if (ev === 'PermissionRequest') {
+    if (ANSWERED.has(h.tool_name)) return
+    const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+    return { hookSpecificOutput: { hookEventName: ev, decision: v.behavior === 'allow' ? { behavior: 'allow', ...(v.updatedInput !== toolInput ? { updatedInput: v.updatedInput } : {}) } : { behavior: 'deny', message: v.message } } }
+  }
+  const pre = (permissionDecision: string, permissionDecisionReason: string, updatedInput?: Record<string, unknown>) => ({ hookSpecificOutput: { hookEventName: ev, permissionDecision, permissionDecisionReason, ...(updatedInput ? { updatedInput } : {}) } })
+  if (ANSWERED.has(h.tool_name)) {
+    const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+    return v.behavior === 'allow' ? pre('allow', 'Answered in Boathouse', v.updatedInput) : pre('deny', v.message)
+  }
+  const i = policyInput(ctx, rec, h.tool_name, toolInput), c = classify(i)
+  if (c.r === 'deny') return pre('deny', `Boathouse blocked this: ${c.why}`)
+  if (c.r === 'ask' || dangerous(h.tool_name, toolInput)) return pre('ask', c.why)
 }
 
 /** Loopback only, unauthenticated by the owner token; the per-session secret is the credential. */
@@ -272,7 +381,7 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     const ok = !!want && want.length === got.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))
     if (!ok || !isLoopback(c) || ctx.plugins.isOff('claude-code')) return c.body(null, 404)
     const h = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
-    const out = h && (await hookDecision(ctx, id, h).catch(() => undefined))
+    const out = h && (await hookDecision(ctx, id, h, c.req.raw.signal).catch(() => undefined))
     return out ? c.json(out) : c.body(null, 204)
   })
 }

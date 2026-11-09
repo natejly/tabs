@@ -27,7 +27,9 @@ public enum Visibility {
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
         case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
-        case .thinking, .plan, .routineEvent, .taskEvent:
+        case .taskEvent(let t):
+            return t.event == "failed" // only so a retryable failure can offer Retry
+        case .thinking, .plan, .routineEvent:
             return false
         case .unknown:
             return true // rendered as "Open on your Mac to see this."
@@ -75,8 +77,8 @@ public enum Visibility {
     }
 
     private static let decisionWidgets: Set<String> = [
-        "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
-        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card", "ambition.plan",
+        "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff", "computer.delivered",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "claude-code.questions", "meetings.card", "ambition.plan",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {
@@ -88,14 +90,14 @@ public enum Visibility {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
     }
 
-    private static let technicalPattern = #"\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b"#
+    private static let technicalPattern = #"\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b"#
 
     /// An error as shown: a plain sentence always (`errorView` with dev off). The raw text is logged when it is hidden. Keep in step with desktop `technicalError`.
     public static func errorText(_ message: String) -> String {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
         let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        if technical || clean.isEmpty { NSLog("Hidden error: %@", raw); return "Something went wrong. Try again." }
-        return clean
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong. Try again." }
+        return Redact.redact(clean)
     }
 }

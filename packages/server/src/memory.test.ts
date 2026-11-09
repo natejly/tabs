@@ -134,7 +134,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     mem(ctx).append(a, 'Owner is a vegetarian')
     await run(ctx, a, 'm1', 'go')
     const parent = claude.calls[0]!
-    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected)/.test((b as { text: string }).text)) // connection list has its own block
+    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test((b as { text: string }).text)) // connection list and serving-model line have their own blocks
     const pn = parent.tools.map((t) => (t as { name: string }).name)
     assert.ok(pn.includes('memory_note') && pn.includes('memory_recall'))
     assert.equal(parent.system.length, 3)
@@ -145,11 +145,11 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     const child = claude.calls.find((c) => !c.tools.some((t) => /^memory_/.test((t as { name: string }).name)))! // the task runs in the background, so its request order against the parent's follow-up is timing
     assert.ok(!child.tools.some((t) => /^memory_/.test((t as { name: string }).name)))
     assert.doesNotMatch(JSON.stringify(child.system), /vegetarian|Your memory, oldest first/)
-    // a Bot without the plugin has no wake either
+    // memory is part of Core: a narrow stored list keeps the wake
     ctx.agents.update(a, { plugins: ['core'] })
     claude['script'].push([text('plain')])
     await run(ctx, a, 'm2', 'again')
-    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected)/.test((b as { text: string }).text)).length, 2)
+    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test((b as { text: string }).text)).length, 3)
     assert.equal(out(ctx, a, 'k1')?.status, 'done')
   })
 })
@@ -387,6 +387,19 @@ test('memory_recall: hybrid by meaning, a regex goes to the regex path, no provi
     assert.match(out, /\(by meaning and words\)\.$/)
     assert.match(await callAs(ctx, a, 'memory_recall', { query: 'peanut(s)?' }), /#1 .*allergic to peanuts\n1 match\./) // regex path
   } finally { cleanup() }
+})
+
+test('memory_recall: the description and the result line name the engine that is active', async () => {
+  for (const [retrieval, plugins, meaning] of [['test', [ragPlugin()], true], ['keyword', undefined, false]] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, plugins as PluginManifest[] | undefined, { retrieval })
+    try {
+      const a = ctx.agents.ensureMain()
+      for (const name of ['memory_recall', 'file_search']) {
+        const desc = buildSnapshot(ctx, a, { all: true }).defs.find((d) => d.name === name)!.description
+        assert.equal(/meaning/.test(desc), meaning, `${retrieval} ${name}: ${desc}`)
+      }
+    } finally { cleanup() }
+  }
 })
 
 test('memory_recall: without a retrieval provider it is the plain word search', async () => {

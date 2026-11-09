@@ -43,7 +43,7 @@ export function useLocalFallbacks(): LocalFallback[] {
   return list
 }
 
-const openModels = () => emit('navigate', 'models')
+const openModels = () => emit('navigate', 'settings:models')
 
 /** The note for one feature, with a way to fix it. Nothing when a key is saved. */
 export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature'] }) {
@@ -72,7 +72,7 @@ export function LocalFallbackBanner() {
 }
 
 /** "Downloading the search model, 42%" while the embedding model downloads on first use; its error when that failed. Polls only while active. */
-export function SearchModelStatus() {
+export function SearchModelStatus({ setting }: { setting?: string } = {}) {
   const [s, setS] = useState<Awaited<ReturnType<typeof api.retrievalStatus>> | null>(null)
   useEffect(() => {
     let live = true, t: ReturnType<typeof setTimeout> | undefined
@@ -82,7 +82,7 @@ export function SearchModelStatus() {
   }, [])
   if (s?.download) {
     const pct = s.download.total ? Math.round((s.download.received / s.download.total) * 100) : null
-    return <p className="hint" role="status">Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
+    return <p className="hint" role="status" data-setting={setting}>Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
   }
-  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert">{errText(s.error)}</p> : null
+  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert" data-setting={setting}>{errText(s.error)}</p> : null
 }

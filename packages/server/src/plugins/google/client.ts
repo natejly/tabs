@@ -3,7 +3,9 @@ import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
 import { fetchWithPolicy } from '../../util.js'
+import { ntfyNotifier } from '../notify/push.js'
 import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Injectable network: tests replace `net.fetch` with a fake Google. */
 export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
@@ -105,7 +107,7 @@ export const storeClient = (ctx: Ctx, clientId: string, secret: string): void =>
 export const removeClient = (ctx: Ctx): void => void clients(ctx).del('google')
 
 // ---- PKCE sign-in state (10 minutes, in memory: a restart just means signing in again) ----
-const pending = new WeakMap<Ctx, Map<string, { verifier: string; redirectUri: string; exp: number }>>()
+const pending = new CtxWeakMap<Map<string, { verifier: string; redirectUri: string; exp: number }>>()
 const b64url = (b: Buffer) => b.toString('base64url')
 const PKCE_TTL_MS = 600_000
 
@@ -152,7 +154,7 @@ export function takeAuth(ctx: Ctx, state: unknown): { verifier: string; redirect
 // ---- tokens ----
 interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string }
 type Tok = { token?: string; exp: number; inflight?: Promise<string> }
-const cache = new WeakMap<Ctx, Map<string, Tok>>()
+const cache = new CtxWeakMap<Map<string, Tok>>()
 const slot = (ctx: Ctx, id: string): Tok => {
   const m = cache.get(ctx) ?? new Map<string, Tok>()
   cache.set(ctx, m)
@@ -187,6 +189,18 @@ function learnSub(ctx: Ctx, a: Account, token: string): void {
   })().catch(() => {})
 }
 
+/** Inbox id of an account's reconnect nudge: one per account, so a repeat can never notify twice. */
+const invalidId = (id: string): string => `google-invalid:${id}`
+
+/** Owner nudge once per account (inbox row + phone push); skipped while the row exists, retracted by `saveAccount`. Tap-through is `boathouse://connect/google` (inbox actions are https-only). */
+function notifyInvalid(ctx: Ctx, agentId: string, a: Account): void {
+  if (ctx.inbox.get(invalidId(a.id))) return
+  const title = 'Google needs you to sign in again'
+  const summary = `${a.email} was signed out. Reconnect it in Apps → Google Workspace.`
+  ctx.inbox.publish({ id: invalidId(a.id), pluginId: 'google', agentId, kind: 'info', title, summary, href: `chat/${agentId}`, actionable: true, actions: [{ id: 'reconnect', label: 'Reconnect', style: 'primary', navigate: `connect:google:${encodeURIComponent(a.id)}` }] })
+  void Promise.resolve(ntfyNotifier.push(ctx, agentId, { title, message: summary, click: 'boathouse://connect/google' })).catch(() => {})
+}
+
 /** One account's access token, refreshed 60 s before it expires. `invalid_grant` marks only that account for sign-in-again. */
 export async function accessToken(ctx: Ctx, id: string, force = false): Promise<string> {
   const e = slot(ctx, id)
@@ -207,7 +221,10 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
         accounts(ctx).put({ ...cur, invalid: true })
         e.token = undefined
         const main = ctx.agents.list().find((x) => x.isMain)
-        if (main) ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} (Apps → Google Workspace).` })
+        if (main) {
+          ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).` })
+          notifyInvalid(ctx, main.id, cur)
+        }
         ctx.audit.log('google_invalid_grant', undefined, { email: a.email })
         throw new Error(relogin(a))
       }
@@ -228,6 +245,7 @@ export function saveAccount(ctx: Ctx, p: { sub?: string; email: string; refresh:
   const sealed = sealRefresh(ctx, p.refresh)
   if (hit) {
     const { invalid: _i, ...rest } = hit
+    ctx.inbox.retract(invalidId(hit.id))
     return accounts(ctx).put({ ...rest, ...(p.sub ? { sub: p.sub } : {}), email: p.email, refresh: sealed, connectedAt: Date.now(), color: hit.color ?? nextColor(ctx), ...(p.granted ? { granted: p.granted } : {}) })
   }
   return accounts(ctx).put({ id: p.sub ?? p.email, ...(p.sub ? { sub: p.sub } : {}), email: p.email, color: nextColor(ctx), refresh: sealed, connectedAt: Date.now(), perms: READ_PERMS, ...(p.granted ? { granted: p.granted } : {}) })

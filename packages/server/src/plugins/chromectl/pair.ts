@@ -1,20 +1,19 @@
 import type { Context, Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { pairExtensionToken, rateAllow } from '../capture/index.js'
+import { extensionPaired, pairExtensionToken, rateAllow } from '../capture/index.js'
+import { mintLocalDevice } from '../devices/index.js'
 
 /** The Boathouse extension's ID, fixed by the public `key` in clients/browser-extension/manifest.json. */
 export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']
 /** A Web Store build gets its own ID: BOATHOUSE_EXTENSION_IDS=id1,id2. */
-const allowedOrigins = (): Set<string> =>
+export const allowedOrigins = (): Set<string> =>
   new Set([...EXTENSION_IDS, ...(process.env.BOATHOUSE_EXTENSION_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)].map((id) => `chrome-extension://${id}`))
 
-/** Turn Your Chrome on: globally and for every Bot (it is on by default; this undoes a global off). The owner can still switch it off per Bot in Apps. */
-function enableYourChrome(ctx: Ctx): void {
-  const off = ctx.settings.get().disabledPlugins
-  if (off.includes('chromectl')) ctx.settings.put({ disabledPlugins: off.filter((id) => id !== 'chromectl') })
+/** Turn Your Chrome on for every Bot on the first-ever pairing only (a re-pair must not give it back to a Bot the owner removed it from). Never undoes a global off: pairing has no owner proof. */
+function enableYourChrome(ctx: Ctx, firstPairing: boolean): void {
   const m = ctx.plugins.get('chromectl')
-  if (m) ctx.plugins.enableForAll(m)
+  if (m && firstPairing) ctx.plugins.enableForAll(m)
 }
 
 /**
@@ -26,9 +25,21 @@ export function pairRoutes(app: Hono, ctx: Ctx): void {
     if (!isLoopback(c) || !allowedOrigins().has(c.req.header('origin') ?? '')) return c.json({ error: 'Pairing is only for the Boathouse extension on this Mac.' }, 403)
     const ip = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
     if (!rateAllow(ip)) return c.json({ error: 'Too many attempts' }, 429)
-    const token = pairExtensionToken(ctx)
-    enableYourChrome(ctx)
-    ctx.audit.log('chromectl_paired', undefined, {}) // never the token
-    return c.json({ token })
+    // ?panel=1: the side panel only needs its chat device; it must not rotate the control token or switch Your Chrome back on.
+    const panelOnly = c.req.query('panel') === '1'
+    // A revoked panel stays revoked until the owner pairs the extension again (non-panel flow); else its 401 re-pair loop would undo the revoke.
+    // One device row (and control token) per Chrome profile: the extension sends its own random id; no id = the legacy shared row.
+    const dev = c.req.query('device') ?? ''
+    if (dev && !/^[0-9a-f-]{16,64}$/i.test(dev)) return c.json({ error: 'Bad device id' }, 400)
+    const id = dev ? `chrome-extension-${dev.toLowerCase()}` : 'chrome-extension'
+    const minted = mintLocalDevice(ctx, id, 'Chrome side panel', 'web', panelOnly)
+    if (!minted) return c.json({ error: 'Revoked in Boathouse Settings > Devices' }, 403)
+    const first = !extensionPaired(ctx)
+    const token = panelOnly ? undefined : pairExtensionToken(ctx, dev ? id : undefined)
+    if (!panelOnly) enableYourChrome(ctx, first)
+    // The side panel talks to the chat API, which a capture token can't; a device row (revocable in Settings > Devices) can.
+    const { deviceId, deviceToken } = minted
+    ctx.audit.log(panelOnly ? 'chromectl_panel_paired' : 'chromectl_paired', undefined, { deviceId }) // never the tokens
+    return c.json({ token, deviceToken })
   })
 }

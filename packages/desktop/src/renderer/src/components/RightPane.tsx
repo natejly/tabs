@@ -11,6 +11,7 @@ import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { FileMenu } from './FileMenu'
+import { PopOutButton } from './PopOutButton'
 import { FileThumb } from './FileThumb'
 import { Viewer } from './Viewer'
 import { FullView } from './FullView'
@@ -18,21 +19,21 @@ import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } 
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
-import { codingRows } from '../lib/code/rows'
+import { codingRows } from '../plugins/coding/rows'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
-import { CodingSessions, useBotSessions } from './code/BotCoding'
-import { useRecorder } from './meetings/hooks'
-import { notePane } from '../lib/bus'
+import { CodingSessions, useBotSessions } from '../plugins/coding/BotCoding'
+import { useRecorder } from '../plugins/meetings/hooks'
+import { notePane, on } from '../lib/bus'
 import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
-import { BOX_RESET_FAIL, BOX_STOP_FAIL } from '../lib/screen'
-import { clickConfirm, resetCopy } from '../lib/boxes'
-import { ChromeImport } from './ChromeImport'
+import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
+import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
+import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
-import { ScreenCard } from './ScreenCard'
-import { CodingTerminals } from './code/CodingTerminals'
+import { ScreenCard } from '../plugins/computer/ScreenCard'
+import { CodingTerminals } from '../plugins/coding/CodingTerminals'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -68,7 +69,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
     crew: !!crew,
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
-    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []),
+    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []), // a live or last-week session
   }), [devMode, crew, rec.meeting, rec.phase, id, tasks, sessions, codingOn])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
@@ -102,6 +103,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [id])
   tabRef.current = tab
+  useEffect(() => { document.getElementById(`pane-tab-${tab}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }) }, [tab]) // narrow window: the strip scrolls
   useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
@@ -133,7 +135,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
       {!showing && doc ? (
         <div className="right-pane-in pane-doc">
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull /><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
           {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
@@ -160,7 +162,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       </div>
       {showing ? (
         <div className="side-panel" aria-label="Viewer">
-          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} actions={<PopOutButton item={vActive} />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
@@ -192,7 +194,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
           <ul className="list compact">
             {members.map((a) => (
               <li key={a.id} className="item-col">
-                <button className="pane-row" onClick={() => select(a.id)}>
+                <button data-nav-item="" className="pane-row" onClick={() => select(a.id)}>
                   <Avatar agent={a} size="sm" />
                   <span className="grow truncate item-title">{a.name}</span>
                   <span className="hint truncate">{roleLine(a.instructions)}</span>
@@ -324,7 +326,7 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col">
             <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id }} onChanged={load}>
-              <button className="pane-row" onClick={() => onView(r)}>
+              <button data-nav-item="" className="pane-row" onClick={() => onView(r)}>
                 <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
                 <span className="grow truncate item-title" title={r.title}>{r.title}</span>
                 <span className="hint">{formatRelative(r.updatedAt, now)}</span>
@@ -338,7 +340,7 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
 }
 
 function Computer({ agent }: { agent: Agent }) {
-  const { tasks } = useApp()
+  const { tasks, devMode } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
@@ -346,7 +348,10 @@ function Computer({ agent }: { agent: Agent }) {
   const [snapAt, setSnapAt] = useState<number | undefined>()
   const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
   const [stopping, setStopping] = useState(false)
-  const [view, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
+  const [pick, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
+  const [, bump] = useState(0)
+  useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
+  const view = screenShown(devMode, agent.id) ? pick : 'terminal' // the screen view is Dev mode only (a handoff click grants it); shell and files stay
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
@@ -387,7 +392,7 @@ function Computer({ agent }: { agent: Agent }) {
         {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
-    {agent.kind === 'bot' && (
+    {agent.kind === 'bot' && screenShown(devMode, agent.id) && (
       <div className="seg" role="group" aria-label="Computer view" data-testid="computer-view">
         <button aria-pressed={view === 'terminal'} onClick={() => setView('terminal')}>Terminal</button>
         <button aria-pressed={view === 'screen'} onClick={() => setView('screen')}>Screen</button>

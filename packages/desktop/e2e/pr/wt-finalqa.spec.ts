@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const shots = join(homedir(), 'Desktop/personal-agent/qa-shots/final')
 
@@ -28,10 +29,17 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
     })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
-  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
+  await openSettingsPage(page, 'Notifications')
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await expect(page.locator('.set-row-label', { hasText: 'Shortcut' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await openSettingsPage(page, 'Privacy & Approvals')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
+  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
+  await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
+  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
+  await openSettingsPage(page, 'Voice')
+  await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await openSettingsPage(page, 'General')
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
     await expect(page.getByRole('switch', { name: n, exact: true })).toHaveCount(0)
@@ -40,15 +48,16 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Autonomy', exact: true }).click() // the level select moved to its own page
+  await openSettingsPage(page, 'Autonomy') // the level select moved to its own page
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
-  await page.getByRole('tab', { name: 'General' }).click()
-  await expect(page.getByRole('combobox', { name: 'Prompt size' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Context', exact: true }).click() // Prompt size became the Context preset
+  await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
+  await openSettingsPage(page, 'Voice engines')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')
 
-  await page.getByRole('tab', { name: 'Apps' }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /^Meetings/ }).click()
   const trans = page.getByLabel('Transcription')
   await expect(trans).toBeVisible()
@@ -73,8 +82,9 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await dlg.getByRole('button', { name: 'Continue' }).click()
   const tools = dlg.getByRole('group', { name: 'Tools' })
   await expect(tools.getByRole('checkbox', { name: 'Gmail and Calendar' })).toBeChecked()
-  await expect(tools.getByRole('checkbox', { name: 'Web search' })).toBeChecked()
-  await expect(tools.getByRole('checkbox', { name: 'Code' })).not.toBeChecked()
+  await expect(tools.getByRole('checkbox', { name: 'Web search' })).toHaveCount(0) // folded into Core, always on (18f6621e)
+  await expect(tools.getByRole('checkbox', { name: 'Code' })).toBeChecked() // Default on for new Bots (4d6ea87a)
+  await expect(tools.getByRole('checkbox', { name: 'Messages' })).not.toBeChecked() // outside-account tools stay keyword-driven
   await shot(page, 'newbot-tools')
   await page.keyboard.press('Escape')
 
@@ -91,6 +101,8 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   expect(pb!.x + pb!.width - (after!.x + after!.width)).toBeLessThan(32)
   await shot(page, 'cmd-i')
 
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await pane.getByRole('tab', { name: 'Computer' }).click()
   await pane.getByRole('button', { name: 'Screen', exact: true }).click()
   // A shared React key used to leak another Screen card on each poll. Hold the count.
@@ -109,7 +121,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   expect(inbox!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
   await expect(page.locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
   await expect(page.locator('.rail-row-crew').first()).toBeVisible()
-  await expect(page.locator('.rail-row', { hasText: 'Bot 06' })).toHaveCount(0)
+  await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(0) // by title: a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
   await shot(page, 'sidebar-crews')
 
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()

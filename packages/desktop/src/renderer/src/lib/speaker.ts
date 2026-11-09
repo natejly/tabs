@@ -1,6 +1,6 @@
 import { speakResponse, voiceInfo } from '../api'
 import { pickEngine } from './speech'
-import { vd } from './voiceApi'
+import { vd } from '../plugins/voice/voiceApi'
 import { createWavReader } from './wavStream'
 import type { VoiceSettings } from '@boathouse/protocol'
 

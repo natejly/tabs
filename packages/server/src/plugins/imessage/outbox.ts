@@ -1,9 +1,11 @@
+import { notifyFailure, recordError } from '../../errors.js'
 import { log } from '../../log.js';
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { getHost } from './host.js'
+import { CtxWeakSet } from '../../rawctx.js'
 
 export const HOLD_MS = 90_000
 export const STALE_MS = 600_000
@@ -30,6 +32,7 @@ export interface Held {
 export const outbox = (ctx: Ctx) => ctx.store<Held>('imessage_outbox')
 
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): void => {
+  if (status === 'failed' || status === 'stale') recordError(new Error(error ?? (status === 'stale' ? 'Not sent: it was overdue when the app came back' : 'send failed')), { source: 'imessage', scope: 'send', botId: h.agentId }) // every path that marks a send failed shows up in Health
   outbox(ctx).put({ ...h, status, ...(status === 'held' ? {} : { text: '' }), ...(error ? { error: error.slice(0, 300) } : {}) })
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}) } as never)
 }
@@ -54,7 +57,7 @@ export function holdText(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string; name: s
   return id
 }
 
-const sweeping = new WeakSet<Ctx>()
+const sweeping = new CtxWeakSet()
 /** Send what is due. Never retries. `sending` found here died mid-send: unknown outcome, never auto-resent. */
 export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
   if (sweeping.has(ctx)) return
@@ -86,7 +89,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 export function startOutbox(ctx: Ctx): () => void {
   const t = setInterval(() => void sweep(ctx).catch((e) => log.error('imessage', '[imessage] outbox sweep failed:', { extra: errMsg(e) })), TICK_MS)
   t.unref()
-  void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
+  void sweep(ctx).catch((e) => notifyFailure(ctx, { id: `imessage:boot-sweep`, title: "Couldn't check unsent messages", summary: 'Scheduled sends may be stuck. Open Outbox and retry.', source: 'imessage', scope: 'outbox', err: e })) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)
 }
 
@@ -107,4 +110,14 @@ export function clearOutbox(ctx: Ctx): void {
     if (h.status === 'held') setStatus(ctx, h, 'cancelled')
     outbox(ctx).del(h.id)
   }
+}
+
+/** Stop all: cancel every held text now, the same way sweep does when halted. Returns how many. */
+export function haltOutbox(ctx: Ctx): number {
+  let n = 0
+  for (const h of outbox(ctx).list()) {
+    if (h.status !== 'held') continue
+    setStatus(ctx, h, 'cancelled'); ctx.audit.log('imessage_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); n++
+  }
+  return n
 }

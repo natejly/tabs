@@ -8,7 +8,8 @@ export interface Deps { exec: Exec; find(name: string): string | undefined; exis
 
 /** Run a CLI to the end. A timeout kills it and reports `code: null`; a missing binary reports 127. Never rejects. */
 export const exec: Exec = (bin, args, o = {}) => new Promise((resolve) => {
-  const child = spawnCli(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  let child: ReturnType<typeof spawnCli>
+  try { child = spawnCli(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { const m = (e as Error).message; return resolve({ stdout: '', stderr: m, combined: m, code: 1 }) } // sealed server
   let out = '', err = '', both = '', buf = ''
   const take = (cap: 'out' | 'err') => (b: Buffer) => {
     const s = b.toString('utf8')

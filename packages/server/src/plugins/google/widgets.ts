@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import { targetOf } from '../../toolpipeline.js'
+import { targetOf } from '../../gateapi.js'
 import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
 import { calendars, hex, pick, rangeEvents, visible, type GEv } from './calendar.js'
@@ -58,6 +58,8 @@ export interface DraftData {
   draftId: string; to: string[]; cc?: string[]; bcc?: string[]; subject: string; body: string; threadId?: string; replyToId?: string; account?: AcctRef
   /** Replies: the quoted thread as read-only plain text (at most 4 KB). */
   quoted?: string
+  /** Characters of the stored body the card does not show: Send needs an Expand first. */
+  more?: number
   /** Replies: names of the attachments on the message being answered (nothing is re-attached). */
   attachments?: { name: string; size: number }[]
 }
@@ -86,7 +88,7 @@ const parseThread = (v: unknown) => {
 }
 const parseDraft = (v: unknown): DraftData => {
   const d = rec(v)
-  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), ...(d.cc !== undefined ? { cc: list(d.cc, 20, (x) => t(x, 200, 'cc'), 'cc') } : {}), ...(d.bcc !== undefined ? { bcc: list(d.bcc, 20, (x) => t(x, 200, 'bcc'), 'bcc') } : {}), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', PREVIEW_MAX), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}),
+  return { draftId: t(d.draftId, 200, 'draftId'), to: list(d.to, 20, (x) => t(x, 200, 'to'), 'to'), ...(d.cc !== undefined ? { cc: list(d.cc, 20, (x) => t(x, 200, 'cc'), 'cc') } : {}), ...(d.bcc !== undefined ? { bcc: list(d.bcc, 20, (x) => t(x, 200, 'bcc'), 'bcc') } : {}), subject: t(d.subject, 300, 'subject'), body: t(d.body ?? '', DRAFT_MAX), ...(typeof d.more === 'number' && d.more > 0 ? { more: d.more } : {}), ...(ot(d.threadId, 100) ? { threadId: ot(d.threadId, 100) } : {}), ...(ot(d.replyToId, 100) ? { replyToId: ot(d.replyToId, 100) } : {}),
     ...(ot(d.quoted, PREVIEW_MAX) ? { quoted: ot(d.quoted, PREVIEW_MAX) } : {}),
     ...(d.attachments !== undefined ? { attachments: list(d.attachments, 20, (a) => ({ name: t(rec(a).name, 200, 'name'), size: num(rec(a).size, 'size') }), 'attachments') } : {}),
     ...acct(d) }
@@ -234,7 +236,8 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (!next.bcc?.length) delete next.bcc
           const message = { raw: rfc822(next.to, next.subject, next.body, { cc: next.cc, bcc: next.bcc }), ...(next.threadId ? { threadId: next.threadId } : {}) }
           const oldAcct = acctFor(ctx, row.accountId ?? 'main', d.account?.email)
-          const shown = { ...d, to: next.to, cc: next.cc ?? [], bcc: next.bcc ?? [], subject: next.subject, body: next.body.slice(0, PREVIEW_MAX) }
+          const { more: _m, ...d0 } = d
+          const shown = { ...d0, to: next.to, cc: next.cc ?? [], bcc: next.bcc ?? [], subject: next.subject, body: next.body.slice(0, PREVIEW_MAX), ...moreOf(next.body) }
           if (from && from.id !== oldAcct.id) {
             // a draft lives in one mailbox: make it in the new account, then drop the old one
             const made = (await g(ctx, `${GMAIL}/drafts`, { body: { message } }, from.id)) as { id?: string }
@@ -248,6 +251,15 @@ export const googleWidgets: Record<string, WidgetType> = {
           return { data: shown, note: 'Saved' }
         },
       },
+      // The card caps its body at PREVIEW_MAX; the owner must see the whole text before it goes out.
+      expand: {
+        async run(ctx, w) {
+          const { more: _m, ...d } = w.body.data as DraftData
+          const row = drafts(ctx).get(d.draftId)
+          if (!row) throw new HttpError(409, 'That draft is gone')
+          return { data: { ...d, body: row.body } }
+        },
+      },
       send: {
         confirm: true,
         async run(ctx, w) {
@@ -255,6 +267,7 @@ export const googleWidgets: Record<string, WidgetType> = {
           if (ctx.settings.get().halted) throw new HttpError(403, 'Everything is halted')
           const row = drafts(ctx).get((w.body.data as DraftData).draftId)
           if (!row) throw new HttpError(409, 'That draft is gone')
+          if (row.body.length > PREVIEW_MAX && String((w.body.data as DraftData).body ?? '').length < row.body.length) throw new HttpError(409, 'This draft is longer than the preview. Show the full text before sending.')
           const a = acctFor(ctx, row.accountId ?? 'main', (w.body.data as DraftData).account?.email)
           const r = await holdSend({ ctx, t: targetOf(ctx, w) }, a, { to: row.to, cc: row.cc, bcc: row.bcc, subject: row.subject, body: row.body, threadId: row.threadId })
           await dropDraft(ctx, row)
@@ -346,8 +359,9 @@ export function emailCard(m: GMsg, from: string, subject: string, tz: string): {
   }
   return { data, fallback: plain(`Email from ${f.name ?? f.email}: "${data.subject}" (${when(data.date, tz)})`) }
 }
+const moreOf = (body: string): { more?: number } => (body.length > PREVIEW_MAX ? { more: body.length - PREVIEW_MAX } : {})
 export const draftCard = (row: Draft): { data: DraftData; fallback: string } => ({
-  data: { draftId: row.id, to: row.to, ...(row.cc?.length ? { cc: row.cc } : {}), ...(row.bcc?.length ? { bcc: row.bcc } : {}), subject: row.subject, body: row.body.slice(0, PREVIEW_MAX), ...(row.threadId ? { threadId: row.threadId } : {}) },
+  data: { draftId: row.id, to: row.to, ...(row.cc?.length ? { cc: row.cc } : {}), ...(row.bcc?.length ? { bcc: row.bcc } : {}), subject: row.subject, body: row.body.slice(0, PREVIEW_MAX), ...moreOf(row.body), ...(row.threadId ? { threadId: row.threadId } : {}) },
   fallback: plain(`Draft to ${row.to.join(', ')}: "${row.subject}"`).slice(0, 500),
 })
 

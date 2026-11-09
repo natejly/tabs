@@ -192,7 +192,7 @@ test('touchid: missing, bad, replayed proofs fail; valid HMAC works once; always
     const a = await s.asked()
     assert.equal(a.strength, 'touchid')
     assert.ok(a.nonce)
-    const resolve = (resolution: 'allow-once' | 'always' | 'deny', proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution, proof }) })
+    const resolve = (resolution: 'allow-once' | 'always' | 'deny', proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution, proof, actionHash: a.actionHash }) })
     assert.equal((await resolve('allow-once')).status, 403)
     assert.equal((await resolve('allow-once', 'f'.repeat(64))).status, 403)
     assert.equal((await resolve('always', proofFor(a.nonce!, key))).status, 400)
@@ -339,6 +339,7 @@ test('vault_list shows no value; no vault_get/reveal tool exists; audit pins', a
     s.add({ note: 'GitHub' })
     const out = await vaultToolDefs[0]!.run({}, { ctx: s.ctx, t: s.t } as never)
     for (const f of forms(VALUE)) assert.ok(!out.includes(f))
+    assert.ok(!out.includes(VALUE.slice(-4)) && !out.includes('••••'), 'S17: no last-4 hint') // the hint stays in the owner UI only
     assert.match(out, /\{\{vault:gh\}\}/)
     assert.ok(!vault.tools.some((t) => /vault_(get|reveal|read)/.test(t.name)))
     s.ctx.audit.log('x', undefined, { sealed: 'v1:abc', value: 'kept', secret: 'z' })
@@ -547,7 +548,7 @@ test('touchid approval: not enrolled fails closed; proof for another approval is
     const p = s.ctx.vault!.resolve(s.call(box, { command: '{{vault:visa}}' }))
     p.catch(() => {})
     const a = await s.asked()
-    const res = (r: string, proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof }) })
+    const res = (r: string, proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof, actionHash: a.actionHash }) })
     assert.equal((await res('allow-once', proofFor(a.nonce!, crypto.randomBytes(32).toString('base64')))).status, 403) // nothing enrolled
     assert.equal(s.pending().length, 1)
     assert.equal((await res('deny')).status, 200)

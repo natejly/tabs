@@ -68,7 +68,7 @@ test('inActiveHours: same-day and overnight windows, timezones, null', () => {
 })
 
 test('P1: an owner message preempts a running routine turn', async () => {
-  const claude = new FakeClaude([[], [text('hi owner')]])
+  const claude = new FakeClaude([[], [text('hi owner')], [text('NO_REPLY')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -78,7 +78,7 @@ test('P1: an owner message preempts a running routine turn', async () => {
     assert.equal(ctx.loop.hasActiveRun(main.id), true)
     assert.equal((await send(ctx, main.id, 'u1', 'hello')).mode, 'started') // routine run was torn down, fresh run started
     await ctx.loop.idle(main.id)
-    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user'])
+    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user', 'routine']) // L7: the preempted routine runs again after the owner's turn
     const texts = bodies(ctx.tx.page(main.id)).flatMap((b) => (b.kind === 'assistant_text' ? [b.text] : []))
     assert.deepEqual(texts, ['hi owner'])
     assert.ok(auditKinds(ctx).includes('preempted'))
@@ -129,22 +129,18 @@ test('P2: owner messages inside the batch window become one Claude message; each
   })
 })
 
-test('P3/P5: routine NO_REPLY is suppressed; other routine output is marked proactive with a why', async () => {
-  await withCtx([[text(' NO_REPLY ')], [text('Rain tomorrow, bring a coat.')]], async ({ ctx, main }) => {
+test('P3/P5: a cron routine is an isolated quiet run: NO_REPLY shows nothing, a routine_report is the result', async () => {
+  await withCtx([[text(' NO_REPLY ')], [toolUse('rr', 'routine_report', { message: 'Rain tomorrow, bring a coat.' })], [text('ok')]], async ({ ctx, main }) => {
     setPro(ctx, main.id, { activeHours: null })
     ctx.scheduler.create(main.id, { name: 'Weather', prompt: 'check weather', cron: '0 9 * * *' })
     const r = ctx.scheduler.list(main.id)[0]
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => ctx.loop.hasActiveRun(main.id))
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.outcome, 'quiet')
     assert.equal(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text').length, 0)
-    assert.ok(auditKinds(ctx).includes('no_reply'))
-    await send(ctx, main.id, 't1', '[task done]', 'task', undefined)
-    await ctx.loop.idle(main.id)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text')
-    assert.deepEqual(a.proactive, { source: 'task', why: 'A background task finished' })
-    assert.equal(a.held, undefined)
+    ctx.scheduler.runNow(r.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult?.outcome === 'reported')
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.text, 'Rain tomorrow, bring a coat.')
   })
 })
 
@@ -160,15 +156,12 @@ test('NO_REPLY never reaches the chat on an owner turn; a trailing token is stri
   })
 })
 
-test('P3: routine prompt reaches the model wrapped as data (H10) and the why names the routine', async () => {
+test('P3: routine prompt reaches the model wrapped as data (H10)', async () => {
   await withCtx([[text('done')]], async ({ ctx, claude, main }) => {
     const r = ctx.scheduler.create(main.id, { name: 'Brief', prompt: 'summarize news', cron: '0 9 * * *' })
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => claude.calls.length === 1)
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
     assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /routine-fire-payload name=\\"Brief\\"/)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text' && /^Routine "Brief" ran at \d\d:\d\d$/.test(a.proactive?.why ?? ''))
   })
 })
 
@@ -399,29 +392,53 @@ test('transcript: msgs.trim keeps the last N exchanges; tx.search ranks and filt
   })
 })
 
-test('H2: the same call three times in a row stops the run before it executes again', async () => {
+test('H2: the same call in consecutive rounds gets a note, then is not run, then halts at the fifth', async () => {
   const same = (id: string, q: Record<string, unknown>) => [toolUse(id, 'memory_recall', q)]
-  await withCtx([same('1', { regex: 'x', a: false }), same('2', { a: false, regex: 'x' }), same('3', { regex: 'x', a: false }), [text('never')]], async ({ ctx, claude, main }) => {
+  await withCtx([same('1', { regex: 'x', a: false }), same('2', { a: false, regex: 'x' }), same('3', { regex: 'x', a: false }), same('4', { regex: 'x', a: false }), same('5', { regex: 'x', a: false }), [text('never')]], async ({ ctx, claude, main }) => {
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 3)
-    assert.equal(toolCalls(ctx, main.id).length, 2) // canonical input: key order doesn't matter
-    assert.deepEqual(errors(ctx, main.id), ['Stopped: the Bot repeated the same action'])
+    assert.equal(claude.calls.length, 5)
+    const calls = toolCalls(ctx, main.id)
+    assert.equal(calls.length, 4) // canonical input: key order doesn't matter
+    assert.match(calls[1]!.output ?? '', /./)
+    assert.deepEqual(calls.slice(2).map((c) => c.output), ['Not run: identical to your last two calls. Try something different.', 'Not run: identical to your last two calls. Try something different.'])
+    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /exact call twice in a row/)
+    assert.deepEqual(errors(ctx, main.id).at(-1), 'Stopped: the Bot repeated the same action')
     assert.equal(auditRows(ctx, 'loop_detected').length, 1)
-    // history stays valid for the next turn: every tool_use answered
     const last = ctx.msgs.load(main.currentSessionId).at(-1)!
-    assert.equal(last.role, 'user')
+    assert.equal(last.role, 'user') // history stays valid: every tool_use answered
   })
 })
 
-test('H2: more than 40 calls to the same tool in one run stops it; the streak resets on different input', async () => {
-  const script: Script = Array.from({ length: 41 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
-  await withCtx(script, async ({ ctx, claude, main }) => {
+test('H2: identical calls inside ONE round are not a loop', async () => {
+  const round = [0, 1, 2, 3, 4, 5].map((i) => toolUse(`p${i}`, 'memory_recall', { regex: 'x' }))
+  await withCtx([round, [text('done')]], async ({ ctx, claude, main }) => {
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 41)
-    assert.equal(toolCalls(ctx, main.id).length, 40)
-    assert.deepEqual(errors(ctx, main.id), ['Stopped: the Bot repeated the same action'])
+    assert.equal(claude.calls.length, 2)
+    assert.equal(auditRows(ctx, 'loop_detected').length, 0)
+  })
+})
+
+test('H2: a tool called 40 times gets a note, and 60 calls halt the run; the streak resets on different input', async () => {
+  const script: Script = Array.from({ length: 61 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
+  await withCtx(script, async ({ ctx, claude, main }) => {
+    ctx.settings.put({ loop: { maxRounds: 100 } }) // the default 60 rounds would end the run first
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 60)
+    assert.equal(toolCalls(ctx, main.id).length, 59)
+    assert.match(toolCalls(ctx, main.id)[39]!.output ?? '', /./)
+    assert.match(JSON.stringify(ctx.msgs.load(main.currentSessionId)), /called this tool 40 times/)
+    assert.deepEqual(errors(ctx, main.id).at(-1), 'Stopped: the Bot repeated the same action')
+  })
+})
+
+test('Tool input validation never blocks: memory_recall still runs on the legacy regex key; a failing call gets the expected-shape hint', async () => {
+  await withCtx([[toolUse('v1', 'memory_recall', { regex: 'x' })], [text('ok')]], async ({ ctx, main }) => {
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    assert.equal(toolCalls(ctx, main.id)[0]!.status, 'done')
   })
 })
 
@@ -439,10 +456,9 @@ test('H2: subagents are capped at 4 running per Bot and 30 rounds', async () => 
   await withCtx(rounds, async ({ ctx, claude, main }) => {
     const mSessionId = 'sub:x'
     ctx.msgs.append(mSessionId, { role: 'user', content: 'job' })
-    await assert.rejects(
-      ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' }),
-      /Stopped after 30 tool rounds/,
-    )
+    // Out of rounds ends the worker with a result its parent can read, not a thrown error.
+    const out = await ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' })
+    assert.match(out, /Stopped at the limit of 30 tool rounds/)
     assert.equal(claude.calls.length, 30)
   })
 })
@@ -459,6 +475,21 @@ test('H3: three consecutive denials stop an owner run', async () => {
     assert.deepEqual(box.commands, [])
     assert.deepEqual(errors(ctx, main.id), ["Stopped after repeated denials — tell the Bot how you'd like to proceed."])
     assert.equal(toolCalls(ctx, main.id).filter((t) => t.status === 'denied').length, 3)
+  })
+})
+
+test('H3: unanswered (expired) cards are not denials: three of them do not stop an owner run', async () => {
+  const ask = (i: number) => [toolUse(`e${i}`, 'box_shell', { command: `echo ${i}` })]
+  await withCtx([ask(1), ask(2), ask(3), [text('carried on')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    ctx.approvals.attendedTtlMs = 30
+    const keepAlive = setInterval(() => {}, 50) // an owner card's timer is unref'd
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    clearInterval(keepAlive)
+    assert.equal(claude.calls.length, 4)
+    assert.deepEqual(errors(ctx, main.id), [])
   })
 })
 
@@ -481,13 +512,16 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   })
 })
 
-test('H3: an unattended (routine) run stops after the first denial', async () => {
-  await withCtx([[toolUse('d1', 'box_shell', { command: 'echo 1' })], [text('never')]], async ({ ctx, claude, main }) => {
+test('H3/E23: an unattended (routine) run gets a denial it can read and carries on; the third denial stops it', async () => {
+  const script: Script = [1, 2, 3].map((i) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })])
+  script.push([text('never')])
+  await withCtx(script, async ({ ctx, claude, main }) => {
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'r', 'job', 'routine')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 1)
-    assert.match(errors(ctx, main.id)[0], /repeated denials/)
+    assert.equal(claude.calls.length, 3)
+    assert.match(errors(ctx, main.id)[0], /^This routine stopped because an approval card was denied or unanswered/)
+    assert.doesNotMatch(errors(ctx, main.id)[0], /repeated denials/)
     assert.equal(auditRows(ctx, 'denials_stop')[0].source, 'routine')
   })
 })

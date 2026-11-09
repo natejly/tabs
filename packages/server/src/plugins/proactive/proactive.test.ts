@@ -61,7 +61,7 @@ test('remind me creates one routine; a fuzzy remind creates one too (act, then t
     assert.match(made[0]!.reminder ?? '', /call the bank/)
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'maybe remind me at 9am to stretch' })
     await ctx.loop.idle(main.id)
-    assert.equal(ctx.scheduler.list(main.id).length, 2) // #208: acts first, tells after (autonomy-audit B4)
+    assert.equal(ctx.scheduler.list(main.id).length, 1) // A10: a fuzzy remind is an offer; nothing is created behind the owner's back
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm3', messageText: 'ship the PR' })
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm4', messageText: 'ship the PR' })
     const follow = ctx.scheduler.list(main.id).filter((r) => r.name.startsWith('Follow up:'))
@@ -124,3 +124,38 @@ test('morning digest lists overnight, waiting, and today, and a quiet morning po
 function kvSetDay(ctx: ReturnType<typeof makeCtx>['ctx']): void {
   ctx.db.prepare('DELETE FROM settings WHERE key=?').run('proactive:digest')
 }
+
+test('statements and time-less reminders create no routine; a dated reminder creates a one-shot (A10/A11)', async () => {
+  const msgs = ['remind me to call mom', 'remind me in 10 minutes', 'maybe check my inbox every day sometimes', 'We deploy daily and the build keeps breaking', 'tell me when you are done']
+  const { ctx, cleanup } = makeCtx(new FakeClaude(Array.from({ length: 8 }, () => [text('ok')])))
+  try {
+    const main = ctx.agents.ensureMain()
+    for (const [i, m] of msgs.entries()) {
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: `n${i}`, text: m, initiator: 'user' })
+      await ctx.loop.idle(main.id)
+    }
+    assert.equal(ctx.scheduler.list(main.id).length, 0)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'y', text: 'remind me tomorrow at 9am to stretch', initiator: 'user' })
+    await ctx.loop.idle(main.id)
+    const made = ctx.scheduler.list(main.id)
+    assert.equal(made.length, 1)
+    assert.equal(made[0]!.trigger.kind, 'once')
+    const h = new Date((made[0]!.trigger as { at: number }).at).toLocaleTimeString('en-GB', { timeZone: ctx.settings.timezone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    assert.equal(h, '09:00')
+  } finally { cleanup() }
+})
+
+// A8: a promise in a tainted turn must not become an unattended once-routine, and `what` is restricted to a safe charset.
+test('a promise in a tainted turn creates no routine; the same reply untainted still does, with a sanitized what', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const reply = "I'll update you once the `deploy` $(evil) lands"
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm1', messageText: 'read my email', sources: ['gmail'] })
+    assert.equal(ctx.scheduler.list(main.id).length, 0)
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm2', messageText: 'read my email' })
+    const made = ctx.scheduler.list(main.id)
+    assert.equal(made.length, 1)
+    assert.doesNotMatch(made[0]!.name, /[`$()]/)
+  } finally { cleanup() }
+})

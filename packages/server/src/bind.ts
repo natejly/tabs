@@ -5,6 +5,8 @@ import { getRequestListener } from '@hono/node-server'
 import { isTailnetBindHost, type BindStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 
+/** The only address the server listens on unless a tailnet address is added; main.ts serves on it. */
+export const LOCAL_HOST = '127.0.0.1'
 const KEY = 'extraBindHost'
 type Row = { id: string; host?: string }
 type Upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => void
@@ -14,7 +16,7 @@ let reqListener: ((req: IncomingMessage, res: ServerResponse) => void) | null = 
 let onUpgrade: Upgrade | null = null
 let port = 0
 let extra: Server | null = null
-let hosts = ['127.0.0.1']
+let hosts = [LOCAL_HOST]
 let gen = 0
 
 export function bindHosts(): string[] { return hosts.slice() }
@@ -40,7 +42,7 @@ export function closeExtra(): void {
   gen++
   extra?.close()
   extra = null
-  hosts = ['127.0.0.1']
+  hosts = [LOCAL_HOST]
 }
 
 /** Listen on `host` in addition to 127.0.0.1, or stop doing that. `restartRequired` when this process cannot apply it. */
@@ -51,7 +53,7 @@ export function listenExtra(host: string | null): Promise<{ restartRequired: boo
   const drop = () => new Promise<void>((resolve) => {
     const prev = extra
     extra = null
-    hosts = ['127.0.0.1']
+    hosts = [LOCAL_HOST]
     if (!prev) resolve()
     else prev.close(() => resolve())
   })
@@ -71,7 +73,7 @@ export function listenExtra(host: string | null): Promise<{ restartRequired: boo
       s.on('error', (err) => log.error('server', '[server] extra bind', { extra: err.message }))
       if (g !== gen) { s.close(); return }
       extra = s
-      hosts = ['127.0.0.1', host]
+      hosts = [LOCAL_HOST, host]
       resolve({ restartRequired: false })
     })
   }))

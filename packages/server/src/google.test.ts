@@ -5,10 +5,12 @@ import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { AppRow, Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
-import { accounts, FULL_PERMS, LEGACY_SCOPES, net } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, net, saveAccount } from './plugins/google/client.js'
 import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
+import { attachments } from './plugins/files/attach.js'
+import { hasAttachments } from './plugins/files/attread.js'
 
 type Req = { url: URL; method: string; headers: Record<string, string>; body: any; raw: string }
 let calls: Req[] = []
@@ -195,6 +197,30 @@ test('invalid_grant sets needs_connection, adds a transcript notice and the tool
   s.cleanup()
 })
 
+test('invalid_grant notifies once per account (inbox row), a repeat adds nothing, a reconnect clears it', async () => {
+  const s = mk()
+  await signIn(s)
+  const real = Date.now
+  handler = (r) => (r.body?.grant_type === 'refresh_token' ? { status: 400, json: { error: 'invalid_grant' } } : undefined)
+  Date.now = () => real() + 4000_000
+  try {
+    await assert.rejects(s.run('tasks_list', {}), /sign in again/i)
+    const id = `google-invalid:${accounts(s.ctx).list()[0]!.id}`
+    const row = s.ctx.inbox.get(id)!
+    assert.equal(row.pluginId, 'google')
+    assert.match(row.summary, /me@example\.com/)
+    s.ctx.inbox.markRead(id, true)
+    await assert.rejects(s.run('tasks_list', {}), /sign in again/i) // already invalid: no refresh, no second notice
+    assert.equal(s.ctx.inbox.list().filter((i) => i.id === id).length, 1)
+    assert.equal(s.ctx.inbox.get(id)!.read, true)
+    assert.equal(s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)).length, 1)
+    const a = accounts(s.ctx).list()[0]!
+    saveAccount(s.ctx, { sub: a.sub, email: a.email, refresh: 'new-refresh' })
+    assert.equal(s.ctx.inbox.get(id), undefined)
+  } finally { Date.now = real }
+  s.cleanup()
+})
+
 test('disconnect revokes at Google, deletes the tokens and purges google-sourced data', async () => {
   const s = mk()
   await signIn(s)
@@ -223,7 +249,7 @@ test('tokens never reach tool results, the transcript or the audit log', async (
 test('manifest: outbound, untrusted, hot, writes and default policies', async () => {
   const s = mk()
   const g = s.ctx.plugins.get('google')!
-  assert.deepEqual(g.outbound.sort(), ['calendar_create', 'calendar_rsvp', 'gmail_send'])
+  assert.deepEqual(g.outbound.sort(), ['calendar_create', 'calendar_rsvp', 'calendar_update', 'gmail_send'])
   assert.deepEqual(g.hot.sort(), ['calendar_events', 'gmail_search', 'tasks_list'])
   for (const t of ['gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
   for (const t of ['docs_append', 'sheets_write', 'tasks_create', 'tasks_update', 'tasks_complete', 'calendar_update', 'calendar_delete', 'gmail_modify', 'gmail_draft'])
@@ -602,5 +628,34 @@ test('attachment and Drive downloads have no size gate (a 33 MB file reaches typ
   await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'BIG', filename: 'a.pdf' }), /isn't a real pdf/)
   await assert.rejects(s.run('drive_read', { id: 'nosize' }), /isn't a real pdf/)
   await assert.rejects(s.run('gmail_attachment', { id: 'mm', attachmentId: 'a b\n', filename: 'a.pdf' }), /not valid/)
+  s.cleanup()
+})
+
+test('gmail_attachment stores the file as a gmail-sourced attachment: id returned, attachment_read taints, images allowed', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/attachments/A1')) return { json: { data: fix('hello.pdf').toString('base64url') } }
+    if (r.url.pathname.endsWith('/attachments/IMG')) return { json: { data: fix('receipt.png').toString('base64url') } }
+    if (r.url.pathname.endsWith('/attachments/SC')) return { json: { data: fix('scanned.pdf').toString('base64url') } }
+    return undefined
+  }
+  const agent = s.main
+  assert.equal(hasAttachments(s.ctx, agent), false)
+  const pdf = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'A1', filename: 'hello.pdf' })) as { id: string; text: string; pages: number }
+  assert.equal(pdf.pages, 2)
+  assert.match(pdf.text, /\S/)
+  assert.equal(attachments(s.ctx).get(pdf.id)?.source, 'gmail')
+  assert.equal(attachments(s.ctx).get(pdf.id)?.agentId, agent.id)
+  assert.equal(hasAttachments(s.ctx, agent), true)
+  const tc = s.toolCtx()
+  await s.ctx.plugins.get('files')!.tools.find((t) => t.name === 'attachment_read')!.run({ id: pdf.id, page: 1 }, tc)
+  assert.equal(tc.turn.tainted, true)
+  assert.ok(tc.turn.sources.has('gmail'))
+  const img = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'IMG', filename: 'receipt.png' })) as { id: string; kind: string; note: string }
+  assert.equal(img.kind, 'image')
+  assert.match(img.note, new RegExp(`attachment_read \\{id: "${img.id}", image: true\\}`))
+  const scan = JSON.parse(await s.run('gmail_attachment', { id: 'mm', attachmentId: 'SC', filename: 'scan.pdf' })) as { note: string }
+  assert.match(scan.note, /pages: "1-4", image: true/)
   s.cleanup()
 })

@@ -7,12 +7,13 @@ import { predicate } from '../../decisions.js'
 import { inActiveHours } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
 import { errMsg } from '../../util.js'
-import { pickAll } from '../google/accounts.js'
-import { calendars, rangeEvents, visible } from '../google/calendar.js'
+import { pickReadable } from '../google/accounts.js'
+import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { classify, isBulk, type Candidate, type Signal } from './rules.js'
 import { expired, fingerprint, near, prioritize, shouldSurface, type Nudge } from './state.js'
+import { CtxWeakSet } from '../../rawctx.js'
 
 export interface Config { enabled: boolean; everyHours: number; idleCheckin: boolean }
 export const DEFAULTS: Config = { enabled: true, everyHours: 3, idleCheckin: true }
@@ -31,12 +32,20 @@ const cfgStore = (ctx: Ctx) => ctx.store<Config & { id: string }>('proactive_con
 export const getConfig = (ctx: Ctx): Config => { const { id: _, ...c } = cfgStore(ctx).get('main') ?? { id: 'main', ...DEFAULTS }; return c }
 export const setConfig = (ctx: Ctx, c: Config): void => void cfgStore(ctx).put({ id: 'main', ...c })
 
+export const calSignal = (e: GEv, start: number, end: number): Signal => {
+  const title = e.summary ?? '(no title)'
+  return {
+    source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
+    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}), ...(e.recurringEventId ? { series: e.recurringEventId } : {}),
+  }
+}
+
 /** Everything that reaches Google; tests replace these. A failing source is logged and skipped. Reads only. */
 export const sources = {
   /** Last 14 days of inbox threads, newest message of each. */
   async gmail(ctx: Ctx, agentId: string, _now: number): Promise<Signal[]> {
     const out: Signal[] = []
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'gmail'), [])) {
       const l = await g(ctx, `${GMAIL}/threads`, { query: { q: 'in:inbox newer_than:14d', maxResults: 25 } }, a.id)
       for (const { id } of (l.threads ?? []) as { id: string }[]) {
         const t = await g(ctx, `${GMAIL}/threads/${encodeURIComponent(id)}`, { query: { format: 'metadata' } }, a.id)
@@ -58,7 +67,7 @@ export const sources = {
   async calendar(ctx: Ctx, agentId: string, now: number): Promise<Signal[]> {
     const tz = ctx.settings.timezone()
     const out = new Map<string, Signal>()
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       const cals = visible(await calendars(ctx, a.id))
       for (const e of await rangeEvents(ctx, a.id, new Date(now).toISOString(), new Date(now + 7 * 24 * HOUR).toISOString(), tz, cals)) {
         const s = e.start?.dateTime, f = e.end?.dateTime
@@ -66,10 +75,7 @@ export const sources = {
         const start = Date.parse(s), end = Date.parse(f)
         const title = e.summary ?? '(no title)'
         if (Number.isNaN(start) || Number.isNaN(end)) continue
-        out.set(`${title}|${start}`, {
-          source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
-          declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}),
-        })
+        out.set(`${title}|${start}`, calSignal(e, start, end))
       }
     }
     return [...out.values()]
@@ -78,7 +84,7 @@ export const sources = {
   async gtasks(ctx: Ctx, agentId: string, now: number): Promise<Signal[]> {
     const tz = ctx.settings.timezone()
     const out: Signal[] = []
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       const r = await g(ctx, `${TASKS}/lists/@default/tasks`, { query: { showCompleted: false, dueMax: new Date(now + 3 * 24 * HOUR).toISOString() } }, a.id)
       for (const t of (r.items ?? []) as { id: string; title?: string; due?: string; notes?: string; webViewLink?: string; updated?: string }[]) {
         if (!t.due) continue
@@ -89,6 +95,16 @@ export const sources = {
     }
     return out
   },
+}
+
+export const overlapOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('proactive', 'calendarOverlap') !== false
+
+/** Open conflict cards that no longer apply: the rule is off, or a pre-series per-occurrence row. Deleted, not handled, so nothing stays suppressed; the owner's dismissed/muted records survive. */
+export function retireConflicts(ctx: Ctx): void {
+  const off = !overlapOn(ctx), store = nudges(ctx)
+  for (const n of store.list()) {
+    if (n.status === 'open' && n.kind === 'conflict' && (off || (n.seriesFp == null && /_\d{8}T\d{6}Z/.test(n.id)))) { store.del(n.id); ctx.inbox.retract(n.id) }
+  }
 }
 
 const mainOf = (ctx: Ctx): Agent | undefined => ctx.agents.list().find((a) => a.isMain)
@@ -118,7 +134,8 @@ export function rowOf(ctx: Ctx, n: Nudge): InboxPublish {
   return { id: n.id, pluginId: 'proactive', agentId: n.agentId, kind: 'info', title: clean(n.title, 120), summary: clean(`${n.why}${when} · next: ${n.next}`, 300), actionable: true, href: `chat/${n.agentId}`, actions: actionsOf(n) }
 }
 
-const running = new WeakSet<Ctx>()
+const running = new CtxWeakSet()
+const lastFail = new Map<string, string>()
 const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 
 /** One pass over the sources. Posts at most 5 new or bumped rows, and nothing when nothing is new. Returns how many. Never sends or books anything. */
@@ -131,11 +148,28 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
     kvSet(ctx.db, 'proactive:lastSweep', String(now))
     const signals: Signal[] = []
     for (const name of ['gmail', 'calendar', 'gtasks'] as const) {
-      try { signals.push(...(await sources[name](ctx, main.id, now))) } catch (e) { log.error('proactive', `[proactive] ${name} failed: ${errMsg(e)}`) }
+      try { signals.push(...(await sources[name](ctx, main.id, now))); lastFail.delete(name) } catch (e) {
+        const m = errMsg(e)
+        if (lastFail.get(name) !== m) log.error('proactive', `[proactive] ${name} failed: ${m}`) // the same failure (e.g. a service set to Off) logs once until the source succeeds
+        lastFail.set(name, m)
+      }
     }
     const store = nudges(ctx)
+    retireConflicts(ctx)
+    const cands = classify(signals, now, ctx.settings.timezone()).filter((c) => c.kind !== 'conflict' || overlapOn(ctx))
+    for (const c of cands) { // an open series card follows its next occurrence; no retract, so read state stays
+      const rec = c.seriesFp != null ? store.get(`nudge:${c.key}`) : undefined
+      if (rec?.status !== 'open' || rec.deadline === c.deadline) continue
+      const next = { ...rec, title: c.title, why: c.why, at: c.at, deadline: c.deadline, updatedAt: now }
+      store.put(next)
+      ctx.inbox.publish(rowOf(ctx, next))
+    }
+    const live = new Set(cands.map((c) => `nudge:${c.key}`)) // a running multi-day series occurrence keeps its card
     for (const rec of store.list()) {
-      if (rec.status === 'open' && expired(rec, now)) { store.put({ ...rec, status: 'handled', updatedAt: now }); ctx.inbox.retract(rec.id) }
+      if (rec.status !== 'open' || !expired(rec, now) || (rec.seriesFp != null && live.has(rec.id))) continue
+      if (rec.seriesFp != null) store.del(rec.id) // 'handled' would silence the series forever (stable fp); it can come back
+      else store.put({ ...rec, status: 'handled', updatedAt: now })
+      ctx.inbox.retract(rec.id)
     }
     const recOf = (c: Candidate, status: Nudge['status']): Nudge => {
       const { key, ...rest } = c
@@ -143,7 +177,7 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       return { ...rest, id: `nudge:${key}`, agentId: main.id, fp: fingerprint(c), status, near: near(c.deadline, now), firstSeenAt: prev?.firstSeenAt ?? now, surfacedAt: now, updatedAt: now }
     }
     const fresh: Candidate[] = []
-    for (const c of classify(signals, now, ctx.settings.timezone())) {
+    for (const c of cands) {
       if (shouldSurface(store.get(`nudge:${c.key}`), c, now) !== 'surface') continue
       if (await gate(ctx, c)) fresh.push(c)
       else store.put(recOf(c, 'handled')) // the model said no: not again until it changes

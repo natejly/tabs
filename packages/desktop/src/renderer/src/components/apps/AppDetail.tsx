@@ -2,8 +2,8 @@ import type { AppRow, ToolPolicy } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
-import { pillOf } from '../../lib/apps'
-import { connectLabels } from '../../lib/googleAccounts'
+import { defaultBadge, pillOf } from '../../lib/apps'
+import { connectLabels } from '../../plugins/google/accountsLib'
 import { formatRelative } from '../../lib/format'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
@@ -11,7 +11,7 @@ import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
 import { ConnectButton } from './ConnectButton'
 import { appViews, viewsWhenNotReady } from './views'
-import { NotifySetup } from './NotifySetup'
+import { MOVED_APP_VIEWS } from './viewsLib'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
@@ -20,7 +20,7 @@ export function Back({ onBack }: { onBack(): void }) {
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
-function MemoryMove() {
+export function MemoryMove() {
   const [note, setNote] = useState<unknown>(null)
   const pick = useRef<HTMLInputElement>(null)
   const run = async (fn: () => Promise<string>) => { try { setNote(await fn()) } catch (e) { setNote(e) } }
@@ -46,7 +46,7 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -55,6 +55,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const bots = agents.filter((a) => a.kind === 'bot')
   const p = pillOf(row)
+  const badge = defaultBadge(row)
 
   useEffect(() => { if (row.kind === 'mcp') api.mcpServer(row.id).then(setMcp).catch(() => setMcp(null)) }, [row.id, row.kind, row.state])
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -72,20 +73,22 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
   const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : lbl?.disconnectWhat ?? `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
   const connected = row.state === 'ready' || row.state === 'needs_review'
   const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
+  const moved = MOVED_APP_VIEWS[row.id]
+  const hasView = !moved && appViews[row.id] && (row.state === 'ready' || appViews[row.id]!.showWhenNotReady || viewsWhenNotReady.has(row.id))
 
   return (
-    <div className="page app-detail">
+    <div className="page app-detail" data-setting={hasView ? `apps.view.${row.id}` : undefined}>
       <Back onBack={onBack} />
       <div className="page-head">
         <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
         <div className="grow">
           <h1 className="page-title">{row.name}</h1>
-          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
+          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{badge && <span className="badge">{badge}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
-              {row.id === 'memory' && <MemoryMove />}</div>
+              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:advanced/engines')}>Change in Settings › Engines &amp; plugins</button>}
+            </div>
           ))}
         </div>
         <div className="page-actions">
@@ -100,11 +103,10 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
         </div>
       </div>
       {managed && (
-        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Connections > Plugins.` : 'Installed as a plugin package.'}</p>
       )}
       {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}
-      {extra}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
@@ -112,6 +114,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
       {row.kind === 'mcp' && mcp && (
         <Sec title="Server">
           <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">Last connected {formatRelative(mcp.lastConnectedAt, Date.now())}</span>}</div>
+          {mcp.skipped?.length ? <div className="card"><span className="hint">Some tools were skipped because their schema is invalid:</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
           {row.state === 'needs_review' && mcp.diff && (
             <div className="card app-review" role="group" aria-label="Review changes">
               <strong>This server's tools changed since you approved them</strong>
@@ -125,20 +128,31 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
         </Sec>
       )}
 
-      {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
+      {moved && <p className="hint">Its settings are under {moved.label}. <button type="button" className="btn sm" onClick={() => navigate(`settings:${moved.page}`)}>Open {moved.label}</button></p>}
+      {hasView && (() => { const V = appViews[row.id]!; return <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> })()}
 
-      <Sec title="Used by">
-        <ul className="list">
+      {extra}
+
+      {row.includes?.length ? (
+        <Sec title="Includes">
+          <ul className="list">
+            {row.includes.map((i) => (
+              <li key={i.id} className="interactive"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}</button></li>
+            ))}
+          </ul>
+        </Sec>
+      ) : null}
+
+      <Sec title="Used by" setting="apps.used-by">
+        {row.alwaysOn ? <p className="hint">{row.partOfCore ? 'Part of Core. On for every Bot.' : 'On for every Bot.'}</p> : <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
-              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={row.alwaysOn || busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
+              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
           ))}
-        </ul>
+        </ul>}
       </Sec>
 
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
-
-      <Sec title="What it can do">
+      <Sec title="What it can do" setting="apps.tools">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
           <ul className="list">
             {row.tools.map((t) => (

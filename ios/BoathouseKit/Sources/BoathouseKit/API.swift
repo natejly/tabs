@@ -117,8 +117,20 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func health() async throws { _ = try await perform(request("GET", "/health", timeout: 6)) }
     /// DELETE /api/devices/me: revokes this phone's own token. Best effort; the caller ignores failures.
     public func forgetMe() async { _ = try? await perform(request("DELETE", "/api/devices/me", timeout: 4)) }
+    /// GET /api/devices: paired devices and computers (a paired phone may list).
+    public func devices() async throws -> [Device] { try await call("GET", "/api/devices") }
+    /// DELETE /api/devices/:id: revokes another device; the server refuses the home device (403).
+    public func revokeDevice(_ id: String) async throws {
+        let e = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: Empty = try await call("DELETE", "/api/devices/\(e)")
+    }
     /// GET /api/devices/me -> {deviceId, label}; validates the token at launch.
     public func me() async throws -> DeviceMe { try await call("GET", "/api/devices/me") }
+
+    /// POST /api/devices/me/refresh rotates the token. nil = older server (404): keep the current token. 401 throws `.unauthorized`.
+    public func refreshDevice() async throws -> DeviceRefreshResponse? {
+        do { return try await call("POST", "/api/devices/me/refresh") } catch APIError.notFound { return nil }
+    }
 
     // MARK: agents and transcript
 
@@ -194,9 +206,9 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     // MARK: approvals and suggestions
 
-    /// POST /api/approvals/:id/resolve {resolution}. A 404 (`APIError.notFound`) means someone else decided first.
-    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution) async throws {
-        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution))
+    /// POST /api/approvals/:id/resolve {resolution, actionHash}. A 409 = card out of date, 410 = expired, a 404 (`APIError.notFound`) means someone else decided first.
+    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String) async throws {
+        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
     public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
@@ -204,7 +216,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func chatRules(agentId: String) async throws -> [ChatRule] { try await call("GET", "/api/agents/\(agentId)/chat-rules") }
     public func revokeChatRule(agentId: String, id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(agentId)/chat-rules/\(id)") }
     public func denyAllApprovals() async throws { let _: JSONValue = try await call("POST", "/api/approvals/deny-all") }
-    public func makeRule(approvalId: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule") }
+    public func makeRule(approvalId: String, actionHash: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule", body: MakeRuleRequest(actionHash: actionHash)) }
     public func acceptSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/accept") }
     public func dismissSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/dismiss") }
 
@@ -327,6 +339,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func inboxAction(_ id: String, action: String) async throws -> JSONValue { try await call("POST", "/api/inbox/\(id)/action", body: ["action": action]) }
     public func tasks(agentId: String? = nil) async throws -> [TaskItem] { try await call("GET", "/api/tasks", query: ["agentId": agentId]) }
     public func cancelTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/cancel") }
+    public func retryTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/retry") }
     public func routines(agentId: String? = nil) async throws -> [Routine] { try await call("GET", "/api/routines", query: ["agentId": agentId]) }
     public func runRoutine(_ id: String) async throws { let _: Empty = try await call("POST", "/api/routines/\(id)/run") }
     public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
@@ -346,6 +359,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// Goes to Trash (restorable for 30 days).
     public func deleteFile(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/files/\(id)") }
     public func fileVersions(_ id: String) async throws -> [FileVersion] { try await call("GET", "/api/files/\(id)/versions") }
+    public func fileDiff(_ id: String, version: Int) async throws -> FileDiff { try await call("GET", "/api/files/\(id)/versions/\(version)/diff") }
     /// POST /api/files/transfer: another Bot, or a crew when `crew` is true.
     public func transferFile(_ id: String, to agentId: String, crew: Bool = false) async throws {
         struct Body: Encodable { var id: String; var agentId: String; var ownerKind: String? }
@@ -380,7 +394,20 @@ public struct FileVersion: Codable, Equatable, Sendable, Identifiable {
     public var version: Int
     public var createdAt: Double?
     public var author: String?
+    /// The agent's name on an agent revision.
+    public var by: String?
     public var id: Int { version }
+}
+
+/// One line of a revision diff: t is " ", "+", "-" or "..." (a gap).
+public struct DiffHunk: Codable, Equatable, Sendable { public var t: String; public var text: String }
+/// GET /api/files/:id/versions/:v/diff (secrets already hidden by the server).
+public struct FileDiff: Codable, Equatable, Sendable {
+    public var version: Int
+    public var by: String?
+    public var prevMissing: Bool?
+    public var hunks: [DiffHunk]
+    public var truncated: Bool?
 }
 
 /// Subset of an attachment or BotFile row.

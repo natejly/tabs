@@ -2,9 +2,9 @@ import crypto from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
-import type { Device, Entry, PairCompleteResponse, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
+import type { Device, DeviceRefreshResponse, Entry, PairCompleteResponse, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { clientKey, isLoopback, isTailnet, ownerOnly } from '../../auth.js'
+import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -12,14 +12,23 @@ import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
 import { phoneClick, pingReason } from './rules.js'
+import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
-interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number }
+interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
+  /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
+  expiresAt?: number
+  /** The token before the last refresh keeps working until `prevValidUntil`, so in-flight requests and open streams survive the swap. */
+  prevTokenHash?: string; prevValidUntil?: number }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
+export const TOKEN_TTL_MS = 30 * 86_400_000
+export const REFRESH_GRACE_MS = 60_000
+const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
+const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
 const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
 // One pairing state per server; keyed by ctx so tests with several contexts stay apart.
-const pairings = new WeakMap<Ctx, Pairing>()
+const pairings = new CtxWeakMap<Pairing>()
 const pairing = (ctx: Ctx) => pairings.get(ctx) ?? (pairings.set(ctx, new Pairing()), pairings.get(ctx)!)
 
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567'
@@ -41,6 +50,13 @@ function rememberServe(ctx: Ctx, url: string): void {
   } catch { /* a bad pair URL just leaves the app-scheme click */ }
 }
 /** Made on first ask and kept; the phone subscribes to it in the ntfy app. */
+/** Revoking a phone kills its ntfy subscription too: dropping the topic mints a fresh one on the next ask, and the remaining phones re-subscribe. */
+function rotatePhoneTopic(ctx: Ctx, d: DeviceRow): boolean {
+  if (d.platform !== 'ios') return false
+  settings(ctx).del('phone')
+  ctx.audit.log('phone_topic_rotated', undefined, { deviceId: d.id })
+  return true
+}
 function phoneTopic(ctx: Ctx): string {
   const cur = settings(ctx).get('phone')
   if (cur?.topicSealed) return open(ctx.cfg.dataRoot, cur.topicSealed)
@@ -51,6 +67,18 @@ function phoneTopic(ctx: Ctx): string {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const PINGS_PER_HOUR = 20
+/**
+ * A device row minted by a trusted local caller (the Chrome extension's loopback + Origin-checked pairing, no code).
+ * One fixed id per kind, so re-pairing swaps the token hash in place: the old token stops working and no rows pile up.
+ */
+export function mintLocalDevice(ctx: Ctx, id: string, label: string, platform: Platform, refuseIfRevoked = false): { deviceId: string; deviceToken: string; expiresAt: number } | undefined {
+  const old = rows(ctx).get(id)
+  if (refuseIfRevoked && old?.revokedAt) return undefined // a revoke must stick against silent re-pairing
+  const deviceToken = crypto.randomBytes(32).toString('hex')
+  const now = Date.now()
+  rows(ctx).put({ id, label, platform, tokenHash: sha(deviceToken), createdAt: old && !old.revokedAt ? old.createdAt : now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
+  return { deviceId: id, deviceToken, expiresAt: now + TOKEN_TTL_MS }
+}
 export const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
 
 /**
@@ -104,9 +132,9 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
-    rows(ctx).put({ id: deviceId, label: b.label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, ...(login ? { pairedVia: login } : {}) })
+    rows(ctx).put({ id: deviceId, label: b.label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}) })
     ctx.audit.log('device_paired', undefined, { deviceId, label: b.label, platform: b.platform, tailscaleLogin: login }) // never the token or code
-    return c.json({ deviceId, deviceToken } satisfies PairCompleteResponse)
+    return c.json({ deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies PairCompleteResponse)
   })
 }
 
@@ -125,9 +153,24 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
     if (p?.kind !== 'device') return c.json({ kind: 'owner' })
-    return c.json({ deviceId: p.deviceId, label: rows(ctx).get(p.deviceId)?.label ?? '' })
+    const d = rows(ctx).get(p.deviceId)
+    return c.json({ deviceId: p.deviceId, label: d?.label ?? '', expiresAt: d ? expiryOf(d) : 0 })
   })
-  // A phone forgetting a server: revokes only its own token.
+  // Rotates the caller's token. Same pre-gate spot as /me: a device manages only itself.
+  app.post('/api/devices/me/refresh', (c) => {
+    const p = c.get('principal' as never) as Principal | undefined
+    if (p?.kind !== 'device') throw new HttpError(400, 'Only a paired device can refresh its token')
+    const d = rows(ctx).get(p.deviceId)
+    if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
+    // A rotated-out token may finish in-flight reads during the grace window but must not mint a successor.
+    if (sha(c.req.header('authorization')?.replace(/^Bearer /, '') ?? '') !== d.tokenHash) return c.json({ error: 'unauthorized' }, 401)
+    const deviceToken = crypto.randomBytes(32).toString('hex')
+    const now = Date.now()
+    rows(ctx).put({ ...d, tokenHash: sha(deviceToken), prevTokenHash: d.tokenHash, prevValidUntil: now + REFRESH_GRACE_MS, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
+    ctx.audit.log('device_token_refreshed', undefined, { deviceId: d.id }) // never the token
+    return c.json({ deviceId: d.id, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies DeviceRefreshResponse)
+  })
+  // A phone forgetting a server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
   app.delete('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
     if (p?.kind !== 'device') throw new HttpError(400, 'Only a paired device can forget itself')
@@ -135,25 +178,21 @@ function routes(app: Hono, ctx: Ctx): void {
     if (d && !d.revokedAt) {
       rows(ctx).put({ ...d, revokedAt: Date.now() })
       ctx.bridge.revokeCredential(p.deviceId)
-      ctx.audit.log('device_revoked', undefined, { deviceId: p.deviceId, self: true })
+      closeSessions(ctx, p.deviceId)
+      ctx.audit.log('device_revoked', undefined, { deviceId: p.deviceId, by: p.deviceId, self: true })
+      if (rotatePhoneTopic(ctx, d)) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
   })
-  app.use('/api/devices/*', ownerOnly) // also matches /api/devices itself
-  app.get('/api/devices/phone', (c) => {
-    const topic = phoneTopic(ctx)
-    return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
-  })
-  app.post('/api/devices/pair/start', async (c) => {
-    const { url } = z.object({ url: z.string().url().max(500) }).parse(await c.req.json())
-    rememberServe(ctx, url)
-    return c.json(pairing(ctx).start(url) satisfies PairStartResponse)
-  })
+  // Only the owner or a paired phone (iOS) may list/revoke devices; other device tokens (e.g. the Chrome side panel) stay out.
+  const notPhone = (p: Principal | undefined) => p?.kind === 'device' && rows(ctx).get(p.deviceId)?.platform !== 'ios'
+  const PHONE_ONLY = { error: 'Only the home device or a paired phone can do that' }
   app.get('/api/devices', (c) => {
+    if (notPhone(c.get('principal' as never) as Principal | undefined)) return c.json(PHONE_ONLY, 403)
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true }
+      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
@@ -164,28 +203,50 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.delete('/api/devices/:id', (c) => {
     const id = c.req.param('id')
+    const p = c.get('principal' as never) as Principal | undefined
+    if (notPhone(p)) return c.json(PHONE_ONLY, 403)
+    if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
     const d = rows(ctx).get(id)
     if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
     rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
-    if (ctx.settings.get().agentBox === id) ctx.settings.put({ agentBox: null })
-    ctx.audit.log('device_revoked', undefined, { deviceId: id })
-    return c.json({ ok: true })
+    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }) // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
+    for (const a of ctx.agents.list()) if (a.agentBox === id) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
+    closeSessions(ctx, id)
+    ctx.audit.log('device_revoked', undefined, { deviceId: id, by: p?.kind === 'device' ? p.deviceId : 'owner' })
+    return c.json(rotatePhoneTopic(ctx, d) ? { ok: true, phoneTopicReset: true } : { ok: true })
+  })
+  app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
+  app.get('/api/devices/phone', (c) => {
+    const topic = phoneTopic(ctx)
+    return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
+  })
+  app.post('/api/devices/pair/start', async (c) => {
+    const { url } = z.object({ url: z.string().url().max(500) }).parse(await c.req.json())
+    rememberServe(ctx, url)
+    return c.json(pairing(ctx).start(url) satisfies PairStartResponse)
   })
 }
 
 const devices: PluginManifest = {
+  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings'],
   start: watchPhone,
+  halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.
   principal(ctx, token) {
-    const h = sha(token)
-    const d = rows(ctx).list().find((r) => !r.revokedAt && r.tokenHash === h)
+    const h = sha(token), now = Date.now()
+    const d = rows(ctx).list().find((r) => !r.revokedAt && (r.tokenHash === h || (r.prevTokenHash === h && (r.prevValidUntil ?? 0) > now)))
     if (!d) return undefined
-    if (Date.now() - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: Date.now() })
+    if (now > expiryOf(d)) {
+      const seen = expiredLogged.get(ctx) ?? expiredLogged.set(ctx, new Set()).get(ctx)!
+      if (!seen.has(d.id)) { seen.add(d.id); ctx.audit.log('device_expired', undefined, { deviceId: d.id }) }
+      return undefined
+    }
+    if (now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch
     return { kind: 'device', deviceId: d.id }
   },
 }

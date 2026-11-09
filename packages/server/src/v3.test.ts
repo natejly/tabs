@@ -15,6 +15,7 @@ import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { kvSet } from './db.js'
 import { systemBlocks } from './prompt.js'
 import { buildSnapshot } from './snapshot.js'
+import { outputTools } from './tools/output.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 
@@ -48,10 +49,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'claude-code', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'recovery', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'recovery', 'deck', 'claude-plan', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -65,7 +66,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
+    const folded = ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -79,12 +81,13 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(((await r.json()) as { plugins: string[] }).plugins, ['core', 'computer']) // core is always on
     r = await app.request(`/api/plugins?agentId=${main.id}`, { headers: h })
     const api = (await r.json()) as { id: string; state: string }[]
-    assert.equal(api.find((p) => p.id === 'web')!.state, 'available')
+    assert.equal(api.find((p) => p.id === 'web')!.state, 'enabled') // web is part of Core, so a narrow list does not make it available-only
 
     // the prompt gets a one-line index of plugins with tools that are not enabled
     await run(ctx, main.id, 'm1', 'hello')
     const persona = claude.calls[0].system.map((b) => (b as { text: string }).text).join('\n') // the list sits after the cached persona
-    assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
+    assert.match(persona, /Not connected: /)
+    assert.doesNotMatch(persona, /Not connected: [^\n]*(Web \(web\)|Routines \(routines\)|Subagents \(agents\)|Docs \(docs\))/) // folded into Core, never suggested
     assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
     assert.match(persona, /Code mode \(code\)/) // has tools now
     assert.doesNotMatch(persona, /Voice/) // nothing to suggest yet (no tools)
@@ -108,7 +111,7 @@ test('systemBlocks: the cached persona is byte-identical whether or not apps are
 test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes them, factory resolves ids', async () => {
   await withCtx([[text('a')], [text('b')]], async ({ ctx, claude, main }) => {
     const m: PluginManifest = {
-      id: 'mcp:demo', name: 'Demo', icon: 'plug', version: '1', description: 'demo', hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' },
+      id: 'mcp:demo', name: 'Demo', icon: 'plug', version: '1', description: 'demo', hot: ['mcp_demo_ping'], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' }, // hot: with Core's folded tools the snapshot is large enough to defer cold tools
       tools: [{ name: 'mcp_demo_ping', description: 'ping', properties: {}, required: [], summary: () => 'ping', run: async () => 'pong' }],
     }
     ctx.plugins.addFactory('mcp', (id) => (id === 'mcp:demo' ? m : undefined))
@@ -147,7 +150,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.ok(names(claude.calls[0]).includes('load_tools') && !names(claude.calls[0]).includes('write_document'))
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
-    assert.ok(!n.includes('write_document') && !n.includes('host_shell') && !n.includes('web_search'))
+    assert.ok(!n.includes('host_shell')) // write_document and web_search are part of Core now, so only a still-optional plugin (mac) proves the toggle
     assert.ok(n.includes('box_shell') && n.includes('todo_write'))
     // stable order: eager tools sorted by plugin id then name, cache breakpoint on the last eager tool
     const tools = claude.calls[3].tools as (ToolParam & { cache_control?: unknown; defer_loading?: boolean })[]
@@ -155,7 +158,8 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.equal(eager.at(-1)!.cache_control !== undefined, true)
     assert.equal(tools.filter((t) => t.cache_control).length, 1)
     const eagerNames = eager.map((t) => (t as { name: string }).name)
-    assert.deepEqual(eagerNames.slice(0, 4), ['load_tools', 'ambition_plan', 'box_list_directory', 'box_read_file']) // load_tools, then plugin "ambition" (always on) and "computer" before "core"
+    assert.deepEqual(eagerNames.slice(0, 6), ['load_tools', 'ask_bot', 'task', 'ambition_plan', 'canvas_create', 'canvas_style']) // load_tools, then plugins by id: "agents" and "canvas" (part of Core), "ambition" (always on); "computer" follows
+    assert.ok(eagerNames.indexOf('box_list_directory') > eagerNames.indexOf('canvas_style') && eagerNames.indexOf('box_list_directory') < eagerNames.indexOf('todo_write'))
   })
 })
 
@@ -250,6 +254,86 @@ test('L3: long results spill to a 0600 file; the model gets head+tail and output
   })
 })
 
+test('L3: output_read query finds literal text in a spilled output, with line numbers and context, capped; a regex-looking query is just text', async () => {
+  await withCtx([[text('hi')]], async ({ ctx, main }) => {
+    const lines = Array.from({ length: 5000 }, (_, i) => (i === 1234 ? 'the NEEDLE is here' : i === 4000 ? 'a.*b (x+)+$ literal' : `filler line ${i} ${'y'.repeat(40)}`))
+    const { id } = ctx.outputs.put(main.id, lines.join('\n'))
+    const read = (i: Record<string, unknown>, agent = main) => outputTools[0].run({ id, ...i }, { ctx, t: { agent } } as never)
+    const hit = await read({ query: 'needle' })
+    assert.match(hit, /1235: the NEEDLE is here/)
+    assert.match(hit, /1233- filler line 1232 /)
+    assert.match(hit, /1237- filler line 1236 /)
+    assert.ok(hit.length < 1000, `${hit.length} chars`)
+    assert.match(await read({ query: '(x+)+$' }), /4001: a\.\*b \(x\+\)\+\$ literal/)
+    assert.match(await read({ query: '^filler.*$' }), /^\[no lines contain/)
+    const many = await read({ query: 'filler' })
+    assert.match(many, /showing the first 20/)
+    assert.ok(many.length < 9000, `${many.length} chars`)
+    assert.equal(await read({}), await read({ query: '' }) , 'an empty query is a normal paged read')
+    await assert.rejects(read({ query: 'x' }, ctx.agents.create({ name: 'Other' })), /unknown or has expired/)
+  })
+})
+
+test('L3: output_read query leaves the turn tainted by an untrusted source, same as a paged read', async () => {
+  for (const how of [{ query: 'needle' }, { offset: 0, limit: 50 }]) {
+    const script: Script = [
+      [toolUse('r1', 'read_big', {})],
+      (req) => [toolUse('r2', 'output_read', { id: JSON.stringify(req.messages).match(/id ([0-9a-f-]{36})/)![1], ...how })],
+      [toolUse('s1', 'send_thing', {})],
+      [text('done')],
+    ]
+    await withCtx(script, async ({ ctx, main }) => {
+      ctx.plugins.register({
+        id: 'mcp:reader', name: 'Reader', icon: 'mail', version: '1', description: 'reads', hot: ['read_big', 'send_thing'], outbound: ['send_thing'], untrusted: ['read_big'], defaultEnabled: false,
+        tools: [
+          { name: 'read_big', description: 'read', properties: {}, required: [], summary: () => 'Read', run: async () => `${'x'.repeat(2000)}\nneedle line` },
+          { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send', run: async () => 'sent' },
+        ],
+      })
+      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
+      ctx.settings.put({ loop: { spillChars: 300 } })
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      assert.ok(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), JSON.stringify(how))
+      const out = toolOut(ctx, main.id, 'r2')!.output ?? ''
+      if ('query' in how) assert.match(out, /needle line/)
+      ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny')
+      await ctx.loop.idle(main.id)
+    })
+  }
+})
+
+for (const src of ['read_big', 'plain_big'] as const)
+  for (const how of [{ query: 'needle' }, { offset: 0 }])
+    test(`L3: a later clean turn reading a spilled ${src === 'read_big' ? 'untrusted' : 'clean'} output by ${Object.keys(how)[0]} ${src === 'read_big' ? 'is tainted' : 'stays clean'}`, async () => {
+      let ctxRef!: Ctx
+      const script: Script = [
+        [toolUse('r1', src, {})], [text('read it')],
+        () => [toolUse('r2', 'output_read', { id: ctxRef.outputs.list(ctxRef.agents.ensureMain().id)[0]!.id, ...how })],
+        [toolUse('s1', 'send_thing', {})], [text('done')],
+      ]
+      await withCtx(script, async ({ ctx, main }) => {
+        ctxRef = ctx
+        ctx.plugins.register({
+          id: 'mcp:reader', name: 'Reader', icon: 'mail', version: '1', description: 'reads', hot: ['read_big', 'plain_big', 'send_thing'], outbound: ['send_thing'], untrusted: ['read_big'], defaultEnabled: false,
+          tools: [
+            ...['read_big', 'plain_big'].map((name) => ({ name, description: 'read', properties: {}, required: [] as string[], summary: () => 'Read', run: async () => `${'x'.repeat(2000)}\nneedle line` })),
+            { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send', run: async () => 'sent' },
+          ],
+        })
+        ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
+        ctx.settings.put({ loop: { spillChars: 300 } })
+        await run(ctx, main.id, 'm1', 'read')
+        assert.ok(!ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'))
+        ctx.agents.fresh(main.id) // a clean chat: nothing from turn 1 carries by itself
+        await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'now send' })
+        await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+        assert.equal(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), src === 'read_big')
+        ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny')
+        await ctx.loop.idle(main.id)
+      })
+    })
+
 // ---- L5 plan / L6 final step ----
 
 test('L5: todo_write updates one plan entry in place per turn', async () => {
@@ -258,7 +342,9 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     [toolUse('p1', 'todo_write', todos('in_progress', 'pending', 'pending'))],
     [toolUse('p2', 'todo_write', todos('completed', 'in_progress', 'pending'))],
     [text('done')],
+    [text('done')], // the open plan sends the turn back once; it answers again
     [toolUse('p3', 'todo_write', todos('pending'))],
+    [text('done 2')],
     [text('done 2')],
   ]
   await withCtx(script, async ({ ctx, main }) => {
@@ -287,6 +373,7 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
       { id: 'b', content: 'child', status: 'failed', dependsOn: ['a'] },
     ]))],
     [text('ok')],
+    [text('ok')], // nudged once about the open step
     [toolUse('p3', 'todo_write', list([
       { id: 'a', content: 'root', status: 'pending', dependsOn: ['missing'] },
     ]))],
@@ -683,7 +770,7 @@ test('L9: task with `agent` runs as that Bot with its plugins; foreground return
     const child = claude.calls[1]
     const cn = names(child)
     assert.ok(cn.includes('write_document'))
-    assert.ok(!cn.includes('box_shell') && !cn.includes('web_search') && !cn.includes('task') && !cn.includes('spawn_subagent') && !cn.includes('suggest'))
+    assert.ok(!cn.includes('box_shell') && !cn.includes('host_shell') && !cn.includes('task') && !cn.includes('spawn_subagent') && !cn.includes('suggest'))
     assert.match(JSON.stringify(child.system), /Your name is Scribe/)
     assert.equal(child.effort, 'low')
     const t = toolOut(ctx, main.id, 'k1')!

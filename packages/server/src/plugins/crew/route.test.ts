@@ -10,8 +10,11 @@ import { Cast } from './testcast.js'
 /** A scripted router: `pick` answers the main-router review (or throws). */
 class RCast extends Cast {
   pick: unknown = { id: 'none', confidence: 1 }
+  /** The router call hangs until its signal aborts. */
+  hang = false
   async review(r: ReviewRequest): Promise<unknown> {
     this.reviews.push(r)
+    if (this.hang) await new Promise((_, rej) => r.signal?.addEventListener('abort', () => rej(new Error('aborted')), { once: true }))
     if (this.pick instanceof Error) throw this.pick
     return this.pick
   }
@@ -175,4 +178,17 @@ test('router: through the loop the main Bot receives the answer to relay in the 
   assert.equal(main.length, 1)
   assert.match(JSON.stringify(main[0]!.messages), /done in Budget's own chat[\s\S]*You spent 312/)
   assert.equal(exchanges(s.ctx).list().length, 1)
+}))
+
+test('router: Stop while the router call hangs ends the turn at once, with no model call', run(async (s) => {
+  s.cast.hang = true
+  s.ctx.settings.put({ crew: { concierge: 'auto' } } as never)
+  void s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'please look at my invoices for last month' })
+  await waitFor(() => s.cast.reviews.length > 0)
+  const t0 = Date.now()
+  s.ctx.loop.interrupt(s.main.id)
+  await s.ctx.loop.idle(s.main.id)
+  assert.ok(Date.now() - t0 < 300, `idle after ${Date.now() - t0} ms`)
+  assert.equal(s.cast.calls.length, 0)
+  assert.equal(s.audit('main_route_failed').length, 0) // a Stop is not a router failure
 }))

@@ -1,10 +1,12 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@boathouse/protocol'
+import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings, type CommandPrefs } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { commandPrefs } from './commands'
 import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
+import { dictationPrefs, shortcutClash, validateDictationPatch } from './dictationLogic'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
 
@@ -86,10 +88,31 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   return { ok: true, settings }
 }
 
+export const getCommands = (): CommandPrefs => commandPrefs((read() as { commands?: unknown }).commands)
+
+export function setCommands(next: CommandPrefs): void {
+  write({ ...read(), commands: commandPrefs(next) })
+}
+
 export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)
 
 export function setNotch(patch: unknown): NotchPrefs {
   const settings = notchPrefs({ ...getNotch(), ...(patch && typeof patch === 'object' ? patch : {}) })
   write({ ...read(), notch: settings })
   return settings
+}
+
+export const getDictation = (): DictationPrefs => dictationPrefs((read() as { dictation?: unknown }).dictation)
+
+/** Like setVoice: the shortcut must not collide with another Boathouse one, and a registration failure changes nothing. */
+export function setDictation(patch: unknown, apply: (next: DictationPrefs) => { ok: boolean; error?: string }): { ok: true; settings: DictationPrefs } | { ok: false; error: string } {
+  const v = validateDictationPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const next = { ...getDictation(), ...v.patch }
+  const voice = getVoice()
+  if (next.on && shortcutClash(next.shortcut, [voice.shortcut, voice.pttShortcut, ...Object.values(getOverlay()).filter((x): x is string => typeof x === 'string')])) return { ok: false, error: 'That shortcut is already used by another Boathouse action' }
+  const r = apply(next)
+  if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  write({ ...read(), dictation: next })
+  return { ok: true, settings: next }
 }

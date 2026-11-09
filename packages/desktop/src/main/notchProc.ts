@@ -72,11 +72,11 @@ export function createNotchProc(d: NotchProcDeps) {
     p.stdout?.on('data', (b: Buffer) => push(b))
     p.on('error', () => { if (child === p) child = null })
     for (const m of pending) write(m)
-    pending = pending.filter((m) => m.op !== 'reply')
+    pending = pending.filter((m) => m.op !== 'reply' && m.op !== 'status') // one-shots: a restarted helper must not show stale lines
   }
 
   function send(m: ToHelper): void {
-    if (m.op === 'state' || m.op === 'settings' || m.op === 'reply') pending = pending.filter((x) => x.op !== m.op).concat(m)
+    if (m.op === 'state' || m.op === 'settings' || m.op === 'reply' || m.op === 'status') pending = pending.filter((x) => x.op !== m.op).concat(m)
     write(m)
   }
 
