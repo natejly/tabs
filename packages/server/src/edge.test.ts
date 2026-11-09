@@ -45,22 +45,22 @@ test('tool_search: empty or missing query is an error result, not a crash; no ma
 })
 
 test('local search: loading survives a blocked-after-load policy and a disabled plugin; sessions are isolated', async () => {
-  const claude = new FakeClaude([[toolUse('s', 'tool_search', { query: 'shell command' })], [text('a')], [text('b')], [text('c')]])
+  const claude = new FakeClaude([[toolUse('s', 'tool_search', { query: 'host_read_file' })], [text('a')], [text('b')], [text('c')]])
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   const id = ctx.agents.ensureMain().id
   ctx.settings.put({ model: 'openai:gpt-5' })
   await go(ctx, id, 'm1')
-  assert.ok(names(claude.calls[1]!).includes('host_shell'))
-  ctx.settings.put({ toolPolicy: { host_shell: 'block' } }) // blocked after it was loaded
+  assert.ok(names(claude.calls[1]!).includes('host_read_file'))
+  ctx.settings.put({ toolPolicy: { host_read_file: 'block' } }) // blocked after it was loaded
   await go(ctx, id, 'm2')
-  assert.ok(!names(claude.calls[2]!).includes('host_shell'))
+  assert.ok(!names(claude.calls[2]!).includes('host_read_file'))
   assert.ok(names(claude.calls[2]!).includes('tool_search'))
   // another Bot never sees this session's loaded list
   const b = ctx.agents.create({ name: 'B', kind: 'bot' } as never)
   ctx.settings.put({ toolPolicy: {} })
   await go(ctx, b.id, 'm3')
-  assert.ok(!names(claude.calls[3]!).includes('host_shell'))
+  assert.ok(!names(claude.calls[3]!).includes('host_read_file'))
   cleanup()
 })
 

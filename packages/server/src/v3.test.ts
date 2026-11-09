@@ -181,7 +181,7 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     const tools = claude.calls[0].tools as (ToolParam & { defer_loading?: boolean; name?: string; type?: string })[]
     const names0 = tools.map((t) => t.name)
     assert.ok(names0.includes('load_tools') && names0.includes('box_shell') && names0.includes('web_fetch'))
-    assert.ok(!names0.includes('host_shell'), 'cold schemas are not sent until that namespace is loaded')
+    assert.ok(!names0.includes('host_read_file'), 'cold schemas are not sent until that namespace is loaded')
     assert.ok(!tools.some((t) => t.defer_loading || t.type === 'tool_search_tool_bm25_20251119'))
 
     ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer (core plus the always-on plugins)
