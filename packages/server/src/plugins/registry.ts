@@ -200,7 +200,7 @@ export class Plugins {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))
   }
 
-  /** Settings > Plugins: the owner turned this plugin off for the whole app. */
+  /** Settings › Connections: the owner turned this plugin off for the whole app. */
   isOff(id: string): boolean { return this.offTest()(id) }
 
   /** `isOff` for a loop over many plugins: settings are read (and parsed) once, not once per plugin. */
@@ -238,7 +238,7 @@ export class Plugins {
     return st
   }
 
-  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings > Plugins. */
+  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings › Connections. */
   connectVia(m: PluginManifest): ConnectVia {
     m = this.view(m)
     const own = m.connectVia?.(this.ctx)
