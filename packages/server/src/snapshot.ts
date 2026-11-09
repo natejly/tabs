@@ -155,7 +155,6 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const untrusted = new Set<string>()
   const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
   const readOnly = o.readOnly ?? !!agent.planMode
-  const hostFirst = ctx.settings.get().taskLocation === 'host'
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
@@ -171,7 +170,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name, !!def.readOnly)) continue
       if (readOnly && !def.readOnly) continue
-      const hot = m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_'))
+      const hot = m.hot.includes(def.name)
       if (!hot) latent.push({ plugin: m.id, name: def.name, pluginName: m.name })
       if (!shown(def)) continue
       entries.push({ plugin: m.id, name: def.name, hot, def: described(ctx, agent, def, o.session) })
@@ -293,7 +292,6 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
     computer: active.has('computer'),
-    taskLocation: ctx.settings.get().taskLocation,
     notEnabled: ctx.plugins.notEnabled(agent),
     needsConnect: ctx.plugins.needsConnect(agent),
   })
