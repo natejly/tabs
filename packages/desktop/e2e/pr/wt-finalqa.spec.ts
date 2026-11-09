@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const shots = join(homedir(), 'Desktop/personal-agent/qa-shots/final')
 
@@ -28,14 +29,17 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
     })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Notifications')
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await page.getByRole('tab', { name: 'Health', exact: true }).click()
+  await openSettingsPage(page, 'Privacy & Approvals')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
   await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
-  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
-  await expect(page.locator('.set-row-label', { hasText: 'Shortcut' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
-  await page.getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'Voice')
+  await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await openSettingsPage(page, 'General')
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
     await expect(page.getByRole('switch', { name: n, exact: true })).toHaveCount(0)
@@ -44,16 +48,16 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Autonomy', exact: true }).click() // the level select moved to its own page
+  await openSettingsPage(page, 'Autonomy') // the level select moved to its own page
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
   await page.getByRole('tab', { name: 'Context', exact: true }).click() // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Voice engines')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')
 
-  await page.getByRole('tab', { name: 'Apps' }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /^Meetings/ }).click()
   const trans = page.getByLabel('Transcription')
   await expect(trans).toBeVisible()

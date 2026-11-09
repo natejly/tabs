@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const devOn = async (page: Page) => {
@@ -8,7 +9,7 @@ const devOn = async (page: Page) => {
 }
 const settingsApps = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
 }
 const computerTab = async (page: Page, id: string) => {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
@@ -45,6 +46,7 @@ test('package install UI: plain mode keeps Add server, hides catalog and URL ins
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Install from URL/ })).toHaveCount(0)
   await devOn(page)
+  await openSettingsPage(page, 'Engines & plugins') // the catalog moved to Advanced
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Install from URL/ })).toBeVisible()
 })

@@ -1,8 +1,9 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const openAutonomy = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Autonomy' }).click()
+  await openSettingsPage(page, 'Autonomy')
 }
 
 test('Settings > Autonomy: trusted domains add and remove', async ({ page }) => {

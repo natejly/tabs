@@ -14,17 +14,19 @@ import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
-import { openAppNext, openAutomatedNext } from '../lib/tour'
+import { openAppNext } from '../lib/tour'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
-import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
-import { ErrorBanner, Sec, type Save } from './common'
+import { ErrorBanner, MoreSec, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow, rowShown } from './settingRow'
-import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
+import { BotOverrides, LimitsPage, ModelDefaults, ModelsMore, ProvidersSec, ServerSection } from './SettingsAdvanced'
+import { EnginesPage } from './SettingsEngines'
+import { AppViewBlock } from '../components/apps/AppViewBlock'
+import { BriefingsView } from '../plugins/briefings/BriefingsView'
+import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { Placed } from '../components/PluginSurfaces'
-import { QuickChecks } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
@@ -40,30 +42,37 @@ const MODE_LABEL: Record<Mode, string> = {
 }
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-type PluginPage = { label: string; icon: IconName; Page: FC<{ save: Save; devMode: boolean }> }
-// plugins/<id>/settings.tsx exports `settingsPages` keyed by Settings page id; no edit here to add a plugin's.
-const PLUGIN_PAGES: Record<string, PluginPage> = Object.assign({}, ...Object.values(import.meta.glob<{ settingsPages: Record<string, PluginPage> }>('../plugins/*/settings.tsx', { eager: true })).map((m) => m.settingsPages))
+// plugins/<id>/settings.tsx exports `settingsPages`: blocks that join a core page. No edit here to add a plugin's.
+const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: Record<string, SettingsBlock> }>('../plugins/*/settings.tsx', { eager: true })).flatMap((m) => Object.values(m.settingsPages))
 
-const CORE_PAGES: Partial<Record<SettingsPage, { label: string; icon: IconName }>> = {
+/** Core owns the page list, labels and order; plugins only add blocks to a page. */
+const CORE_PAGES: Record<SettingsPage, { label: string; icon: IconName }> = {
   general: { label: 'General', icon: 'settings' },
-  autonomy: { label: 'Autonomy', icon: 'check' },
   appearance: { label: 'Appearance', icon: 'image' },
-  apps: { label: 'Apps', icon: 'apps' },
-  usage: { label: 'Usage', icon: 'usage' },
-  activity: { label: 'Activity', icon: 'activity' },
-  models: { label: 'Models', icon: 'sparkle' },
-  context: { label: 'Context', icon: 'brain' },
-  limits: { label: 'Limits', icon: 'ban' },
-  health: { label: 'Health', icon: 'globe' },
-  loop: { label: 'Loop log', icon: 'activity' },
-  rawhealth: { label: 'Raw health', icon: 'activity' },
+  bots: { label: 'Bots & Models', icon: 'sparkle' },
+  memory: { label: 'Memory', icon: 'brain' },
+  connections: { label: 'Connections', icon: 'apps' },
+  notifications: { label: 'Notifications', icon: 'bell' },
+  privacy: { label: 'Privacy & Approvals', icon: 'lock' },
+  'advanced/context': { label: 'Context', icon: 'brain' },
+  'advanced/loop': { label: 'Agent loop', icon: 'activity' },
+  'advanced/computer': { label: 'Computer', icon: 'terminal' },
+  'advanced/engines': { label: 'Engines & plugins', icon: 'tool' },
+  'advanced/voice': { label: 'Voice engines', icon: 'mic' },
+  'advanced/server': { label: 'Server', icon: 'globe' },
+  'advanced/logs': { label: 'Logs', icon: 'file' },
 }
 
-// nav.ts SETTINGS_PAGES owns tab order; a page with neither a core nor a plugin entry gets no tab.
-const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PAGES.flatMap((id) => {
-  const e = CORE_PAGES[id] ?? PLUGIN_PAGES[id]
-  return e ? [{ id, label: e.label, icon: e.icon }] : []
-})
+// nav.ts SETTINGS_PAGES owns tab order.
+const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PAGES.map((id) => ({ id, ...CORE_PAGES[id] }))
+
+/** The plugin blocks that join `page`, after the page's own sections. */
+function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save; devMode: boolean }) {
+  return <>{BLOCKS.filter((b) => b.page === page).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
+}
+
+/** Briefings has no Apps card and so no plugin row; Notifications mounts its view directly, marked like the other hosted app views. */
+const BRIEFINGS = 'briefings'
 
 const NAV_MAX = () => 320
 
@@ -72,16 +81,17 @@ export function Settings() {
   const { settings, patchSettings, devMode, setDevMode, page, setPage } = useApp()
   const interrupted = pending(useRecovery().items).length
   const [err, setErr] = useState<string | null>(null)
+  const [appOpen, setAppOpen] = useState(false)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
-  const Active = PLUGIN_PAGES[cur]?.Page
 
   /** Optimistic save (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
   const save: Save = async (patch) => {
     setErr(null)
     try { await patchSettings(patch) } catch (e) { setErr(errText(e)) }
   }
+  const blocks = <PluginBlocks page={cur} save={save} devMode={devMode} />
 
   // ArrowUp/Down moves focus between pages; Enter / click selects.
   const arrows = (e: KeyboardEvent) => {
@@ -95,7 +105,7 @@ export function Settings() {
       <button key={p.id} role="tab" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
         <Icon name={p.icon} size={15} />
         <span className="grow">{p.label}</span>
-        {p.id === 'routines' && interrupted > 0 && <span className="badge warn" role="img" aria-label={`${interrupted} interrupted`}>{interrupted}</span>}
+        {p.id === 'bots' && interrupted > 0 && <span className="badge warn" role="img" aria-label={`${interrupted} interrupted`}>{interrupted}</span>}
       </button>
     )
   }
@@ -122,40 +132,49 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <Sec title="General">
-              <Notifications save={save} />
               <TimezoneSection save={save} />
+              <ResumeSetting />
             </Sec>
-            <Placed title="Logins" place="logins" setting="general.logins" />
-            <Sec title="Dev mode and setup">
-              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
+            <Placed title="Voice" place="voice" morePlace="voice-more" />
+            <Sec title="Setup">
+              <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
                 <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
               </SettingRow>
             </Sec>
+            <Sec title="Dev mode">
+              <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
+            </Sec>
             </>
           )}
-          {cur === 'appearance' && <><Appearance save={save} /><Placed title="Avatar" place="appearance" /></>}
-          {cur === 'apps' && <Apps />}
-          {Active && <Active save={save} devMode={devMode} />}
-          
-          {cur === 'usage' && <Usage />}
-          {cur === 'activity' && <Activity />}
-          {cur === 'loop' && <LoopLog />}
-          {cur === 'rawhealth' && <HealthPage save={save} />}
-          {cur === 'models' && <ModelsPage save={save} />}
-          {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'autonomy' && <AutonomyPage save={save} devMode={devMode} />}
-          {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'health' && (
-            <Sec title="Health">
-              <SetupChecklist setting="health.checklist" />
-              {rowShown('health.server', devMode) && <ServerSection setting="health.server" />}
-              <KillSwitch />
-              <LocalExecution />
-              <Webhooks save={save} />
-              {rowShown('health.raw-link', devMode) && <SettingRow setting="health.raw-link" label="Raw health" desc="Crashes, failed wakes and stuck jobs from the last 24 hours."><button className="btn sm" onClick={() => setPage('rawhealth')}>Open Raw health</button></SettingRow>}
-            </Sec>
+          {cur === 'appearance' && <><Appearance save={save} /><Placed title="Notch" place="notch" /><Placed title="Avatar" place="appearance" /><MoreSec><AppearanceMore save={save} /></MoreSec></>}
+          {cur === 'bots' && (
+            <>
+            <ModelDefaults save={save} />
+            <BotOverrides />
+            <ProvidersSec />
+            <Usage />
+            {blocks}
+            <MoreSec><ModelsMore save={save} /></MoreSec>
+            </>
           )}
+          {cur === 'memory' && blocks}
+          {cur === 'connections' && <><Apps onDetail={setAppOpen} />{!appOpen && blocks}</>}
+          {cur === 'notifications' && (
+            <>
+            <NotifySetup setting="apps.notify" onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} />
+            <BriefingsView setting={`apps.view.${BRIEFINGS}`} />
+            {blocks}
+            </>
+          )}
+          {cur === 'privacy' && <PrivacyPage save={save} devMode={devMode} />}
+          {cur === 'advanced/context' && <ContextPage save={save} />}
+          {cur === 'advanced/loop' && <LimitsPage save={save} />}
+          {cur === 'advanced/computer' && blocks}
+          {cur === 'advanced/engines' && <EnginesPage />}
+          {cur === 'advanced/voice' && <Placed title="Voice engines" place="voice-advanced" />}
+          {cur === 'advanced/server' && <Sec title="Server"><ServerSection setting="health.server" /></Sec>}
+          {cur === 'advanced/logs' && <><LoopLog /><HealthPage save={save} /></>}
         </div>
       </div>
     </div>
@@ -218,6 +237,30 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
+      <SettingRow setting="appearance.doc-diffs" label="Show document diffs for agent edits" desc="See what each Bot changed in a document, step through changes and undo one.">
+        <Switch checked={settings.docDiffs !== false} label="Show document diffs for agent edits" onChange={(v) => void save({ docDiffs: v })} />
+      </SettingRow>
+      <SettingRow setting="appearance.dashboard-style" label="Dashboard style">
+        {(id) => (
+          <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
+            <option value="apple-hig">Default</option>
+            <option value="editorial">Editorial</option>
+            <option value="terminal">Compact</option>
+            <option value="boathouse">Match Boathouse</option>
+            <option value="custom">Custom</option>
+          </select>
+        )}
+      </SettingRow>
+      {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
+    </Sec>
+  )
+}
+
+/** The Appearance rows that sit under the page's "More" group. */
+function AppearanceMore({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <>
       <SettingRow setting="appearance.corner-radius" label="Corner radius">
         {(id) => (
           <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>
@@ -245,22 +288,7 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="appearance.doc-diffs" label="Show document diffs for agent edits" desc="See what each Bot changed in a document, step through changes and undo one.">
-        <Switch checked={settings.docDiffs !== false} label="Show document diffs for agent edits" onChange={(v) => void save({ docDiffs: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.dashboard-style" label="Dashboard style">
-        {(id) => (
-          <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
-            <option value="apple-hig">Default</option>
-            <option value="editorial">Editorial</option>
-            <option value="terminal">Compact</option>
-            <option value="boathouse">Match Boathouse</option>
-            <option value="custom">Custom</option>
-          </select>
-        )}
-      </SettingRow>
-      {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
-    </Sec>
+    </>
   )
 }
 
@@ -283,10 +311,11 @@ function Webhooks({ save }: { save: Save }) {
   )
 }
 
-function Notifications({ save }: { save: Save }) {
+/** The on/off switch at the head of the Phone alerts card (the ntfy setup is the rest of the card). */
+function PhoneAlertsSwitch({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow setting="general.notifications" label="Notifications">
+    <SettingRow setting="general.notifications" label="Notifications" desc={PLAIN.notifyHint}>
       <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
     </SettingRow>
   )
@@ -429,10 +458,11 @@ const LEVELS: Record<Autonomy, { label: string; desc: string }> = {
 
 function goto(target: string, app?: string) {
   if (app) { openAppNext(app); emit('apps:open') }
-  emit('navigate', target)
+  emit('navigate', target === 'connections' ? 'settings:connections' : target)
 }
 
-function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
+/** Privacy & Approvals: how much the Bot does on its own, what it must ask about, the kill switch, your data, and the activity log. Power switches fold under More. */
+function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   const { settings, inbox } = useApp()
   const waiting = pendingApprovals(inbox).length
   const shown = displayedAutonomy(settings)
@@ -441,7 +471,7 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   return (
     <>
       <Sec title="Autonomy">
-        <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some switches below are set by hand (Set these myself). Pick a level to reset them.' : LEVELS[shown].desc}>
+        <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some switches under More are set by hand (Set these myself). Pick a level to reset them.' : LEVELS[shown].desc}>
           {(id) => (
             <select id={id} aria-label="Autonomy level" value={shown} onChange={(e) => {
               const l = e.target.value as Autonomy
@@ -454,32 +484,38 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
             </select>
           )}
         </SettingRow>
+      </Sec>
+      <Sec title="Needs your OK">
+        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'request is' : 'requests are'} waiting in Inbox.`}>{link('Open Inbox', () => goto('inbox'))}</SettingRow>
+      </Sec>
+      <Sec title="Always ask me before"><DangerList save={save} /></Sec>
+      <Sec title="Exceptions">
+        <StandingPermissions />
+        <TrustedDomains save={save} />
+        <SettingRow setting="autonomy.messages-link" label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('connections', 'imessage'))}</SettingRow>
+        <SettingRow setting="autonomy.google-link" label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('connections', 'google'))}</SettingRow>
+      </Sec>
+      <Sec title="Stop and local control">
+        <KillSwitch />
+        <LocalExecution />
+      </Sec>
+      <Placed title="Logins" place="logins" setting="general.logins" />
+      <AppViewBlock id="backup" />
+      <AppViewBlock id="vault" />
+      <Activity />
+      <MoreSec>
         {/* registry: autonomy.override. Shown in Dev mode OR once already on, so it stays a hand-written check. */}
         {(devMode || settings.autonomyOverride) && (
           <SettingRow setting="autonomy.override" label="Set these myself" desc="Advanced. Off: the level sets the switches below.">
             <Switch checked={!!settings.autonomyOverride} label="Set these myself" onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
         )}
-      </Sec>
-      <Sec title="Needs your OK">
-        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'request is' : 'requests are'} waiting in Inbox.`}>{link('Open Inbox', () => goto('inbox'))}</SettingRow>
-      </Sec>
-      <Sec title="Always ask me before"><DangerList save={save} /></Sec>
-      <Sec title="Standing rules">
+        <DecideRow save={save} />
         <AutoReview save={save} />
-        <SettingRow setting="autonomy.messages-link" label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('apps', 'imessage'))}</SettingRow>
-        <SettingRow setting="autonomy.google-link" label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('apps', 'google'))}</SettingRow>
-      </Sec>
-      <Sec title="Exceptions">
-        <StandingPermissions />
-        <TrustedDomains save={save} />
         <SkipPermissions />
-      </Sec>
-      <Sec title="Interrupted work"><ResumeSetting /></Sec>
-      <Sec title="Activity">
-        <SettingRow setting="autonomy.activity-link" label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
-      </Sec>
-      {rowShown('autonomy.corrections', devMode) && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections setting="autonomy.corrections" /><QuickChecks save={save} part="model" setting="autonomy.quick-model" /></Sec>}
+        <Webhooks save={save} />
+        {rowShown('autonomy.mode.host_shell', devMode) && <ApprovalSection save={save} />}
+      </MoreSec>
     </>
   )
 }
@@ -551,7 +587,7 @@ function ApprovalSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <p className="hint">How each kind of action is handled, with per-tool choices on the Apps tab.{!settings.autonomyOverride && ' Your autonomy level sets these; the danger list and rules below still apply.'}</p>
+      <p className="hint">Per-action approvals: how each kind of action is handled, with per-tool choices under Connections.{!settings.autonomyOverride && ' Your autonomy level sets these; the danger list and rules below still apply.'}</p>
       {SURFACES.map((s: Surface) => (
         <SettingRow key={s} setting={`autonomy.mode.${s}`} label={SURFACE_TITLES[s]}>
           {(id) => (
@@ -566,6 +602,17 @@ function ApprovalSection({ save }: { save: Save }) {
   )
 }
 
+/** "Let the Bot decide": auto-approves tool calls except the ones checked under Always ask me before. */
+function DecideRow({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const a = settings.assistant ?? DEFAULT_ASSISTANT
+  return (
+    <SettingRow setting="autonomy.decide" label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked under Always ask me before.' : 'Set by your autonomy level.'}>
+      <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
+    </SettingRow>
+  )
+}
+
 function DangerList({ save }: { save: Save }) {
   const { settings } = useApp()
   const a = settings.assistant ?? DEFAULT_ASSISTANT
@@ -575,50 +622,10 @@ function DangerList({ save }: { save: Save }) {
   }
   return (
     <>
-      <SettingRow setting="autonomy.decide" label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked below.' : 'Set by your autonomy level.'}>
-        <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
-      </SettingRow>
       {DANGER_IDS.map((id, i) => (
         <label key={id} className="check" data-setting={i === 0 ? 'autonomy.danger' : undefined}><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
       ))}
     </>
-  )
-}
-
-function Corrections({ setting }: { setting: string }) {
-  const { agents } = useApp()
-  const main = agents.find((a) => a.isMain)
-  const [rows, setRows] = useState<{ id: string; text: string; draft: string }[]>([])
-  const [err, setErr] = useState<string | null>(null)
-  const load = useCallback(() => {
-    if (!main) return
-    api.memories(main.id).then((ms) => { setErr(null); setRows(ms.filter((m) => m.scope === 'bot' && m.text.startsWith('Correction: ')).map((m) => ({ id: m.id, text: m.text, draft: m.text.slice('Correction: '.length) }))) }).catch((e) => setErr(errText(e)))
-  }, [main])
-  useEffect(() => { load() }, [load])
-  if (!main) return null
-  const saveRow = async (row: { id: string; draft: string }) => {
-    const text = `Correction: ${row.draft.trim()}`.slice(0, 280)
-    try {
-      await api.remember(main.id, text) // save first: a failed save must not lose the old correction
-      await api.deleteMemory(row.id)
-      setErr(null)
-      load()
-    } catch (e) { setErr(errText(e)) }
-  }
-  return (
-    <div className="stack gap" data-setting={setting}>
-      <span className="item-title">Corrections</span>
-      <span className="hint desc">Corrections this Bot picked up from chat. It applies them next time.</span>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {rows.length === 0 && <span className="hint">None yet.</span>}
-      {rows.map((row) => (
-        <div key={row.id} className="row gap">
-          <input className="grow" aria-label="Correction" value={row.draft} onChange={(e) => setRows((rs) => rs.map((r) => r.id === row.id ? { ...r, draft: e.target.value } : r))} />
-          <button type="button" className="btn sm" onClick={() => void saveRow(row)}>Save</button>
-          <button type="button" className="btn sm ghost" onClick={() => void askConfirm({ title: 'Delete this correction?', body: row.text.slice('Correction: '.length), confirmLabel: 'Delete', danger: true }).then((ok) => ok ? api.deleteMemory(row.id).then(load) : undefined).catch((e) => setErr(errText(e)))}>Delete</button>
-        </div>
-      ))}
-    </div>
   )
 }
 

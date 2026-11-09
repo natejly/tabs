@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 // Apps > Your Chrome: "Needs permission" (connected but no grant) and "Not connected, last seen ...". Electron file:// fetches aren't intercepted by page.route, so the stub patches fetch in the page.
 const base = { connected: false, active: false, stopped: false, extensionPaired: true, sites: [], granted: null, lastClose: null, lastSeenAt: null }
@@ -19,7 +20,7 @@ async function stub(page: Page, st: typeof base | Record<string, unknown>) {
 test('Your Chrome shows Needs permission and Not connected, last seen', async ({ page }) => {
   await stub(page, { ...base, connected: true, granted: false })
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /Your Chrome/ }).first().click()
   const conn = page.getByRole('region', { name: 'Chrome connection', exact: true })
   await expect(conn.getByText('Needs permission')).toBeVisible()

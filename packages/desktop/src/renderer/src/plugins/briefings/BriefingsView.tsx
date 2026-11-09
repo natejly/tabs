@@ -42,14 +42,15 @@ function Preview({ kind }: { kind: 'morning' | 'meeting' }) {
   )
 }
 
-const Sec = ({ title, off, children }: { title: string; off?: boolean; children: ReactNode }) => (
-  <CSec title={title}>
+const Sec = ({ title, off, children, setting }: { title: string; off?: boolean; children: ReactNode; setting?: string }) => (
+  <CSec title={title} setting={setting}>
     {off && <p className="hint">Off. Nothing is sent until you turn this on.</p>}
     {children}
   </CSec>
 )
 
-export function BriefingsView(_: { plugin: AppRow; onChanged(): void }) {
+/** Needs no plugin row: Briefings is hidden from the Apps list (no card, so no row to hand it), and Notifications mounts it directly. */
+export function BriefingsView({ setting }: { setting?: string; plugin?: AppRow; onChanged?(): void }) {
   const { agents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [cfg, setCfg] = useState<Config | null>(null)
@@ -68,7 +69,7 @@ export function BriefingsView(_: { plugin: AppRow; onChanged(): void }) {
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <Sec title="Bot">
+      <Sec title="Bot" setting={setting}>
         <Field label="Post briefings in">{(id) => (
           <select id={id} value={bot} onChange={(e) => save({ ...cfg, agentId: bots.find((a) => a.id === e.target.value)?.isMain ? null : e.target.value })}>
             {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}

@@ -4,20 +4,21 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '../../../server')
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 async function openAutonomy(page: import('@playwright/test').Page) {
   await page.keyboard.press(`${mod}+,`)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Autonomy', exact: true }).click()
+  await openSettingsPage(page, 'Privacy & Approvals')
 }
 
-test('U1: Settings > Autonomy > View activity opens Activity with Dev mode off', async ({ page }) => {
+test('U1: Activity is part of Settings > Privacy & Approvals with Dev mode off (no page of its own, no link to leave for)', async ({ page }) => {
   await openAutonomy(page)
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(1) // listed in plain mode now; the link still opens it
-  await page.getByRole('button', { name: 'View activity' }).click()
-  await expect(page.getByRole('button', { name: 'View activity' })).toHaveCount(0) // left the Autonomy page
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Bot messages' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'View activity' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0)
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'false')
 })

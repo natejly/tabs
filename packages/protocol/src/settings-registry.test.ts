@@ -2,18 +2,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SETTINGS_REGISTRY, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-test('registry ids are unique, dotted, and name a real section', () => {
+const PAGES = ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
+
+test('registry ids are unique, dotted, and name a real Settings page', () => {
   const ids = SETTINGS_REGISTRY.map((x) => x.id)
   assert.equal(new Set(ids).size, ids.length)
   for (const x of SETTINGS_REGISTRY) {
     assert.match(x.id, /^[a-z]+\.[a-z0-9._-]+$/i, x.id)
-    assert.equal(x.id.split('.')[0], x.section)
+    assert.ok(PAGES.includes(x.section), `${x.id} -> ${x.section}`)
+    assert.equal(x.section, x.target)
     assert.ok(x.platforms.includes('mac'), x.id)
   }
 })
 
 test('dev pages hold only dev rows; the surface list matches the protocol', () => {
-  for (const s of ['computer', 'context', 'limits', 'loop', 'rawhealth']) for (const x of entriesFor(s)) assert.equal(x.tier, 'dev', x.id)
+  for (const s of PAGES.filter((p) => p.startsWith('advanced/'))) for (const x of entriesFor(s)) assert.equal(x.tier, 'dev', x.id)
+  assert.ok(entriesFor('advanced/context').length > 5)
   assert.deepEqual(SETTINGS_SURFACES.map(([s]) => s), SURFACES)
 })
 

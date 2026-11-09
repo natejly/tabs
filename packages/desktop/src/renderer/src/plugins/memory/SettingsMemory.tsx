@@ -7,6 +7,9 @@ import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
 import { askConfirm, Field } from '../../ui'
 
+/** Corrections are memories the Bot wrote when you corrected it. */
+const CORRECTION = 'Correction: '
+
 /** What each Bot remembers, and the notes shared by every Bot. */
 export function MemoryPage() {
   const { agents, selected, devMode } = useApp()
@@ -14,6 +17,7 @@ export function MemoryPage() {
   const [id, setId] = useState('')
   const botId = id || (selected?.kind === 'bot' ? selected.id : bots[0]?.id) || ''
   const [q, setQ] = useState('')
+  const [show, setShow] = useState<'all' | 'corrections'>('all')
   const [own, setOwn] = useState<MemoryViewLine[] | null>(null)
   const [shared, setShared] = useState<MemoryViewLine[]>([])
   const [ownTree, setOwnTree] = useState<SummaryNode[] | null | undefined>(undefined)
@@ -38,6 +42,7 @@ export function MemoryPage() {
     try { await api.deleteMemory(rowId); load() } catch (e) { setErr(e) }
   }
   const rows = [...(own ?? []), ...shared]
+  const corr = show === 'corrections'
   return (
     <Sec title="Memory">
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
@@ -48,11 +53,20 @@ export function MemoryPage() {
               {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}</Field>
+          <Field setting="memory.corrections" label="Show">{(fid) => (
+            <>
+              <select id={fid} value={show} onChange={(e) => setShow(e.target.value as 'all' | 'corrections')}>
+                <option value="all">All memories</option>
+                <option value="corrections">Corrections only</option>
+              </select>
+              <span className="hint">Corrections are what this Bot picked up from you in chat. It applies them next time.</span>
+            </>
+          )}</Field>
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
-          <MemoryList setting="memory.this-bot" title="This Bot" rows={own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          <MemoryList setting="memory.shared" title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
-          {ownTree !== undefined && sharedTree !== undefined && <Summaries setting="memory.summaries" own={ownTree} shared={sharedTree} q={q} />}
+          <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
+          {!corr && <MemoryList setting="memory.shared" title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
+          {!corr && own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
+          {!corr && ownTree !== undefined && sharedTree !== undefined && <Summaries setting="memory.summaries" own={ownTree} shared={sharedTree} q={q} />}
         </>
       )}
       <LocalFallbackHint feature="search" />

@@ -3,10 +3,11 @@ import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'apps', 'devices', 'voice', 'routines', 'models', 'usage', 'health', 'memory', 'activity', 'computer', 'context', 'limits', 'loop', 'rawhealth'] as const
+/** Seven everyday sections, then the Dev-only Advanced pages (settings consolidation plan §4.3). */
+export const SETTINGS_PAGES = ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['computer', 'context', 'limits', 'loop', 'rawhealth']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
@@ -30,8 +31,18 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
   return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'
 }
 
-/** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; tasks into routines. */
-const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', system: 'health', server: 'health', computers: 'health', tasks: 'routines', approvals: 'autonomy' }
+/** Every page id the app has ever had still resolves (deep links, persisted choice, plugin and server `navigate` targets). Activity lives in Privacy so plain mode keeps Undo. */
+export const ALIASES: Record<string, SettingsPage> = {
+  autonomy: 'privacy', approvals: 'privacy', activity: 'privacy',
+  apps: 'connections', plugins: 'connections', devices: 'connections',
+  models: 'bots', providers: 'bots', usage: 'bots', routines: 'bots', tasks: 'bots',
+  voice: 'general',
+  health: 'advanced/server', system: 'advanced/server', server: 'advanced/server',
+  computer: 'advanced/computer', computers: 'advanced/computer',
+  context: 'advanced/context',
+  limits: 'advanced/loop', crew: 'advanced/loop',
+  loop: 'advanced/logs', rawhealth: 'advanced/logs',
+}
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
 
@@ -45,7 +56,7 @@ export const settingsPage = (target: string): SettingsPage | null => {
 
 /** Retired top-level views now open a Settings page. */
 export const viewTarget = (target: string): string =>
-  target === 'apps' ? 'settings:apps'
+  target === 'apps' ? 'settings:connections'
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
 

@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openSettingsPage } from '../settingsNav'
 
 const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
@@ -154,7 +155,7 @@ test('bare-key navigation: J/K focus items, Enter opens, Backspace goes back', a
 
 test('scrolling keys on a long page: ArrowDown/S, ArrowUp/W, Space, Shift+Space', async ({ page }) => {
   await page.keyboard.press(`${MOD}+,`)
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click().catch(async () => { await page.getByLabel('Settings page').selectOption({ label: 'Apps' }) })
+  await openSettingsPage(page, 'Apps').catch(async () => { await page.getByLabel('Settings page').selectOption({ label: 'Apps' }) })
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await expect(page.getByText('Claude Code', { exact: true }).first()).toBeVisible()

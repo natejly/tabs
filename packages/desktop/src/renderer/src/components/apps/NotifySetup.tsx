@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, errText, type NotifyView } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { Field } from '../../ui'
@@ -7,8 +7,8 @@ const IOS = 'https://apps.apple.com/app/ntfy/id1625396347'
 const ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'
 const open = (url: string) => void window.desktop.openExternal(url).catch(() => {})
 
-/** Phone notifications onboarding: install ntfy, get a private topic, send a test. */
-export function NotifySetup({ onChanged, setting }: { onChanged(): void; setting?: string }) {
+/** Phone alerts: the on/off switch (`lead`) and the ntfy setup in one card: install ntfy, get a private topic, send a test. */
+export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; setting?: string; /** The notifications switch row, shown first in the card. */ lead?: ReactNode }) {
   const [cfg, setCfg] = useState<NotifyView | null>(null)
   const [fresh, setFresh] = useState<{ topic: string; link: string } | null>(null)
   const [own, setOwn] = useState({ topic: '', server: '' })
@@ -25,8 +25,9 @@ export function NotifySetup({ onChanged, setting }: { onChanged(): void; setting
   })
 
   return (
-    <section className="sec notify-setup" aria-label="Phone notifications" data-setting={setting}>
-      <h2 className="sec-title">Phone notifications</h2>
+    <section className="sec notify-setup" aria-label="Phone alerts" data-setting={setting}>
+      <h2 className="sec-title">Phone alerts</h2>
+      {lead}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <ol className="stack steps">
         <li className="stack">

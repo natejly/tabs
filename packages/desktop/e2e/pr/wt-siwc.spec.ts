@@ -1,11 +1,13 @@
 import { test, expect } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('Models shows the ChatGPT plan and the shared picker groups', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Models', exact: true }).click()
+  await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // the quick-check model is under More
   const plan = page.getByRole('group', { name: 'ChatGPT plan' })
   await expect(plan).toBeVisible()
   await expect(plan.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeVisible()
