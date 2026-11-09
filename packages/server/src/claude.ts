@@ -480,7 +480,7 @@ export function isTransient(e: unknown): boolean {
   if (e instanceof Anthropic.APIUserAbortError) return false
   if (e instanceof Anthropic.APIConnectionError) return true
   if (e instanceof Anthropic.APIError) return [408, 409, 500, 502, 503, 504, 529].includes(e.status as number) || (e.status === undefined && ['overloaded_error', 'api_error'].includes(bodyType(e) ?? ''))
-  if (e instanceof ProviderError) return e.status !== undefined ? e.status >= 500 : !e.code || /server_error|overloaded|internal_error/i.test(e.code)
+  if (e instanceof ProviderError) return e.status !== undefined ? e.status >= 500 || e.status === 408 || e.status === 409 : !e.code || /server_error|overloaded|internal_error/i.test(e.code)
   return isNodeNet(e)
 }
 

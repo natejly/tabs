@@ -214,6 +214,9 @@ export async function* sse(res: Response, idleMs = 90_000, tag?: { provider: str
   yield* take(true)
 }
 
+/** For model-turn calls: withGuards owns retries (max 5 requests), so the fetch layer must not multiply them. Embeddings/decisions keep the default fetch retries. */
+export const GUARDED: FetchPolicy = { retries: 0 }
+
 /** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
 export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal, policy?: FetchPolicy): Promise<Response> {
   // retried on 429/5xx/network error before any body is read: the model has not started streaming, so a repeat is safe
