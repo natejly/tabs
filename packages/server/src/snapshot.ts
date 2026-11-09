@@ -155,7 +155,6 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const untrusted = new Set<string>()
   const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
   const readOnly = o.readOnly ?? !!agent.planMode
-  const hostFirst = ctx.settings.get().taskLocation === 'host'
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
@@ -171,7 +170,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name, !!def.readOnly)) continue
       if (readOnly && !def.readOnly) continue
-      const hot = m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_'))
+      const hot = m.hot.includes(def.name)
       if (!hot) latent.push({ plugin: m.id, name: def.name, pluginName: m.name })
       if (!shown(def)) continue
       entries.push({ plugin: m.id, name: def.name, hot, def: described(ctx, agent, def, o.session) })
@@ -196,7 +195,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const local = !anth && !o.all && (mode === 'local' || many)
   const scoped = anth && many
   const persisted = (local || scoped) && o.session ? loadedTools(ctx, o.session) : []
-  const docs = entries.filter((e) => e.def).map((e) => ({ name: e.name, plugin: e.plugin, pluginName: ctx.plugins.get(e.plugin)?.name ?? e.plugin }))
+  const docs = entries.filter((e) => e.def).map((e) => ({ name: e.name, plugin: e.plugin, pluginName: ctx.plugins.get(e.plugin)?.name ?? e.plugin, description: e.hot ? '' : e.def!.description })) // hot tools are already listed: keep them out of the description match
   const hinted = scoped && o.hint ? intentNames(docs, o.hint).filter((n) => !persisted.includes(n)).sort() : []
   // A tool with `when` that passed is on because the owner opted in. It follows the breakpoint so the prefix stays put.
   const opted = entries.filter((e) => e.def?.when && !e.hot).map((e) => e.name).sort()
@@ -293,7 +292,6 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
     computer: active.has('computer'),
-    taskLocation: ctx.settings.get().taskLocation,
     notEnabled: ctx.plugins.notEnabled(agent),
     needsConnect: ctx.plugins.needsConnect(agent),
   })

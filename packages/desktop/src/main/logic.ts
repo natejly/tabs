@@ -60,17 +60,55 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string; approvalId?: string }
+export interface DeskNote { agentId: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
 
-/** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; approvalId?: string }[] {
+/** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
+export function handledKeys(entry: Entry): string[] {
+  const b = entry.body
+  return b.kind === 'approval' && b.status !== 'pending' ? [`${entry.entryId}:pending`] : []
+}
+
+/** Inbox ids are `<kind>:<entryId>` for entry-backed items (`result:`, `widget:`); read/archived/removed ones retire that entry's notifications. */
+export const inboxKeys = (id: string, known: Iterable<string>): string[] => {
+  const entryId = id.slice(id.indexOf(':') + 1)
+  return [...known].filter((k) => k.startsWith(`${entryId}:`))
+}
+
+/** Remembered keys survive restarts so an SSE replay never re-notifies. Bounded: oldest drop first. */
+export const SEEN_MAX = 500
+export function parseSeen(raw: string | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string').slice(-SEEN_MAX) : []
+  } catch { return [] }
+}
+export function remember(seen: Set<string>, key: string): void {
+  seen.delete(key)
+  seen.add(key)
+  while (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string)
+}
+
+/** Removes `dead` keys from live groups; returns the groups left with nothing to show (their notification should close). */
+export function dropKeys<T extends { keys: Set<string> }>(groups: T[], dead: string[]): T[] {
+  const gone: T[] = []
+  for (const g of groups) {
+    if (!dead.some((k) => g.keys.delete(k))) continue
+    if (!g.keys.size) gone.push(g)
+  }
+  return gone
+}
+
+const keysOf = (g: DeskNote[]): string[] => g.flatMap((x) => (x.key ? [x.key] : []))
+
+/** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. `keys` are what the notification covers, so a handled item can close it. */
+export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
   const groups = new Map<string, DeskNote[]>()
   for (const n of notes) if (!n.approvalId) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
   return [
-    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, approvalId: n.approvalId })),
+    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
     ...[...groups].map(([agentId, g]) => g.length === 1
-      ? { agentId, title: g[0]!.title, body: g[0]!.body }
-      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) }),
+      ? { agentId, title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
+      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
   ]
 }
 

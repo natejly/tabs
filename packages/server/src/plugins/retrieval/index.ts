@@ -47,7 +47,7 @@ function statusOf(ctx: Ctx, id: Engine): PluginStatus {
 const record = (ctx: Ctx, source: 'embeddings' | 'rerank', model: string, chars: number): void => {
   try { ctx.usage?.record({ source, model, tokens: { input: Math.ceil(chars / 4), output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails indexing */ }
 }
-/** ponytail: tokens are estimated (4 chars each); the providers' own usage counts are not read. Fireworks has no price table, so it shows tokens only. */
+/** ponytail: tokens are estimated (4 chars each); the providers' own usage counts are not read. The Fireworks embedding id is not in the Fireworks price table, so it shows tokens only. */
 const counted = (ctx: Ctx, e: Embedder, model: string): Embedder => ({ ...e, embed: async (t, k, o) => { const v = await e.embed(t, k, o); record(ctx, 'embeddings', model, t.reduce((n, x) => n + x.length, 0)); return v }, ready: e.ready?.bind(e) })
 
 const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {

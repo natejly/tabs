@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, groupNotes, notificationFor, parseApprovals, parseSse, redactToken, shouldNotify, statusLabel } from '../main/logic'
+import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -137,6 +137,39 @@ test('the external-open allowlist still rejects x-apple.systempreferences: and o
   for (const u of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url'])
     assert.equal(isOpenableExternally(u), false, u)
   assert.equal(isOpenableExternally('https://example.com'), true)
+})
+
+test('handledKeys: an answered approval retires its pending notification; a pending one does not', () => {
+  const ap = { kind: 'approval', approvalId: 'x', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
+  assert.deepEqual(handledKeys(entry(ap)), [])
+  for (const status of ['approved', 'denied', 'expired', 'skipped', 'stopped'] as const) assert.deepEqual(handledKeys(entry({ ...ap, status })), ['e1:pending'])
+  assert.deepEqual(handledKeys(entry({ kind: 'error', message: 'x' })), [])
+})
+
+test('inboxKeys matches by entry id; dropKeys closes only emptied groups', () => {
+  assert.deepEqual(inboxKeys('result:e9', ['e9:text', 'e8:text', 'e9:error']), ['e9:text', 'e9:error'])
+  assert.deepEqual(inboxKeys('approval:zzz', ['e9:text']), [])
+  const a = { keys: new Set(['k1']) }, b = { keys: new Set(['k2', 'k3']) }
+  assert.deepEqual(dropKeys([a, b], ['k1', 'k2']), [a])
+  assert.deepEqual([...b.keys], ['k3'])
+  assert.deepEqual(dropKeys([a, b], ['nope']), [])
+})
+
+test('seen set persists as bounded JSON and survives garbage', () => {
+  assert.deepEqual(parseSeen(undefined), [])
+  assert.deepEqual(parseSeen('not json'), [])
+  assert.deepEqual(parseSeen('{"a":1}'), [])
+  assert.deepEqual(parseSeen('["a",1,"b"]'), ['a', 'b'])
+  const s = new Set<string>()
+  for (let i = 0; i < SEEN_MAX + 20; i++) remember(s, `k${i}`)
+  assert.equal(s.size, SEEN_MAX)
+  assert.ok(!s.has('k0') && s.has(`k${SEEN_MAX + 19}`))
+  assert.equal(parseSeen(JSON.stringify([...s])).length, SEEN_MAX)
+})
+
+test('groupNotes reports the keys each notification covers', () => {
+  const g = groupNotes([{ agentId: 'a', agentName: 'Ada', title: 't', body: 'x', key: 'k1' }, { agentId: 'a', agentName: 'Ada', title: 't', body: 'y', key: 'k2' }])
+  assert.deepEqual(g[0]!.keys, ['k1', 'k2'])
 })
 
 test('approval notifications reach the owner', () => {

@@ -5,7 +5,6 @@ import { HttpError } from '../../util.js'
 import { sweep } from './attach.js'
 import { diskFiles } from './disk.js'
 import type { OwnerRef } from './paths.js'
-import { searchFiles } from './search.js'
 import { baseName, cleanRel } from './paths.js'
 import { createFile, fileMeta, files, deleteFile, transferFile } from './tools.js'
 import { uid } from '../../util.js'
@@ -92,12 +91,6 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const made = guard(() => store.makeFolder(r, b.path))
     return c.json({ path: made })
   })
-  app.post('/api/files/folder/move', async (c) => {
-    const b = owner.extend({ from: z.string(), to: z.string() }).parse(await c.req.json())
-    const moved = guard(() => store.moveFolder(ref(b), b.from, b.to))
-    ctx.hub.publish('canvas', { type: 'updated', id: '', version: 0 })
-    return c.json({ moved })
-  })
   /** Deleting a folder trashes every file in it. */
   app.delete('/api/files/folder', (c) => {
     const r = ref(q(c))
@@ -119,11 +112,6 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const n = tid ? (store.purgeTrash(r, tid) ? 1 : 0) : store.trash(r).filter((i) => store.purgeTrash(r, i.tid)).length
     sweep(ctx) // a blob nothing references any more goes with its last trash copy
     return c.json({ removed: n })
-  })
-  app.get('/api/files/search', async (c) => {
-    const r = ref(q(c))
-    const hits = await searchFiles(ctx, [r], c.req.query('q') ?? '', c.req.query('folder') || undefined).catch((e) => { throw new HttpError(400, (e as Error).message) })
-    return c.json(hits.map(({ source: _s, ...h }) => h))
   })
   /** Where a file is on this machine (the desktop app shows it in Finder). */
   app.get('/api/files/:id/location', (c) => {

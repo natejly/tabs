@@ -92,3 +92,35 @@ test('A5: a silent connection is tried twice, shows a retry, then fails', async 
   assert.equal(r.retries.length, 1)
   assert.ok(r.ms < 1500, `${r.ms} ms`)
 })
+
+// ---- B12: the SDK no longer retries (maxRetries 0); withGuards is the only retry layer ----
+const fail = (status: number, type: string, headers: Record<string, string> = {}) => (res: http.ServerResponse) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers })
+  res.end(JSON.stringify({ type: 'error', error: { type, message: type } }))
+}
+
+test('B12: an overloaded (529) stream costs 5 HTTP requests (1 + MAX_RETRIES), not ~20', async () => {
+  const r = await run(fail(529, 'overloaded_error'))
+  assert.equal(r.requests, 5)
+  assert.equal(r.retries.length, 4)
+  assert.equal(describeApiError(r.err).code, 'overloaded')
+})
+
+test('B12: a 429 with retry-after: 1 is retried twice, about a second each (3 requests)', async () => {
+  const prev = guardTiming.scale
+  guardTiming.scale = 1
+  try {
+    const r = await run(fail(429, 'rate_limit_error', { 'retry-after': '1' }))
+    assert.equal(r.requests, 3)
+    assert.ok(r.ms >= 1900 && r.ms < 4000, `waited ${r.ms}ms`)
+  } finally { guardTiming.scale = prev }
+})
+
+test('B12: 408 and 409 (which the SDK used to retry) are retried by the guard', async () => {
+  for (const [s, t] of [[408, 'timeout_error'], [409, 'conflict_error']] as const) assert.equal((await run(fail(s, t))).requests, 5, String(s))
+})
+
+test('B12: a dropped connection is retried by the guard', async () => {
+  const r = await run((res) => res.socket?.destroy())
+  assert.equal(r.requests, 5)
+})
