@@ -308,6 +308,10 @@ export class BlockStreams implements StreamHandlers {
     if (wait <= 0) this.flush(b, true)
     else if (!b.timer) b.timer = setTimeout(() => this.flush(b, true), wait)
   }
+  /** A silent stall is being retried once: say so, or the chat just spins. */
+  retrying(): void {
+    if (this.record) this.ctx.tx.add(this.t.tAgentId, this.sess(), { kind: 'notice', text: 'The model stopped answering. Trying once more.' }, this.t.author)
+  }
   private ins = new Map<string, { name: string; buf: string; last: number; timer?: NodeJS.Timeout }>()
   /** A tool's partial input JSON, published transiently (never stored) at ~10 Hz; ended by `endInputs`. */
   toolInput(id: string, name: string, delta: string): void {
