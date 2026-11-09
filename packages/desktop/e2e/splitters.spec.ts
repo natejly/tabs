@@ -146,8 +146,9 @@ for (const s of SPECS) {
   })
 }
 
-test('panes are re-clamped when the window shrinks and stay on screen', async ({ page, env }) => {
+test('panes are re-clamped when the window shrinks and stay on screen', async ({ page, env, size }) => {
   const s = SPECS[3]!
+  await setMainSize(env.app, page, size.width, size.height) // an earlier test may have left the window at another size
   test.skip(await fixedWidth(page, s), 'the Bot panel has no handle and a fixed width below 1000 px')
   await s.open(page)
   await sep(page, s).focus()
@@ -156,7 +157,12 @@ test('panes are re-clamped when the window shrinks and stay on screen', async ({
   const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
   const small = Math.max(780, Math.round(win.w * 0.7))
   await setMainSize(env.app, page, small, win.h)
-  await expect.poll(() => num(page, s, 'aria-valuenow')).toBeLessThanOrEqual(Math.round(small * 0.7))
+  if (small <= 1000) { // below 1000 px the panel is a fixed 300 px with no handle
+    await expect(sep(page, s)).toBeHidden()
+    await expect.poll(async () => (await boxOf(page.locator(s.pane))).width).toBeLessThanOrEqual(300)
+  } else {
+    await expect.poll(() => num(page, s, 'aria-valuenow')).toBeLessThanOrEqual(Math.round(small * 0.7))
+  }
   const b = await boxOf(page.locator(s.pane))
   expect(b.x).toBeGreaterThanOrEqual(0)
   expect(b.x + b.width).toBeLessThanOrEqual(small + 2) // sub-pixel layout
