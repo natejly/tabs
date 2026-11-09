@@ -1,7 +1,7 @@
 import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import { describeModel, splitModel } from './models.js'
-import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
+import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Providers'
 const BASE = 'https://api.fireworks.ai/inference/v1'
@@ -78,7 +78,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
     async stream(req, h) {
       const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true }, ...(req.effort && name === 'Fireworks' ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
       const t0 = Date.now()
-      const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal)
+      const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal, GUARDED)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false
       for await (const e of sse(res, undefined, { provider: name.toLowerCase(), model: req.model, source: req.source, t0 })) {
