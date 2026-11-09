@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { filterInbox, inboxCrews, inboxRowTitle, pendingApprovals, splitSections } from '../lib/inbox'
+import { filterInbox, inboxCrews, inboxRowSummary, inboxRowTitle, showsFullSummary, pendingApprovals, splitSections } from '../lib/inbox'
 import { Avatar, EmptyState, Switch, useNow } from '../ui'
 import { ErrorBanner } from './common'
 
@@ -34,7 +34,7 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
           {!item.read && <span className="unread-dot" role="img" aria-label="Unread" />}
           <span className="item-title truncate">{inboxRowTitle(item, agents)}</span>
         </div>
-        <div className="hint truncate">{item.summary}</div>
+        <div className={showsFullSummary(item) ? 'hint' : 'hint truncate'}>{inboxRowSummary(item)}</div>
         {(item.actions || item.actionable) && (
           <div className="inbox-actions" onClick={(e) => e.stopPropagation()}>
             {item.actions?.map((a, i) => (
