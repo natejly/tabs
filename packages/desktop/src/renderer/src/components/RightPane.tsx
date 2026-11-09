@@ -103,6 +103,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [id])
   tabRef.current = tab
+  useEffect(() => { document.getElementById(`pane-tab-${tab}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }) }, [tab]) // narrow window: the strip scrolls
   useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
