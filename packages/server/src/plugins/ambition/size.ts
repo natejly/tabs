@@ -31,7 +31,9 @@ function stripPaste(t: string): string {
 /** Local, deterministic gate for an owner message: chat (no note), task or big. */
 export function sizeOf(text: string): Size {
   const full = text.trim()
-  const t = stripPaste(full).trim()
+  let t = stripPaste(full).trim()
+  // Nothing left and no fence or quote: typed lines (one instruction per line), not a paste. Size what it says.
+  if (!t && !/```|^\s*>/m.test(full)) t = full
   const words = t.split(/\s+/).filter(Boolean).length
   const asks = (t.match(/\?/g)?.length ?? 0) + (t.match(/^\s*(\d+[.)]|[-*•])\s/gm)?.length ?? 0)
   if (words <= 12 && asks < 3 && STATUS.test(t) && !THEN_DO.test(t)) return 'chat'

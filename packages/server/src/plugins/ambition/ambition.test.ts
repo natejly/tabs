@@ -34,6 +34,12 @@ test('sizeOf: length and question count alone are task at most; pasted material 
   assert.equal(sizeOf(`${log}\n\nbuild the whole app around this`), 'big')
 })
 
+test('sizeOf: a typed multi-line request with no fence or quote is sized on what it says, not stripped as a paste', () => {
+  const six = ['build the whole app', 'it should watch my inbox', 'sort mail by urgency', 'draft replies', 'ping my phone', 'keep it simple'].join('\n')
+  assert.equal(sizeOf(six), 'big')
+  assert.equal(sizeOf(six.split('\n').slice(0, 4).join('\n')), 'big')
+})
+
 test('noteFor matrix', () => {
   const has = (l: 'off' | 'normal' | 'high', s: 'chat' | 'task' | 'big') => noteFor(l, s)
   for (const s of ['chat', 'task', 'big'] as const) assert.equal(has('off', s), undefined)
