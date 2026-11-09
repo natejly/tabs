@@ -143,7 +143,7 @@ describe('digest', { concurrency: 1 }, () => {
     assert.equal(digestItem(stats, { enabled: true, threshold: 6 }, 'a'), null) // silent does not count
     const a = digestItem(stats, on, 'a', new Date('2026-10-30T08:00:00Z'))!
     assert.match(a.summary, /3 sends, 2 phone pushes/)
-    assert.equal(a.href, 'settings:health')
+    assert.equal(a.href, 'settings:advanced/logs')
     assert.equal(digestItem(stats, on, 'a', new Date('2026-10-30T20:00:00Z'))!.id, a.id)
     assert.notEqual(digestItem(stats, on, 'a', new Date('2026-10-31T08:00:00Z'))!.id, a.id)
   })

@@ -661,7 +661,7 @@
       },
       {
         "name": "memory_recall",
-        "description": "Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
+        "description": "Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1365,7 +1365,7 @@
       },
       {
         "name": "memory_recall",
-        "description": "Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
+        "description": "Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.",
         "input_schema": {
           "type": "object",
           "properties": {

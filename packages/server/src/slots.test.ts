@@ -35,7 +35,7 @@ test('chosen: Bot override, then Settings, then the slot default', () => {
 test('status: an unknown id is "not installed"; get throws SlotError and never returns another provider', () => {
   const { ctx, cleanup } = mk([plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] }), plug('pb', { provides: [prov('search', 'b', { impl: { search: async () => 'B' } as never })] })], { search: 'a' })
   assert.deepEqual(ctx.slots.status('search'), { state: 'needs_connection', hint: 'no key', provider: 'a' })
-  assert.throws(() => ctx.slots.get('search'), (e: unknown) => e instanceof SlotError && /Web search provider "a" is not available: no key\. Choose another in Settings › Plugins\./.test(e.message))
+  assert.throws(() => ctx.slots.get('search'), (e: unknown) => e instanceof SlotError && /Web search provider "a" is not available: no key\. Choose another in Settings › Connections\./.test(e.message))
   ctx.settings.put({ capabilities: { search: 'nope' } })
   assert.deepEqual(ctx.slots.status('search'), { state: 'error', error: 'not installed', provider: 'nope' })
   assert.throws(() => ctx.slots.get('search'), /"nope" is not available: not installed/)
@@ -153,7 +153,7 @@ test('a SlotError from a route is 503 provider_unavailable', async () => {
   assert.equal(r.status, 503)
   const b = (await r.json()) as { error: string; message: string }
   assert.equal(b.error, 'provider_unavailable')
-  assert.match(b.message, /Settings › Plugins/)
+  assert.match(b.message, /Settings › Connections/)
   cleanup()
 })
 
@@ -216,8 +216,8 @@ test('a client-slot provider resolves per request: darwin -> touchid, web -> pas
 
 test('auto reports "Choose one" on a tie between providers naming the same platform', async () => {
   const { app, ctx, cleanup } = routes([plug('t1', { provides: [prov('secure-approval', 'one', { platforms: ['darwin'] })] }), plug('t2', { provides: [prov('secure-approval', 'two', { platforms: ['darwin'] })] })])
-  assert.deepEqual(await slotRow(app, 'secure-approval', 'darwin').then((r) => [r.resolved, r.reason]), [undefined, 'Choose one in Settings › Plugins'])
-  assert.deepEqual(ctx.slots.resolve('secure-approval', { client: 'darwin' }), { reason: 'Choose one in Settings › Plugins' })
+  assert.deepEqual(await slotRow(app, 'secure-approval', 'darwin').then((r) => [r.resolved, r.reason]), [undefined, 'Choose one in Settings › Connections'])
+  assert.deepEqual(ctx.slots.resolve('secure-approval', { client: 'darwin' }), { reason: 'Choose one in Settings › Connections' })
   cleanup()
 })
 

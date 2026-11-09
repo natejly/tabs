@@ -2,7 +2,7 @@ import { log } from '../../log.js';
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { SlotError, type MemoryStore } from '../../slots.js'
+import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -40,7 +40,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
     }
     const n = shared.length + own.length
     if (!n) return undefined
-    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (by meaning and words).`
+    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (${searchHow(c.ctx)}).`
   } catch (e) {
     if (e instanceof SlotError) return undefined
     throw e
@@ -67,7 +67,8 @@ const tools: ToolDef[] = [
   {
     name: 'memory_recall',
     readOnly: true,
-    description: 'Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    description: 'Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    describe: (ctx) => `Search every memory ever recorded (yours and the shared owner memory), ${searchHow(ctx).replace('and words', 'and by words')}. A regular expression is still accepted. Use it when your memory block does not have the detail.`,
     properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],
     parentOnly: true,
