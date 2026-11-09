@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 // Corrected copy on the Claude plan card (Settings > Models): background wakes are refused, not moved. Same stub as feat-claude-cli-backend: with /api/claude-plan/* and /api/providers stubbed at the API edge.
 type St = { state: string; plan?: string; version?: string; enabled: boolean; prewarm: boolean }
@@ -26,10 +27,10 @@ async function stub(page: Page, st: St, statusCode = 200) {
 const puts = (page: Page) => page.evaluate(() => (window as unknown as { __puts: unknown[] }).__puts)
 async function openModels(page: Page, dev: boolean) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked')) !== String(dev)) await sw.click()
-  await page.getByRole('tab', { name: 'Models' }).click()
+  await openSettingsPage(page, 'Models')
 }
 
 test('Claude plan card says unattended wakes are refused, and no longer claims routines and voice stay on API-key models', async ({ page }) => {

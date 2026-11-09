@@ -1,10 +1,11 @@
 import { boxOf, expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 /** Wide-sidebar rows must be split-screen drag sources (regression: only icon-rail tiles were). Synthetic DragEvents: see tiles.spec.ts. */
 for (const dev of [false, true]) {
   test(`wide sidebar row drags into the chat to split (Dev mode ${dev ? 'on' : 'off'})`, async ({ page }) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+    await openSettingsPage(page, 'General')
     const sw = page.getByRole('switch', { name: 'Dev mode' })
     if ((await sw.getAttribute('aria-checked') === 'true') !== dev) await sw.click()
     await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
@@ -39,7 +40,7 @@ for (const dev of [false, true]) {
 /** Right-click menu on sidebar Bots: the same full list with Dev mode on or off. */
 const wide = async (page: import('@playwright/test').Page, dev: boolean) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked') === 'true') !== dev) await sw.click()
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))

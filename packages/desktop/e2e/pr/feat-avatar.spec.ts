@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { openSettingsPage } from '../settingsNav'
 
 const MOODS = ['idle', 'listening', 'thinking', 'speaking', 'working', 'error', 'celebrating', 'surprised', 'sad', 'sleeping', 'approval']
 // AVATAR_SHOTS=<dir> also saves screenshots for review.
@@ -51,7 +52,7 @@ test('sidebar: the Settings switch swaps the 3D rail avatars for flat ones and b
   await shot(page, process.env.AVATAR_SHOTS, `chat-${info.project.name}`)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+  await openSettingsPage(page, 'Appearance')
   const sw = page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch')
   await expect(sw).toBeChecked() // default on
   await sw.click()
@@ -92,14 +93,14 @@ test('live: a pending approval shows the approval mood, the switch never touches
 
     // switch off while pending: the avatar goes, the card stays and is still pending
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+    await openSettingsPage(page, 'Appearance')
     await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
     await open(page, 'Bot 11')
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeEnabled()
     await expect(ava).toHaveCount(0)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+    await openSettingsPage(page, 'Appearance')
     await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
     await open(page, 'Bot 11')
     await expect(ava).toHaveAttribute('data-mood', 'approval')

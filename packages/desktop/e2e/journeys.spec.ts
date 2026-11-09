@@ -277,7 +277,8 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   // Agent loop (the old Limits page) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Agent loop' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles live on Appearance
+  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles live on Appearance, under More
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')

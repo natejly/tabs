@@ -57,7 +57,7 @@ test('General holds timezone, resume, voice, setup and Dev mode; phone alerts mo
   await expect(page.getByText('Container runtime', { exact: true })).toBeVisible() // the setup checklist
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
   for (const n of ['Notifications', 'Proactive check-ins', 'Quick checks', 'Save long replies as files', 'Incoming webhooks', 'Local execution']) {
-    await expect(page.getByLabel(n, { exact: true }), n).toHaveCount(0)
+    await expect(page.locator('.settings-page').getByLabel(n, { exact: true }), n).toHaveCount(0) // not the Notifications nav tab
   }
   await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
   await expect(page.locator('section[aria-label="Logins"]')).toHaveCount(0) // Privacy now

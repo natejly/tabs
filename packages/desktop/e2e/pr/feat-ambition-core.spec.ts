@@ -1,10 +1,11 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const DATA = { altitude: 'Crash-free app', depth: 'Read the crash logs first', range: 'SRE postmortems', verify: 'Run the tests', verdict: 'unverified', judge: 'owner', evidence: 'looks right' }
 
 test('Bot editor Ambition select defaults to High and persists', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
   await page.reload()
   await page.locator('.rail.wide').waitFor()

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const devOn = async (page: Page) => {
@@ -8,7 +9,7 @@ const devOn = async (page: Page) => {
 }
 const settingsApps = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
 }
 const computerTab = async (page: Page, id: string) => {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()

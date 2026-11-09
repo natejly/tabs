@@ -1,4 +1,5 @@
 import { test, expect, boxOf } from './fixtures'
+import { openSettingsPage } from './settingsNav'
 
 // Regression: ISSUE-003 — `.list { margin: 0 }` cancelled the page column's `margin-inline: auto`, so a list placed directly in a page
 // (Routines, Tasks) sat flush left, out of line with its title. Found by /qa on 2026-10-21
@@ -10,7 +11,7 @@ test('Routines: the list lines up with the page title', async ({ page, env, boot
   expect(r.status).toBe(201)
   await boot()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Routines', exact: true }).click()
+  await openSettingsPage(page, 'Routines')
   const title = page.locator('.page-title', { hasText: 'Routines' })
   const list = page.locator('.page > ul.routine-cards').first() // RoutineCard list (6d567cb4) replaced ul.list
   await expect(list).toBeVisible()
