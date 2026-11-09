@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import { regexTest } from './util.js'
-import { FAST, OPENAI_DEFAULT, providerOf } from './providers/models.js'
+import { FAST, OPENAI_DEFAULT, providerOf, tierModel as providerTier } from './providers/models.js'
 
 export type Tier = 'low' | 'medium' | 'high'
 /** Fixed by job type: the Bot's prompt text never picks a tier. */
@@ -9,7 +9,7 @@ export type JobType = keyof typeof JOB_TIERS
 export const JOB_TYPES = Object.keys(JOB_TIERS) as JobType[]
 export interface Check { json?: boolean; contains?: string[]; pattern?: string }
 
-const MEDIUM: Record<string, string> = { anthropic: DEFAULT_MODEL, openai: OPENAI_DEFAULT }
+const MEDIUM: Record<string, string> = { anthropic: DEFAULT_MODEL, openai: OPENAI_DEFAULT, fireworks: providerTier('fireworks', 'medium') }
 
 /** Same provider as the Bot always (a cross-provider model would reset its session); a provider without an entry keeps the Bot's model. */
 export function tierModel(tier: Tier, botModel: string): string {
