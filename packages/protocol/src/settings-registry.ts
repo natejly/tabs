@@ -199,6 +199,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Health (System)
   e('health.checklist', 'Bot computer checklist', 'general', { cond: true, scope: 'mac', kw: ['docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
+  e('health.attention', 'Needs attention', 'general', { cond: true, kw: ['errors', 'failed', 'problems', 'health'] }),
   e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
   e('health.kill-switch', 'Stop all', 'privacy', { kw: ['halt', 'resume', 'kill switch'] }),
   e('health.local-exec', 'Local execution', 'privacy', { scope: 'mac', kw: ['commands', 'run on this mac'] }),

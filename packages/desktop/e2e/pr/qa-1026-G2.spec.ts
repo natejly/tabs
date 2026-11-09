@@ -84,13 +84,17 @@ test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
   await page.keyboard.press('ControlOrMeta+i')
   const tab = page.getByRole('tab', { name: 'Context', exact: true })
-  test.skip(!(await tab.isVisible({ timeout: 5000 }).catch(() => false)), 'Context tab not visible by default (Dev mode?)')
+  await expect(tab).toBeVisible({ timeout: 5000 })
+  // Visible is not enough at 900 px: the tab must sit inside the pane, not scrolled out of the tab strip.
+  const [t, strip] = await Promise.all([tab.boundingBox(), page.locator('.pane-tabs').boundingBox()])
+  expect(t!.x, 'Context tab starts inside the strip').toBeGreaterThanOrEqual(strip!.x - 1)
+  expect(t!.x + t!.width, 'Context tab ends inside the strip').toBeLessThanOrEqual(strip!.x + strip!.width - 32 + 1) // minus the pinned close button
   await tab.click()
   await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
 })
 
-test('#246/#284 Models settings page is visible without Dev mode', async ({ page }) => {
+test('#246/#284 Bots & Models settings page is visible without Dev mode (Models was merged into Bots by #600)', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
-  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Models$/ })).toHaveCount(1) // #284 took Models off Dev mode
+  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Bots & Models$/ })).toHaveCount(1) // #284 took Models off Dev mode; #600 folded it into Bots
 })

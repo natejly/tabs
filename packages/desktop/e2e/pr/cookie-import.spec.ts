@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
-// Settings > General > Logins: every Bot's grants, grouped by Bot, without any cookie value. The list route is stubbed (a real grant needs Docker and a Mac daemon).
+// Settings > Privacy & Approvals > Logins: every Bot's grants, grouped by Bot, without any cookie value. The list route is stubbed (a real grant needs Docker and a Mac daemon).
 const NOW = Date.now()
 const ROWS = [
   { id: 'g1', agentId: 'a1', agentName: 'Ada', site: 'github.com', source: 'chrome', status: 'active', importedAt: NOW, expiresAt: NOW + 6.5 * 86_400_000, cookieCount: 3 },
@@ -18,7 +19,7 @@ test('Logins lists every Bot\'s grants with source and status; expired and signe
       return orig(i, init)
     }
   }, ROWS)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'privacy') // Logins sits on Privacy & Approvals
   const logins = page.locator('section[aria-label="Logins"]')
   await expect(logins.getByText('github.com')).toBeVisible()
   await expect(logins.getByText('From your Mac · Expires in 6 days')).toBeVisible()
