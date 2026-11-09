@@ -49,7 +49,8 @@ const Sec = ({ title, off, children, setting }: { title: string; off?: boolean; 
   </CSec>
 )
 
-export function BriefingsView({ setting }: { plugin: AppRow; onChanged(): void; setting?: string }) {
+/** Needs no plugin row: Briefings is hidden from the Apps list (no card, so no row to hand it), and Notifications mounts it directly. */
+export function BriefingsView({ setting }: { setting?: string; plugin?: AppRow; onChanged?(): void }) {
   const { agents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [cfg, setCfg] = useState<Config | null>(null)
