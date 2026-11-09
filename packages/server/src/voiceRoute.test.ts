@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION } from '@boathouse/protocol'
 import { routeVoiceModel, spokenPreface } from './plugins/voice/route.js'
-import { FIREWORKS_FAST } from './providers/models.js'
+import { FIREWORKS_LOW } from './providers/models.js'
 
 const S = 'anthropic:claude-sonnet-5-5', H = 'anthropic:claude-haiku-5-5'
 const auto = (text: string, botModel = S) => routeVoiceModel({ mode: 'auto', text, botModel })
@@ -31,10 +31,10 @@ test('same never routes; fast always does when the provider has a small model', 
 })
 test('never crosses providers; already-small models stay put', () => {
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: 'openai:gpt-5' }), { model: 'openai:gpt-6-luna', fast: true })
-  for (const m of [H, 'openai:gpt-6-luna', FIREWORKS_FAST]) assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: m }), { model: m, fast: false })
+  for (const m of [H, 'openai:gpt-6-luna', FIREWORKS_LOW]) assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: m }), { model: m, fast: false })
 })
 test('fireworks routes to its small model; a listed set without it stays put', () => {
-  const F = FIREWORKS_FAST, big = 'fireworks:accounts/fireworks/models/kimi-k2'
+  const F = FIREWORKS_LOW, big = 'fireworks:accounts/fireworks/models/kimi-k2'
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big }), { model: F, fast: true })
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big, known: [big] }), { model: big, fast: false })
   assert.deepEqual(routeVoiceModel({ mode: 'fast', text: 'hi', botModel: big, known: [big, F] }), { model: F, fast: true })
