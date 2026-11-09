@@ -109,6 +109,15 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   for (const c of phone) assert.ok(arr('desktopPages').includes(asDesktop[c] ?? c) || c === 'logins' || c === 'plugins', `phone page "${c}" is neither a desktop page nor phone-only (logins, plugins): ${fix}`)
 })
 
+test('health links keep working whether the server points at settings:health, settings:general or settings:advanced/logs', () => {
+  for (const dev of [false, true]) {
+    const listed = visibleSettingsPages(dev)
+    assert.equal(currentSettingsPage(settingsPage('settings:general')!, listed), 'general')
+    assert.equal(currentSettingsPage(settingsPage('settings:advanced/logs')!, listed), dev ? 'advanced/logs' : 'general')
+    assert.equal(currentSettingsPage(settingsPage('settings:health')!, listed), dev ? 'advanced/logs' : 'general')
+  }
+})
+
 test('every settings: target a plugin, server string or screen emits opens the page that holds it', () => {
   // grep'd from packages/server (health digest, registry), renderer navigate() calls and palette/ctxpanel targets
   const EMITTED: Record<string, { dev: string; plain: string }> = {
