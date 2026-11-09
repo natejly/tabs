@@ -231,7 +231,7 @@ function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
   )
 
   return (
-    <Sec title="Limits">
+    <Sec title="Spending caps">
       <div className="stack">
         <div className="budget-grid">
           {num('Per Bot (USD)', perBot, setPerBot, undefined, 'usage.cap-per-bot')}

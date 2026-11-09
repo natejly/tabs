@@ -182,7 +182,7 @@ function AccessLog() {
   )
 }
 
-export function VaultView(_: { plugin: AppRow }) {
+export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   const [rows, setRows] = useState<SecretRow[] | null>(null)
   const [tools, setTools] = useState<VaultTool[]>([])
   const [err, setErr] = useState<unknown>(null)
@@ -195,7 +195,7 @@ export function VaultView(_: { plugin: AppRow }) {
   useEffect(load, [load])
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
   return (
-    <Sec title="Secrets" actions={<button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button>}>
+    <Sec title="Secrets" setting={setting} actions={<button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button>}>
       <p className="hint">The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows && rows.length === 0 && <EmptyState title="No secrets yet" />}

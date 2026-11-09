@@ -15,28 +15,72 @@ import { Sec, type Save } from './common'
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Default + reviewer model, effort, a per-Bot override table, quick checks and provider keys. Every model choice comes from the server's provider list. */
-export function ModelsPage({ save }: { save: Save }) {
-  const { settings, agents, refreshAgents, devMode } = useApp()
-  const { list, reload } = useProviders()
-  const [err, setErr] = useState<string | null>(null)
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const setBot = (a: Agent, model: string) => {
-    setErr(null)
-    api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
-  }
-  const pick = (label: string, hint: string, key: 'model' | 'reviewerModel') => (
-    <SettingRow setting="models.default" label={label} desc={hint}>
-      {(id) => (list ? <ModelSelect id={id} list={list} value={settings[key]} label={label} onChange={(v) => save({ [key]: v })} /> : <Skeleton lines={1} />)}
-    </SettingRow>
-  )
+/** Default model, with the Bots that differ from it. Every model choice comes from the server's provider list. */
+export function ModelDefaults({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const { list } = useProviders()
   return (
-    <>
     <Sec title="Defaults">
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Default model', settings.model], ['Reviewer model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
-      {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
+      <SettingRow setting="models.default" label="Default model" desc="Used by every Bot that has no model of its own.">
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Default model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+    </Sec>
+  )
+}
+
+/** One overrides list for the Bots: each Bot's own model with a per-row Reset, and a link to its schedule in the Bot editor. */
+export function BotOverrides() {
+  const { agents, refreshAgents, setEditor } = useApp()
+  const { list } = useProviders()
+  const [err, setErr] = useState<string | null>(null)
+  const bots = agents.filter((a) => a.kind === 'bot')
+  const own = bots.filter((a) => a.model).length
+  const setBot = (a: Agent, model: string) => {
+    setErr(null)
+    api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
+  }
+  return (
+    <Sec title="Per Bot">
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
+        <>
+          <p className="hint">{own === 0 ? 'Every Bot uses the default model.' : `${own} ${own === 1 ? 'Bot uses' : 'Bots use'} their own model.`} Heartbeat, active hours and the daily digest are set per Bot in its editor.</p>
+          <table className="table" data-setting="models.per-bot">
+            <thead><tr><th>Bot</th><th>Model</th><th /></tr></thead>
+            <tbody>
+              {bots.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.name}</td>
+                  <td>
+                    {list
+                      ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
+                      : <span className="hint">{a.model || 'Use default'}</span>}
+                  </td>
+                  <td>
+                    <span className="row gap">
+                      {a.model && <button type="button" className="btn sm ghost" aria-label={`Reset ${a.name} to the default model`} onClick={() => setBot(a, '')}>Reset</button>}
+                      <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}'s schedule`} onClick={() => setEditor({ agent: a, tab: 'proactivity' })}>Schedule</button>
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </Sec>
+  )
+}
+
+/** Rows for the Bots & Models "More" group: background model, live activity line, effort and quick checks. */
+export function ModelsMore({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const { list } = useProviders()
+  return (
+    <>
       <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
@@ -58,32 +102,17 @@ export function ModelsPage({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-    </Sec>
-    <Sec title="Per Bot">
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
-          <table className="table" data-setting="models.per-bot">
-            <thead><tr><th>Bot</th><th>Model</th></tr></thead>
-            <tbody>
-              {bots.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.name}</td>
-                  <td>
-                    {list
-                      ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
-                      : <span className="hint">{a.model || 'Use default'}</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-    </Sec>
-    <Sec title="Quick checks">
       <QuickChecks save={save} part="switch" setting="models.quick-checks" />
       <QuickChecks save={save} part="model" setting="models.quick-model" />
-    </Sec>
-    <Sec title="Replies"><SaveLongReplies /></Sec>
+    </>
+  )
+}
+
+/** ChatGPT plan, API keys, and (Dev mode) the local backend. */
+export function ProvidersSec() {
+  const { devMode } = useApp()
+  const { list, reload } = useProviders()
+  return (
     <Sec title="Providers" setting="models.providers">
       <div className="stack gap">
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
@@ -94,12 +123,11 @@ export function ModelsPage({ save }: { save: Save }) {
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
     </Sec>
-    </>
   )
 }
 
 /** Long replies kept as files. */
-function SaveLongReplies() {
+export function SaveLongReplies() {
   const [on, setOn] = useState<boolean | null>(null)
   useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
   if (on === null) return null
@@ -246,7 +274,7 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
 ]
 
-/** Per-turn round limits and the crew cost brakes. Daily spend caps live in Usage. */
+/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Bots & Models › Spending caps. */
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew
@@ -261,7 +289,7 @@ export function LimitsPage({ save }: { save: Save }) {
     </Field>
   )
   return (
-    <Sec title="Limits">
+    <Sec title="Agent loop">
       {num('limits.max-steps', 'Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
       <Field setting="limits.persistence" label="Persistence">
         {(id) => (

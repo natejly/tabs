@@ -11,7 +11,7 @@ import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
 import { ConnectButton } from './ConnectButton'
 import { appViews, viewsWhenNotReady } from './views'
-import { NotifySetup } from './NotifySetup'
+import { MOVED_APP_VIEWS } from './viewsLib'
 
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
@@ -20,7 +20,7 @@ export function Back({ onBack }: { onBack(): void }) {
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
-function MemoryMove({ setting }: { setting: string }) {
+export function MemoryMove() {
   const [note, setNote] = useState<unknown>(null)
   const pick = useRef<HTMLInputElement>(null)
   const run = async (fn: () => Promise<string>) => { try { setNote(await fn()) } catch (e) { setNote(e) } }
@@ -34,7 +34,7 @@ function MemoryMove({ setting }: { setting: string }) {
   })
   return (
     <>
-      <button type="button" className="btn sm" data-setting={setting} onClick={exportAll}>Export</button>
+      <button type="button" className="btn sm" onClick={exportAll}>Export</button>
       <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Import…</button>
       <input ref={pick} type="file" accept=".jsonl,.txt" hidden onChange={(e) => {
         const f = e.target.files?.[0]
@@ -73,9 +73,11 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   const what = row.kind === 'mcp' ? `Removes ${row.name} and everything Boathouse saved from it.` : lbl?.disconnectWhat ?? `Signs out of ${row.name} and deletes what Boathouse saved from it (memories, documents).`
   const connected = row.state === 'ready' || row.state === 'needs_review'
   const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
+  const moved = MOVED_APP_VIEWS[row.id]
+  const hasView = !moved && appViews[row.id] && (row.state === 'ready' || appViews[row.id]!.showWhenNotReady || viewsWhenNotReady.has(row.id))
 
   return (
-    <div className="page app-detail" data-setting={appViews[row.id] && (row.state === 'ready' || appViews[row.id]!.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? `apps.view.${row.id}` : undefined}>
+    <div className="page app-detail" data-setting={hasView ? `apps.view.${row.id}` : undefined}>
       <Back onBack={onBack} />
       <div className="page-head">
         <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
@@ -85,8 +87,8 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
-              {row.id === 'memory' && <MemoryMove setting="apps.memory-io" />}</div>
+              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:advanced/engines')}>Change in Settings › Engines &amp; plugins</button>}
+            </div>
           ))}
         </div>
         <div className="page-actions">
@@ -101,7 +103,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </div>
       </div>
       {managed && (
-        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Connections > Plugins.` : 'Installed as a plugin package.'}</p>
       )}
       {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}
@@ -126,8 +128,8 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </Sec>
       )}
 
-      {row.id === 'notify' && <NotifySetup setting="apps.notify" onChanged={onChanged} />}
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
+      {moved && <p className="hint">Its settings are under {moved.label}. <button type="button" className="btn sm" onClick={() => navigate(`settings:${moved.page}`)}>Open {moved.label}</button></p>}
+      {hasView && (() => { const V = appViews[row.id]!; return <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> })()}
 
       {extra}
 

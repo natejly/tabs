@@ -23,7 +23,8 @@ const asRegex = (t: string) => new RegExp('^' + t.replace(/\$\{[^}]+\}/g, '[^.]+
 test('every registry id is marked in the renderer exactly once, and nothing else is', () => {
   const found = tags()
   const literal = found.filter((t) => !t.includes('${'))
-  const templates = found.filter((t) => t.includes('${')).map((t) => [t, asRegex(t)] as const)
+  // the same template written at two render sites (the app detail page and the Settings section that hosts a moved view) is one mark: their conditions are disjoint
+  const templates = [...new Set(found.filter((t) => t.includes('${')))].map((t) => [t, asRegex(t)] as const)
   for (const id of literal) assert.ok(settingsEntry(id), `unregistered data-setting "${id}"`)
   const count = new Map<string, number>()
   for (const x of SETTINGS_REGISTRY) {
@@ -41,6 +42,8 @@ test('every rowShown() call names a registry row', () => {
 test('registry sections are real pages and Dev-only pages hold only dev rows', () => {
   for (const x of SETTINGS_REGISTRY) assert.ok((SETTINGS_PAGES as readonly string[]).includes(x.section), x.id)
   for (const x of SETTINGS_REGISTRY.filter((y) => (ADVANCED_PAGES as readonly string[]).includes(y.section))) assert.equal(x.tier, 'dev', x.id)
+  // a plain-mode page that has "More" rows can fold them; no Dev page does
+  for (const x of SETTINGS_REGISTRY.filter((y) => y.tier === 'more')) assert.ok(!(ADVANCED_PAGES as readonly string[]).includes(x.section), x.id)
 })
 
 test('the registry mirrors the Context fields', () => {
@@ -53,8 +56,12 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
     assert.equal(rowShown(x.id, false), x.tier !== 'dev', x.id)
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
-  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.wake-engine', 'voice.tts-engine', 'voice.pause', 'autonomy.quick-model']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
-  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'models.save-long-replies', 'models.quick-checks', 'routines.morning', 'general.timezone', 'health.webhooks', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.model', 'voice.notch', 'models.reviewer', 'models.effort']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.wake-engine', 'voice.tts-engine', 'voice.pause', 'routines.run-now']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
+  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'models.save-long-replies', 'general.timezone', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.notch', 'memory.corrections']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  // power settings fold under each page's "More" group
+  for (const id of ['models.reviewer', 'models.effort', 'models.quick-checks', 'models.quick-model', 'models.activity', 'voice.model', 'voice.on-device', 'health.webhooks', 'autonomy.decide', 'autonomy.auto-review', 'autonomy.allow-rules', 'autonomy.block-rules', 'autonomy.skip-permissions', 'appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles']) assert.equal(settingsEntry(id)?.tier, 'more', id)
+  // retired rows are gone: the duplicate quick-check model, the Morning note select, the per-Bot schedule table, the Raw health link, the Activity link
+  for (const id of ['autonomy.quick-model', 'routines.morning', 'routines.bot-schedules', 'health.raw-link', 'autonomy.activity-link', 'autonomy.corrections']) assert.equal(settingsEntry(id), undefined, id)
   assert.equal(rowShown('web-pages', true), false)
 })
 

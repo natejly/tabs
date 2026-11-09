@@ -3,11 +3,16 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 
-const PLAIN = ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Voice', 'Routines', 'Models', 'Usage', 'Health', 'Memory', 'Activity']
-const DEV = ['Computer', 'Context', 'Limits', 'Loop log', 'Raw health']
+const PLAIN = ['General', 'Appearance', 'Bots & Models', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals']
+const DEV = ['Context', 'Agent loop', 'Computer', 'Engines & plugins', 'Voice engines', 'Server', 'Logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const tab = (page: Page, name: string) => page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
+/** Open the page's collapsed "More" group. */
+const more = async (page: Page) => {
+  await page.locator('.settings-page .more-toggle').first().click()
+  return page.getByRole('region', { name: 'More', exact: true })
+}
 const setDev = async (page: Page, on: boolean) => {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
   await page.reload()
@@ -20,44 +25,65 @@ const palette = async (page: Page, q: string) => {
 const halted = async (env: { url: string; token: string }) =>
   ((await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { halted?: boolean }).halted === true
 
-test('plain tabs are the task order, Dev adds its group, and one Health tab exists', async ({ page }) => {
+test('seven plain tabs, Dev adds its group of seven, and every old page id still opens its new home', async ({ page, env }) => {
   await openSettings(page)
   const names = () => page.locator('.set-nav [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
   expect(await names()).toEqual(PLAIN)
   await setDev(page, true)
   await openSettings(page)
   expect(await names()).toEqual([...PLAIN, ...DEV])
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Health', exact: true })).toHaveCount(1)
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Raw health', exact: true })).toHaveCount(1)
-  // Dev mode adds detail: Health links to Raw health, which still has the 24 h counters.
-  await tab(page, 'Health')
-  await page.getByRole('button', { name: 'Open Raw health' }).click()
+  // Dev mode adds detail: Logs holds the loop log and Raw health with its 24 h counters (no link hop any more).
+  await tab(page, 'Logs')
   await expect(page.getByRole('region', { name: 'Raw health' })).toBeVisible()
   await expect(page.getByText('Crashes (24 h)')).toBeVisible()
+  // Old deep links resolve through the aliases.
+  const nav = (target: string) => env.app.evaluate(({ BrowserWindow }, t) => {
+    BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', t)
+  }, target)
+  for (const [old, now] of [['system', 'Server'], ['rawhealth', 'Logs'], ['limits', 'Agent loop'], ['models', 'Bots & Models'], ['usage', 'Bots & Models'], ['routines', 'Bots & Models'], ['apps', 'Connections'], ['devices', 'Connections'], ['voice', 'General'], ['autonomy', 'Privacy & Approvals'], ['activity', 'Privacy & Approvals']]) {
+    await nav(`settings:${old}`)
+    await expect(page.locator('.set-nav').getByRole('tab', { name: now, exact: true }), old).toHaveAttribute('aria-selected', 'true')
+  }
   await setDev(page, false)
 })
 
-test('General keeps only notifications, timezone, logins, Dev mode and setup', async ({ page }) => {
+test('General holds timezone, resume, voice, setup and Dev mode; phone alerts moved to Notifications', async ({ page }) => {
   await openSettings(page)
-  await expect(page.getByRole('switch', { name: 'Notifications' })).toBeVisible()
+  await tab(page, 'General')
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
-  await expect(page.locator('section[aria-label="Logins"]')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Resume interrupted work on launch' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible()
-  for (const n of ['Morning note', 'Proactive check-ins', 'Flag overlapping calendar events', 'Quick checks', 'Quick check model', 'Save long replies as files', 'Incoming webhooks', 'Local execution', 'Dictate anywhere', 'Instant commands']) {
+  await expect(page.getByText('Container runtime', { exact: true })).toBeVisible() // the setup checklist
+  await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
+  for (const n of ['Notifications', 'Proactive check-ins', 'Quick checks', 'Save long replies as files', 'Incoming webhooks', 'Local execution']) {
     await expect(page.getByLabel(n, { exact: true }), n).toHaveCount(0)
   }
   await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
+  await expect(page.locator('section[aria-label="Logins"]')).toHaveCount(0) // Privacy now
 })
 
-test('Routines: morning note, check-ins, overlap flag, run now and each Bot schedule', async ({ page, env }) => {
+test('Notifications: one Phone alerts card, the morning briefing, check-ins; Run now is Dev mode', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Routines')
-  await expect(page.getByLabel('Morning note')).toBeVisible()
+  await tab(page, 'Notifications')
+  const card = page.getByRole('region', { name: 'Phone alerts', exact: true })
+  await expect(card.getByRole('switch', { name: 'Notifications' })).toBeVisible()
+  await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
+  await expect(page.getByLabel('Morning note')).toHaveCount(0) // folded into the morning briefing
+  await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Proactive check-ins' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Flag overlapping calendar events' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible() // no longer Dev mode only
+  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
+  await setDev(page, true)
+  await openSettings(page)
+  await tab(page, 'Notifications')
+  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
+  await setDev(page, false)
+})
+
+test('Bots & Models: Routines and each Bot schedule', async ({ page, env }) => {
+  await openSettings(page)
+  await tab(page, 'Bots & Models')
   await page.getByRole('button', { name: "Edit Bot 01's schedule" }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByRole('tab', { name: 'Proactivity' })).toHaveAttribute('aria-selected', 'true')
@@ -73,105 +99,133 @@ test('Routines: morning note, check-ins, overlap flag, run now and each Bot sche
   await page.reload()
   await page.locator('.rail').waitFor()
   await openSettings(page)
-  await tab(page, 'Routines')
+  await tab(page, 'Bots & Models')
   await expect(page.locator('li', { hasText: 'Paused by halt check' }).getByText('Paused by Stop all')).toBeVisible()
   await fetch(`${env.url}/api/resume`, { method: 'POST', headers, body: JSON.stringify({ resumeHaltPaused: true }) })
 })
 
-test('Voice page holds voice, dictation, instant commands and the notch; engines are Dev only', async ({ page }) => {
+test('General holds voice, dictation, instant commands; the notch is Appearance; engines are Dev only', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Voice')
+  await tab(page, 'General')
   const voice = page.getByRole('region', { name: 'Voice', exact: true })
   await expect(voice).toBeVisible()
   await expect(voice.getByRole('switch', { name: 'Dictate anywhere' })).toBeVisible()
   await expect(voice.getByRole('switch', { name: 'Instant commands' })).toBeVisible()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Voice engines', exact: true })).toHaveCount(0)
+  await tab(page, 'Appearance')
   if (await page.getByRole('region', { name: 'Notch', exact: true }).count()) await expect(page.getByRole('region', { name: 'Notch', exact: true })).toBeVisible()
   await setDev(page, true)
   await openSettings(page)
-  await tab(page, 'Voice')
+  await tab(page, 'Voice engines')
   await expect(page.getByRole('region', { name: 'Voice engines', exact: true })).toBeVisible()
   await setDev(page, false)
 })
 
-test('Models: defaults, per-Bot table, quick checks with picker, long replies, providers, all in plain mode', async ({ page }) => {
+test('Bots & Models: defaults, one per-Bot list with Reset, providers, spending caps; power rows under More', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Models')
+  await tab(page, 'Bots & Models')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
-  expect(heads).toEqual(['Defaults', 'Per Bot', 'Quick checks', 'Replies', 'Providers'])
-  await expect(page.getByRole('switch', { name: 'Live activity line' })).toBeVisible()
+  const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
+  expect(['Defaults', 'Per Bot', 'Providers', 'Spending caps', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toBeVisible()
   const pick = await page.getByRole('combobox', { name: 'Default model', exact: true }).boundingBox()
   const card = await page.getByRole('region', { name: 'Defaults', exact: true }).boundingBox()
   expect(pick!.x + pick!.width, 'Default model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
   await expect(page.getByText('These Bots use their own model')).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
-  await expect(page.getByLabel('Quick check model')).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
+  await expect(page.getByText('Every Bot uses the default model.')).toBeVisible()
   await expect(page.getByLabel('Local backend')).toHaveCount(0) // stays Dev
+  // Power settings sit under a collapsed More.
+  for (const n of ['Live activity line', 'Quick checks']) await expect(page.getByRole('switch', { name: n })).toHaveCount(0)
+  const m = await more(page)
+  await expect(m.getByRole('switch', { name: 'Live activity line' })).toBeVisible()
+  await expect(m.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
+  await expect(m.getByLabel('Quick check model')).toBeVisible()
+  await expect(m.getByLabel('Effort')).toBeVisible()
+  // Reset appears on a row once that Bot has its own model, and puts it back on the default.
+  const sel = page.getByRole('combobox', { name: 'Bot 01 model' })
+  const own = (await sel.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).find((v) => v)
+  if (own) {
+    await sel.selectOption(own)
+    await page.getByRole('button', { name: 'Reset Bot 01 to the default model' }).click()
+    await expect(page.getByRole('button', { name: 'Reset Bot 01 to the default model' })).toHaveCount(0)
+  }
 })
 
-test('Health: setup, Stop all, Local execution and webhooks; settings:system opens Health', async ({ page, env }) => {
-  await env.app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!
-    win.webContents.send('desktop:navigate', 'settings:system')
-  })
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Health', exact: true })).toHaveAttribute('aria-selected', 'true')
-  const health = page.getByRole('region', { name: 'Health', exact: true })
-  await expect(health.getByRole('button', { name: 'Stop all' })).toBeVisible()
-  await expect(health.getByRole('combobox', { name: 'Local execution' })).toBeVisible()
-  await expect(health.getByRole('switch', { name: 'Incoming webhooks' })).toBeVisible()
-  await expect(health.getByText('Container runtime', { exact: true })).toBeVisible()
+test('Setup checklist: Phone access reports and links to Connections; settings:system opens Server in Dev mode', async ({ page, env }) => {
+  await openSettings(page)
+  await tab(page, 'General')
+  const setup = page.getByRole('region', { name: 'Setup', exact: true })
+  await expect(setup.getByText('Container runtime', { exact: true })).toBeVisible()
   // Phone access Off / not installed / not connected is gray, not a red failure.
-  const phone = health.locator('.field', { hasText: 'Phone access' }).first()
+  const phone = setup.locator('.field', { hasText: 'Phone access' }).first()
   await expect(phone).toBeVisible()
   await expect(phone).not.toContainText('Checking')
   const line = (await phone.textContent()) ?? ''
   if (/Off|not installed|not connected/.test(line)) {
     await expect(phone.locator('.dot')).toHaveClass(/idle/)
     await expect(phone.locator('.dot.bad')).toHaveCount(0)
+    await phone.getByRole('button', { name: 'Set up' }).click()
+    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Connections', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('region', { name: 'Pair a phone', exact: true })).toBeVisible()
   }
   // Nothing set up is not a fault: the image row waits gray, never red.
-  await expect(health.locator('.field', { hasText: 'Bot computer image' }).locator('.dot.bad')).toHaveCount(0)
-  // Local execution keeps its confirm flow: Always allow stays disabled until "I understand".
-  await health.getByRole('combobox', { name: 'Local execution' }).selectOption('always')
-  await expect(page.getByRole('button', { name: 'Always allow' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Cancel' }).click()
+  await tab(page, 'General')
+  await expect(setup.locator('.field', { hasText: 'Bot computer image' }).locator('.dot.bad')).toHaveCount(0)
+  await setDev(page, true)
+  await env.app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:system')
+  })
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Server', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('Current server')).toBeVisible()
+  await setDev(page, false)
 })
 
-test('Autonomy: Always ask, Exceptions with Skip permissions by Bot (turn off only)', async ({ page, env }) => {
+test('Privacy & Approvals: Stop all, Local execution, Always ask, Exceptions; Skip permissions and webhooks under More', async ({ page, env }) => {
   await openSettings(page)
-  await tab(page, 'Autonomy')
+  await tab(page, 'Privacy & Approvals')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
-  expect(heads).toEqual(['Autonomy', 'Needs your OK', 'Always ask me before', 'Standing rules', 'Exceptions', 'Interrupted work', 'Activity'])
-  const ex = page.getByRole('region', { name: 'Exceptions', exact: true })
-  await expect(ex.getByText('Skip permissions by Bot')).toBeVisible()
-  await expect(ex.getByText('None.')).toBeVisible()
-  await expect(ex.getByRole('button', { name: /Turn on/ })).toHaveCount(0)
+  const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
+  expect(['Autonomy', 'Needs your OK', 'Always ask me before', 'Exceptions', 'Stop and local control', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
+  const stop = page.getByRole('region', { name: 'Stop and local control', exact: true })
+  await expect(stop.getByRole('button', { name: 'Stop all' })).toBeVisible()
+  await expect(stop.getByRole('combobox', { name: 'Local execution' })).toBeVisible()
+  // Local execution keeps its confirm flow: Always allow stays disabled until "I understand".
+  await stop.getByRole('combobox', { name: 'Local execution' }).selectOption('always')
+  await expect(page.getByRole('button', { name: 'Always allow' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toHaveCount(0)
+  const m = await more(page)
+  await expect(m.getByRole('switch', { name: 'Incoming webhooks' })).toBeVisible()
+  await expect(m.getByText('Skip permissions by Bot')).toBeVisible()
+  await expect(m.getByText('None.')).toBeVisible()
+  await expect(m.getByRole('button', { name: /Turn on/ })).toHaveCount(0)
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const r = await fetch(`${env.url}/api/agents/${env.throwaway}`, { method: 'PATCH', headers, body: JSON.stringify({ skipPermissions: true }) })
   expect(r.ok, await r.clone().text()).toBe(true)
   await page.reload()
   await page.locator('.rail').waitFor()
   await openSettings(page)
-  await tab(page, 'Autonomy')
-  await page.getByRole('button', { name: 'Turn off skip permissions for Throwaway' }).click()
-  await expect(ex.getByText('None.')).toBeVisible()
+  await tab(page, 'Privacy & Approvals')
+  const m2 = await more(page)
+  await m2.getByRole('button', { name: 'Turn off skip permissions for Throwaway' }).click()
+  await expect(m2.getByText('None.')).toBeVisible()
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]
   expect(agents.find((a) => a.id === env.throwaway)?.skipPermissions).toBeFalsy()
 })
 
-test('plain mode shows your own controls: appearance extras, by-Bot usage, helper text', async ({ page }) => {
+test('plain mode shows your own controls: appearance extras under More, by-Bot usage, helper text', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'Appearance')
-  for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(page.getByLabel(n, { exact: true })).toBeVisible()
-  await tab(page, 'Models')
+  for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(page.getByLabel(n, { exact: true })).toHaveCount(0)
+  const m = await more(page)
+  for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(m.getByLabel(n, { exact: true })).toBeVisible()
+  await tab(page, 'Bots & Models')
   await expect(page.getByText('Used by every Bot that has no model of its own.')).toBeVisible()
-  await tab(page, 'Usage')
   await expect(page.getByRole('columnheader', { name: 'Bot' }).first()).toBeVisible()
 })
 
-test('palette: Memory lands on the lists, Voice lands on Voice, Stop all and Resume work', async ({ page, env }) => {
+test('palette: Memory lands on the lists, Voice lands on General, Stop all and Resume work', async ({ page, env }) => {
   await palette(page, 'memory')
   await page.getByRole('option', { name: 'Memory', exact: true }).click()
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true')
@@ -190,7 +244,7 @@ test('palette: Memory lands on the lists, Voice lands on Voice, Stop all and Res
 
   await palette(page, 'voice')
   await page.getByRole('option', { name: 'Voice', exact: true }).click()
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Voice', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'true')
 
   expect(await halted(env)).toBe(false)
   await palette(page, 'stop all')
@@ -217,9 +271,9 @@ test('screenshots of the task pages in plain mode', async ({ page }) => {
   const dir = join(import.meta.dirname, '..', 'artifacts', 'settings-by-task')
   mkdirSync(dir, { recursive: true })
   await openSettings(page)
-  for (const n of ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Voice', 'Routines', 'Models', 'Usage', 'Health', 'Memory']) {
+  for (const n of PLAIN) {
     await tab(page, n)
     await page.waitForTimeout(600)
-    await page.screenshot({ path: join(dir, `${n.toLowerCase()}.png`) })
+    await page.screenshot({ path: join(dir, `${n.toLowerCase().replace(/\W+/g, '-')}.png`) })
   }
 })
