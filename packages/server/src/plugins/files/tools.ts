@@ -7,6 +7,7 @@ import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
+import { searchHow } from '../../slots.js'
 import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
 import { caps, diskFiles, MAX_TEXT, type FileStore } from './disk.js'
@@ -368,7 +369,8 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_search',
     readOnly: true,
-    description: 'Search this Bot\'s files (and the crew\'s, and uploaded PDF/DOCX/XLSX text) by meaning and words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.',
+    description: 'Search this Bot\'s files (and the crew\'s, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.',
+    describe: (ctx) => `Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) ${searchHow(ctx)}. Returns \`[n] path:line: snippet (id …)\` citations. exact: true matches literally.`,
     properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal match, e.g. an id' } },
     required: ['q'],
     summary: (i) => `Search files for "${String(i.q ?? '').slice(0, 40)}"`,

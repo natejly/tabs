@@ -230,7 +230,7 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason}. Choose another in Settings › Plugins.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in Settings › Connections.`)
   }
 }
 
@@ -293,7 +293,7 @@ export class Slots {
     const av = all.filter((x) => this.available(slot, x.p, w))
     const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: 'Choose one in Settings › Plugins' }
+    if (top.length > 1) return { reason: 'Choose one in Settings › Connections' }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 
@@ -380,4 +380,9 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('capability_set', agent?.id, { slot, provider, ...(agent ? { agentId: agent.id } : {}) })
     return c.json(row(slot, { client: w.client }))
   })
+}
+
+/** How document search matches right now, for tool descriptions and result lines: meaning only while a hybrid engine is ready. */
+export const searchHow = (ctx: Ctx): string => {
+  try { return ctx.slots.get('retrieval').mode === 'hybrid' ? 'by meaning and words' : 'by words' } catch { return 'by words' }
 }

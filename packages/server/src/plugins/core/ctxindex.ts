@@ -187,6 +187,7 @@ export const ctxTools: ToolDef[] = [
     properties: { q: S('Words to look for'), kind: { type: 'string', enum: [...KINDS], description: 'Only this kind of item' } },
     required: ['q'],
     when: on,
+    whenNot: 'the context index is turned off in Settings › Context (Dev mode)',
     summary: (i) => `Search the index: ${String(i.q ?? '')}`,
     async run(i, c) {
       const q = str(i.q, 'q')

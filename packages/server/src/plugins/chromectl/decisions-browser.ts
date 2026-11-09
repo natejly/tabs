@@ -246,6 +246,7 @@ export const browseTool: ToolDef = {
   properties: { task: S('The task, in plain words') },
   required: ['task'],
   when: (ctx: Ctx, a: Agent) => a.browserAgent === 'openai-decisions' || a.browserAgent === 'openai-ultrafast' || (!a.browserAgent && !!resolveKey(ctx, 'openai')?.key),
+  whenNot: 'it needs an OpenAI key (add one in Settings › Bots & Models) or a Bot set to an OpenAI browser agent',
   summary: (i) => `Browse: ${short(i.task)}`,
   async run(input, c) {
     const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, // Own grant key per call: a browse click promises only the home page, less than chrome's navigate rule, so it must not reach the chrome tool (the reverse can't happen: chrome taints the turn first). `source` still rides along for approved().

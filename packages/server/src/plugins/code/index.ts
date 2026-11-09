@@ -103,6 +103,7 @@ const execute: ToolDef = {
   describe,
   callsTools: true,
   when: (ctx) => ctx.settings.get().loop.codeMode,
+  whenNot: 'Code mode is turned off in Settings › Agent loop (Dev mode)',
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),

@@ -585,3 +585,18 @@ test('no ready sandbox: execute is not offered and the Bot is told Code mode nee
     assert.ok(ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode')))
   } finally { cleanup() }
 })
+
+test('a tool hidden by a setting is called: the error names the setting, not "ask the owner to enable it"', async () => {
+  const claude = new FakeClaude([[toolUse('c1', 'execute', { code: 'return 1', description: 'x' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.settings.put({ loop: { ...ctx.settings.get().loop, codeMode: false } })
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    const b = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
+    const out = b.kind === 'tool_call' ? (b.output ?? '') : ''
+    assert.match(out, /Code mode is turned off in Settings/)
+    assert.doesNotMatch(out, /ask the owner to enable/)
+  } finally { cleanup() }
+})

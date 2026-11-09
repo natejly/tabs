@@ -8,5 +8,5 @@ export function digestItem(s: { bySurface: Record<string, number>; byLevel: Reco
   const n = (s.byLevel.loud ?? 0) + (s.byLevel.soft ?? 0)
   if (n < cfg.threshold) return null
   const parts = Object.entries(s.bySurface).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${SURFACE_LABEL[k] ?? k}`)
-  return { id: `health:digest:${now.toISOString().slice(0, 10)}`, pluginId: 'health', agentId, kind: 'info', title: `${n} things went wrong in the last 24 hours`, summary: `${parts.join(', ')}. Details in Settings > Health.`, actionable: false, href: 'settings:health' }
+  return { id: `health:digest:${now.toISOString().slice(0, 10)}`, pluginId: 'health', agentId, kind: 'info', title: `${n} things went wrong in the last 24 hours`, summary: `${parts.join(', ')}. Details in Settings › Logs (Dev mode).`, actionable: false, href: 'settings:advanced/logs' }
 }
