@@ -40,7 +40,7 @@ export function intentNames(docs: { name: string; plugin: string; pluginName: st
   const q = new Set([...words].filter((w) => w.length >= 4 && !STOP.has(w)).map(stem))
   const dw = docs.map((d) => new Set((d.description ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4).map(stem)))
   const common = new Set([...q].filter((w) => dw.filter((s) => s.has(w)).length > INTENT_DESC_MAX))
-  const scored = docs.map((d, i) => ({ name: d.name, n: [...q].filter((w) => !common.has(w) && dw[i]!.has(w)).length })).filter((x) => x.n && !named.includes(x.name))
+  const scored = docs.map((d, i) => ({ name: d.name, n: [...q].filter((w) => !common.has(w) && dw[i]!.has(w)).length })).filter((x) => x.n >= 2 && !named.includes(x.name))
   return [...named, ...scored.sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1)).slice(0, INTENT_DESC_MAX).map((x) => x.name)]
 }
 

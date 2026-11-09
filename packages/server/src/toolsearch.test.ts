@@ -93,12 +93,14 @@ test('intentNames: descriptions preload tools, capped, common words and stopword
     d('cal_list', 'List upcoming events'),
     ...Array.from({ length: 8 }, (_, i) => d(`t${i}`, 'Works with files on disk')),
   ]
-  assert.deepEqual(intentNames(docs, 'find the invoice from last week'), ['mail_find'])
+  assert.deepEqual(intentNames(docs, 'show the invoice and receipt from last week'), ['mail_find'])
+  // One shared word is noise: a hint changes the tools block ahead of system and messages, so it must be a strong match to be worth a cache rewrite.
+  assert.deepEqual(intentNames(docs, 'show the invoice from last week'), [])
   assert.deepEqual(intentNames(docs, 'hello'), [])
   assert.deepEqual(intentNames(docs, 'please check this with your files'), []) // stopwords, and "files" is in 8 descriptions
   const many = Array.from({ length: 10 }, (_, i) => d(`u${i}`, i < 6 ? 'rare widget' : 'other'))
-  assert.equal(intentNames([...many, d('v', 'rare widget'), d('w', 'rare widget')], 'widget').length, 0) // 8 > cap: too common
-  assert.equal(intentNames(many, 'widget').length, 6)
+  assert.equal(intentNames([...many, d('v', 'rare widget'), d('w', 'rare widget')], 'rare widget').length, 0) // 8 > cap: too common
+  assert.equal(intentNames(many, 'rare widget').length, 6)
 })
 
 test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
