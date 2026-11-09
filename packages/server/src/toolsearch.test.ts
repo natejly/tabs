@@ -31,17 +31,17 @@ test('rank: BM25 prefers name hits, drops non-matches', () => {
 })
 
 test('local search: hot tools + tool_search, matches load for the next call and stay loaded', async () => {
-  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'read_file on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
     ctx.settings.put({ model: 'openai:gpt-5' })
     await run(ctx, id, 'm1', 'run ls on my mac')
     const first = names(claude.calls[0]!)
     assert.ok(first.includes('tool_search') && first.includes('box_shell'))
-    assert.ok(!first.includes('host_shell'))
+    assert.ok(!first.includes('host_read_file'))
     assert.ok(claude.calls[0]!.tools.every((t) => !('defer_loading' in t) && !String((t as { type?: string }).type ?? '').startsWith('tool_search_tool')))
     const second = names(claude.calls[1]!)
     assert.deepEqual(second.slice(0, first.length), first) // cache-friendly: same prefix
-    assert.ok(second.indexOf('host_shell') >= first.length) // loaded tools come after the hot ones
-    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('host_shell'))
+    assert.ok(second.indexOf('host_read_file') >= first.length) // loaded tools come after the hot ones
+    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('host_read_file'))
     await run(ctx, id, 'm2', 'and again')
     assert.deepEqual(names(claude.calls[2]!), second) // sticky across turns
   })
@@ -86,13 +86,28 @@ test('intentNames: a namespace word selects that plugin tools', () => {
   assert.deepEqual(intentNames(docs, 'machine'), [])
 })
 
+test('intentNames: descriptions preload tools, capped, common words and stopwords do not', () => {
+  const d = (name: string, description: string) => ({ name, plugin: name, pluginName: name, description })
+  const docs = [
+    d('mail_find', 'Search messages, including invoices and receipts'),
+    d('cal_list', 'List upcoming events'),
+    ...Array.from({ length: 8 }, (_, i) => d(`t${i}`, 'Works with files on disk')),
+  ]
+  assert.deepEqual(intentNames(docs, 'find the invoice from last week'), ['mail_find'])
+  assert.deepEqual(intentNames(docs, 'hello'), [])
+  assert.deepEqual(intentNames(docs, 'please check this with your files'), []) // stopwords, and "files" is in 8 descriptions
+  const many = Array.from({ length: 10 }, (_, i) => d(`u${i}`, i < 6 ? 'rare widget' : 'other'))
+  assert.equal(intentNames([...many, d('v', 'rare widget'), d('w', 'rare widget')], 'widget').length, 0) // 8 > cap: too common
+  assert.equal(intentNames(many, 'widget').length, 6)
+})
+
 test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
     await run(ctx, id, 'm1', 'x')
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
     assert.ok(n.some((t) => t.name === 'load_tools'))
     assert.ok(n.some((t) => t.name === 'box_shell'))
-    assert.ok(!n.some((t) => t.name === 'host_shell' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
+    assert.ok(!n.some((t) => t.name === 'host_read_file' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
   })
 })
 

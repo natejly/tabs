@@ -250,7 +250,7 @@ test('manifest: outbound, untrusted, hot, writes and default policies', async ()
   const s = mk()
   const g = s.ctx.plugins.get('google')!
   assert.deepEqual(g.outbound.sort(), ['calendar_create', 'calendar_rsvp', 'calendar_update', 'gmail_send'])
-  assert.deepEqual(g.hot.sort(), ['calendar_events', 'gmail_search', 'tasks_list'])
+  assert.deepEqual(g.hot.sort(), ['calendar_events', 'drive_search', 'gmail_read', 'gmail_search', 'tasks_list'])
   for (const t of ['gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read']) assert.ok(g.untrusted!.includes(t), t)
   for (const t of ['docs_append', 'sheets_write', 'tasks_create', 'tasks_update', 'tasks_complete', 'calendar_update', 'calendar_delete', 'gmail_modify', 'gmail_draft'])
     assert.equal(g.tools.find((x) => x.name === t)!.write, true, t)
