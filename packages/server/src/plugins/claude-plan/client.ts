@@ -373,6 +373,11 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     if (!empty(ev.slash_commands) || !empty(ev.skills)) return bad('the CLI has skills or commands enabled')
   }
 
+  /** Usage so far, so a stalled or stopped CLI turn is still billed (no price on the plan path: the request's billing source decides). */
+  function reportUsage(h: StreamHandlers | undefined, u: Record<string, number>): void {
+    h?.usage?.({ input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, serverTools: 0 })
+  }
+
   function onStream(s: Session, e: any): void {
     const h = s.h
     switch (e?.type) {
@@ -380,6 +385,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Boathouse')) // e.g. it answered an unknown tool itself
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
+        reportUsage(h, s.msg.usage)
         return
       }
       case 'content_block_start': {
@@ -419,6 +425,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         if (!s.msg) return
         if (e.delta?.stop_reason) s.msg.stop = e.delta.stop_reason
         for (const [k, v] of Object.entries(e.usage ?? {})) if (typeof v === 'number') s.msg.usage[k] = v // the final values win
+        reportUsage(h, s.msg.usage)
         return
       }
       case 'message_stop': {

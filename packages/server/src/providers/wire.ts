@@ -19,6 +19,8 @@ export class ProviderError extends Error {
 
 /** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
 export class StreamStall extends Error {
+  /** Words of answer text that had streamed when it stalled (set by withGuards); undefined = nothing reached the caller. */
+  words?: number
   constructor(idleMs: number) { super(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`); this.name = 'StreamStall' }
 }
 /** No real event (content/tool/reasoning) within the cap, though keepalives may have flowed. A StreamStall so every retry/failover path treats it the same. */
