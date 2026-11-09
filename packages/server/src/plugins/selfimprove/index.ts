@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { redactSecrets } from '../../redact.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { files } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 
 const MAX_OCC = 10
@@ -35,6 +36,29 @@ export function logGap(ctx: Ctx, g: Gap, at: string): { rec: GapRec; count: numb
     : { id, title: g.title, status: 'open', count: 1, first: now, last: now, occ: [section(g, at)] }
   save(ctx, cur ? all.map((x) => (x === cur ? rec : x)) : [...all, rec])
   return { rec, count: rec.count, reopened: cur?.status === 'resolved' }
+}
+
+const OLD_DIR = 'self-improvement/'
+/** Old gap path (`self-improvement/<slug>.md`) or bare id -> id. */
+const idOf = (p: string): string => p.replace(OLD_DIR, '').replace(/\.md$/, '')
+
+/** Once: pull gaps the Library-file writer left under `self-improvement/` into the kv row. The files stay untouched. */
+function importOldGaps(ctx: Ctx): void {
+  if (kvGet(ctx.db, 'selfimprove.imported')) return
+  const have = gaps(ctx), add: GapRec[] = []
+  const home = (ctx.agents.list().find((a) => a.isMain) ?? ctx.agents.ensureMain()).id
+  for (const f of files(ctx).list(home)) {
+    if (!f.path?.startsWith(OLD_DIR) || !f.path.endsWith('.md')) continue
+    const id = idOf(f.path), field = (k: string): string => new RegExp(`^${k}: (.*)$`, 'm').exec(f.text)?.[1] ?? ''
+    if (have.some((g) => g.id === id) || add.some((g) => g.id === id)) continue
+    const at = f.text.indexOf('## Occurrences\n')
+    add.push({
+      id, title: field('title') || id, status: field('status') === 'resolved' ? 'resolved' : 'open', count: Number(field('count')) || 1,
+      first: field('first'), last: field('last'), occ: at < 0 ? [] : f.text.slice(at + 15).split(/^(?=- )/m).filter(Boolean),
+    })
+  }
+  if (add.length) save(ctx, [...have, ...add])
+  kvSet(ctx.db, 'selfimprove.imported', '1')
 }
 
 export function resolveGap(ctx: Ctx, id: string, resolved = true): GapRec | undefined {
@@ -76,8 +100,8 @@ const manageTool: ToolDef = {
   async run(i, c) {
     if (i.action === 'prompt') return exportPrompt(c.ctx) || 'No open gaps.'
     if (i.action === 'resolve') {
-      if (!resolveGap(c.ctx, String(i.path))) throw new Error('No such gap')
-      return `Resolved ${String(i.path)}.`
+      if (!resolveGap(c.ctx, idOf(String(i.path)))) throw new Error('No such gap')
+      return `Resolved ${idOf(String(i.path))}.`
     }
     return gaps(c.ctx).map((g) => `${g.id} · ${g.status} · ${g.count}x`).join('\n') || 'No gaps logged.'
   },
@@ -97,6 +121,7 @@ const selfimprove: PluginManifest = {
   defaultEnabled: true,
   // Once: existing Bots have an explicit plugin list, so defaultEnabled would never reach them. A later per-Bot disable sticks.
   migrate: (ctx) => {
+    importOldGaps(ctx)
     if (kvGet(ctx.db, 'selfimprove.given')) return
     for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('selfimprove')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'selfimprove'] })
     kvSet(ctx.db, 'selfimprove.given', '1')
