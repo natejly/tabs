@@ -12,14 +12,33 @@ const STATUS = /^\W*(?:(?:so|ok|hey|and)\b\W*)?(?:(?:what'?s|whats|what is|how'?
 // A fresh instruction tacked on ("...and fix the failing ones") makes it real work again.
 const THEN_DO = new RegExp(`\\b(?:and|then|also|please)\\s+(?:${ACTION.source.slice(3, -3)})\\b`, 'i')
 
+// Pasted material is context, not the ask: counting it made every pasted log or doc "big" (7% of owner messages).
+// Drops fenced code, `>` quotes, and runs of 5+ consecutive non-list lines (logs, emails, docs; typed prose is rarely 5 unbroken lines).
+// ponytail: a paste on one long line still counts as typed; a real fix needs a model.
+function stripPaste(t: string): string {
+  const out: string[] = []
+  let run: string[] = []
+  const flush = () => { if (run.length < 5) out.push(...run); run = [] }
+  for (const line of t.replace(/```[\s\S]*?(```|$)/g, '\n').split('\n')) {
+    if (/^\s*>/.test(line)) { flush(); continue }
+    if (!line.trim() || /^\s*(\d+[.)]|[-*•])\s/.test(line)) { flush(); out.push(line); continue }
+    run.push(line)
+  }
+  flush()
+  return out.join('\n')
+}
+
 /** Local, deterministic gate for an owner message: chat (no note), task or big. */
 export function sizeOf(text: string): Size {
-  const t = text.trim()
+  const full = text.trim()
+  const t = stripPaste(full).trim()
   const words = t.split(/\s+/).filter(Boolean).length
   const asks = (t.match(/\?/g)?.length ?? 0) + (t.match(/^\s*(\d+[.)]|[-*•])\s/gm)?.length ?? 0)
   if (words <= 12 && asks < 3 && STATUS.test(t) && !THEN_DO.test(t)) return 'chat'
-  if (words > 150 || asks >= 3 || (BIG_VERB.test(t) && SCOPE.test(t) && words >= 5)) return 'big'
-  if ((ACTION.test(t) && words >= 3) || words > 60) return 'task'
+  // big needs a real build-scale ask; length or question count alone is at most a task.
+  if (BIG_VERB.test(t) && SCOPE.test(t) && words >= 5) return 'big'
+  // A short ask beside a paste ("fix this" + code) is still work.
+  if ((ACTION.test(t) && (words >= 3 || t !== full)) || words > 60 || asks >= 3) return 'task'
   return 'chat'
 }
 
