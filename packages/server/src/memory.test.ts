@@ -6,12 +6,13 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { kvGet } from './db.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
-import { ENTRY_BYTES, legacy, mem, OWNER } from './plugins/optmem/optmem.js'
+import { compressBacklog, ENTRY_BYTES, legacy, mem, OWNER } from './plugins/optmem/optmem.js'
 import optmem from './plugins/optmem/index.js'
 import memoryPlugin from './plugins/memory/index.js'
 import type { PluginManifest } from './plugins/types.js'
 import type { MemoryStore } from './slots.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { targetOf } from './toolpipeline.js'
 import { ragPlugin } from './ragtest.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
@@ -385,7 +386,7 @@ test('memory_recall: hybrid by meaning, a regex goes to the regex path, no provi
     const out = await callAs(ctx, a, 'memory_recall', { query: 'purchase an automobile' })
     assert.match(out, /^#0 \d{4}-\d\d-\d\d wants to buy a car in spring\b/)
     assert.match(out, /\(by meaning and words\)\.$/)
-    assert.match(await callAs(ctx, a, 'memory_recall', { query: 'peanut(s)?' }), /#1 .*allergic to peanuts\n1 match\./) // regex path
+    assert.match(await callAs(ctx, a, 'memory_recall', { query: 'peanut(s)?' }), /#1 .*allergic to peanuts\n1 match/) // hybrid first now; the regex only answers when it finds nothing
   } finally { cleanup() }
 })
 
@@ -408,5 +409,113 @@ test('memory_recall: without a retrieval provider it is the plain word search', 
   try {
     mem(ctx).append(a, 'wants to buy a car')
     assert.match(await callAs(ctx, a, 'memory_recall', { query: 'car' }), /#0 .*wants to buy a car\n1 match\./)
+  } finally { cleanup() }
+})
+
+// ---- audit 1101: A5 wake refresh, A6 recall, A7 capture, A9 backlog, A16 small talk ----
+const sysOf = (claude: FakeClaude, i: number) => (claude.calls[i] as TurnRequest).system.map((b) => b.text).join('\n')
+
+test('A5: a note written between turns reaches the next turn; a removed one leaves it', async () => {
+  const claude = new FakeClaude([[text('a')], [text('b')], [text('c')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  const main = ctx.agents.ensureMain()
+  try {
+    await run(ctx, main.id, 'u1', 'hello there my friend')
+    const m = ctx.slots.get('memory', { agent: main })
+    await m.note(main.id, 'Owner prefers tabs over spaces', { scope: 'bot' })
+    await m.note(main.id, 'OWNER-SECRET-REMOVE-ME', { scope: 'bot' })
+    await run(ctx, main.id, 'u2', 'second message to the bot')
+    assert.match(sysOf(claude, 1), /prefers tabs/)
+    assert.doesNotMatch(sysOf(claude, 1), /Your memory is empty/)
+    const line = (await m.list({ agentId: main.id, scope: 'bot' })).find((l) => l.text.includes('REMOVE-ME'))!
+    await m.remove(line.id)
+    await run(ctx, main.id, 'u3', 'third message to the bot')
+    assert.doesNotMatch(sysOf(claude, 2), /REMOVE-ME/)
+    assert.match(sysOf(claude, 2), /prefers tabs/)
+  } finally { cleanup() }
+})
+
+test('A5/A8: a purged note leaves the next prompt; a sourced note is marked while present', async () => {
+  const claude = new FakeClaude([[text('a')], [text('b')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  const main = ctx.agents.ensureMain()
+  try {
+    const m = ctx.slots.get('memory', { agent: main })
+    await m.note(main.id, 'POISONED-NOTE from webpage', { scope: 'bot', source: 'web:evil' })
+    await run(ctx, main.id, 'u1', 'hello there my friend')
+    assert.match(sysOf(claude, 0), /\[untrusted: from web:evil\] POISONED-NOTE from webpage/)
+    await ctx.plugins.purgeSource('web:evil')
+    await run(ctx, main.id, 'u2', 'second message to the bot')
+    assert.doesNotMatch(sysOf(claude, 1), /POISONED/)
+  } finally { cleanup() }
+})
+
+test('A6: memory_recall finds a question or a parenthesised sentence; a non-pattern like C++ does not raise; a runaway pattern is cut off', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const main = ctx.agents.ensureMain()
+  try {
+    const m = ctx.slots.get('memory', { agent: main })
+    await m.note(main.id, 'Nate lives in Boston and works at Acme', { scope: 'bot' })
+    await m.note(main.id, `${'a'.repeat(30)}!`, { scope: 'bot' })
+    const t = targetOf(ctx, { agentId: main.id, sessionId: main.currentSessionId })
+    await ctx.plugins.get('retrieval')!.turnEnd?.(ctx, t, {} as never, {} as never)
+    const def = ctx.plugins.get('memory')!.tools.find((d) => d.name === 'memory_recall')!
+    const c = { ctx, t, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, toolUseId: 'x' } as never
+    for (const q of ['where does Nate live?', 'Nate lives in Boston (where he works)']) assert.match(await def.run({ query: q }, c), /Nate lives in Boston/, q)
+    assert.doesNotMatch(await def.run({ query: 'C++ projects' }, c), /Boston/)
+    const t0 = Date.now()
+    assert.equal(await def.run({ query: '(a+)+$' }, c), 'invalid pattern')
+    assert.ok(Date.now() - t0 < 300, `took ${Date.now() - t0} ms`)
+  } finally { cleanup() }
+})
+
+test('A7: captured facts replace each other instead of piling up, and small talk costs no review', async () => {
+  let facts: string[] = []
+  const claude = new FakeClaude([[text('a')], [text('b')], [text('c')], [text('d')]], (r) => {
+    if (r.source === 'memory-capture') return { facts }
+    // a deciding model: any near line about where the owner lives is replaced by the new one
+    const old = /^- (\S+): .*(Boston|lives)/m.exec(r.user)?.[1]
+    return old ? { op: 'SUPERSEDE', id: old, text: '' } : { op: 'ADD', id: '', text: '' }
+  })
+  const { ctx, cleanup } = makeCtx(claude)
+  const main = ctx.agents.ensureMain()
+  try {
+    await run(ctx, main.id, 'u0', 'hi')
+    assert.deepEqual(claude.reviews.map((r) => r.source), [])
+    for (const [i, [say, fact]] of ([['I live in Boston', 'Owner lives in Boston'], ['I live in Boston MA', 'The owner lives in Boston, MA'], ['I moved to Denver', 'Owner moved to Denver']] as const).entries()) {
+      facts = [fact]
+      await run(ctx, main.id, `u${i + 1}`, say)
+      // turnEnd capture is fire-and-forget: wait for this fact to land (replacing the last) before the next turn
+      const lines = async () => (await ctx.slots.get('memory', { agent: main }).list({ scope: 'owner' })).map((l) => l.text)
+      for (let k = 0; k < 500 && (await lines()).join() !== fact; k++) await new Promise((r) => setTimeout(r, 10))
+      assert.deepEqual(await lines(), [fact])
+    }
+  } finally { cleanup() }
+})
+
+test('A9: after an import the backlog is summarised server-side; the wake never says "(uncompressed)" and no nap is due', async () => {
+  const claude = new FakeClaude([], (r) => (r.source === 'memory-compress' ? { text: `summary of ${r.user.split('\n').length} lines` } : {}))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const id = ctx.agents.ensureMain().id
+    for (let i = 0; i < 400; i++) mem(ctx).append(id, `fact number ${i} about the owner`, undefined, 0)
+    assert.doesNotMatch(mem(ctx).wake(id, false), /uncompressed/) // even before the summaries exist, the first lines show
+    assert.match(mem(ctx).wake(id, false), /fact number 0 about the owner/)
+    await compressBacklog(ctx, id)
+    assert.equal(mem(ctx).pending(id).length, 0)
+    assert.doesNotMatch(mem(ctx).wake(id, true), /uncompressed|Compress memories/)
+  } finally { cleanup() }
+})
+
+test('A16: "thanks for that" with a second Bot runs no router and no capture review', async () => {
+  const claude = new FakeClaude([[text('You are welcome')]], (r) => (r.source === 'main-router' ? { id: 'none', confidence: 0 } : { facts: [] }))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.create({ name: 'Researcher', instructions: 'research things' } as never)
+    assert.equal(ctx.agents.list().length, 2)
+    await run(ctx, main.id, 'u1', 'thanks for that')
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(claude.reviews.map((r) => r.source).filter((s) => s === 'main-router' || s === 'memory-capture'), [])
   } finally { cleanup() }
 })

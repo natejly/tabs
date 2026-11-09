@@ -77,8 +77,21 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope)
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
       const query = str(i.query ?? i.regex, 'query')
-      const hybrid = /[\\|()\[\]^$*+?{}]/.test(query) ? undefined : await recallHybrid(c, query, scope)
-      return hybrid ?? await store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
+      // Build's rule kept: a regex-looking query is tried as a regex first. A pattern that does not compile ("C++ projects"), or runs too long, falls through to meaning, then "no match", never an error.
+      const regexy = /[\\|()\[\]^$*+?{}]/.test(query)
+      const rx = async () => {
+        try { return await store(c).recall(c.t.agent.id, query, scope ? { scope } : {}) } catch (e) {
+          const m = errMsg(e)
+          if (/^bad regex/.test(m)) return 'No match.'
+          if (m === 'invalid pattern') return m
+          throw e
+        }
+      }
+      if (regexy) {
+        const out = await rx()
+        return out === 'No match.' ? (await recallHybrid(c, query, scope)) ?? out : out
+      }
+      return (await recallHybrid(c, query, scope)) ?? await rx()
     },
   },
 ]

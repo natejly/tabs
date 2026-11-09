@@ -4,13 +4,14 @@ import { kvGet, kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
-import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
+import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scheduleCompress, scopeKey, type Scope } from './optmem.js'
 
 /** Settings preview sets this on the agent (`context.ts`) so the slider sees a live wake. */
 const contextPreview = Symbol.for('boathouse.contextPreview')
 const pinKey = (agentId: string) => `optmem.wake:${agentId}`
 const isWake = (t: string) => t.startsWith('What you know about the owner') || t.startsWith('Your memory')
-interface Pin { session: string; blocks: string[] }
+/** `v`: the memory version the blocks were built at; a later change to a line or summary makes the pin stale. */
+interface Pin { session: string; v?: string; blocks: string[] }
 function readPin(ctx: Ctx, agentId: string): Pin | undefined {
   const raw = kvGet(ctx.db, pinKey(agentId))
   if (!raw) return
@@ -98,7 +99,9 @@ function store(ctx: Ctx): MemoryStore {
   return {
     async note(agentId, text, o = {}) {
       const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
-      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined)
+      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined, !o.keepPin)
+      if (!o.keepPin) m.touch(key)
+      if (o.at !== undefined) scheduleCompress(ctx, [key]) // an import: summarise the backlog on the low model
       const old = o.supersedes ? m.supersede(key, o.supersedes, n) : undefined
       const nap = m.nextNap(key)
       return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
@@ -111,14 +114,14 @@ function store(ctx: Ctx): MemoryStore {
       return shared === 'No match.' ? own : `Shared (owner):\n${shared}\n\nYours:\n${own}`
     },
     // Two blocks: shared owner memory first, then this Bot's own. The owner block is omitted while empty.
-    // ponytail: first user turn of a chat pins the wake. Later turns reuse it so the history cache prefix stays put. A new chat rebuilds it; a stale nap line lasts until then.
+    // ponytail: first user turn of a chat pins the wake. Later turns reuse it so the history cache prefix stays put, until a write to the memory (version) or a new chat rebuilds it.
     async wake(agentId, has, o = {}) {
       const agent = o.agent ?? ctx.agents.get(agentId)
       const c = ctx.settings.contextFor(agent)
       const session = agent?.currentSessionId
       if (session && !(agent && contextPreview in agent)) {
         const pin = readPin(ctx, agentId)
-        if (pin?.session === session) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
+        if (pin?.session === session && pin.v === m.version(agentId)) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
       }
       // 0 lines (only a chat's scope can set it) leaves that block out.
       return [c.sharedWakeLines > 0 && m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
@@ -133,7 +136,9 @@ function store(ctx: Ctx): MemoryStore {
     async purgeSource(src) {
       let n = 0
       for (const l of legacy(ctx).list()) if (l.source === src) n += legacy(ctx).del(l.id) ? 1 : 0
-      return n + m.purgeSource(src)
+      const purged = m.purgeSource(src)
+      if (purged) scheduleCompress(ctx, m.keys()) // the summaries that covered purged lines were dropped
+      return n + purged
     },
     async onAgentDelete(id) {
       legacy(ctx).delByAgent(id)
@@ -171,8 +176,9 @@ const optmem: PluginManifest = {
     if (!agent || info.sessionId !== agent.currentSessionId || ctx.slots.chosen('memory', agent) !== 'optmem') return
     const blocks = info.request.system.map((b) => b.text).filter(isWake)
     if (!blocks.length) return
-    if (readPin(ctx, agent.id)?.session === info.sessionId) return
-    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, blocks } satisfies Pin))
+    const v = mem(ctx).version(agent.id), pin = readPin(ctx, agent.id)
+    if (pin?.session === info.sessionId && pin.v === v) return
+    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v, blocks } satisfies Pin))
   },
 }
 export default optmem

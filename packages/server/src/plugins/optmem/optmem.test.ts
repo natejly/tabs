@@ -180,7 +180,8 @@ test('recall regex, zoom, forget', async () => {
     mem(ctx).append(a, 'Tea again')
     assert.match(await call(ctx, a, 'memory_recall', { query: 'tea' }), /#0 .*Owner likes Tea\n#3 .*Tea again\n2 matches\./)
     assert.equal(await call(ctx, a, 'memory_recall', { query: 'zzz' }), 'No match.')
-    await assert.rejects(call(ctx, a, 'memory_recall', { query: '(' }), /bad regex/)
+    assert.equal(await call(ctx, a, 'memory_recall', { query: '(' }), 'No match.') // not a pattern that compiles: no hit, no error
+    assert.throws(() => mem(ctx).recall(a, '('), /bad regex/)
     await nap(ctx, a)
     const z = await call(ctx, a, 'memory_zoom', { range: '0-3' })
     assert.equal(z, '#0-1 sum 0-1\n#2-3 sum 2-3')
@@ -281,6 +282,16 @@ test('migration: profile text becomes shared lines once (lines, then sentences, 
     ctx.settings.put({ loop: { profile: 'Changed later' } })
     migrateMemory(ctx)
     assert.equal(mem(ctx).len(OWNER), l.length) // guarded by the flag
+  })
+})
+
+test('a catastrophic model-supplied regex is cut off, not run to completion', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    mem(ctx).append(a, `${'a'.repeat(250)}b`)
+    const t0 = Date.now()
+    assert.equal(await call(ctx, a, 'memory_recall', { query: '(a+)+$' }), 'invalid pattern')
+    assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0} ms`)
+    assert.equal(await call(ctx, a, 'memory_recall', { query: 'a'.repeat(201) }), 'invalid pattern')
   })
 })
 

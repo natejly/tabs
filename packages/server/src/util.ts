@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { runInNewContext } from 'node:vm'
 
 export const uid = (): string => randomUUID()
 export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -76,3 +77,18 @@ export async function fetchWithPolicy(f: typeof fetch, url: string | URL, init: 
     if (init.signal?.aborted) throw init.signal.reason ?? new Error('aborted')
   }
 }
+
+export const REGEX_MAX = 200
+export const REGEX_TIMEOUT_MS = 100
+/**
+ * Items matching a model-supplied regex. It runs in a vm with a time limit (one limit for the whole list), so a pattern like /(a+)+$/ cannot freeze the server thread.
+ * Throws "invalid pattern" for an over-long pattern or a timeout, "bad regex: ..." for a syntax error.
+ */
+export function regexFilter(pattern: string, flags: string, items: string[]): string[] {
+  if (pattern.length > REGEX_MAX) throw new Error('invalid pattern')
+  try { new RegExp(pattern, flags) } catch (e) { throw new Error(`bad regex: ${errMsg(e)}`) } // syntax only; matching below is what can hang
+  try {
+    return Array.from(runInNewContext('items.filter((s) => new RegExp(p, f).test(s))', { items, p: pattern, f: flags }, { timeout: REGEX_TIMEOUT_MS }) as string[])
+  } catch { throw new Error('invalid pattern') }
+}
+export const regexTest = (pattern: string, flags: string, text: string): boolean => regexFilter(pattern, flags, [text]).length > 0
