@@ -13,8 +13,13 @@ const canvas: PluginManifest = {
   description: 'Make live React pages the owner can open beside the chat',
   tools: canvasTools,
   hot: ['canvas_create', 'canvas_style'],
+  settings: { fields: [
+    { key: 'dashboardStyle', kind: 'select', label: 'Dashboard style', default: 'apple-hig', legacy: 'dashboardStyle', options: [{ value: 'apple-hig', label: 'Apple HIG' }, { value: 'editorial', label: 'Editorial' }, { value: 'terminal', label: 'Terminal' }, { value: 'boathouse', label: 'Boathouse' }, { value: 'custom', label: 'Custom' }] },
+    { key: 'dashboardStylePrompt', kind: 'text', multiline: true, label: 'Custom style prompt', default: '', legacy: 'dashboardStylePrompt' },
+  ] },
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   collections: ['canvases', 'canvas_versions', 'canvas_state'],
   guide: CANVAS_GUIDE,
   library: (ctx, q) => canvases(ctx).list(q.agentId).map((c) => ({

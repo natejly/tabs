@@ -51,6 +51,9 @@ export function unlistedBots<T extends A>(bots: T[], keep: string | null | undef
   return bots.filter((a) => a.archived ? withArchived : a.hidden && a.id !== keep).sort((x, y) => Number(!!x.archived) - Number(!!y.archived))
 }
 
+/** Plain mode hides crews: with none in the rail, a member's homeCrewId matches nothing and it lists as an ordinary Bot (a member must not vanish). */
+export const crewsForRail = (st: CrewsState, devMode: boolean): CrewsState => (devMode ? st : { ...st, crews: [] })
+
 export interface RailSection { crew: Crew | null; ids: string[] }
 /**
  * Expanded rail: one section per crew in layout order (its home members), then Unassigned (null crew) with the rest of Pinned + Recent.

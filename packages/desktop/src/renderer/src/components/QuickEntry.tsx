@@ -2,12 +2,12 @@ import type { Agent, Settings } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
-import { appearanceVars, themeAttrs } from '../lib/appearance'
+import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
-import { vd } from '../lib/voiceApi'
+import { Avatar } from '../ui'
+import { vd } from '../plugins/voice/voiceApi'
 
 const LAST = 'quick-last-bot'
-let applied: string[] = []
 const draft = createDraftStore()
 const lastBot = () => { try { return localStorage.getItem(LAST) ?? undefined } catch { return undefined } }
 
@@ -27,19 +27,10 @@ export function QuickEntry() {
     api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => (cur && a.some((x) => x.id === cur) ? cur : a[0]?.id)) }).catch(() => setDown(true))
   }, [])
   useEffect(() => {
-    // Follows the app's look (theme incl. cream, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
+    // Follows the app's look (theme, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
     const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    const root = document.documentElement
     let look: Settings | null = null
-    const theme = () => {
-      const t = themeAttrs(look?.theme ?? 'system', dark.matches)
-      root.dataset.theme = t.theme
-      if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
-      const vars = look ? appearanceVars(look, t.theme === 'dark') : {}
-      for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
-      for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
-      applied = Object.keys(vars)
-    }
+    const theme = () => { if (look) applyLook(look, dark.matches) } // no look yet: main's cached one (prepaint) stays
     const sync = () => { api.settings().then((l) => { look = l; theme() }).catch(() => {}) }
     theme(); dark.addEventListener('change', theme)
     load(); sync()
@@ -92,11 +83,11 @@ export function QuickEntry() {
       <div className="quick-card">
         <div className="quick-row">
           <label className="quick-bot" title="Bot (⌘↑ / ⌘↓)">
-            <span aria-hidden>{bot?.emoji}</span>
+            {bot && <span aria-hidden style={{ display: 'inline-grid' }}><Avatar agent={bot} size={18} /></span>}
             <span className="quick-bot-name">{bot?.name ?? 'Bot'}</span>
             <svg aria-hidden width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <select aria-label="Bot" value={botId ?? ''} onChange={(e) => { pick(e.target.value); area.current?.focus() }} disabled={!agents?.length}>
-              {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+              {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
           <textarea ref={area} rows={1} aria-label="Message" autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : 'Ask anything'}

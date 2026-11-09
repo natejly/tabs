@@ -42,8 +42,39 @@ export async function downloadFile(o: DownloadOpts): Promise<void> {
     await pipeline(src, fs.createWriteStream(part))
     if (o.sha256 && hash.digest('hex') !== o.sha256.toLowerCase()) throw new Error('checksum mismatch')
     fs.renameSync(part, o.dest)
+    if (o.sha256) markVerified(o.dest, o.sha256.toLowerCase())
   } catch (e) {
     fs.rmSync(part, { force: true })
     throw e
   } finally { clearTimeout(timer) }
+}
+
+interface Sidecar { sha256: string; size: number; mtimeMs: number }
+const side = (file: string) => `${file}.verified`
+export function markVerified(file: string, sha256: string): void {
+  const st = fs.statSync(file)
+  fs.writeFileSync(side(file), JSON.stringify({ sha256, size: st.size, mtimeMs: st.mtimeMs } satisfies Sidecar))
+}
+const hashFile = async (file: string): Promise<string> => { const h = createHash('sha256'); await pipeline(fs.createReadStream(file), h); return h.digest('hex') }
+const warned = new Set<string>()
+
+/**
+ * Integrity before load. A `<file>.verified` sidecar naming the pinned hash plus the file's current size and mtime is trusted (cheap);
+ * otherwise the file is re-hashed once. A mismatch moves the file to `<file>.bad` and throws, so it is never loaded. No pin: warn once, allow.
+ * `what` names the model in the error.
+ */
+export async function verifyPinned(file: string, sha256: string | undefined, what = 'model', warn: (m: string) => void = console.warn): Promise<void> {
+  if (!sha256) { if (!warned.has(file)) { warned.add(file); warn(`${what} ${path.basename(file)} has no pinned checksum; loading it unchecked`) } return }
+  const want = sha256.toLowerCase(), st = fs.statSync(file)
+  try {
+    const sc = JSON.parse(fs.readFileSync(side(file), 'utf8')) as Sidecar
+    if (sc.sha256 === want && sc.size === st.size && sc.mtimeMs === st.mtimeMs) return
+  } catch { /* no or unreadable sidecar: hash below */ }
+  if ((await hashFile(file)) === want) { markVerified(file, want); return }
+  fs.rmSync(side(file), { force: true })
+  fs.renameSync(file, `${file}.bad`)
+  throw new IntegrityError(what)
+}
+export class IntegrityError extends Error {
+  constructor(what: string) { super(`The ${what} file failed its integrity check and was set aside.`) }
 }

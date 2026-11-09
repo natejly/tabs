@@ -78,5 +78,5 @@ Researched 2026-10-25 from public docs, help-center articles and Anthropic blog 
 | Probes on tool results | A heuristic guard (`ponytail:`) flags instruction-like page text, adds a warning and writes to the audit log. Page content also taints the turn (`untrusted`), so outbound tools such as email asks the owner afterwards. Hidden and aria-hidden elements and password values are left out of reads. |
 | Action classifier vs original request | Not built. Boathouse's auto-review and the danger list cover part of this. Possible follow-up. |
 | Native messaging + bridge for Claude Code | The extension holds an authenticated WebSocket to the Boathouse server (capture token), so no native host is needed. Claude Code reaches the same tool through an owner-only MCP endpoint (`/api/chromectl/mcp`). Asks for MCP calls appear in an extension-owned popup window, which the page cannot click. |
-| Side panel chat | Not built. Chat stays in Boathouse, and the extension popup shows connection state, Stop/Resume and site controls. |
+| Side panel chat | Built (`clients/browser-extension/sidepanel.js`). Chat uses the same transcript; and the extension side panel has chat, connection state, Stop/Resume and site controls. |
 | Stop | A trusted-click "Stop" pill in each controlled tab (closed shadow root), plus Stop in the popup. Stopped refuses every command until Resume. |

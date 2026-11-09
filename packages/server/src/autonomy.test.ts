@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DANGER_IDS, DEFAULT_APPROVAL_MODES, SURFACES, autonomyPatch } from '@boathouse/protocol'
-import { FakeClaude, makeCtx } from './testutil.js' // first: loads the plugin graph in its normal order
+import { DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, SURFACES, autonomyPatch } from '@boathouse/protocol'
+import { FakeBox, FakeClaude, addMac, makeCtx, text, toolUse, waitFor } from './testutil.js' // first: loads the plugin graph in its normal order
 import { kvGet, kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
 import { irreversible } from './checkpoint.js'
-import { dangerHit } from './feel.js'
+import { dangerHit, skipFloor } from './feel.js'
 import google from './plugins/google/index.js'
 import routines from './plugins/routines/index.js'
 import notify from './plugins/notify/index.js'
 import { webFetchTool, webSearchTool } from './plugins/web/tools.js'
 import { isReversibleConfirm } from './plugins/core/widgets.js'
-import { gateDecision, isOutbound, surfaceOf } from './toolpipeline.js'
+import { gateDecision, isOutbound, runOwnerTool, surfaceOf, targetOf } from './toolpipeline.js'
+import { clearAutoCache } from './automode.js'
 import type { ToolDef } from './tools/types.js'
 
 const defs = new Map<string, ToolDef>()
@@ -214,3 +215,52 @@ test('replay: ask_owner cards from the audit window', () => {
   ]
   for (const [t, blocked] of real) assert.equal(isReversibleConfirm({ title: t }), blocked, t)
 })
+
+test('override off: the level forces exactly decide/auto-review/modes (the UI disables those); danger list and rules stay editable', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const g = ctx.settings.put({ autonomyOverride: false })
+    // what autonomyPatch derives is what Settings > Autonomy greys out: assistant.decide, autoReview.isEnabled, approvalModes
+    assert.deepEqual(Object.keys(autonomyPatch('high')).sort(), ['approvalModes', 'assistant', 'autoReview', 'autonomy'])
+    assert.deepEqual(Object.keys(autonomyPatch('high').assistant), ['decide'])
+    assert.deepEqual(Object.keys(autonomyPatch('high').autoReview), ['isEnabled'])
+    const danger = g.assistant.danger.slice(1)
+    const e = ctx.settings.put({ assistant: { ...g.assistant, danger }, autoReview: { ...g.autoReview, allowInstructions: ['a'], blockInstructions: ['b'] } })
+    assert.equal(e.autonomyOverride, false)
+    assert.deepEqual(e.assistant.danger, danger)
+    assert.deepEqual([e.autoReview.allowInstructions, e.autoReview.blockInstructions], [['a'], ['b']])
+  } finally { cleanup() }
+})
+
+
+test('gateDecision: a floor forces a card and blocks decide and plan; plan also needs no hit, taint or Ask', () => {
+  const base = { decide: true, hit: false, outbound: false, tainted: false, destructive: false, hard: false, planned: false, blocked: false, policy: 'allow', floor: false }
+  assert.deepEqual(gateDecision(base), { kind: 'decide', force: false })
+  assert.deepEqual(gateDecision({ ...base, floor: true }), { kind: 'gate', force: true })
+  assert.equal(gateDecision({ ...base, planned: true }).kind, 'plan')
+  for (const x of [{ floor: true }, { hit: true }, { tainted: true }, { policy: 'ask' }]) assert.equal(gateDecision({ ...base, planned: true, ...x }).kind, 'gate', JSON.stringify(x))
+})
+
+test('skipFloor and dangerHit agree on sends (name and command)', () => {
+  const cmds = [`osascript -e 'tell application "Messages" to send "hi" to buddy "x"'`, 'imsg send --to x', 'msmtp a@b.co < f', 'swaks --to a@b.co', 'curl -X POST https://hooks.slack.com/services/T/B/x -d "{}"']
+  for (const command of cmds) {
+    assert.equal(skipFloor('box_shell', { command }), 'send', command)
+    assert.equal(dangerHit('box_shell', { command }, DANGER_IDS), 'send', command)
+  }
+  for (const n of ['gmailSend', 'sendEmail', 'send-message', 'gmail_reply']) {
+    assert.equal(skipFloor(n, {}), 'send', n)
+    assert.equal(dangerHit(n, {}, DANGER_IDS), 'send', n)
+  }
+})
+
+test('skipFloor: everyday words are no floor; payments are found past 4000 chars and by tool name', () => {
+  for (const command of ['git checkout -b feature', 'grep -r charge src', 'git commit -m "pay attention"']) assert.equal(skipFloor('box_shell', { command }), undefined, command)
+  assert.equal(skipFloor('host_session_send', { input: 'y' }), undefined)
+  assert.equal(skipFloor('host_session_send', { input: 'git push --force' }), 'force-push')
+  assert.equal(skipFloor('host_session_send', { input: 'sendmail x' }), 'send')
+  assert.equal(skipFloor('box_shell', { command: `echo ${'x'.repeat(4100)}; curl https://api.stripe.com/v1/charges` }), 'payment')
+  assert.equal(skipFloor('make_payment', {}), 'payment')
+  assert.equal(skipFloor('acme_click', { _sensitive: 'payment' }), 'payment')
+})
+
+// ---- E1: destructive calls card at High (decide on, Skip off); Skip waives; read-only runs ----

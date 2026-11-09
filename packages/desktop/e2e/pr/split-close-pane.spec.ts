@@ -23,7 +23,7 @@ test('closing the details pane inside a tile keeps the split; tile close removes
   await expect(t.locator('.chat-head .tile-close')).toHaveCount(1)
   await expect(t.locator(':scope > .tile-close, :scope > .tile-min')).toHaveCount(0)
   // Open the details pane in the tile, then close it with its own X: the split must survive.
-  await t.getByRole('button', { name: /details/i }).first().click()
+  await t.getByRole('button', { name: /side panel/i }).first().click() // was Show details
   const x = t.locator('.pane-close')
   await expect(x).toBeVisible()
   await x.click()

@@ -2,15 +2,23 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
-import { addSite, cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl } from './gate.js'
+import { cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl, trustedUrl } from './gate.js'
 import { urlItem } from './present.js'
 import { domainTrusted } from '../../trusted.js'
 import type { Ctx } from '../../ctx.js'
-import { S, str, type Target, type ToolDef } from '../../tools/types.js'
+import { extract } from '../../uploads/extract.js'
+import { FULL_TEXT_CHARS, MB, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
+import { pageRange } from '../../tools/range.js'
+import { optNum, S, str, type Target, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
 const MAX_CHARS = 20_000
+/** One PDF page is returned whole up to this (the loop spills a long result so output_read reaches the rest); longer than this is cut, with a note. Well inside the extractor's budget, which only stops between pages. */
+const PAGE_CEILING = 200_000
 const MAX_REDIRECTS = 5
+/** Course notes and papers are PDFs of a few MB; a cut-off PDF cannot be parsed, so these get the same ceiling as native PDF attachments. */
+const PDF_MAX_BYTES = NATIVE_PDF_BYTES
+const isPdf = (type: string) => /^application\/pdf\b/i.test(type)
 
 /** Loopback, private, link-local, ULA, CGNAT, multicast, unspecified (v4, v6 and v4-mapped v6). */
 export function isBlockedIp(ip: string): boolean {
@@ -60,6 +68,12 @@ interface FetchOpts {
   resolve?: (host: string) => Promise<{ address: string; family: number }[]>
   /** Test seam: skips the block check on the first hop only, so a test's loopback server can answer (redirect hops are still checked). */
   allowPrivateForTest?: boolean
+  /** Cancels the fetch (Stop). */
+  signal?: AbortSignal
+  /** Total time for all hops and the body (default 45 s); the per-socket idle timeout alone lets a trickling server hold a turn. */
+  deadlineMs?: number
+  /** PDF pages to return, 1-based inclusive [from, to] (without it, the first pages that fit). Other content ignores it, with a note. */
+  pages?: [number, number]
 }
 
 /**
@@ -68,16 +82,19 @@ interface FetchOpts {
  */
 export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string> {
   let cur = url
+  const sig = AbortSignal.any([AbortSignal.timeout(o.deadlineMs ?? 45_000), ...(o.signal ? [o.signal] : [])])
+  const stopped = () => (o.signal?.aborted ? new Error('Cancelled') : new Error('The page took too long to load'))
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (sig.aborted) throw stopped()
     const u = new URL(cur)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Only http and https links can be fetched')
     const host = u.hostname.replace(/^\[|\]$/g, '')
     const resolve = o.resolve ?? ((h) => dns.promises.lookup(h, { all: true }))
-    const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await resolve(host)
+    const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await Promise.race([resolve(host), new Promise<never>((_, no) => { if (sig.aborted) no(stopped()); else sig.addEventListener('abort', () => no(stopped()), { once: true }) })])
     if (!addrs.length) throw new Error(`Could not resolve ${host}`)
     if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error('Blocked: that address is private or local')
     const pinned = addrs[0]!
-    const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolveP, reject) => {
+    const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; cut: boolean }>((resolveP, reject) => {
       const lib = u.protocol === 'https:' ? https : http
       const req = lib.request(
         u,
@@ -88,23 +105,56 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
         (r) => {
           const chunks: Buffer[] = []
           let n = 0
-          r.on('data', (c: Buffer) => { n += c.length; if (n > MAX_BYTES) { r.destroy(); resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks) }) } else chunks.push(c) })
-          r.on('end', () => resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks) }))
+          const cap = isPdf(String(r.headers['content-type'] ?? '')) ? PDF_MAX_BYTES : MAX_BYTES
+          r.on('data', (c: Buffer) => { n += c.length; if (n > cap) { r.destroy(); resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks), cut: true }) } else chunks.push(c) })
+          r.on('end', () => resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks), cut: false }))
           r.on('error', reject)
         },
       )
       req.on('timeout', () => req.destroy(new Error('The page took too long to respond')))
+      const onAbort = () => req.destroy(stopped())
+      if (sig.aborted) onAbort(); else { sig.addEventListener('abort', onAbort, { once: true }); req.on('close', () => sig.removeEventListener('abort', onAbort)) }
       req.on('error', reject)
       req.end()
     })
     if (res.status >= 300 && res.status < 400 && res.headers.location) { cur = new URL(res.headers.location, u).toString(); continue }
     if (res.status >= 400) throw new Error(`The page answered with error ${res.status}`)
     const type = String(res.headers['content-type'] ?? 'text/plain')
+    if (isPdf(type)) {
+      if (res.cut) throw new Error(`That PDF is too large to read here (over ${PDF_MAX_BYTES / MB} MB)`)
+      return pdfText(res.body, sig, stopped, o.pages)
+    }
     if (!/^(text\/|application\/(json|xml|xhtml))/i.test(type)) throw new Error(`Can't read this kind of content (${type.split(';')[0]})`)
     const text = res.body.toString('utf8')
-    return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS)
+    return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS) + (o.pages ? '\n\n[page and pages only apply to PDFs; this is not a PDF.]' : '')
   }
   throw new Error('Too many redirects')
+}
+
+/** Text of a PDF via the upload extractor (worker thread, own timeout). The race only stops the wait at the fetch deadline; the worker is bounded by its own timeout. Whole pages from `want` (default the start) up to MAX_CHARS, with a note on the page count and how to continue. */
+async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error, want?: [number, number]): Promise<string> {
+  if (sig.aborted) throw stopped()
+  let onAbort!: () => void
+  const abort = new Promise<never>((_, no) => { onAbort = () => no(stopped()); sig.addEventListener('abort', onAbort, { once: true }) })
+  try {
+    const r = await Promise.race([extract('pdf', body, FULL_TEXT_CHARS, { from: want?.[0] ?? 1, to: want?.[1], budget: MAX_CHARS, signal: sig }), abort])
+    if (!r.pageTexts) throw new Error('This PDF has no readable text; it may be a scan') // the extractor's own errors (password, corrupt) already read as plain sentences
+    const text = r.pageTexts ?? [], total = r.pages ?? 0, from = want?.[0] ?? 1, to = Math.min(want?.[1] ?? total, total)
+    if (from > total) throw new Error(`This PDF has ${total} pages`)
+    const out: string[] = []
+    let chars = 0, p = from, cutPage = 0
+    for (; p <= to; p++) {
+      const t = `--- page ${p} ---\n\n${(text[p - from] ?? '').trimEnd()}`
+      if (out.length && chars + t.length > MAX_CHARS) break
+      out.push(t.slice(0, PAGE_CEILING)) // only the first page can exceed MAX_CHARS; a later one that does ends the loop above
+      if (t.length > PAGE_CEILING) cutPage = p
+      chars += t.length
+    }
+    const last = p - 1
+    const more = last < total ? `. For more, call web_fetch again with the same url and pages "${last + 1}-${Math.min(total, last + out.length)}" (or page ${last + 1})` : ''
+    const cutNote = cutPage ? `\n\n[Page ${cutPage} was cut at ${PAGE_CEILING.toLocaleString('en-US')} characters; the rest of that page is not shown.]` : ''
+    return out.join('\n\n') + cutNote + (want || more ? `\n\n[${out.length === 1 ? `Page ${from}` : `Pages ${from}-${last}`} of ${total}${more}]` : '')
+  } finally { sig.removeEventListener('abort', onAbort); abort.catch(() => {}) }
 }
 
 export async function braveSearch(query: string, key: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
@@ -115,23 +165,30 @@ export async function braveSearch(query: string, key: string, f: typeof fetch = 
   return rs.length ? rs.map((r) => `${r.title}\n${r.url}\n${htmlToText(r.description ?? '')}`).join('\n\n') : 'No results'
 }
 
-const trustedUrl = (url: string, list: readonly string[]): boolean => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password && domainTrusted(u.hostname, list) } catch { return false } }
 export const BRAVE_HOST = 'api.search.brave.com'
 
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text. Only public http(s) pages.',
-  properties: { url: S('Full http(s) URL') },
+  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.',
+  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"') },
   required: ['url'],
   outboundWhenTainted: true,
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
   prepare: async (i) => ({ ...i, url: cleanUrl(String(i.url ?? '')) }), // the card and audit show what is fetched
   rememberLabel: (i) => { const s = siteOfUrl(String(i.url ?? '')); return s ? `Always allow ${s}` : undefined },
-  approved: (i, c) => { const s = siteOfUrl(String(i.url ?? '')); if (c.always && s) addSite(c.ctx, s) },
+  alwaysSite: (i) => siteOfUrl(String(i.url ?? '')), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
-  run: async (i) => fetchPage(cleanUrl(str(i.url, 'url'))),
+  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal, pages: pagesOf(i) }),
+}
+/** `pages` ("3", "1-4") wins over `page`, as attachment_read; undefined when neither is given. */
+export function pagesOf(i: Record<string, unknown>): [number, number] | undefined {
+  if (typeof i.pages === 'string' && i.pages) return pageRange(i.pages)
+  const p = optNum(i.page)
+  if (p === undefined) return undefined
+  if (!Number.isInteger(p) || p < 1) throw new Error('page is a PDF page number, 1 or more')
+  return [p, p]
 }
 /** The host the configured search provider calls (undefined when it has none, or no provider). */
 const providerHost = (c: { ctx: Ctx; t: Target }): string | undefined => { try { return c.ctx.slots.get('search', { agent: c.t.agent }).host } catch { return undefined } }
@@ -145,7 +202,8 @@ export const webSearchTool: ToolDef = {
   outboundWhenTainted: true,
   taintGate: (_i, c) => !(c && (searchChats.has(c.t.mSessionId) || trustedProvider(c))),
   rememberLabel: () => `Always allow ${BRAVE_HOST}`, // local search is always Brave
-  approved: (_i, c) => { searchChats.add(c.t.mSessionId); const h = providerHost(c); if (c.always && h) addSite(c.ctx, h) },
+  approved: (_i, c) => { searchChats.add(c.t.mSessionId) },
+  alwaysSite: (_i, c) => providerHost(c), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Search ${String(i.query ?? '')}`,
   run: async (i, c) => c.ctx.slots.get('search', { agent: c.t.agent }).search!(str(i.query, 'query'), { signal: c.signal }),
 }

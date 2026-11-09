@@ -148,13 +148,13 @@ export async function approve(ctx: Ctx, call: Pick<Call, 't' | 'def' | 'turn' | 
   const strength = touchid ? 'touchid' : 'normal'
   let authorizedBy = 'standing'
   if (ask) {
-    const g = await ctx.approvals.gate({
+    const g = await ctx.gate.ask({
       t, surface: 'outbound', toolName: 'vault_use', toolUseId: call.toolUseId, toolEntryId: call.toolEntryId,
       input: { vault: s.name, tool: def.name, ...(host ? { host } : {}), ...(field ? { field } : {}) },
       summary: `${field ? `Fill ${field} from` : 'Use'} "${s.name}"${host ? ` on ${host}` : ` in ${def.name}`}`,
       detail: `Tool: ${def.name}\n${field ? `Field: ${field}\n` : ''}${host ? `Site: ${host}\n` : ''}(the value is not shown)${turn.tainted ? '\nThis turn read untrusted content.' : ''}`,
       signal: call.signal, source: call.source, strict: true, title: 'Use a saved secret', strength,
-      verify: (nonce, proof) => verifyProof(ctx, nonce, proof), card: { vault: { secret: s.name } },
+      verify: (nonce, proof) => verifyProof(ctx, nonce, proof), card: { vault: { secret: s.name } }, secret: true,
     })
     if (!g.ok) throw new Error(g.reason)
     authorizedBy = g.authorizedBy

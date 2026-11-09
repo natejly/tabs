@@ -1,22 +1,38 @@
 # Boathouse browser extension
 
-Two things in one Manifest V3 extension. Capture (send a page, selection or link to Boathouse) is described in `../README.md`. This file covers **Chrome control**: a Bot acts in a dedicated "Boathouse" tab group in your own signed-in Chrome. Chrome only; Safari gets Capture but not control.
+Three things in one Manifest V3 extension: a **chat side panel**, Capture and Chrome control. Capture (send a page, selection or link to Boathouse) is described in `../README.md`. This file covers the side panel and **Chrome control**: a Bot acts in a dedicated "Boathouse" tab group in your own signed-in Chrome. Chrome only; Safari gets Capture but not control.
+
+## Side panel (chat in Chrome)
+
+Click the toolbar icon (or press the shortcut) to open Boathouse's chat in Chrome's side panel. It looks and navigates like the iOS app. At phone width (the panel's usual width) a **Bot list** (each Bot's own avatar, name, a count badge for waiting permission requests; the main Bot first, with the Boathouse mark) pushes to the **chat** (back arrow, avatar, name); reopening the panel lands in the Bot you last had open. At 760px and wider the list and chat sit side by side. It is the same thread as desktop and iOS: it reads the server's transcript and streams replies over the same `/events` stream. Messages render Markdown safely (DOM nodes only, links http/https/mailto). Your own bubbles use the Bot's color; Bot replies use the theme's surface. It has a composer (Send, and Stop in the same spot while a reply streams), and **permission cards** (Approve / Deny / Always allow, as in the app) for the open Bot, plus a note when other Bots are waiting. Touch ID and vault requests can only be denied here; approve them in the app.
+
+**Theme.** The panel reads the theme and accent from `GET /api/settings` (a device token may read it) and applies them like iOS: `system` follows the OS light/dark, a chosen accent swatch uses its dark or light variant, and if the read fails it stays on Auto. `themes.js` and `avatar-art.js` are generated; do not edit them. Regenerate with `pnpm --filter @boathouse/desktop exec tsx scripts/theme-web.ts` and `pnpm --filter @boathouse/desktop exec tsx --tsconfig tsconfig.web.json scripts/avatar-web.tsx`; unit tests fail when they are stale.
+
+The **Chrome** pill opens a sheet with what the old popup had (the "Let Boathouse use Chrome" switch, Stop/Resume, allowed sites, Send page / selection + note) and the live Boathouse tab group: each tab, the one commands default to ("in use" while a command is running), click to focus it. Chrome control rules are unchanged: only the Boathouse tab group, and payments, sends, sign-ins and password typing still ask.
+
+The permission highlight (amber rail and ring) is only used by permission cards. Status uses green / blue / red.
+
+**Shortcut.** Suggested `Command+I` on Mac, `Ctrl+I` elsewhere (command `open-side-panel`). Chrome only applies a suggested key that nothing else owns, and Cmd+I is also "italic" in many web apps, so check `chrome://extensions/shortcuts` and change it there. A safer pick that rarely collides is `Cmd+Shift+Y` / `Ctrl+Shift+Y`.
+
+**Auth, no token pasting.** On first open the panel pairs by itself: the service worker `POST`s `/api/chromectl/pair` (`?panel=1` for an install that already has a control token), the same loopback + `chrome-extension://<known ID>` Origin check as below. The server answers with a **device token** and creates one row, "Chrome side panel", in Settings > Devices. It is stored in `chrome.storage.local` as `deviceToken` and sent as a Bearer token. Pairing again replaces that row's token (no pile-up), and revoking the row there makes the panel re-pair on its next open. A device acts as the owner for chat-level controls (it cannot manage devices or change host-level config). A Boathouse on another machine (Tailscale or a custom URL) gets no auto-pairing: the panel says so and points to options; there, use the Boathouse app for chat. Extension pages with `host_permissions` for the server are exempt from CORS, so the server's CORS list is unchanged (checked live against Chromium, including `EventSource`).
 
 ## Install and connect (Boathouse on this Mac)
 
 1. In Boathouse, open Apps > **Your Chrome**. It shows these steps, a "Show extension folder" button and the live connection status.
-2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick the extension folder (`clients/browser-extension`, or the copy the app shows you).
-3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the popup switch.
+2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick `~/Boathouse-extension` (the app refreshes this copy on every launch). Chrome only picks up changed files after Reload on `chrome://extensions` or a Chrome restart.
+3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites plus the debugger and tab-group permissions (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the switch in the side panel's Chrome sheet.
 
-Your Chrome is on by default for all Bots (new Bots too; existing Bots got it once on update). To turn it off: per Bot in Apps > Your Chrome, or for the whole extension with the popup switch **Let Boathouse use Chrome** (an explicit off is respected and never turned back on).
+Your Chrome is on by default for all Bots (new Bots too; existing Bots got it once on update). To turn it off: per Bot in Apps > Your Chrome, or for the whole extension with the side-panel switch **Let Boathouse use Chrome** (an explicit off is respected and never turned back on).
 
-The badge shows **ON** (orange) while the extension is connected and not stopped. The popup's status line reads Connected, Controlling a tab, Stopped, Not connected or Off. Capture (Send page / selection) uses the same pairing.
+The badge shows **ON** (orange) while the extension is connected and not stopped. The panel's Chrome pill reads Connected, Controlling a tab, Stopped, Not connected or Off. Capture (Send page / selection) uses the same pairing.
+
+**0.4.0 permissions.** `debugger` and `tabGroups` moved from required to optional permissions and are requested together with all-sites access at every Allow / switch click. Chrome keeps permissions that were already granted when one moves from required to optional, so existing installs keep working after Reload; fresh installs get them at the Allow click. Chrome control counts as on only when all three are granted. The manifest also sets an explicit extension-page CSP and `externally_connectable` empty, so no web page or other extension can message this one, and the service worker accepts only `stop` from web-page contexts (see `msg-guard.js`; review in `docs/security/extension-review-2026-10-29.md`).
 
 Upgrading from an earlier unpacked install: the extension now has a fixed ID (below), so Chrome treats it as a new extension. Remove the old one, load this folder, and turn the switch on again.
 
 ### Boathouse on another machine (Tailscale)
 
-Pairing is local only. Create a capture token in Boathouse (Settings > Devices > Browser & Mac capture > Create token, or `POST /api/capture/token` with the owner token), open the extension options, choose the Custom URL, paste the token, Save, then turn on the switch in the popup (or the checkbox in options). Then enable Your Chrome for the Bots that should have it in Apps.
+Pairing is local only. Create a capture token in Boathouse (Settings > Devices > Browser & Mac capture > Create token, or `POST /api/capture/token` with the owner token), open the extension options, choose the Custom URL, paste the token, Save, then turn on the switch in the side panel (or the checkbox in options). Then enable Your Chrome for the Bots that should have it in Apps.
 
 ### Pairing and the extension ID
 
@@ -31,12 +47,12 @@ One tool, `chrome`: navigate, read_page, find, get_text, click, type, key, scrol
 - **Allowed sites** (registrable domains such as `github.com`) can be acted on without asking. Anything else asks first, and approving adds the site to the list.
 - **Reading** (read_page, find, get_text, screenshot, tabs_list) never asks.
 - **Always asks**, even on allowed sites: payment (buy, order, checkout, subscribe, transfer, donate), sending or publishing (send, post, publish), sign-in, and typing into a password field.
-- Manage the list in the extension popup ("Allow this site", remove with the x), or `PUT /api/chromectl/sites` (owner token) with `{"sites": [...]}`; `GET /api/chromectl/status` shows connection, whether a command ran in the last 15 s (`active`), stopped state, `extensionPaired` and sites.
+- Manage the list in the side panel's Chrome sheet ("Allow this site", remove with the x), or `PUT /api/chromectl/sites` (owner token) with `{"sites": [...]}`; `GET /api/chromectl/status` shows connection, whether a command ran in the last 15 s (`active`), stopped state, `extensionPaired` and sites.
 - Text that comes back from pages is treated as data from the web. Text that looks like instructions to the Bot gets a warning in front of it, and reading a page marks the turn as having read untrusted content.
 
 ## Stop
 
-While a tab is controlled it shows a small orange pill, "Boathouse is using this tab · Stop". The popup has Stop/Resume too. Stop detaches the debugger and every command fails until you press Resume.
+While a tab is controlled it shows a small orange pill, "Boathouse is using this tab · Stop". The side panel has Stop/Resume too. Stop detaches the debugger and every command fails until you press Resume.
 
 ## Claude Code
 

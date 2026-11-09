@@ -7,7 +7,7 @@ import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import chromeimport, { reconcile } from './index.js'
+import chromeimport, { reconcile, sweep } from './index.js'
 
 const SENTINEL = 'SENTINEL_COOKIE_VALUE'
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -22,6 +22,7 @@ function jar() {
     close() {},
     async send(method, params: any = {}) {
       calls.push({ method, params })
+      if (method === 'Target.createTarget') return { targetId: 't1' }
       if (method === 'Storage.getCookies') return { cookies: cookies.map((c) => ({ ...c })) }
       if (method === 'Storage.setCookies') {
         if (failSet) throw failSet
@@ -123,7 +124,7 @@ test('import injects exactly the returned cookies with their attributes, records
     assert.deepEqual(s.frames.map((f) => f.type), ['chrome_cookies'])
     assert.equal((s.frames[0] as any).authorizedBy, 'approval')
     const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!
-    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, nowAsking: ['box_shell'] })
+    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, expiry: '7d', nowAsking: ['box_shell'] })
   } finally { s.cleanup() }
 })
 
@@ -275,9 +276,10 @@ test('Forget imported sessions removes every grant and cookie of that Bot only',
 
 test('after a computer reset (empty profile): grants are marked missing on the next start, revoke is a no-op success, Re-import restores', async () => {
   const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
   try {
     await s.imp(['github.com'])
-    s.cookies.length = 0 // box.reset wiped the profile
+    s.cookies.length = 0; box.file = undefined // box.reset wiped the profile and the volume
     await reconcile(s.ctx, s.bot.id)
     assert.equal((await s.grants())[0]!.status, 'missing')
     assert.equal((await s.imp(['github.com'])).status, 200)
@@ -402,7 +404,7 @@ test('origins: lists what Chrome has (no values) with the Mac name; status says 
     lin.ctx.bridge.hello('l1', { label: 'Linux', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' })
     const st = (await (await lin.get('/api/chromeimport/status')).json()) as { available: boolean; hint: string }
     assert.equal(st.available, false)
-    assert.match(st.hint, /Not available on this platform/)
+    assert.match(st.hint, /no computer of that kind is paired/)
   } finally { lin.cleanup() }
 })
 
@@ -413,4 +415,638 @@ test('the routes are owner-only', async () => {
       assert.equal((await s.app.request(p!, { method: m })).status, 401, p)
     }
   } finally { s.cleanup() }
+})
+
+// ---- grant expiry, sensitive sites, logged-out notice, approval note ----
+const DAY = 86_400_000
+const store = (s: ReturnType<typeof setup>) => s.ctx.store<ChromeGrant>('chromeimport_grants')
+const lapse = (s: ReturnType<typeof setup>, site = 'github.com') => { const g = store(s).list(s.bot.id).find((x) => x.site === site)!; store(s).put({ ...g, expiresAt: Date.now() - 1000 }) }
+
+test('imports default to 7 days and record where they came from; the choices are 1d, 7d, 30d, cookies; anything else is 400', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    const t0 = Date.now()
+    await s.imp(['github.com'])
+    const [g] = await s.grants()
+    assert.equal(g!.source, 'chrome')
+    assert.ok(Math.abs(g!.expiresAt! - (t0 + 7 * DAY)) < 5000)
+    await s.imp(['github.com'], { expiry: '1d' })
+    assert.ok(Math.abs((await s.grants())[0]!.expiresAt! - (Date.now() + DAY)) < 5000)
+    await s.imp(['github.com'], { expiry: '30d' })
+    assert.ok(Math.abs((await s.grants())[0]!.expiresAt! - (Date.now() + 30 * DAY)) < 5000)
+    assert.equal((await s.imp(['github.com'], { expiry: '3d' })).status, 400)
+  } finally { s.cleanup() }
+})
+
+test("'until the cookies expire' follows the latest cookie; session-only and very long-lived cookies cap at 30 days", async () => {
+  const soon = Math.floor(Date.now() / 1000) + 3600
+  const s = setup({ daemon: { cookies: [ck('.a.com', 'one', { expires: soon - 100 }), ck('.a.com', 'two', { expires: soon }), ck('.b.com', 's', { expires: undefined }), ck('.c.com', 'long')] } })
+  try {
+    await s.imp(['a.com', 'b.com', 'c.com'], { expiry: 'cookies' })
+    const at = Object.fromEntries((await s.grants()).map((g) => [g.site, g.expiresAt!]))
+    assert.equal(at['a.com'], soon * 1000)
+    assert.ok(Math.abs(at['b.com']! - (Date.now() + 30 * DAY)) < 5000)
+    assert.ok(Math.abs(at['c.com']! - (Date.now() + 30 * DAY)) < 5000)
+  } finally { s.cleanup() }
+})
+
+test('a lapsed grant is removed through CDP, kept as `expired` (for Renew), audited with sites only, and hidden from the model; Renew is a re-import', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const { r, logged } = await captured(async () => {
+    await s.imp(['github.com', 'notion.so'])
+    lapse(s)
+    await sweep(s.ctx)
+    return true
+  })
+  try {
+    assert.ok(r)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'only the lapsed site lost its cookies')
+    const rows = await s.grants()
+    assert.equal(rows.find((g) => g.site === 'github.com')!.status, 'expired')
+    assert.equal(rows.find((g) => g.site === 'notion.so')!.status, 'active')
+    const line = String(await chromeimport.context!(s.ctx, s.bot, () => false))
+    assert.match(line, /on: notion\.so \(/)
+    assert.ok(!line.includes('github.com'))
+    const ev = s.ctx.audit.list().filter((e) => e.kind === 'chrome_grant_expired')
+    assert.equal(ev.length, 1)
+    assert.deepEqual(ev[0]!.data, { agentId: s.bot.id, sites: ['github.com'] })
+    await sweep(s.ctx)
+    assert.equal(s.ctx.audit.list().filter((e) => e.kind === 'chrome_grant_expired').length, 1, 'once')
+    assert.deepEqual(leaks(s, logged), [])
+    // Renew
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+    assert.equal(gh.status, 'active')
+    assert.ok(gh.expiresAt! > Date.now())
+  } finally { s.cleanup() }
+})
+
+test('an expired grant is never announced to the model or on a card even if the timer never ran', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    assert.match(String(await chromeimport.context!(s.ctx, s.bot, () => false)), /github\.com/)
+    lapse(s)
+    assert.equal(await chromeimport.context!(s.ctx, s.bot, () => false), undefined)
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'computer'), undefined)
+    assert.equal((await s.grants())[0]!.status, 'active', 'the row is still active: no sweep ran')
+    // reconcile (browser start) also catches it
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    assert.deepEqual(s.cookies, [])
+  } finally { s.cleanup() }
+})
+
+test('start() sweeps lapsed grants at once and its timer is unref\'d (stopping it is clean)', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    lapse(s)
+    const stop = chromeimport.start!(s.ctx)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    stop()
+  } finally { s.cleanup() }
+})
+
+test('expiry with the browser down: the row becomes expired now, the cookies go when the browser starts', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.state.running = false
+    lapse(s)
+    await sweep(s.ctx)
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    assert.equal(s.cookies.length, 3)
+    assert.ok(s.listeners.size > 0)
+    s.state.running = true
+    for (const cb of [...s.listeners]) cb()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(s.cookies, [])
+    assert.equal((await s.grants())[0]!.status, 'expired', 'kept for Renew')
+  } finally { s.cleanup() }
+})
+
+test('migration: grants from before expiry get now + 7 days and source chrome; it is idempotent and leaves set values alone', async () => {
+  const s = setup()
+  try {
+    const t0 = Date.now()
+    store(s).put({ id: 'old', agentId: s.bot.id, site: 'x.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'm' })
+    store(s).put({ id: 'new', agentId: s.bot.id, site: 'y.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'm', expiresAt: 42, source: 'box-signin' })
+    await chromeimport.migrate!(s.ctx)
+    const old = store(s).get('old')!
+    assert.ok(Math.abs(old.expiresAt! - (t0 + 7 * DAY)) < 5000)
+    assert.equal(old.source, 'chrome')
+    assert.deepEqual([store(s).get('new')!.expiresAt, store(s).get('new')!.source], [42, 'box-signin'])
+    const first = old.expiresAt
+    await new Promise((r) => setTimeout(r, 5))
+    await chromeimport.migrate!(s.ctx)
+    assert.equal(store(s).get('old')!.expiresAt, first)
+  } finally { s.cleanup() }
+})
+
+test('sensitive sites: 400 without the typed override (before the Mac is asked), allowed with it but capped at 24h; google.com is not sensitive', async () => {
+  const s = setup({ daemon: { cookies: [ck('.chase.com', 'c'), ck('.google.com', 'g'), ck('.mybank.io', 'b'), ck('.github.com', 'sess')] } })
+  try {
+    for (const site of ['chase.com', 'mybank.io']) {
+      const r = await s.imp([site])
+      assert.equal(r.status, 400, site)
+      assert.match(((await r.json()) as { error: string }).error, new RegExp(site.replace('.', '\\.')))
+    }
+    assert.equal((await s.imp(['github.com', 'chase.com'], { allowSensitive: ['github.com'] })).status, 400, 'the override must name the sensitive site')
+    assert.deepEqual(s.frames, [], 'the owner was never asked for the Keychain')
+    const t0 = Date.now()
+    assert.equal((await s.imp(['chase.com', 'github.com', 'google.com'], { allowSensitive: ['chase.com'], expiry: '30d' })).status, 200)
+    const at = Object.fromEntries((await s.grants()).map((g) => [g.site, g.expiresAt!]))
+    assert.ok(at['chase.com']! <= t0 + DAY + 5000, 'capped at 24h')
+    assert.ok(Math.abs(at['github.com']! - (t0 + 30 * DAY)) < 5000, 'others keep their choice')
+    assert.ok(at['google.com'] !== undefined)
+    assert.deepEqual((s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!.data as { sensitive?: string[] }).sensitive, ['chase.com'])
+  } finally { s.cleanup() }
+})
+
+test('when the site logs the Bot out (active -> missing) the owner gets exactly one quiet notice, no card, and no value', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  const { logged } = await captured(async () => {
+    await s.imp(['github.com'])
+    const before = s.ctx.inbox.list().length
+    s.cookies.length = 0; box.file = undefined
+    await reconcile(s.ctx, s.bot.id)
+    await reconcile(s.ctx, s.bot.id)
+    await reconcile(s.ctx, s.bot.id)
+    return before
+  })
+  try {
+    const items = s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport')
+    assert.equal(items.length, 1)
+    assert.equal(items[0]!.summary, "github.com signed the Bot out. Re-import or sign in on the Bot's computer.")
+    assert.equal(items[0]!.kind, 'info')
+    assert.equal(items[0]!.actionable, false)
+    assert.deepEqual(leaks(s, logged), [])
+    // an expiry is not a logout
+    await s.imp(['github.com'])
+    lapse(s)
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('approval cards for computer and box_shell get a "Signed in as you on ..." note only while active, unexpired grants exist; other tools get none', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  try {
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'computer'), undefined)
+    await s.imp(['github.com', 'notion.so'])
+    for (const tool of ['computer', 'box_shell']) assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, tool), 'Signed in as you on github.com, notion.so')
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'web_fetch'), undefined)
+    lapse(s)
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'box_shell'), 'Signed in as you on notion.so')
+    lapse(s, 'notion.so')
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'box_shell'), undefined)
+    assert.ok(!String(chromeimport.approvalNote!(s.ctx, s.bot, 'computer')).includes(SENTINEL))
+  } finally { s.cleanup() }
+})
+
+test('the gate puts a plugin approvalNote on the card (the card was already going to be shown)', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    const agent = s.ctx.agents.get(s.bot.id)!
+    const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const te = s.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
+    const ctl = new AbortController()
+    const p = s.ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: te.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal: ctl.signal, source: 'user' })
+    await new Promise((r) => setTimeout(r, 50))
+    const card = s.ctx.tx.page(agent.id).find((e) => e.body.kind === 'approval')!.body as { status: string; note?: string }
+    assert.equal(card.status, 'pending')
+    assert.equal(card.note, 'Signed in as you on github.com')
+    ctl.abort()
+    await p
+  } finally { s.cleanup() }
+})
+
+// ---- PR 2: cookies at rest (sealed copy, key off the box), scrubbing ----
+import { HIDDEN } from '@boathouse/protocol'
+import { useSandbox } from '../computer/sandbox.js'
+import { feed, held, scrubText } from './scrub.js'
+import { BLOB, persist as sealPersist, prune as sealPrune, restore as sealRestore, wrap } from './sealed.js'
+wrap.ok = () => true // the Keychain is not available under test
+
+/** A box that keeps the one sealed file and records every command and stdin it was given. */
+function sealBox() {
+  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], st: 'running' as 'running' | 'stopped', failRead: false, failWrite: false, delayWrite: 0, state: async () => b.st,
+    label: () => 'seal-box',
+    async exec(_a: string, command: string, o: { input?: string; as?: string } = {}) {
+      b.seen.push({ command, input: o.input, as: o.as })
+      if (command.includes(`cat > ${BLOB}.tmp`)) { if (b.delayWrite) await new Promise((r) => setTimeout(r, b.delayWrite)); if (b.failWrite) return { output: '', exitCode: 1 }; b.file = o.input; return { output: '', exitCode: 0 } }
+      if (command.includes(`cat ${BLOB}`)) { if (b.failRead) throw new Error('box unreachable'); return b.file === undefined ? { output: 'none\n', exitCode: 0 } : { output: b.file, exitCode: 0 } }
+      if (command.startsWith('rm -f')) { b.file = undefined; return { output: '', exitCode: 0 } }
+      return { output: '', exitCode: 0 }
+    } }
+  return b
+}
+const withSeal = (s: ReturnType<typeof setup>) => { const b = sealBox(); useSandbox(s.ctx, b as never); return b }
+const keyRows = (s: ReturnType<typeof setup>) => s.ctx.store<{ id: string; k: string }>('chromeimport_keys').list()
+const shape = (cs: { name: string; value: string; domain: string; [k: string]: unknown }[]) => cs.map((c) => JSON.stringify([c.name, c.value, c.domain, c.path, c.secure, c.httpOnly, c.sameSite, c.expires])).sort()
+const signedOut = (s: ReturnType<typeof setup>) => s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport')
+
+test('persist then restore: a wiped browser gets the same cookies back before reconcile looks, so no false signed-out notice; the value is nowhere on the box side, in argv, logs or the DB', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  const { logged } = await captured(async () => {
+    await s.imp(['github.com'])
+    return true
+  })
+  try {
+    const before = shape(s.cookies)
+    assert.equal(box.seen.filter((x) => x.input).length, 1, 'one sealed write, bytes on stdin')
+    assert.ok(box.seen.every((x) => x.as === 'screen' && !x.command.includes(SENTINEL) && !x.command.includes(box.file!)), 'argv carries neither value nor ciphertext')
+    assert.ok(box.file!.startsWith('b1:') && !box.file!.includes(SENTINEL) && !Buffer.from(box.file!.slice(3), 'base64').toString('latin1').includes(SENTINEL))
+    assert.equal(keyRows(s).length, 1)
+    assert.ok(!JSON.stringify(keyRows(s)).includes(SENTINEL))
+    assert.deepEqual(leaks(s, logged), [])
+    // the computer stopped: RAM store gone. Next start: restore, then reconcile.
+    s.cookies.length = 0
+    const r = await captured(async () => reconcile(s.ctx, s.bot.id))
+    assert.deepEqual(shape(s.cookies), before)
+    assert.equal((await s.grants())[0]!.status, 'active')
+    assert.equal(signedOut(s).length, 0, 'no false signed-out notice')
+    assert.deepEqual(leaks(s, r.logged), [])
+    // the other order would have raised it: no sealed copy -> missing -> one notice
+    s.cookies.length = 0; box.file = undefined
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(signedOut(s).length, 1)
+  } finally { s.cleanup() }
+})
+
+test('every write uses a fresh key: an old blob does not open with the current key', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const old = box.file!, k1 = keyRows(s)[0]!.k
+    await s.imp(['github.com'])
+    assert.notEqual(keyRows(s)[0]!.k, k1)
+    assert.notEqual(box.file, old)
+    box.file = old; s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies, [], 'old copy + new key: nothing restored')
+    assert.equal((await s.grants())[0]!.status, 'active', 'unreadable is not the same as gone: no verdict this pass')
+    assert.equal(signedOut(s).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('a missing key row, a corrupt blob or a missing blob mean no cookies, never an error', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const blob = box.file!
+    for (const bad of [() => { box.file = `${blob.slice(0, -6)}AAAAAA` }, () => { box.file = 'garbage' }, () => { box.file = undefined }, () => { box.file = blob; s.ctx.store('chromeimport_keys').delByAgent(s.bot.id) }]) {
+      bad(); s.cookies.length = 0
+      await reconcile(s.ctx, s.bot.id)
+      assert.deepEqual(s.cookies, [])
+    }
+  } finally { s.cleanup() }
+})
+
+test('revoking the last grant deletes the key row and the blob; a partial revoke re-seals without that site (new key)', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    const k1 = keyRows(s)[0]!.k
+    const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+    await s.app.request(`/api/chromeimport/grants/${gh.id}`, { method: 'DELETE', headers: H })
+    assert.notEqual(keyRows(s)[0]!.k, k1, 'rotated')
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'github is not in the sealed copy any more')
+    const nt = (await s.grants())[0]!
+    await s.app.request(`/api/chromeimport/grants/${nt.id}`, { method: 'DELETE', headers: H })
+    assert.equal(keyRows(s).length, 0)
+    assert.equal(box.file, undefined)
+    // forget-all and Bot delete also leave no key
+    await s.imp(['github.com'])
+    assert.equal(keyRows(s).length, 1)
+    await s.post('/api/chromeimport/forget', { agentId: s.bot.id })
+    assert.equal(keyRows(s).length, 0); assert.equal(box.file, undefined)
+    await s.imp(['github.com'])
+    await chromeimport.onAgentDelete!(s.ctx, s.bot.id)
+    assert.equal(keyRows(s).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('an expired grant is dropped from the sealed copy and never restored', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    lapse(s)
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id) // restore must skip the lapsed site even before the sweep
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'])
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'the re-seal after expiry holds notion only')
+    assert.ok(box.file)
+  } finally { s.cleanup() }
+})
+
+test('the computer stopping saves the live cookies first (rotated values included); a browser that only restarted keeps its fresher RAM cookies', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    s.cookies.find((c) => c.name === 'sess')!.value = 'ROTATED_VALUE_0123456789'
+    await chromeimport.beforeBoxStop!(s.ctx, s.bot.id)
+    const fresh = shape(s.cookies)
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), fresh)
+    s.cookies.find((c) => c.name === 'sess')!.value = 'NEWER_IN_RAM_0123456789'
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.find((c) => c.name === 'sess')!.value, 'NEWER_IN_RAM_0123456789', 'not overwritten by the older sealed copy')
+  } finally { s.cleanup() }
+})
+
+test('scrub: a 16+ char imported value is hidden alone, as name=VALUE and inside a=1&b=VALUE; shorter values and other text stay; no plaintext is kept', async () => {
+  const s = setup({ daemon: { cookies: [ck('.github.com', 'long', { value: `${SENTINEL}_LONG_VALUE_9` }), ck('.github.com', 'short', { value: 'tiny123' })] } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const v = `${SENTINEL}_LONG_VALUE_9`
+    const hook = (t: string) => chromeimport.scrubToolResult!(s.ctx, s.bot, 'computer', t)
+    assert.equal(hook(`token ${v} end`), `token ${HIDDEN} end`)
+    assert.equal(hook(`Cookie: long=${v}`), `Cookie: long=${HIDDEN}`)
+    assert.equal(hook(`?a=1&b=${v}&c=2`), `?a=1&b=${HIDDEN}&c=2`)
+    assert.equal(hook(`a=1; long=${v}; z=9`), `a=1; long=${HIDDEN}; z=9`)
+    assert.equal(hook('short=tiny123 and an ordinary sentence of text'), 'short=tiny123 and an ordinary sentence of text')
+    assert.equal(hook(`near miss ${v.slice(0, -1)}X`), `near miss ${v.slice(0, -1)}X`)
+    assert.equal(scrubText('other-agent', v), v, 'per Bot')
+    const st = held(s.bot.id)!
+    assert.equal(st.hashes.length, 1, 'the short value is not tracked')
+    assert.ok(!JSON.stringify(st).includes(SENTINEL))
+    await s.post('/api/chromeimport/forget', { agentId: s.bot.id })
+    assert.equal(held(s.bot.id), undefined, 'forget drops the Bot\'s set')
+    assert.equal(hook(v), v)
+  } finally { s.cleanup() }
+})
+
+test('the model is told a page showing a token or cookie is suspect', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    assert.match(String(await chromeimport.context!(s.ctx, s.bot, () => false)), /shows a token, key or cookie is suspect/)
+  } finally { s.cleanup() }
+})
+
+test('end to end: a tool result carrying an imported value reaches the model, the transcript and the spill only as HIDDEN', async () => {
+  const { FakeBox, toolUse, text } = await import('../../testutil.js')
+  const VALUE = `${SENTINEL}_E2E_TOKEN_1234`
+  class Box extends FakeBox { override async exec() { return { output: `session=${VALUE}\n`, exitCode: 0 } } }
+  const claude = new FakeClaude([[toolUse('tu_1', 'box_shell', { command: 'cat page.txt' })], [text('done')]])
+  const m = makeCtx(claude, new Box())
+  try {
+    const bot = m.ctx.agents.create({ name: 'Bot', approvalModes: { box_shell: 'always-allow' } } as never)
+    feed(bot.id, [VALUE])
+    await m.ctx.loop.sendPrompt({ agentId: bot.id, messageId: 'm1', text: 'look' })
+    await m.ctx.loop.idle(bot.id)
+    const dump = JSON.stringify([claude.calls, m.ctx.tx.page(bot.id)])
+    assert.ok(dump.includes(HIDDEN), 'something was hidden')
+    assert.ok(!dump.includes(VALUE), 'the value is nowhere the model or the transcript can see')
+  } finally { m.cleanup() }
+})
+
+// ---- PR 3: sign in on the Bot's computer, Logins list ----
+const SIGNED = { name: 'sid', value: `${SENTINEL}_SIGNIN_0123456789`, domain: '.example.org', path: '/', secure: true, httpOnly: true, expires: 2_000_000_000 }
+
+test('signin opens https://<site> in the Bot\'s browser and returns what the client needs; no grant yet', async () => {
+  const s = setup()
+  try {
+    const r = await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'example.org' })
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { opened: true, site: 'example.org' })
+    assert.deepEqual(s.calls.filter((c) => c.method === 'Target.createTarget').map((c) => c.params), [{ url: 'https://example.org' }])
+    assert.equal((await s.grants()).length, 0)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'not a site' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'github.io' })).status, 400)
+    s.state.ensure = 'unavailable'
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'example.org' })).status, 409)
+  } finally { s.cleanup() }
+})
+
+test('signin/done with no cookies is a 409 that says to finish signing in; with cookies it makes a box-signin grant with counts only, seals it, feeds the scrub, audits, and leaks nothing', async () => {
+  const s = setup()
+  const box = withSeal(s)
+  const { r, logged } = await captured(async () => {
+    const none = await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org' })
+    assert.equal(none.status, 409)
+    assert.equal(((await none.json()) as { error: string }).error, 'No login found for example.org yet. Finish signing in, then press Done')
+    assert.equal((await s.grants()).length, 0)
+    s.cookies.push({ ...SIGNED }, { ...SIGNED, name: 'other', domain: 'notexample.org' })
+    return s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org', expiry: '1d' })
+  })
+  try {
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.deepEqual(JSON.parse(text), { imported: { 'example.org': 1 } })
+    assert.ok(!text.includes(SENTINEL))
+    const g = (await s.grants())[0]!
+    assert.deepEqual({ site: g.site, source: g.source, cookieCount: g.cookieCount, status: g.status }, { site: 'example.org', source: 'box-signin', cookieCount: 1, status: 'active' })
+    assert.ok(g.expiresAt! > Date.now() && g.expiresAt! <= Date.now() + 86_400_000 + 1000)
+    assert.equal(keyRows(s).length, 1, 'sealed copy written')
+    assert.ok(box.file!.startsWith('b1:'))
+    assert.equal(held(s.bot.id)!.hashes.length, 1, 'scrub hashes fed')
+    assert.equal(scrubText(s.bot.id, `x ${SIGNED.value} y`), `x ${HIDDEN} y`)
+    assert.deepEqual(s.ctx.audit.list().find((e) => e.kind === 'chrome_signin_box')!.data, { agentId: s.bot.id, site: 'example.org', count: 1 })
+    assert.deepEqual(leaks(s, logged), [])
+    assert.deepEqual(s.ctx.agents.get(s.bot.id)!.approvalModes, s.bot.approvalModes, 'no approval mode changed')
+    // Done again replaces the grant (same id), not a second one
+    await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org' })
+    const again = await s.grants()
+    assert.equal(again.length, 1); assert.equal(again[0]!.id, g.id)
+  } finally { s.cleanup() }
+})
+
+test('signin on a sensitive site needs the typed name (400 without), and the grant is capped at 24h', async () => {
+  const s = setup()
+  withSeal(s)
+  try {
+    s.cookies.push({ ...SIGNED, domain: '.chase.com' })
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'chase.com' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'chase.com', expiry: '30d' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'chase.com', allowSensitive: ['chase.com'] })).status, 200)
+    const r = await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'chase.com', expiry: '30d', allowSensitive: ['chase.com'] })
+    assert.equal(r.status, 200)
+    assert.ok((await s.grants())[0]!.expiresAt! <= Date.now() + 86_400_000 + 1000)
+  } finally { s.cleanup() }
+})
+
+test('grants/all lists every Bot\'s grants with names, source and status, lapsed ones as expired, and never a value', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    const other = s.ctx.agents.create({ name: 'Second' })
+    await s.imp(['github.com'])
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g2', agentId: other.id, site: 'notion.so', importedAt: 1, cookieCount: 4, status: 'active', machine: 'x', expiresAt: 5, source: 'box-signin' })
+    const r = await s.get('/api/chromeimport/grants/all')
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.ok(!text.includes(SENTINEL))
+    const rows = JSON.parse(text) as { agentName: string; site: string; source: string; status: string; cookieCount: number }[]
+    assert.deepEqual(rows.map((x) => [x.agentName, x.site, x.source, x.status, x.cookieCount]).sort(), [['Bot', 'github.com', 'chrome', 'active', 3], ['Second', 'notion.so', 'box-signin', 'expired', 4]])
+    assert.ok(rows.every((x) => !Object.keys(x).some((k) => /value|cookies$/i.test(k))))
+  } finally { s.cleanup() }
+})
+
+test('an unreadable sealed copy (box unreachable) is not a logout: no missing mark, no notice, the key survives a persist; it restores when the box answers', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const before = shape(s.cookies), k = keyRows(s)[0]!.k
+    s.cookies.length = 0; box.failRead = true
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal((await s.grants())[0]!.status, 'active')
+    assert.equal(signedOut(s).length, 0)
+    assert.equal(keyRows(s)[0]!.k, k, 'key untouched')
+    box.failRead = false
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), before)
+    // a site that went missing still counts for the sealed copy: persisting does not drop it or the key
+    const g = (await s.grants())[0]!
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ ...g, status: 'missing' })
+    s.cookies.length = 0
+    await chromeimport.beforeBoxStop!(s.ctx, s.bot.id)
+    assert.equal(keyRows(s).length, 1)
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), before, 'restored from the kept copy')
+    assert.equal((await s.grants())[0]!.status, 'active')
+  } finally { s.cleanup() }
+})
+
+test('a partial revoke that cannot re-seal (box unreachable or stopped) deletes the key instead; a stopped computer is never started for it', async () => {
+  for (const mode of ['unreachable', 'stopped'] as const) {
+    const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+    const box = withSeal(s)
+    try {
+      await s.imp(['github.com', 'notion.so'])
+      assert.equal(keyRows(s).length, 1)
+      if (mode === 'unreachable') box.failRead = true; else box.st = 'stopped'
+      const n = box.seen.length
+      const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+      await s.app.request(`/api/chromeimport/grants/${gh.id}`, { method: 'DELETE', headers: H })
+      assert.equal(keyRows(s).length, 0, mode)
+      if (mode === 'stopped') assert.equal(box.seen.length, n, 'no exec: the computer was not started')
+    } finally { s.cleanup() }
+  }
+})
+
+test('expiry on a stopped computer deletes the key without starting it', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    box.st = 'stopped'
+    const n = box.seen.length
+    lapse(s)
+    await sweep(s.ctx)
+    assert.equal(keyRows(s).length, 0)
+    assert.equal(box.seen.length, n)
+  } finally { s.cleanup() }
+})
+
+test('a failed blob write leaves the previous blob and key working', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const blob = box.file, k = keyRows(s)[0]!.k
+    box.failWrite = true
+    await s.imp(['github.com'])
+    assert.equal(box.file, blob); assert.equal(keyRows(s)[0]!.k, k)
+    box.failWrite = false; s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.length, 3)
+  } finally { s.cleanup() }
+})
+
+test('operations on one Bot are serialized: a persist in flight cannot re-seal a site a later prune dropped', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    box.delayWrite = 40
+    const cdp = s.client()
+    const a = sealPersist(s.ctx, s.bot.id, cdp, ['github.com', 'notion.so'])
+    const b = sealPrune(s.ctx, s.bot.id, ['notion.so'])
+    await Promise.all([a, b])
+    s.cookies.length = 0
+    await sealRestore(s.ctx, s.bot.id, cdp, ['github.com', 'notion.so'])
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'])
+  } finally { s.cleanup() }
+})
+
+test('restore is per cookie: a site the browser half has gets its missing cookies back, existing ones are left alone', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    s.cookies.splice(s.cookies.findIndex((c) => c.name === 'tok'), 1)
+    s.cookies.find((c) => c.name === 'sess')!.value = 'NEWER_IN_RAM_0123456789'
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.length, 3)
+    assert.equal(s.cookies.find((c) => c.name === 'sess')!.value, 'NEWER_IN_RAM_0123456789')
+  } finally { s.cleanup() }
+})
+
+test('without a Keychain key nothing is sealed (no key row, no box write) and the import still works', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  wrap.ok = () => false
+  try {
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    assert.equal(keyRows(s).length, 0)
+    assert.ok(!box.seen.some((x) => x.input))
+  } finally { wrap.ok = () => true; s.cleanup() }
+})
+
+test('scrub: a hostile 1 MB run is bounded; a value in a URL path and a quoted/JSON value are hidden', () => {
+  const a = 'agent-scrub-hostile'
+  feed(a, ['x'.repeat(40)])
+  const big = 'a='.repeat(500_000)
+  const t0 = Date.now()
+  assert.equal(scrubText(a, big), big)
+  assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0}ms`)
+  const V = `${SENTINEL}_PATH_TOKEN_77`
+  feed(a, [V, `{"t":"${SENTINEL}_JSON_TOKEN_88","n":1}`])
+  assert.equal(scrubText(a, `GET https://x.test/s/${V}?q=1`), `GET https://x.test/s/${HIDDEN}?q=1`)
+  assert.equal(scrubText(a, `said "${SENTINEL}_JSON_TOKEN_88" ok`), `said "${HIDDEN}" ok`)
+})
+
+test('provision writes a root-owned managed policy blocking file://, devtools:// and chrome://settings (not DevTools: CDP needs it), chained so a failure fails the provision', async () => {
+  const { createDockerBox, DISPLAY_BOX_IMAGE } = await import('../computer/docker.js')
+  const calls: string[][] = []
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: async (args) => { calls.push(args); const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return { ...ok, stdout: 'true' }
+    if (args[0] === 'inspect') return { ...ok, stdout: DISPLAY_BOX_IMAGE }
+    if (args[0] === 'exec' && /box-provision && .*echo isolated$/.test(args.at(-1)!)) return { ...ok, stdout: 'isolated\n' }
+    return ok } })
+  await box.exec('a1', 'true')
+  const prov = calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!
+  assert.ok(prov.includes('/etc/chromium/policies/managed/boathouse.json'))
+  for (const want of ['"file://*"', '"devtools://*"', '"chrome://settings/*"']) assert.ok(prov.includes(want), want)
+  assert.ok(!prov.includes('DeveloperToolsAvailability'), 'it would break our own CDP')
+  assert.ok(prov.includes('chown root:root') && prov.includes('chmod 644') && prov.includes('&& echo isolated'))
+})
+
+test('loop: a plan step failure note and the retried error are scrubbed (source guard)', () => {
+  assert.match(fs.readFileSync(new URL('../../loop.ts', import.meta.url), 'utf8'), /const why = scrub\(errMsg\(e2\)\)/)
+})
+
+test('halt is a no-op: Stop all never pauses the expiry sweep', () => {
+  assert.equal(typeof chromeimport.halt, 'function')
+  assert.equal(chromeimport.halt!(makeCtx(new FakeClaude([])).ctx), 0)
 })

@@ -69,6 +69,14 @@ test('parseExport validates the IPC arguments', () => {
   for (const bad of [['a', 'exe', 'x'], ['a', 'toString', 'x'], [1, 'md', 'x'], ['a', 'md', 5], ['a', undefined, 'x']]) assert.throws(() => parseExport(...(bad as [unknown, unknown, unknown])), /Bad export/)
 })
 
+test('parseExport hides secrets but keeps user paths', () => {
+  const key = 'sk-ant-api03-' + 'a'.repeat(30)
+  for (const f of ['md', 'html']) {
+    const p = parseExport('d', f, `key ${key} in /Users/alice/notes.md`).payload
+    assert.ok(!p.includes(key) && p.includes('/Users/alice/notes.md'))
+  }
+})
+
 test('standaloneHtml appends the export overrides after the app css', () => {
   const app = 'html, body, #root { height: 100%; overflow: hidden; }'
   const h = standaloneHtml('t', '<p>x</p>', app)

@@ -8,9 +8,10 @@ import type { ExportFormat } from '../lib/exportDoc'
 import { Combobox, ContextMenu, Modal, Tip, type MenuItem } from '../ui'
 import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
+import { usePopOut } from './PopOutButton'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
-export type FileAction = 'open' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
+export type FileAction = 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
@@ -21,6 +22,7 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
   f: FileRef; hide?: FileAction[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; children?: ReactNode
 }) {
   const { openBeside } = useApp()
+  const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [dlg, setDlg] = useState<Dialog>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -46,6 +48,7 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
   const items = (): MenuItem[] => {
     const all: [FileAction, MenuItem | false][] = [
       ['open', { label: 'Open side by side', icon: 'panel', onSelect: () => openBeside({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
+      ['popout', { label: 'Pop out', icon: 'panel', onSelect: pop.run }],
       ['rename', f.type !== 'doc' && { label: 'Rename', icon: 'edit', onSelect: () => setDlg('rename') }],
       ['duplicate', isFile && { label: 'Duplicate', icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
       ['move', isFile && { label: 'Move to…', icon: 'folder', onSelect: () => setDlg('move') }],
@@ -67,6 +70,7 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
         onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}
+      {pop.view}
       {dlg === 'rename' && <RenameDialog f={f} onClose={() => setDlg(null)} onDone={(n) => { setDlg(null); onRenamed?.(n); onChanged?.() }} />}
       {dlg === 'delete' && (
         <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={() => setDlg(null)} footer={<>

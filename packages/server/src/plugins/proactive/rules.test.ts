@@ -64,3 +64,44 @@ test('an open task due within 3 days is a deadline; a farther one is not', () =>
   const t = (key: string, d: number): Signal => ({ source: 'gtasks', key, title: key, text: '', at: NOW, due: NOW + d * 24 * HOUR })
   assert.deepEqual(classify([t('soon', 2), t('later', 5)], NOW, TZ).map((c) => c.key), ['soon'])
 })
+
+// two daily series; day d's occurrences: A at 1h, B at 1.5h (or swapped when `flip`)
+const occ = (days: number[], flip = false): Signal[] => days.flatMap((d) => [
+  ev(`cal:A_${d}`, 'Standup', d * 24 + (flip && d % 2 ? 1.5 : 1), d * 24 + 2.5, { series: 'A' }),
+  ev(`cal:B_${d}`, 'Dentist', d * 24 + (flip && d % 2 ? 1 : 1.5), d * 24 + 3, { series: 'B' }),
+])
+
+test('daily occurrences of the same two series make one card, from the earliest occurrence', () => {
+  const cs = classify(occ([0, 1, 2]), NOW, TZ)
+  assert.equal(cs.length, 1)
+  assert.equal(cs[0]!.deadline, NOW + HOUR)
+  assert.equal(cs[0]!.why, 'These recurring events overlap')
+  assert.equal(cs[0]!.seriesFp, '')
+})
+
+test('the series key does not depend on which one starts first on a given day', () => {
+  const k = (flip: boolean) => classify(occ([0], flip), NOW, TZ)[0]!.key
+  assert.equal(k(false), k(true))
+  assert.equal(classify(occ([0, 1, 2], true), NOW, TZ).length, 1)
+})
+
+test('different series pairs get separate cards; a series overlapping itself gets none', () => {
+  const c = ev('cal:C_0', 'Gym', 1.2, 2, { series: 'C' })
+  assert.equal(classify([...occ([0]), c], NOW, TZ).filter((x) => x.kind === 'conflict').length, 3)
+  const self = [ev('cal:A_0', 'Standup', 1, 2.5, { series: 'A' }), ev('cal:A_1', 'Standup', 2, 3, { series: 'A' })]
+  assert.deepEqual(classify(self, NOW, TZ), [])
+})
+
+test('a one-off pair keeps its exact key and has no seriesFp', () => {
+  const [c] = classify([ev('a', 'Standup', 1, 2), ev('b', 'Dentist', 1.5, 3)], NOW, TZ)
+  assert.equal(c!.key, 'conflict:a|b')
+  assert.equal(c!.seriesFp, undefined)
+  assert.equal(c!.why, 'Two events at the same time')
+})
+
+test('a one-off against a series across occurrences is one card whose seriesFp is the one-off start', () => {
+  const evs = [ev('o', 'Retreat', 1.5, 26), ev('cal:A_0', 'Standup', 1, 2.5, { series: 'A' }), ev('cal:A_1', 'Standup', 25.5, 27, { series: 'A' })]
+  const cs = classify(evs, NOW, TZ).filter((c) => c.kind === 'conflict')
+  assert.equal(cs.length, 1)
+  assert.equal(cs[0]!.seriesFp, String(NOW + 1.5 * HOUR))
+})

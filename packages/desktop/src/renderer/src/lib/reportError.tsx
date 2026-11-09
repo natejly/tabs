@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react'
+import { redact } from '@boathouse/protocol/redact'
 import { api } from '../api'
 import { devModeOn } from './devMode'
 
@@ -11,7 +12,7 @@ export function reportError(err: unknown): void {
     const now = Date.now()
     if (now - (seen.get(e.message) ?? 0) < 10_000) return
     seen.set(e.message, now)
-    void api.reportError({ source: 'renderer', msg: e.message, stack: e.stack }).catch(() => {})
+    void api.reportError({ source: 'renderer', msg: redact(e.message), stack: e.stack && redact(e.stack) }).catch(() => {})
   } catch { /* never throw from a handler */ }
 }
 
@@ -30,7 +31,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     return (
       <div className="empty-state" role="alert">
         <div className="empty-title">Something went wrong</div>
-        {devModeOn() && <div className="empty-desc">{error.message}</div>}
+        {devModeOn() && <div className="empty-desc">{redact(error.message)}</div>}
         <button className="btn primary" onClick={() => location.reload()}>Reload</button>
       </div>
     )

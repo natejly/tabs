@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Entry, EntryBody } from '@boathouse/protocol'
+import { toolLabel, type Agent, type AgentStatus, type Entry, type EntryBody } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 
 /** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */
@@ -15,11 +15,6 @@ const trunc = (s: string, n = 60) => {
   const one = s.replace(/\s+/g, ' ').trim()
   return one.length > n ? `${one.slice(0, n - 1)}…` : one
 }
-const str = (input: unknown, ...keys: string[]): string => {
-  const o = (input ?? {}) as Record<string, unknown>
-  for (const k of keys) if (typeof o[k] === 'string' && o[k]) return o[k] as string
-  return ''
-}
 
 type Category = 'command' | 'file' | 'web' | 'memory' | 'other'
 const category = (name: string): Category =>
@@ -29,43 +24,7 @@ const category = (name: string): Category =>
   : name.startsWith('memory_') || name === 'conversation_search' ? 'memory'
   : 'other'
 
-/** Compact past-tense label for one finished/any tool call, e.g. "Ran `ls -la`". */
-export function toolLabel(name: string, input: unknown): string {
-  switch (name) {
-    case 'box_shell': case 'host_shell': return `Ran \`${trunc(str(input, 'command'))}\``
-    case 'box_read_file': case 'host_read_file': return `Read ${str(input, 'path')}`.trim()
-    case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
-    case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
-    case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
-    case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
-    case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
-    case 'host_session_stop': return `Stopped terminal session ${str(input, 'name')}`
-    case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim()
-    case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim()
-    case 'memory_note': return 'Saved a memory'
-    case 'memory_recall': return 'Searched memories'
-    case 'memory_nap': return 'Compressed memories'
-    case 'memory_zoom': return 'Opened a memory'
-    case 'memory_forget': return 'Dropped a memory summary'
-    case 'conversation_search': return 'Searched past conversations'
-    case 'spawn_subagent': return 'Started a subagent'
-    case 'write_document': return 'Wrote a document'
-    case 'canvas_create': return 'Made a canvas'
-    case 'canvas_edit': return 'Edited a canvas'
-    case 'canvas_read': return 'Read a canvas'
-    case 'canvas_list': return 'Listed canvases'
-    case 'file_create': return 'Made a file'
-    case 'file_edit': return 'Edited a file'
-    case 'file_read': return 'Read a file'
-    case 'file_list': return 'Listed files'
-    case 'routine_create': return 'Created a routine'
-    case 'routine_update': return 'Updated a routine'
-    case 'routine_delete': return 'Deleted a routine'
-    case 'routine_list': return 'Listed routines'
-    case 'routine_report': return 'Reported to you'
-    default: return name
-  }
-}
+export { toolLabel }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -206,4 +165,4 @@ export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(qu
 }
 
 export const agentStatusLabel = (status: AgentStatus): string =>
-  ({ idle: 'Idle', thinking: 'Thinking', working: 'Working', waiting: 'Waiting for you' })[status] ?? 'Idle'
+  ({ idle: 'Idle', thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' })[status] ?? 'Idle'

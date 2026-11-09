@@ -1,23 +1,28 @@
+import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell } from 'electron'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
-import { dismissAll, dismissHandled, dismissInbox, notifyEntry } from './notify'
+import { clearBounces, dismissAll, dismissHandled, dismissInbox, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parsePairLink } from './remote'
+import { parseChatLink, parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
+import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
 import { voiceMainPlugin } from './voicePlugin'
+import { commandsMainPlugin } from './commandsPlugin'
 import { runScreenshots } from './screenshot'
+import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
@@ -57,6 +62,7 @@ if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActi
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
+const popouts = createPopOuts({ onDock: (item) => dock(item) })
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
 
 async function syncDesktopPlugins() {
@@ -127,6 +133,7 @@ function showMain() {
   if (!mainWindow) return void open()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
+  if (process.platform === 'darwin') app.focus({ steal: true }) // come to front from another app
   mainWindow.focus()
 }
 
@@ -142,6 +149,14 @@ function sendNav(view: string) {
   if (!wc) return void (pendingNav = view)
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
   wc.send('desktop:navigate', view)
+}
+/** Re-dock: shows the main window and asks it to open the item in its viewer. */
+function dock(item: unknown) {
+  showMain()
+  const wc = mainWindow?.webContents
+  if (!wc) return
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
+  wc.send('desktop:dock', item)
 }
 function navigate(view: string) {
   if (!app.isReady()) return void (pendingNav = view)
@@ -169,6 +184,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const p = parsePairLink(url)
     const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s))
     if (p) void handlePairLink(p)
+    else if (parseChatLink(url)) navigate(`chat:${parseChatLink(url)}`)
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate(`inbox${url.slice(inbox.length)}`)
     else showMain()
@@ -182,14 +198,19 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
-    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
+    desktopPlugins.add(commands)
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
     desktopPlugins.setEnabled('notch', true)
+    desktopPlugins.setEnabled('commands', true)
+    desktopPlugins.setEnabled('dictation', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()
@@ -202,6 +223,12 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (menu && view) {
       view.append(new MenuItem({ type: 'separator' }))
       view.append(new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))
+      Menu.setApplicationMenu(menu)
+    }
+    // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
+    const help = menu?.items.find((i) => i.role === 'help')?.submenu
+    if (menu && help) {
+      help.append(new MenuItem({ label: 'Reveal logs', click: () => shell.showItemInFolder(logsDir()) }))
       Menu.setApplicationMenu(menu)
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
@@ -222,6 +249,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
+    app.on('browser-window-focus', clearBounces)
     startUpdater()
   })
 
@@ -234,6 +262,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
     quitTimer.unref()
   })
+  // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
   app.on('will-quit', () => {
     clearTimeout(quitTimer)
     desktopPlugins.release()

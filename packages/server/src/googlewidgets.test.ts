@@ -517,7 +517,7 @@ const pendingApproval = async (s: Awaited<ReturnType<typeof mk>>) => {
   return b.kind === 'approval' ? b : (() => { throw new Error('x') })()
 }
 const resolveWith = (s: Awaited<ReturnType<typeof mk>>, id: string, body: unknown, headers: Record<string, string> = H) =>
-  s.app.request(`/api/approvals/${id}/resolve`, { method: 'POST', headers, body: JSON.stringify(body) })
+  s.app.request(`/api/approvals/${id}/resolve`, { method: 'POST', headers, body: JSON.stringify({ actionHash: s.ctx.approvals.pending().find((x) => x.approvalId === id)?.actionHash ?? "0".repeat(64), ...(body as object) }) })
 const auditRows = (s: Awaited<ReturnType<typeof mk>>) =>
   (s.ctx.db as unknown as { prepare(q: string): { all(): { kind: string; data: string }[] } }).prepare('SELECT kind, data FROM audit ORDER BY seq').all().map((r) => ({ kind: r.kind, data: JSON.parse(r.data) }))
 

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { voiceTurn, errText } from '../api'
 import { useApp } from '../context'
 import { bars, oneLine } from '../lib/notch'
-import { recorder } from '../lib/meetings/recorder'
+import { recorder } from '../plugins/meetings/lib/recorder'
 import { getPanel, usePanel } from '../lib/talk/panel'
 import { Switch } from '../ui'
 import { SettingRow } from '../pages/settingRow'
@@ -76,16 +76,16 @@ export function NotchSettings() {
   const known = displays.some((d) => d.id === s.display)
   return (
     <>
-      <SettingRow label="Notch" desc="Shows a pill in the menu bar during a call or a meeting.">
+      <SettingRow setting="voice.notch" label="Notch" desc="Shows a pill in the menu bar during a call or a meeting, while a Bot works, and when approvals wait.">
         <Switch checked={s.on} label="Notch" onChange={(v) => save({ on: v })} />
       </SettingRow>
-      <SettingRow label="Hide in full screen" desc="Hides the pill while an app is full screen.">
+      <SettingRow setting="voice.notch-fullscreen" label="Hide in full screen" desc="Hides the pill while an app is full screen.">
         <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />
       </SettingRow>
-      <SettingRow label="Other displays" desc="Shows the pill on screens that have no notch.">
+      <SettingRow setting="voice.notch-other" label="Other displays" desc="Shows the pill on screens that have no notch.">
         <Switch checked={s.fallback} label="Show on displays without a notch" onChange={(v) => save({ fallback: v })} />
       </SettingRow>
-      <SettingRow label="Display" desc="Which screen shows the pill.">
+      <SettingRow setting="voice.notch-display" label="Display" desc="Which screen shows the pill.">
         {(id) => (
           <select id={id} aria-label="Display" value={s.display} onChange={(e) => save({ display: e.target.value })}>
             <option value="">Automatic</option>

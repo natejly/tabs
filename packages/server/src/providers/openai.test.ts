@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Msg, TurnRequest } from '../claude.js'
+import { INVALID_ARGS } from './wire.js'
 import { createOpenAI, fromResponse, listOpenAI, toResponsesRequest } from './openai.js'
 
 // Hand-built from the Responses API reference (no network in tests).
@@ -83,7 +84,10 @@ test('response: blocks, usage with cached split, stop reason', () => {
   assert.deepEqual(m.usage, { input_tokens: 600, output_tokens: 50, cache_read_input_tokens: 400, cache_creation_input_tokens: 0, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } })
   assert.equal((fromResponse({ output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] }) as any).stop_reason, 'refusal')
   assert.equal((fromResponse({ output: [], incomplete_details: { reason: 'max_output_tokens' } }) as any).stop_reason, 'max_tokens')
-  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '{bad' }] }) as any).content[0].input, {})
+  // Malformed arguments are marked, not silently turned into {} (the loop asks the model to resend); empty arguments are a valid no-arg call.
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '{bad' }] }) as any).content[0].input, { [INVALID_ARGS]: '{bad' })
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '[1]' }] }) as any).content[0].input, { [INVALID_ARGS]: '[1]' })
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '' }] }) as any).content[0].input, {})
 })
 
 const ev = (type: string, o: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`
@@ -161,4 +165,26 @@ test('plan path: a 429 is one request (no retries) before the key fallback; the 
   await assert.rejects(c.stream(req(), { start() {}, delta() {} }))
   assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
   assert.ok(auth.filter((a) => a === 'Bearer sk-key').length > 1) // API key keeps the 429 retries
+})
+
+const parallel = (): TurnRequest => req({ messages: [
+  { role: 'user', content: 'go' },
+  { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'computer', input: {} }, { type: 'tool_use', id: 'b', name: 'box_shell', input: {} }] },
+  { role: 'user', content: [
+    { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] },
+    { type: 'tool_result', tool_use_id: 'b', content: 'out' },
+  ] },
+] as TurnRequest['messages'] })
+
+test('Responses: result images follow the last function_call_output as one user item', () => {
+  const r: any = toResponsesRequest(parallel(), 'gpt-5')
+  assert.deepEqual(r.input.map((m: any) => m.type ?? m.role), ['user', 'function_call', 'function_call', 'function_call_output', 'function_call_output', 'user'])
+  assert.equal(r.input.at(-1).content.length, 1)
+})
+
+test('review passes a timeout signal to fetch', async () => {
+  let signal: AbortSignal | undefined
+  const f = (async (_u: string, init: any) => { signal = init.signal; return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch
+  await createOpenAI({ key: () => 'k', fetch: f }).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {} })
+  assert.ok(signal instanceof AbortSignal && !signal.aborted)
 })

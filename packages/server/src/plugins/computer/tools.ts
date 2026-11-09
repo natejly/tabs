@@ -21,11 +21,18 @@ export function showWrap(command: string): string {
 
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
+const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes.'
+const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
+/** box_shell for models that have no `computer` tool: the browsing sentences are left out. */
+export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
+
+/** ponytail: substring heuristic, a renamed binary or script file slips past; upgrade to destructive.parse argv matching if the ceiling bites. */
+const EGRESS = /\b(curl|wget|nc|ncat|ssh|scp|rsync)\b|git\s+push|\/dev\/tcp|urllib|requests\.(post|put)|fetch\(/
+
 export const boxTools: ToolDef[] = [
   {
     name: 'box_shell',
-    description:
-      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false.",
+    description: SHELL_BASE + SHELL_BROWSING,
     properties: {
       command: S('Bash command to run (executed with bash -lc)'),
       description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
@@ -35,8 +42,11 @@ export const boxTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'box_shell',
+    autoVet: true, // Auto vets the Bot's shell even when it would run unasked (box_write_file shares the surface but is vetted by path)
+    outboundWhenTainted: true, // after untrusted content, a command that can carry data out asks (Skip waives)
+    taintGate: (i) => EGRESS.test(String(i.command ?? '')),
     vault: {},
-    present: presentShell('Run a command in the box?'),
+    present: (ctx, i, o) => presentShell(`Run a command on ${o.agent.name}'s computer?`)(ctx, i, o),
     destructive: (i) => isDestructive(String(i.command ?? '')),
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),
@@ -47,7 +57,7 @@ export const boxTools: ToolDef[] = [
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id })
+        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id, homeAgentId: c.t.agent.id })
         const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         box
@@ -73,7 +83,27 @@ export const boxTools: ToolDef[] = [
     properties: { path: S('Absolute path, or relative to /home/box') },
     required: ['path'],
     summary: (i) => `Read ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'))),
+    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal })),
+  },
+  {
+    name: 'box_view_image',
+    description: 'Look at an image file on your own computer (a rendered slide, chart, screenshot). Use it to check your own visual work.',
+    properties: { path: S('Absolute path, or relative to /home/box (.png, .jpg or .jpeg, up to 5 MB)') },
+    required: ['path'],
+    summary: (i) => `View ${i.path}`,
+    async run(i, c) {
+      const path = str(i.path, 'path')
+      const mediaType = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined
+      if (!mediaType) throw new Error('Only .png, .jpg and .jpeg files can be viewed')
+      if (!c.attach) throw new Error('Images cannot be shown in this context')
+      const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+      if (!box.copyOut) throw new Error('This sandbox cannot read images')
+      const buf = await box.copyOut(c.t.agent.id, path, { maxBytes: 5 * 1024 * 1024, signal: c.signal })
+      const magic = mediaType === 'image/png' ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8, 0xff]
+      if (!magic.every((b, k) => buf[k] === b)) throw new Error(`${path} is not a real ${mediaType === 'image/png' ? 'PNG' : 'JPEG'} image`)
+      c.attach([{ mediaType, dataBase64: buf.toString('base64') }])
+      return `Showing ${path}`
+    },
   },
   {
     name: 'box_write_file',
@@ -85,7 +115,7 @@ export const boxTools: ToolDef[] = [
     detail: (i) => `${i.path}\n\n${String(i.content).slice(0, 4000)}`,
     async run(i, c) {
       const content = str(i.content, 'content')
-      await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content)
+      await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
     },
   },
@@ -95,6 +125,6 @@ export const boxTools: ToolDef[] = [
     properties: { path: S('Directory path') },
     required: ['path'],
     summary: (i) => `List ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).list(c.t.agent.id, str(i.path, 'path'))),
+    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).list(c.t.agent.id, str(i.path, 'path'), { signal: c.signal })),
   },
 ]

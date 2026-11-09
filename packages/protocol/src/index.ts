@@ -1,6 +1,8 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
+import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec } from './avatar.js'
+import type { CardModel, SettingsSchema } from './plugin.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -28,7 +30,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   host_write: 'Write files on your local computer',
   box_shell: "Run a command on Boathouse's computer",
   automation_write: 'Create or change a routine',
-  subagent: 'Start a subagent',
+  subagent: 'Start a helper',
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
@@ -51,8 +53,10 @@ export interface OnboardingStatus {
   detected?: OnboardingDetected
   templates?: { id: string; label: string; description: string }[]
 }
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
@@ -89,16 +93,18 @@ export interface Settings {
   voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system' | 'cream'
+  theme: 'system' | ThemeId
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
+  /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
+  docDiffs: boolean
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
   dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
   dashboardStylePrompt: string
@@ -120,7 +126,7 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
-  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
@@ -134,19 +140,25 @@ export interface Settings {
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
   quickChecks: QuickCheckSettings
-  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
+  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default on. */
   planFallback: boolean
   /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
   planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
+  /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
+  healthDigest: HealthDigestSettings
+  /** Plugin-owned settings by plugin id (see SettingsSchema). Additive; legacy flat keys stay mirrored for older builds. */
+  plugins?: Record<string, Record<string, unknown>>
 }
+export interface HealthDigestSettings { enabled: boolean; threshold: number }
+export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
   'delete-outside': 'Deleting files outside the workspace',
-  'force-push': 'Force pushes',
+  'force-push': 'Force pushes and hard resets',
   send: 'Sending as you (emails, messages, posts, invites to other people)',
   payment: 'Money and payments',
   secrets: 'Passwords and secrets',
@@ -212,8 +224,8 @@ export interface LoopSettings {
   spillChars: number
   contextEditing: boolean
   compaction: boolean
-  /** Fold older turns into summaries the Bot writes. Off leaves the transcript as it is. */
-  ctxtree: boolean
+  /** Fold older turns into summaries the Bot writes. Unset: on for providers without server-side compaction (not Anthropic). Only the model's view changes. */
+  ctxtree?: boolean
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
@@ -233,7 +245,10 @@ export interface AmbitionPlanData {
   verdict?: 'pass' | 'fail' | 'unverified'
   evidence?: string
   judge?: 'tests' | 'tool' | 'verifier' | 'owner'
+  /** Why a pass shows as not verified. */
+  reason?: string
 }
+export const AMBITION_JUDGE_LABEL = { tests: 'tests', tool: 'a tool run', verifier: 'a verifier worker', owner: 'you' } as const
 export type Persistence = 'low' | 'normal' | 'high'
 export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
@@ -283,7 +298,6 @@ export const DEFAULT_LOOP: LoopSettings = {
   spillChars: 25_000,
   contextEditing: true,
   compaction: true,
-  ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
   subagentMaxRounds: 30,
@@ -339,6 +353,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatWidth: 'default',
   taskLocation: 'box',
   messageBubbles: 'auto',
+  docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
@@ -362,6 +377,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planFallback: true,
   planOnly: false,
   rerank: false,
+  healthDigest: DEFAULT_HEALTH_DIGEST,
 }
 
 // ---- 1.1 Agents ----
@@ -378,6 +394,8 @@ export interface Agent {
   kind: 'bot'
   isMain: boolean
   status: AgentStatus
+  /** Owner turns running now, oldest first (entry ids of their messages): Stop on one aborts just that turn. */
+  answering?: string[]
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
@@ -385,8 +403,14 @@ export interface Agent {
   ambition?: AmbitionLevel
   /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
   planMode?: boolean
+  /** Who drives the owner's Chrome: absent/'default' = OpenAI Ultrafast (`browse`) when an OpenAI key is set, else the Bot's own model; 'openai-ultrafast' = Decisions picks operation + element in one request per step, falling back to the Responses loop; 'openai-decisions' = always the Responses tool loop; 'model' = always the Bot's own model via `chrome`. */
+  browserAgent?: BrowserAgent
+  /** OpenAI model ('openai:<id>') the `browse` loop falls back to when the Decisions model is not available to the key. Missing = the OpenAI default. */
+  browserFallbackModel?: string
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
+  /** Auto: a classifier allows, asks or denies each gated call on owner turns; floors always ask. Default for new Bots and new chats. */
+  autoMode?: boolean
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
   allowTools?: string[]
   lastHeartbeatAt?: number
@@ -437,15 +461,24 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   activeHours: { start: '09:00', end: '21:00' },
   digestTime: '08:30',
 }
+export const BROWSER_AGENTS = ['default', 'openai-decisions', 'openai-ultrafast', 'model'] as const
+export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
+/** Attended (owner-turn) approval cards expire after this long too. 12 h: 22 of 180 cards expired unseen at 1 h. */
+export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
+/** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
+// AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
+export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
 export type CrewColor = (typeof CREW_COLORS)[number]
+/** Entry kinds that never say how a turn went; the newest entry that is not one of these is the chat's outcome (server `lastFailed`, desktop avatar mood). */
+export const OUTCOME_NOISE: ReadonlySet<string> = new Set(['notice', 'event_line', 'thinking', 'digest', 'plan', 'routine_event', 'document', 'artifact'])
 export const MAX_CREW_INSTRUCTIONS = 8000
 export interface Crew {
   id: string
@@ -550,6 +583,8 @@ export interface Task {
   exitCode?: number | null
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   logBytes?: number
@@ -557,8 +592,18 @@ export interface Task {
   logAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
+  /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
+  idleAt?: number
+  /** Set while the job waits on the owner (a terminal prompt or an approval card): shown as "needs you". Cleared by a touch that is not waiting. */
+  waitingAt?: number
   /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
   commit?: string
+  /** Failed because of a config error (no tools ran): the owner can tap Retry. Never retried automatically. */
+  retryable?: boolean
+  /** Set when the owner tapped Retry. */
+  retriedAt?: number
+  /** How Retry re-runs it: the original tool call, sent through the Bot's normal turn. `sources` = taint the first call carried. */
+  retry?: { tool: string; input: Record<string, unknown>; sources?: string[] }
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
@@ -568,6 +613,8 @@ export type RoutineTrigger =
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
 export interface Routine {
   id: string
+  /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
+  pausedBy?: 'halt'
   agentId: string
   name: string
   prompt: string
@@ -677,7 +724,7 @@ export interface LibraryItem {
   external?: { url: string; provider: 'google'; account?: string }
 }
 export interface LibraryPage { items: LibraryItem[]; total: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
 /** A versioned text file attached to one Bot (files plugin). */
@@ -688,7 +735,7 @@ export interface BotFile {
   name: string
   /** Where it sits in the Bot's files folder, e.g. `notes/plan.md`. Absent on rows written before folders (then = `name`). */
   path?: string
-  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'image' | 'other'
   /** `agentId` is a crew id (crew plugin) when 'crew'; absent = a Bot's file. 'section' is the pre-crew spelling, still read. */
   ownerKind?: 'crew' | 'section'
   version: number
@@ -761,11 +808,13 @@ export interface Machine {
 export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
-export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean }
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
 export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
-export interface PairCompleteResponse { deviceId: string; deviceToken: string }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number }
+/** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
+export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
@@ -792,7 +841,7 @@ export function isTailnetBindHost(host: string): boolean {
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
-  'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
+  'box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',
@@ -840,8 +889,8 @@ export interface Presentation {
   warning?: string
 }
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
-export type DecidedBy = 'user' | 'auto-review' | 'mode'
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped' | 'stopped'
+export type DecidedBy = 'user' | 'auto-review' | 'auto-mode' | 'mode' | 'stop-all'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
 /** What the turn has used so far, stamped on its assistant text when that text is final (Dev-mode footer). usd is 0 when the model has no known price. */
@@ -927,11 +976,19 @@ export type EntryBody =
       intent?: string
       detail: string
       presentation?: Presentation
+      /** Earlier approved calls folded into this card (same run, same coalesce key); the card itself shows the current pending one. */
+      history?: string[]
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string
+      /** Auto mode: the classifier's one-line reason for asking, shown on the card. */
+      autoReason?: string
       expiresAt?: number
       unattended?: boolean
+      /** sha256 hex of the exact action the card shows (tool, surface, Bot, chat, input); clients echo it when resolving. Absent only on pre-upgrade entries. */
+      actionHash?: string
+      /** The exact auto-review rule "Make rule" would add; set only on unattended cards. */
+      rule?: string
       strength?: ApprovalStrength
       /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
       nonce?: string
@@ -941,14 +998,18 @@ export type EntryBody =
       review?: { type: string; data: unknown }
       /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
       remember?: string
-      /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
+      /** What "Allow for this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
+      /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */
+      note?: string
       /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
       grant?: boolean
       /** The tool a `grant` card would allow. */
       toolName?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
+      /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
+      model?: { decision: 'allow' | 'ask'; reason: string; by: string }
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
@@ -990,6 +1051,8 @@ export type EntryBody =
       state: WidgetState
       note?: string
       toolUseId?: string
+      /** Portable card the owning plugin's `cards[type]` built from data + state; kept current by the server, never shown to the model. */
+      card?: CardModel
     }
   | { kind: 'error'; message: string; code?: string }
   /** One centered chat line for something the agent just did. Never an assistant message. */
@@ -1028,9 +1091,7 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string }
-export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -1038,8 +1099,8 @@ export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat
 /** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
 export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
-export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; /** The `actionHash` of the card the owner saw: a stale or tampered card is refused (409). */ actionHash: string; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
@@ -1123,7 +1184,7 @@ export interface BoxStats { cpuPct?: number; memBytes?: number; memLimitBytes?: 
 /** Settings > Computer: one Bot's computer. `GET /api/computer/boxes`. */
 export interface BoxInfo extends BoxResponse { agentId: string; name: string; stats?: BoxStats; memoryGb: number; dock: boolean; snapshotAt?: number }
 export interface BoxPrefs { memoryGb?: 1 | 2 | 4 | 8; dock?: boolean }
-/** Settings > System: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
+/** Settings > Health: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
 export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
 export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }
 export interface SetupBoxStatus {
@@ -1161,7 +1222,7 @@ export interface UsageRow {
 /** One line of a usage breakdown. `key` is a day, model id, payer, agent id, feature or chat id ('' = none). */
 export interface UsageBreakdownRow { key: string; calls: number; inputTokens: number; outputTokens: number; usd: number; priced: boolean; /** Payer rows only: why the API key paid (see PayReason). */ reason?: PayReason }
 export type UsageGroup = 'day' | 'model' | 'payer' | 'bot' | 'feature' | 'chat'
-/** Payer keys: chatgpt_plan, claude_code, local, or '<provider>_key'. */
+/** Payer keys: chatgpt_plan, claude_plan, claude_code, local, or '<provider>_key'. */
 export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
@@ -1176,7 +1237,7 @@ export interface CredentialResponse { credential: string }
 // ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
-export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string }
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; /** Home device only: a paired device's click is refused. */ ownerOnly?: boolean; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string
@@ -1193,6 +1254,10 @@ export interface InboxItem {
   href: string
   /** Inline actions that are safe without the full card. Absent: the row opens the card. */
   actions?: InboxAction[]
+  /** Approval items: the card's action hash, checked server-side when an inline action runs. */
+  actionHash?: string
+  /** Publishing a different revision marks the row unread and moves it up; absent = upsert keeps read/position. */
+  revision?: string
   read: boolean
   archived: boolean
 }
@@ -1236,14 +1301,20 @@ export interface SseChannelMap {
   voice: { type: 'summary'; agentId: string; text: string }
   /** The crash-recovery list changed: refetch GET /api/recovery. */
   recovery: { changedAt: number }
+  /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
+  settings: Settings
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
+/** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
+export const SSE_PING = 'ping'
+/** A client closes and reconnects a stream that has been silent this long (3 missed heartbeats; iOS uses the same 45 s). */
+export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 
 // ---- 2. Bridge frames ----
 /** 'owner': a direct click on a widget. */
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'auto-mode' | 'owner'
 
 export type RequestFrame =
   | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
@@ -1275,8 +1346,11 @@ export interface ChromeProfile { dir: string; name: string }
 export interface ChromeOrigin { site: string; cookies: number; /** ms since epoch; 0 = unknown. */ lastUsed: number; hosts: string[] }
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
-/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or they expired). */
-export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing'; machine: string }
+/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' }
+/** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
+export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
+export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
 // ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
@@ -1361,7 +1435,7 @@ export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
 /** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
 export type Transcriber = 'live' | 'apple'
 /** Events from the on-device Apple recognizer helper (macOS). */
-export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'error'; message: string } | { t: 'exit' }
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'done' } | { t: 'error'; message: string } | { t: 'exit' }
 /** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
 export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
@@ -1407,10 +1481,13 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
-/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+/** A working Bot and the approval queue. Tool name and step only, never arguments: the pill is on screen in public. */
+export interface NotchRun { agentName: string | null; tool: string | null; step: number; startedAt: number | null; pendingApprovals: number; approvalId: string | null }
+/** What the notch pill is showing. Idle (no voice, no meeting, no `run`) hides it. */
 export interface NotchState {
   voice: { active: boolean; muted: boolean; level: number[] }
   meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+  run?: NotchRun | null
 }
 /** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
 export interface NotchPrefs {
@@ -1420,7 +1497,42 @@ export interface NotchPrefs {
   /** Display id from the desktop, or '' for automatic. */
   display: string
 }
+/** Dictate anywhere (desktop, macOS). Off by default; the shortcut is registered only while on. */
+export interface DictationPrefs { on: boolean; shortcut: string }
+export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
 export interface NotchDisplay { id: string; label: string }
+
+/** Instant voice commands (desktop). A closed list: it grows only by code review and is deliberately not a setting. */
+export const INSTANT_COMMAND_KINDS = ['open-app', 'window', 'media', 'search'] as const
+export type InstantCommandKind = (typeof INSTANT_COMMAND_KINDS)[number]
+export const WINDOW_POSITIONS = ['left', 'right', 'top', 'bottom', 'center', 'maximize', 'next-display'] as const
+export type WindowPosition = (typeof WINDOW_POSITIONS)[number]
+export const MEDIA_KEYS = ['play-pause', 'next', 'previous', 'volume-up', 'volume-down', 'mute'] as const
+export type MediaKey = (typeof MEDIA_KEYS)[number]
+export const SEARCH_ENGINES = [
+  { id: 'duckduckgo', label: 'DuckDuckGo', host: 'duckduckgo.com', url: 'https://duckduckgo.com/?q=' },
+  { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
+  { id: 'bing', label: 'Bing', host: 'www.bing.com', url: 'https://www.bing.com/search?q=' },
+  { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
+] as const
+export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** The only targets an audit row may carry, per kind, so the server stores nothing free-form. `open-app` is one fixed token: app names are not a finite list. */
+export const INSTANT_COMMAND_TARGETS: Record<InstantCommandKind, readonly string[]> = {
+  'open-app': ['app'],
+  window: WINDOW_POSITIONS,
+  media: MEDIA_KEYS,
+  search: SEARCH_ENGINES.map((e) => e.id),
+}
+/** `search: 'off'` lets a search phrase fall through: nothing leaves the Mac until the owner picks an engine. */
+export interface CommandPrefs { on: boolean; search: SearchEngineId | 'off' }
+export const DEFAULT_COMMAND_PREFS: CommandPrefs = { on: false, search: 'off' }
+/** Backstop only: a transcript with any of these whole words is never matched. The closed grammar is the real limit. */
+export const INSTANT_COMMAND_DENY_WORDS: readonly string[] = [
+  'send', 'sends', 'sending', 'sent', 'forward', 'reply', 'tweet', 'post', 'publish', 'share', 'submit', 'email', 'text', 'message',
+  'pay', 'pays', 'paid', 'paying', 'payment', 'buy', 'buys', 'bought', 'buying', 'purchase', 'purchased', 'order', 'ordering', 'checkout', 'venmo', 'zelle', 'wire', 'transfer',
+  'delete', 'deletes', 'deleted', 'deleting', 'remove', 'erase', 'trash', 'wipe', 'destroy', 'purge', 'rm', 'uninstall',
+  'quit', 'close', 'kill', 'run', 'execute', 'type', 'shutdown',
+]
 export type NotchCommand =
   | { op: 'mute' }
   | { op: 'end' }
@@ -1454,6 +1566,8 @@ export interface ServerConnection { url: string; token: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
+/** What a pop-out window needs to know about its item (the main process re-validates it). */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
@@ -1477,6 +1591,8 @@ export interface DesktopApi {
   setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
+  /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
+  setVisibleChat?(agentId: string | null): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -1515,13 +1631,19 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
+  popOut?(item: PopOutItem): Promise<void>
+  /** Close the item's pop-out window and open the item in the main window's viewer. */
+  dock?(item: PopOutItem): Promise<void>
+  /** The main window: an item was docked from a pop-out. Returns an unsubscribe. */
+  onDock?(cb: (item: PopOutItem) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone (a /talk call) must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */
   touchid?: {
     available(): Promise<boolean>
     /** Prompt, then approve with a proof; the server verifies it. */
-    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    approve(approvalId: string, nonce: string, reason: string, actionHash: string): Promise<void>
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
@@ -1552,12 +1674,27 @@ export interface DesktopApi {
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
     /** fn key, or the fallback shortcut when fn cannot be captured. */
-    onPtt?(cb: (phase: 'down' | 'up') => void): () => void
+    onPtt?(cb: (phase: 'down' | 'up' | 'cancel') => void): () => void
     pttMode?(): Promise<'fn' | 'shortcut'>
     /** Opens the Input Monitoring privacy pane. */
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+  }
+  /** Instant commands. Settings and status only: no channel here runs a command or reaches the act helper. */
+  commands?: {
+    getSettings(): Promise<CommandPrefs>
+    setSettings(patch: Partial<CommandPrefs>): Promise<CommandPrefs>
+    status(): Promise<{ accessibility: boolean | null }>
+    openAccessibility(): Promise<void>
+    /** A live call hears the speech already, so a hold during one never runs a command. Can only block. */
+    callActive(active: boolean): Promise<void>
+  }
+  /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
+  dictation?: {
+    getSettings(): Promise<DictationPrefs>
+    setSettings(patch: Partial<DictationPrefs>): Promise<{ ok: true; settings: DictationPrefs } | { ok: false; error: string; settings: DictationPrefs }>
+    openAccessibility(): Promise<void>
   }
   /** Menu-bar pill. Does not replace the floating voice widget. */
   notch?: {
@@ -1643,6 +1780,8 @@ export interface PluginManifestDto {
   alwaysOn?: boolean
   /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
   source?: string
+  /** Plugin-owned settings the generic Settings renderer draws (values live under `settings.plugins[id]`). */
+  settings?: SettingsSchema
 }
 /** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
 export interface PluginInfo extends PluginManifestDto {
@@ -1675,6 +1814,12 @@ export interface AppRow {
   /** Consumer rows: which provider runs each slot this app uses. provider '' + label 'Not available' = nothing resolves. */
   engines?: { slot: SlotId; provider: string; label: string }[]
   alwaysOn?: boolean
+  /** Folded into Core: always on, listed under the Core card. */
+  partOfCore?: boolean
+  /** On for a newly created Bot (absent on always-on rows). */
+  defaultOn?: boolean
+  /** Core row only: the folded plugins, in registry order. */
+  includes?: { id: string; name: string; description: string; state: AppRow['state'] }[]
   version: string
   /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
   enabledGlobally: boolean
@@ -1812,10 +1957,13 @@ export function isWidgetUrl(raw: unknown): raw is string {
 }
 
 export * from './botid.js'
+export * from './themes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
+export * from './display.js'
+export * from './plugin.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
@@ -1882,7 +2030,7 @@ export interface CodePermissions {
   mode: 'ask' | 'auto' | 'allowed'
   /** For 'allowed': SDK tool names (Edit, WebFetch, mcp__x__y) or shell command prefixes (git, gh, pnpm test). */
   allowedTools: string[]
-  /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
+  /** Ignored since E16 (kept so stored configs parse): only the Bot's own Skip waives prompts. */
   skipPermissions: boolean
   /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
   agentDecides: boolean
@@ -1892,6 +2040,10 @@ export interface CodeConfig {
   repos: CodeRepo[]
   maxBudgetUsd: number
   idleCloseMin: number
+  /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
+  stallMin?: number
+  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Default 120. */
+  turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
@@ -1901,7 +2053,11 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
+  /** Global cap on live Claude Code sessions. Default 3. */
+  maxSessions?: number
 }
+/** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
@@ -1929,7 +2085,7 @@ export interface CodeSession {
   turns: number
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
   lastText?: string
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   error?: string
   createdAt: number
   startedAt?: number
@@ -1981,7 +2137,7 @@ export interface CodeCardData {
   turns: number
   startedAt: number
   endedAt?: number
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   merge?: { jobId: string; state: CodeMergeJob['state'] }
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
@@ -2050,6 +2206,9 @@ export interface SearchHit {
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export { isSensitiveSite } from './sensitive.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
 export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'
+export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
+export * from './settings-registry.js'

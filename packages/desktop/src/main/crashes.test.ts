@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reportCrash, type CrashDeps } from './crashes'
+import { crashDialogText, nextCrashDialog, reportCrash, type CrashDeps } from './crashes'
 
 test('reportCrash: posts, dedupes within 10s, falls back to errors.jsonl shape when post fails', async () => {
   let t = 1_000_000
@@ -20,4 +20,12 @@ test('reportCrash: posts, dedupes within 10s, falls back to errors.jsonl shape w
   assert.equal(rec.scope, 'client')
   assert.equal(rec.msg, 'a')
   assert.match(rec.ts, /^\d{4}-/)
+})
+
+test('crash dialog: plain sentence, stack only in Dev mode, once per run', () => {
+  const err = new Error('boom'); err.stack = 'Error: boom\n    at /Users/me/x.js:1:1'
+  assert.equal(crashDialogText(err, true), 'Error: boom\n    at ~/x.js:1:1') // home path redacted
+  assert.ok(!/boom|\/Users/.test(crashDialogText(err, false)))
+  assert.ok(nextCrashDialog(err, false))
+  assert.equal(nextCrashDialog(err, true), null)
 })

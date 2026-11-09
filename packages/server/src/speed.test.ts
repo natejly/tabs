@@ -7,13 +7,14 @@ import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 test('a single message starts the model call without waiting out the burst window', async () => {
   const claude = new FakeClaude([[text('ok')]])
   let at = 0
-  const t0 = Date.now()
+  let t0 = 0
   const orig = claude.stream.bind(claude)
   claude.stream = async (req, h) => { at = Date.now() - t0; return orig(req, h) }
   const { ctx, cleanup } = makeCtx(claude)
   ctx.loop.batchMs = 1500
   try {
     const id = ctx.agents.ensureMain().id
+    t0 = Date.now() // from the send, not ctx setup: DB + plugin boot under full-suite load ate the budget
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'ping hello there' })
     await ctx.loop.idle(id)
     assert.ok(at < 500, `model call at ${at}ms`)
@@ -79,5 +80,16 @@ test('loop jsonl records ttft, cache hit, tokens, latency, cost and tool duratio
     assert.ok((model!.costUsd as number) > 0)
     const tool = rows.find((r) => r.type === 'tool' && r.name === 'todo_write')
     assert.equal(typeof tool?.durationMs, 'number')
+  } finally { cleanup() }
+})
+
+test('listing a slot\'s providers reads Settings once, not once per plugin', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let reads = 0
+    const get = ctx.settings.get.bind(ctx.settings)
+    ctx.settings.get = () => { reads++; return get() }
+    ctx.slots.providers(Object.keys(ctx.slots.defaults)[0] as Parameters<typeof ctx.slots.providers>[0])
+    assert.ok(ctx.plugins.list().length > 10 && reads <= 1, `${reads} Settings reads for ${ctx.plugins.list().length} plugins`) // 7,000 reads in one send cost ~150 ms of the first reply (2026-11-07)
   } finally { cleanup() }
 })

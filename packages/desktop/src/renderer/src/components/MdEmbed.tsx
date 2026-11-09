@@ -3,8 +3,10 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
-import { imgSize, isEmbedSrc, resolveEmbed, type EmbedRef } from '../lib/embeds'
+import { imgSize, isEmbedSrc, remoteImg, resolveEmbed, type EmbedRef } from '../lib/embeds'
 import { isHtmlName } from '../lib/uploads'
+import { Icon } from './icons'
+import { ResizableEmbed } from './ResizableEmbed'
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
 export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string> }
@@ -51,7 +53,9 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
   }, [])
   return (
     <span className="md-embed">
-      <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} style={{ height: h }} {...frame} />
+      <ResizableEmbed id={item?.id} autoHeight={h}>
+        <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} {...frame} />
+      </ResizableEmbed>
       {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }}>Open</button>}
     </span>
   )
@@ -90,6 +94,8 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   const name = src ? decode(src) : ''
   if (ctx && name && isEmbedSrc(name)) return <Embed name={name} />
   const { alt: a, w, h } = imgSize(alt)
+  const remote = ctx?.html ? null : remoteImg(src) // a static export keeps <img>: markdownToHtml inlines each one as a data uri
+  if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(remote.href).catch(() => {}) }}><Icon name="image" size={13} /><span>{a.trim() || remote.hostname}</span></a>
   const img = <img src={src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
   return !rz ? img : (
     <span className="md-img">

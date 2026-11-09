@@ -66,6 +66,7 @@ test('webhook secrets: regenerate kills the old URL; switching kind drops or min
     assert.ok(regen.path.endsWith(fresh))
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${old}`, { method: 'POST', body: 'x' })).status, 404)
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${fresh}`, { method: 'POST', body: 'x' })).status, 202)
+    await waitFor(() => get(t.ctx, r.id).lastResult !== null) // routine runs are isolated, so loop.idle(main) does not cover them; the run must finish before cleanup closes the db
     assert.equal(audit(t.ctx, 'webhook_regenerated').length, 1)
     // same kind keeps the secret
     t.ctx.scheduler.update(r.id, { name: 'H2', trigger: { kind: 'webhook' } })
@@ -95,7 +96,7 @@ test('webhook edge: empty body runs, deleted routine is 404, halted run is audit
     console.log('CALLS', t.claude.calls.length, JSON.stringify(get(t.ctx, r.id).lastResult))
     assert.equal(t.claude.calls.length, 1)
     t.ctx.settings.setHalted(true)
-    assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST', body: 'x' })).status, 202)
+    assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST', body: 'x' })).status, 503) // dropped events are not acknowledged
     await waitFor(() => audit(t.ctx, 'trigger_dropped').length === 1)
     assert.equal(audit(t.ctx, 'trigger_dropped')[0]!.reason, 'halted')
     assert.equal(t.claude.calls.length, 1)
@@ -131,20 +132,28 @@ test('migration: an old data dir with an active cron routine keeps firing on its
   } finally { t.cleanup() }
 })
 
-test('cron: plain cron runs in the main session, cron with until runs isolated and quiet', async () => {
-  const t = mk([[text('hi')], [text('quiet')]])
+test('cron: plain cron and cron with until both run isolated and quiet (A14); a reminder is unchanged', async () => {
+  const t = mk([[text('quiet')], [toolUse('x', 'routine_report', { message: 'disk is full' })], [text('ok')]])
   try {
     const plain = t.ctx.scheduler.create(t.main, { name: 'plain', prompt: 'p', cron: '0 9 * * *' })
-    const watch = t.ctx.scheduler.create(t.main, { name: 'watch', prompt: 'p', cron: '0 9 * * *', until: true })
-    t.ctx.scheduler.runNow(watch.id)
-    await waitFor(() => get(t.ctx, watch.id).lastResult !== null)
-    assert.equal(get(t.ctx, watch.id).lastResult?.outcome, 'quiet')
-    assert.ok(!t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
     t.ctx.scheduler.runNow(plain.id)
-    await waitFor(() => t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
-    assert.equal(get(t.ctx, plain.id).lastResult, null)
-    await waitFor(() => t.claude.calls.length === 2)
-    await t.ctx.loop.idle(t.main)
+    await waitFor(() => get(t.ctx, plain.id).lastResult !== null)
+    assert.equal(get(t.ctx, plain.id).lastResult?.outcome, 'quiet')
+    assert.equal(get(t.ctx, plain.id).runs, 1)
+    assert.ok(t.claude.calls[0]!.tools.some((x) => 'name' in x && x.name === 'routine_report'))
+    assert.ok(!t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
+    // a report arrives as the result
+    t.ctx.scheduler.runNow(plain.id)
+    await waitFor(() => get(t.ctx, plain.id).lastResult?.outcome === 'reported')
+    assert.equal(get(t.ctx, plain.id).lastResult?.text, 'disk is full')
+    assert.equal(get(t.ctx, plain.id).runs, 2)
+    // reminders never call the model
+    const rem = t.ctx.scheduler.create(t.main, { name: 'rem', prompt: 'p', reminder: 'stand up', cron: '0 9 * * *' })
+    const calls = t.claude.calls.length
+    t.ctx.scheduler.runNow(rem.id)
+    await waitFor(() => get(t.ctx, rem.id).lastResult !== null)
+    assert.equal(get(t.ctx, rem.id).lastResult?.text, 'stand up')
+    assert.equal(t.claude.calls.length, calls)
   } finally { t.cleanup() }
 })
 
@@ -293,8 +302,8 @@ test('plugin triggers: paused/done routines ignore events; several keys; fire co
       const paused = mkr({})
       ctx.scheduler.update(paused.id, { paused: true })
       const lbl = mkr({ key: 'B' })
-      assert.equal(ctx.triggers.fire('fk', 'ev', {}, []), 0) // nothing matches a keyed routine without keys, paused ignored
-      assert.equal(ctx.triggers.fire('fk', 'ev', {}, ['A', 'B']), 1)
+      assert.equal(ctx.triggers.fire('fk', 'ev', {}, []).started, 0) // nothing matches a keyed routine without keys, paused ignored
+      assert.equal(ctx.triggers.fire('fk', 'ev', {}, ['A', 'B']).started, 1)
       await waitFor(() => get(ctx, lbl.id).lastResult !== null)
       assert.equal(get(ctx, paused.id).lastResult, null)
     } finally { t2.cleanup() }
@@ -309,5 +318,67 @@ test('GET /api/plugins carries each plugin\'s declared triggers (the Add routine
     assert.equal(g.triggers?.[0]?.event, 'gmail.new_mail')
     assert.ok(g.triggers![0]!.keyOptions!.length > 0)
     assert.equal(list.find((p) => p.id === 'core')!.triggers, undefined)
+  } finally { t.cleanup() }
+})
+
+test('boot catch-up: a daily routine due during downtime fires once when under 12 h overdue, else a notice (A15)', async () => {
+  const t = mk([[text('hi')]])
+  try {
+    const recent = t.ctx.scheduler.create(t.main, { name: 'recent', prompt: 'p', cron: '0 9 * * *' })
+    const old = t.ctx.scheduler.create(t.main, { name: 'old', prompt: 'p', cron: '0 9 * * *' })
+    const coll = new Coll<Stored>(t.ctx.db, 'routines')
+    coll.put({ ...get(t.ctx, recent.id), nextRunAt: Date.now() - HOUR })
+    coll.put({ ...get(t.ctx, old.id), nextRunAt: Date.now() - 20 * HOUR })
+    t.ctx.scheduler.start()
+    await waitFor(() => t.claude.calls.length === 1)
+    await t.ctx.loop.idle(t.main)
+    assert.equal(t.claude.calls.length, 1)
+    assert.ok(get(t.ctx, recent.id).lastRunAt)
+    assert.equal(get(t.ctx, old.id).lastRunAt, null)
+    assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /"old"/.test(e.body.text)))
+    assert.ok((get(t.ctx, old.id).nextRunAt ?? 0) > Date.now())
+    t.ctx.scheduler.stop()
+  } finally { t.cleanup() }
+})
+
+test('E25: routine_report notify pushes only "Report from <name>", never the report text', async () => {
+  const t = mk([[toolUse('r', 'routine_report', { message: 'SECRET invoice total 4200', notify: true })], [text('ok')]])
+  try {
+    const pushed: { title: string; message: string; click?: string }[] = []
+    t.ctx.triggers.notifier = { push: async (_c: unknown, _a: unknown, m: { title: string; message: string; click?: string }) => (pushed.push(m), 'sent') } as never
+    t.ctx.agents.update(t.main, { proactivity: { ...t.ctx.agents.get(t.main)!.proactivity!, activeHours: null } })
+    const r = t.ctx.scheduler.create(t.main, { name: 'Invoices', prompt: 'p', trigger: { kind: 'webhook' } })
+    await t.ctx.triggers.fireRoutine(r.id)
+    assert.equal(pushed.length, 1)
+    assert.equal(pushed[0]!.message, 'Report from Invoices')
+    assert.ok(!JSON.stringify(pushed[0]).includes('SECRET'))
+    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/inbox\//)
+  } finally { t.cleanup() }
+})
+
+test('E27: a run past the wall clock is stopped with "stopped (30 min limit)" and a chat notice', async () => {
+  const t = mk([])
+  try {
+    t.ctx.triggers.maxMs = 40
+    const r = t.ctx.scheduler.create(t.main, { name: 'slow', prompt: 'p', trigger: { kind: 'webhook' } })
+    t.claude.script.push([text('never')])
+    t.claude.stream = async (req) => new Promise((_, rej) => { req.signal?.addEventListener('abort', () => rej(new Error('aborted'))) })
+    await t.ctx.triggers.fireRoutine(r.id)
+    assert.equal(get(t.ctx, r.id).lastResult?.text, 'stopped (30 min limit)')
+    assert.equal(get(t.ctx, r.id).errStreak ?? 0, 0)
+    assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /30 minutes/.test(e.body.text)))
+  } finally { t.cleanup() }
+})
+
+test('E27: a Bot is capped at 50 active routines; pausing one lets routine_create succeed', async () => {
+  const t = mk([])
+  try {
+    const { routineTools } = await import('./tools/routines.js')
+    const tool = routineTools.find((x) => x.name === 'routine_create')!
+    const c = { ctx: t.ctx, t: { agent: t.ctx.agents.get(t.main)!, tAgentId: t.main, tSessionId: 's' }, turn: { tainted: false }, source: 'user', widget: () => undefined, tail() {} } as unknown as ToolCtx
+    const ids = Array.from({ length: 50 }, (_, i) => t.ctx.scheduler.create(t.main, { name: `r${i}`, prompt: 'p', trigger: { kind: 'webhook' } }).id)
+    await assert.rejects(tool.run({ name: 'one more', prompt: 'p', trigger: { kind: 'webhook' } }, c), /50 active routines/)
+    t.ctx.scheduler.update(ids[0]!, { paused: true })
+    assert.match(String(await tool.run({ name: 'one more', prompt: 'p', trigger: { kind: 'webhook' } }, c)), /^Created routine/)
   } finally { t.cleanup() }
 })

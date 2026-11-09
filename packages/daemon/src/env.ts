@@ -1,4 +1,4 @@
-const SECRET = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i
+import { SECRET_ENV_NAME as SECRET } from '@boathouse/protocol'
 
 /** Copy of `env` without secret-looking variables (and BOATHOUSE_UC_CREDENTIAL). Used for every spawned shell. */
 export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

@@ -13,7 +13,7 @@ Goal: every Bot works this way by default, and an optional skill is not enough. 
 | Existing piece | Where | How ambition uses it |
 |---|---|---|
 | Persistence ladder, `errorNudge`, give-up auto-continue (`loop.persistence`, PR #199) | `feel.ts`, `loop.ts` | Ambition sets how high a Bot aims and persistence sets how hard it keeps trying. They are separate settings and ambition does not touch the ladder. |
-| `DONE_NUDGE` + `looksVerified` (a test/merge/commit actually succeeded) | `feel.ts`, `loop.ts` | Also the outside-judge signal for the plan card's verdict. No second regex. |
+| `looksVerified` (a test/merge/commit actually succeeded) | `feel.ts`, `loop.ts` | Also the outside-judge signal for the plan card's verdict. No second regex. |
 | Plugin `notes` hook (owner-turn head blocks, no cache impact) | `plugins/types.ts` | Carries the per-turn ambition note on gated turns only. |
 | `task` / `run_in_background` workers | core tools | These are the crew. Specialists and the red-team critic are `task` workers, which means real subagents rather than role-play. |
 | Routines (cron, watch `until`, `routine_report`) | `plugins/routines`, `scheduler.ts` | An outcome is a routine with a verification check. |

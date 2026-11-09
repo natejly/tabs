@@ -31,6 +31,7 @@ final class VisibilityTests: XCTestCase {
             tool("host_shell"), tool("pass"), tool("task"), tool("ask_bot", via: "outer"),
         ]
         for b in hidden { XCTAssertFalse(Visibility.isShown(entry(b)), b.kind) }
+        XCTAssertTrue(Visibility.isShown(entry(.taskEvent(TaskEventBody(taskId: "t", title: "t", event: "failed"))))) // offers Retry
     }
 
     func testSimpleModeFilters() {
@@ -70,7 +71,7 @@ final class VisibilityTests: XCTestCase {
             "ENOENT: no such file or directory, open '/Users/me/x.json'", "connect ECONNREFUSED 127.0.0.1:4000", "getaddrinfo ENOTFOUND api.example.com",
             "EAI_AGAIN", "UND_ERR_SOCKET", "EACCES", "EPERM", "fetch failed", "x is not a function", "value was undefined", "SQLITE_BUSY: locked",
             "HTTP 502", "status 500", "failed\n    at run (/app/loop.ts:12:3)", "at Foo (bar.js:1:2)", "see loop.ts:908", "two\nlines",
-            "[1]", String(repeating: "a", count: 200),
+            "[1]", "Something went wrong; try again", String(repeating: "a", count: 200),
         ] { XCTAssertEqual(Visibility.errorText(raw), plain, raw) }
         for ok in [
             "Model provider is overloaded", "The Claude API key was rejected", "Rate limited by the model provider; try again shortly",

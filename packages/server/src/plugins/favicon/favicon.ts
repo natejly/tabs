@@ -207,7 +207,7 @@ export function mountFavicon(app: Hono, dir: string, net: FaviconNet, ddg: boole
     const res = await resolveFavicon(c.req.query('domain') ?? '', { dir, now: Date.now(), ddg, net })
     if (res.status === 400) return c.body(null, 400)
     const headers: Record<string, string> = { 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' }
-    if (res.status === 404) return c.body(null, 404, headers)
+    if (res.status === 404) return c.body(null, 204, headers) // 204 not 404: Chromium logs a 404 resource as a console error
     if (res.type === 'image/svg+xml') headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'"
     headers['content-type'] = res.type
     const bytes = new Uint8Array(res.body.byteLength)

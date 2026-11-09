@@ -50,3 +50,43 @@ test('BOATHOUSE_FAKE_SCRIPT: a matching prompt makes the fake model call ui_rend
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('BOATHOUSE_FAKE_SCRIPT holdMs: the reply after the tool result waits, and stops at abort', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-hold-'))
+  const file = path.join(dir, 'script.json')
+  fs.writeFileSync(file, JSON.stringify({ h: { match: 'hold me', tool: 'calendar_list', input: {}, holdMs: 300 } }))
+  process.env.BOATHOUSE_FAKE_SCRIPT = file
+  try {
+    const c = createFakeClaude()
+    const h = { start() {}, delta() {} } as never
+    const msgs = [{ role: 'user', content: 'Hold me please' }, { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'calendar_list', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] }]
+    const t0 = Date.now()
+    await c.stream({ model: 'm', messages: msgs } as never, h)
+    assert.ok(Date.now() - t0 >= 280, 'held')
+    const ac = new AbortController(), t1 = Date.now()
+    setTimeout(() => ac.abort(), 30)
+    await c.stream({ model: 'm', messages: msgs, signal: ac.signal } as never, h)
+    assert.ok(Date.now() - t1 < 250, 'abort ends the hold')
+  } finally {
+    delete process.env.BOATHOUSE_FAKE_SCRIPT
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('BOATHOUSE_FAKE_SCRIPT failWith: the matched call fails and the loop records an error entry', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-fail-'))
+  const file = path.join(dir, 'script.json')
+  fs.writeFileSync(file, JSON.stringify({ f: { match: 'break me', tool: 'calendar_list', input: {}, failWith: 'Scripted failure' } }))
+  process.env.BOATHOUSE_FAKE_SCRIPT = file
+  const { ctx, cleanup } = makeCtx(createFakeClaude())
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'Break me' })
+    await ctx.loop.idle(main.id)
+    assert.equal(ctx.tx.lastFailed()[main.id]?.sessionId, main.currentSessionId)
+  } finally {
+    delete process.env.BOATHOUSE_FAKE_SCRIPT
+    cleanup()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

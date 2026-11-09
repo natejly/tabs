@@ -90,13 +90,13 @@ function routes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const id = c.req.param('id')
     const req = requests.get(id)
-    if (!req || !ctx.approvals.isPending(id)) throw new HttpError(404, 'No such request')
+    if (!req || !ctx.gate.isPending(id)) throw new HttpError(404, 'No such request')
     const b = body.parse(await c.req.json())
     if (byName(ctx, req.name)) throw new HttpError(409, `A secret named "${req.name}" already exists`)
     const s = upsert(ctx, { kind: req.kind, note: req.note, tools: req.tools, sites: req.sites, ...b, name: req.name, agents: [req.agentId] })
     req.saved = true
     ctx.audit.log('vault_save', undefined, { name: s.name, kind: s.kind, requested: true })
-    ctx.approvals.resolve(id, 'allow-once')
+    ctx.gate.settle(id, 'allow-once')
     return c.json(pub(s))
   })
 }
@@ -107,6 +107,7 @@ const vault: PluginManifest = {
   icon: 'lock',
   version: '1.0.0',
   description: 'Secrets the Bot can use without ever seeing them',
+  capabilities: ['vault:resolve', 'gate'], // owns ctx.vault
   tools: vaultToolDefs,
   hot: ['vault_list'],
   outbound: [],

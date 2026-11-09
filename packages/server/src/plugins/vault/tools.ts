@@ -83,14 +83,14 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 export const vaultToolDefs: ToolDef[] = [
   {
     name: 'vault_list',
-    description: 'List the saved secrets you may use: name, kind, hint, note, and the tools and sites each is allowed for. Never shows values.',
+    description: 'List the saved secrets you may use: name, kind, note, and the tools and sites each is allowed for. Never shows values.',
     properties: {},
     required: [],
     summary: () => 'List saved secrets',
     async run(_i, c) {
       const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(c.t.tAgentId))
       if (!rows.length) return 'No saved secrets. Use vault_request to ask the owner to save one.'
-      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${p.hint ? `, ${p.hint}` : ''}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
+      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
     },
   },
   {
@@ -114,11 +114,11 @@ export const vaultToolDefs: ToolDef[] = [
       const tools = strs(i.tools).slice(0, 20), sites = strs(i.sites).slice(0, 20)
       const rec = { agentId: c.t.tAgentId, name, kind, note, tools, sites, saved: false }
       let id = ''
-      const g = await c.ctx.approvals.gate({
+      const g = await c.ctx.gate.ask({
         t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
-        input: { name, kind, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
+        input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
         signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
-        card: { vault: { secret: name, request: { kind, note, tools, sites } } },
+        card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
         onAsk: (a) => { id = a; requests.set(a, rec) },
       })
       requests.delete(id)

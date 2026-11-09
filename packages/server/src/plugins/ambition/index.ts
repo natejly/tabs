@@ -1,5 +1,5 @@
 import type { AmbitionPlanData } from '@boathouse/protocol'
-import { looksVerified } from '../../feel.js'
+import { looksVerified } from '../../gateapi.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
@@ -16,8 +16,10 @@ interface Card { entryId: string; data: AmbitionPlanData; since: number }
 const cards = new WeakMap<TurnState, Card>()
 
 const line = (d: AmbitionPlanData): string => {
-  const v = d.verdict ? ` · ${d.verdict === 'pass' ? 'verified' : d.verdict === 'fail' ? 'failed' : 'not verified'}${d.evidence ? `: ${d.evidence}` : ''}` : ''
-  return `Plan: ↑ ${d.altitude || '-'} · ⌖ ${d.depth || '-'} · ⇄ ${d.range || '-'}${v}`.slice(0, 590)
+  const word = d.verdict === 'pass' ? 'Verified' : d.verdict === 'fail' ? 'Failed' : d.verdict ? 'Not verified' : ''
+  const why = d.verdict === 'pass' ? d.evidence : d.reason || d.evidence
+  const parts = [d.altitude && `Goal: ${d.altitude}`, d.verify && `Check: ${d.verify}`, word && `${word}${why ? `: ${why}` : ''}`].filter(Boolean)
+  return (parts.join(' · ') || 'Plan').slice(0, 590)
 }
 const cardState = (d: AmbitionPlanData) => (d.verdict === 'fail' ? ('failed' as const) : d.verdict ? ('done' as const) : ('active' as const))
 
@@ -57,7 +59,8 @@ const planTool: ToolDef = {
     let note = ''
     if (i.verdict === 'pass' || i.verdict === 'fail') {
       d.verdict = i.verdict
-      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
+      delete d.reason
+      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; d.reason = 'No test, tool run or verifier worker ran for this task.'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
     }
     const fallback = line(d)
     if (prev && c.ctx.tx.update(prev.entryId, { data: d, fallback, state: cardState(d) } as never)) cards.set(c.turn, { ...prev, data: d })
@@ -69,14 +72,17 @@ const planTool: ToolDef = {
   },
 }
 
-/** When the turn began: the owner message that started it, else now. */
-const ctxSince = (c: ToolCtx): number => (c.turn.messageId ? c.ctx.tx.get(c.turn.messageId)?.createdAt : undefined) ?? Date.now()
+/** Start of the task this answers: the owner message of the turn, else the newest one in the chat, else the turn start. */
+const ctxSince = (c: ToolCtx): number =>
+  (c.turn.messageId ? c.ctx.tx.get(c.turn.messageId)?.createdAt : undefined) ??
+  c.ctx.tx.page(c.t.tAgentId, undefined, 200, c.t.tSessionId).reduce<number | undefined>((m, e) => (e.body.kind === 'user_message' && e.createdAt > (m ?? 0) ? e.createdAt : m), undefined) ??
+  c.turn.startedAt ?? Date.now()
 
 const parsePlan = (v: unknown): AmbitionPlanData => {
   const d = v as Partial<AmbitionPlanData>
   if (!d || typeof d !== 'object' || FIELDS.some((f) => typeof d[f] !== 'string')) throw new Error('Invalid plan card')
-  if ((d.verdict !== undefined && !VERDICTS.includes(d.verdict)) || (d.judge !== undefined && !JUDGES.includes(d.judge)) || (d.evidence !== undefined && typeof d.evidence !== 'string')) throw new Error('Invalid plan card')
-  return { altitude: d.altitude!.slice(0, 300), depth: d.depth!.slice(0, 300), range: d.range!.slice(0, 300), verify: d.verify!.slice(0, 300), ...(d.verdict ? { verdict: d.verdict } : {}), ...(d.evidence ? { evidence: d.evidence.slice(0, 300) } : {}), ...(d.judge ? { judge: d.judge } : {}) }
+  if ((d.verdict !== undefined && !VERDICTS.includes(d.verdict)) || (d.judge !== undefined && !JUDGES.includes(d.judge)) || (d.evidence !== undefined && typeof d.evidence !== 'string') || (d.reason !== undefined && typeof d.reason !== 'string')) throw new Error('Invalid plan card')
+  return { altitude: d.altitude!.slice(0, 300), depth: d.depth!.slice(0, 300), range: d.range!.slice(0, 300), verify: d.verify!.slice(0, 300), ...(d.verdict ? { verdict: d.verdict } : {}), ...(d.evidence ? { evidence: d.evidence.slice(0, 300) } : {}), ...(d.judge ? { judge: d.judge } : {}), ...(d.reason ? { reason: d.reason.slice(0, 300) } : {}) }
 }
 
 const ambition: PluginManifest = {
@@ -104,7 +110,7 @@ const ambition: PluginManifest = {
     const card = cards.get(turn)
     if (!card || card.data.verdict) return
     if (!calls(ctx, t.tAgentId, t.tSessionId, card.since).length) return
-    const data: AmbitionPlanData = { ...card.data, verdict: 'unverified' }
+    const data: AmbitionPlanData = { ...card.data, verdict: 'unverified', reason: 'Finished without a check.' }
     ctx.tx.update(card.entryId, { data, fallback: line(data), state: 'done' } as never)
     cards.set(turn, { ...card, data })
   },

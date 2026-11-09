@@ -1,9 +1,10 @@
-import { toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
+import { scrubSecrets, toolLabel, toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
+import { toolIcon } from './toolIcon'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -19,8 +20,12 @@ const describeComputer = (i: Record<string, unknown>): string => {
   }
 }
 
-/** One-line label + preview for a tool call, by tool name. */
+/** One-line label + preview for a tool call, by tool name. The preview is scrubbed once, here. */
 export function describeTool(t: Tool): { label: string; preview: string; mono: boolean } {
+  const d = describeRaw(t)
+  return { ...d, preview: scrubSecrets(d.preview) }
+}
+function describeRaw(t: Tool): { label: string; preview: string; mono: boolean } {
   const i = (t.input ?? {}) as Record<string, unknown>
   switch (t.name) {
     case 'box_shell': return { label: "Bot's computer", preview: `$ ${str(i.command)}`, mono: true }
@@ -36,8 +41,11 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'host_session_stop': return { label: 'Terminal session (your computer)', preview: `stop ${str(i.name)}`, mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
     case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
-    case 'Read': case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return { label: t.name, preview: str(i.file_path), mono: true }
-    case 'Grep': case 'Glob': return { label: t.name, preview: str(i.pattern), mono: true }
+    case 'Read': case 'Write': case 'Edit': return { label: t.name, preview: str(i.file_path), mono: true }
+    case 'MultiEdit': return { label: 'Edit', preview: str(i.file_path), mono: true }
+    case 'NotebookEdit': return { label: 'Edit notebook', preview: str(i.file_path), mono: true }
+    case 'Grep': return { label: 'Search files', preview: str(i.pattern), mono: true }
+    case 'Glob': return { label: 'Find files', preview: str(i.pattern), mono: true }
     case 'WebFetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
     case 'Task': return { label: 'Subagent', preview: str(i.description), mono: false }
     case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
@@ -55,7 +63,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'routine_list': return { label: 'List routines', preview: '', mono: false }
     case 'spawn_subagent': return { label: 'Subagent', preview: str(i.title), mono: false }
     case 'write_document': return { label: 'Write document', preview: str(i.title), mono: false }
-    default: return { label: t.name, preview: '', mono: false }
+    default: return { label: toolLabel(t.name, t.input), preview: '', mono: false }
   }
 }
 
@@ -67,14 +75,6 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   denied: 'Denied',
   cancelled: 'Cancelled',
 }
-
-const toolIcon = (name: string): IconName =>
-  /shell$/.test(name) ? 'terminal'
-  : /_(read_file|write_file|list_directory)$/.test(name) || name === 'write_document' ? 'file'
-  : name.startsWith('web_') ? 'globe'
-  : name === 'computer' ? 'terminal'
-  : name.startsWith('memory_') || name === 'conversation_search' ? 'brain'
-  : 'tool'
 
 export function StatusGlyph({ status }: { status: Tool['status'] }) {
   const label = STATUS_LABEL[status]

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parsePairLink } from '../main/remote'
+import { parseChatLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/lib/devices'
+import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -74,4 +74,9 @@ test('isServerCommand', () => {
   assert.equal(isServerCommand('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper --type=utility --utility-sub-type=node.mojom.NodeService'), false)
   assert.equal(isServerCommand('/usr/sbin/cfprefsd agent'), false)
   assert.equal(isServerCommand(''), false)
+})
+
+test('parseChatLink: valid agent ids only', () => {
+  assert.equal(parseChatLink('boathouse://chat/abc-123_X'), 'abc-123_X')
+  for (const bad of ['boathouse://chat/', 'boathouse://chat/a/b', 'boathouse://chat/a b', 'boathouse://open', 'https://chat/abc', 'boathouse://chat/..%2fx']) assert.equal(parseChatLink(bad), undefined)
 })

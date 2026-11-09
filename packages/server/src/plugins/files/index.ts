@@ -5,6 +5,7 @@ import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
+import { tool as exportPdf } from './pdf.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
@@ -21,14 +22,16 @@ const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new
 
 const plugin: PluginManifest = {
   id: 'files',
+  halt: () => 0, // start() watches and indexes files (local, reactive); no agent turn or outbound action to stop
   name: 'Files',
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: [...fileTools, attachmentTool, shareTool],
+  tools: [...fileTools, exportPdf, attachmentTool, shareTool],
   hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   collections: ['files', 'file_versions', 'attachments'],
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent, crewsOf(ctx, agent.id).map((c) => c.id)) : undefined),
@@ -66,7 +69,7 @@ const plugin: PluginManifest = {
     // Dropped or shell-written PDFs, Word, Excel and images get their text read like an upload (one at a time).
     d.adopted = (ref, changes) => {
       for (const c of changes) {
-        if (c.type === 'created') void extractAdopted(ctx, ref, c.id)
+        if (c.type === 'created' || c.type === 'edited') void extractAdopted(ctx, ref, c.id) // an edit that dropped a stale blob is re-extracted; rows that are not plain binaries are skipped
         if (c.type === 'edited') {
           const f = files(ctx).get(c.id)
           const last = f && versions(ctx).list(f.id).at(-1)

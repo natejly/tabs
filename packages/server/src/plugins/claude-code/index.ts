@@ -1,13 +1,16 @@
 import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
+import { wakeRuns } from '../../errors.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
-import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
-import { config, merges, sessions } from './store.js'
+import { haltSessions, liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
+import { CODE_SETTINGS, config, merges, repoOf, sessions, syncCodeConfig } from './store.js'
+import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
+import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { termUpgrades } from './termroutes.js'
 
@@ -32,20 +35,28 @@ const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCard
 /** Answer the session's pending permission card from its own card. */
 const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
-  if (!rec?.waiting) throw new HttpError(409, 'Nothing is waiting for approval')
-  ctx.approvals.resolve(rec.waiting.approvalId, resolution)
+  if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
+  ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
 const act = (f: (...a: Parameters<NonNullable<WidgetAction['run']>>) => Promise<unknown>, note: string): WidgetAction['run'] => async (...a) => (await f(...a), { note })
 
 const plugin: PluginManifest = {
   id: 'claude-code',
+  capabilities: ['gate'],
   name: 'Claude Code',
   icon: 'code',
   version: '1.0.0',
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
+  // Where a finished session only posts a notice (wakeRuns false), the Bot must not promise to report back: it never gets the turn.
+  context: (ctx, agent, has) => has('claude_code_status') && !wakeRuns(ctx, agent.id)
+    ? "On this plan, a finished Claude Code session won't start a turn for you. Don't promise to report back on your own; tell the owner to ask, or check with claude_code_status when they do."
+    : undefined,
+  halt: haltSessions,
+  client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
+  settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
   hot: [],
   outbound: [],
   defaultEnabled: true,
@@ -54,6 +65,7 @@ const plugin: PluginManifest = {
   guide: GUIDE,
   widgets: {
     'claude-code.pick_repo': pickRepoWidget,
+    'claude-code.questions': questionsWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {
@@ -71,17 +83,30 @@ const plugin: PluginManifest = {
     : { state: 'ready' },
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: async (ctx) => {
+    syncCodeConfig(ctx)
     recoverSessions(ctx)
     await recoverMerges(ctx)
   },
   start: (ctx) => {
-    const t = setInterval(() => tick(ctx), 15_000)
+    let sweeping = false
+    const t = setInterval(() => {
+      tick(ctx)
+      if (sweeping) return
+      sweeping = true
+      void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
+    }, 15_000)
     t.unref()
-    return () => clearInterval(t)
+    const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
+    return () => (clearInterval(t), off())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
       if (s.live) await stop(ctx, s.id).catch(() => {})
+      // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
+      const repo = repoOf(ctx, s.repoId)
+      if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
+        await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
+      }
       sessions(ctx).del(s.id)
     }
   },

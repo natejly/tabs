@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import { api } from '../api'
+import { currentCanvasTheme } from './canvasTheme'
 
 export type CanvasMsg = { t: 'canvas-ready' } | { t: 'canvas-set'; key: string; value: unknown } | { t: 'canvas-height'; h: number } | { t: 'canvas-scroll'; y: number } | { t: 'canvas-scroll-to'; y: number }
 /** Validates a postMessage from a canvas frame; anything else is dropped. */
@@ -15,6 +16,17 @@ export function parseCanvasMsg(d: unknown): CanvasMsg | null {
 
 /** Host side of canvas persistence: answers the frame's ready with the saved state, debounces its changes into a PUT. Per frame; two views of one canvas don't sync live. */
 export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvasId: string, enabled = true): void {
+  // Theme goes to every frame (raw html too), on load, kit ready, and app theme change.
+  useEffect(() => {
+    const el = frame.current
+    const send = () => { try { frame.current?.contentWindow?.postMessage({ t: 'canvas-theme', ...currentCanvasTheme() }, '*') } catch { /* frame gone */ } }
+    const mo = new MutationObserver(send)
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme-id', 'style'] })
+    const onMsg = (e: MessageEvent) => { if (e.source === frame.current?.contentWindow && (e.data as { t?: string } | null)?.t === 'canvas-ready') send() }
+    el?.addEventListener('load', send)
+    window.addEventListener('message', onMsg)
+    return () => { mo.disconnect(); el?.removeEventListener('load', send); window.removeEventListener('message', onMsg) }
+  }, [frame])
   useEffect(() => {
     if (!enabled) return
     let state: Record<string, unknown> = {}

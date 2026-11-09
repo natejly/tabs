@@ -1,4 +1,6 @@
 // Pure side of `desktop:exportDoc` (no electron import: tests load this directly).
+import { redactSecrets } from '@boathouse/protocol/redact'
+
 const FORMATS = { md: 'Markdown', html: 'HTML', pdf: 'PDF' } as const
 export type ExportFormat = keyof typeof FORMATS
 
@@ -8,5 +10,5 @@ export function parseExport(name: unknown, format: unknown, payload: unknown): {
   if (payload.length > 64_000_000) throw new Error('Document too large to export')
   const stem = (name.split(/[\\/]/).pop() ?? '').replace(/[:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/^\.+/, '').slice(0, 100) || 'document'
   const ext = format as ExportFormat
-  return { file: `${stem}.${ext}`, ext, label: FORMATS[ext], payload }
+  return { file: `${stem}.${ext}`, ext, label: FORMATS[ext], payload: redactSecrets(payload) } // secret shapes only: `redact` would rewrite /Users paths in the user's document
 }

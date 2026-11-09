@@ -4,6 +4,7 @@ import { hostTools } from './tools.js'
 
 const mac: PluginManifest = {
   id: 'mac',
+  capabilities: ['host_shell', 'gate'],
   childExcluded: true,
   name: 'Your computer',
   icon: 'laptop',
@@ -12,6 +13,8 @@ const mac: PluginManifest = {
   tools: hostTools,
   hot: [],
   outbound: [],
+  // File contents are not the owner's words: a read taints the turn like web_fetch. Listings and shell stay as they were.
+  untrusted: ['host_read_file', 'host_read_pdf'],
   defaultEnabled: true,
   requires: 'mac',
   consumes: ['local-exec'],

@@ -2,18 +2,20 @@ import { log } from './log.js';
 import type { Agent, ProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
-import { serverToolName, type ContextGroup } from './plugins/types.js'
+import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
 import { intentNames, loadedTools, loadToolsDef, searchDef } from './toolsearch.js'
 import { errMsg } from './util.js'
 import { TERMINAL_TOOLS } from './tools/terminal.js'
-import type { ToolDef } from './tools/types.js'
+import type { ToolDef, TurnState } from './tools/types.js'
 
 export { TERMINAL_TOOLS }
 export const TOOL_SEARCH_THRESHOLD = 15
 export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
 /** API limit on `strict` tools per request. */
 export const MAX_STRICT_TOOLS = 20
+/** API limit on optional (not in `required`) properties, at any depth, summed over all `strict` tools in a request. */
+export const MAX_STRICT_OPTIONAL = 24
 const TERMINAL = new Set<string>(TERMINAL_TOOLS)
 
 /** Tool names a subagent of `agent` may use. `granted` undefined = default (no terminal); `[]` = none. `terminal` expands to shell tools. */
@@ -21,6 +23,28 @@ export function childToolNames(ctx: Ctx, agent: Agent, granted?: string[]): stri
   if (granted === undefined) return [...buildSnapshot(ctx, agent, { child: true }).owner.keys()]
   const only = granted.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
   return [...buildSnapshot(ctx, agent, { child: true, only }).owner.keys()]
+}
+
+/** Tool names in `names` that no tool of `agent` carries (a child's set when `child`). */
+export function unknownTools(ctx: Ctx, agent: Agent, names: string[], child: boolean): string[] {
+  const have = buildSnapshot(ctx, agent, { child, only: names, all: true }).owner
+  return names.filter((n) => !have.has(n))
+}
+
+export const isWildcardTool = (t: string): boolean => ['*', 'all'].includes(t.trim().toLowerCase())
+
+/** A worker's `tools` allowlist, checked: `["*"]`/`"all"` = the default set (undefined), `terminal` expanded, `task` dropped, unknown or empty-after-resolve = Error the model sees. */
+export function resolveChildTools(ctx: Ctx, agent: Agent, names: string[] | undefined): string[] | undefined {
+  if (names === undefined) return undefined
+  if (!names.length) return []
+  if (names.some(isWildcardTool)) return undefined
+  const out = names.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
+  const bad = unknownTools(ctx, agent, out.filter((t) => !TERMINAL.has(t)), true) // shell tools are a known group even when a gate hides them here
+  if (bad.length || !out.length) {
+    const avail = [...new Set([...buildSnapshot(ctx, agent, { child: true, all: true }).owner.keys(), 'terminal'])].sort()
+    throw new Error(`Unknown tool(s): ${bad.join(', ') || names.join(', ')}. Available: ${avail.slice(0, 60).join(', ')}${avail.length > 60 ? ', …' : ''}. Use ["*"] for all default tools.`)
+  }
+  return out
 }
 
 /** L1: the tool list of a session, computed once per turn boundary and reused byte-for-byte for every request until the plugin set changes. */
@@ -34,6 +58,8 @@ export interface Snapshot {
   outbound: Set<string>
   /** Tools whose results are untrusted: P5 taint sources. */
   untrusted: Set<string>
+  /** Tools whose result may carry a labelled untrusted source (`risk.untrustedFrom`). Every plugin's declaration runs (union), so one can never mask another. */
+  untrustedFrom: Map<string, ((output: string) => string | undefined)[]>
   deferred: number
   /** Local tool search is on: `tool_search` is offered and the list grows as tools are loaded. */
   local: boolean
@@ -83,12 +109,16 @@ export function clipSchema(node: unknown, keepClosed: boolean): unknown {
   return o
 }
 
-/** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take. */
+/** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take, or has a free-form object node (left untouched). */
 export function closeObjects(node: unknown, st = { bad: false }): { schema: unknown; bad: boolean } {
   const go = (n: unknown): unknown => {
     if (Array.isArray(n)) return n.map(go)
     if (!n || typeof n !== 'object') return n
     const o: Record<string, unknown> = {}
+    const props = (n as { properties?: unknown }).properties
+    const free = n !== node && (n as { type?: unknown }).type === 'object' && (!props || typeof props !== 'object' || !Object.keys(props).length)
+    const open = typeof (n as { additionalProperties?: unknown }).additionalProperties === 'object' // schema-valued: closing it would overwrite the schema
+    if (free || open) { st.bad = true; return n } // a free-form object cannot be closed: strict would admit only {}
     for (const [k, v] of Object.entries(n)) {
       if (STRICT_UNSUPPORTED.has(k) || (k === 'minItems' && v !== 0 && v !== 1)) st.bad = true
       o[k] = k === 'enum' || k === 'const' || k === 'default' || k === 'required' ? v : go(v)
@@ -97,6 +127,16 @@ export function closeObjects(node: unknown, st = { bad: false }): { schema: unkn
     return o
   }
   return { schema: go(node), bad: st.bad }
+}
+
+/** Properties not listed in their object's `required`, counted at every depth (properties/items/anyOf), as the API's strict-grammar limit does. */
+export function optionalParams(schema: unknown): number {
+  if (!schema || typeof schema !== 'object') return 0
+  const n = schema as { properties?: Record<string, unknown>; required?: unknown; items?: unknown; anyOf?: unknown }
+  const req = new Set(Array.isArray(n.required) ? n.required : [])
+  const props = n.properties && typeof n.properties === 'object' ? Object.entries(n.properties) : []
+  const anyOf = Array.isArray(n.anyOf) ? n.anyOf : []
+  return props.reduce((t, [k, v]) => t + (req.has(k) ? 0 : 1) + optionalParams(v), 0) + optionalParams(n.items) + anyOf.reduce<number>((t, v) => t + optionalParams(v), 0)
 }
 
 /** A tool whose description depends on the Bot (`describe`) gets it filled in once per snapshot. */
@@ -113,6 +153,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const latent: { plugin: string; name: string; pluginName: string }[] = []
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
+  const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
   const readOnly = o.readOnly ?? !!agent.planMode
   const hostFirst = ctx.settings.get().taskLocation === 'host'
   for (const m of ctx.plugins.activeFor(agent)) {
@@ -139,8 +180,9 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       const name = serverToolName(param)
       if (!readOnly && take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
     }
-    for (const n of m.outbound) outbound.add(n)
-    for (const n of m.untrusted ?? []) untrusted.add(n)
+    for (const n of outboundOf(m)) outbound.add(n)
+    for (const n of untrustedOf(m)) untrusted.add(n)
+    for (const [n, f] of Object.entries(m.risk?.untrustedFrom ?? {})) untrustedFrom.set(n, [...(untrustedFrom.get(n) ?? []), f])
   }
   for (const def of o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
@@ -158,13 +200,13 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const hinted = scoped && o.hint ? intentNames(docs, o.hint).filter((n) => !persisted.includes(n)).sort() : []
   // A tool with `when` that passed is on because the owner opted in. It follows the breakpoint so the prefix stays put.
   const opted = entries.filter((e) => e.def?.when && !e.hot).map((e) => e.name).sort()
-  const suffix = [...persisted, ...hinted, ...opted.filter((n) => !persisted.includes(n) && !hinted.includes(n))].filter((n) => entries.some((e) => e.name === n && !e.hot))
+  const suffix = [...opted.filter((n) => !persisted.includes(n) && !hinted.includes(n)), ...persisted, ...hinted].filter((n) => entries.some((e) => e.name === n && !e.hot))
   const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (scoped ? !suffix.includes(e.name) : anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !persisted.includes(e.name))
   const lazy = entries.filter(isDeferred)
   const stable = entries.filter((e) => !isDeferred(e) && !suffix.includes(e.name))
   const extraEntries = suffix.flatMap((n) => entries.filter((e) => e.name === n))
   const eager = [...stable, ...extraEntries]
-  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
+  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description })), eager.filter((e) => e.def).map((e) => e.name)) : undefined
   const cold = new Map<string, { id: string; name: string; tools: string[] }>()
   for (const e of latent) {
     const g = cold.get(e.plugin) ?? { id: e.plugin, name: e.pluginName, tools: [] }
@@ -174,9 +216,15 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const g of cold.values()) g.tools.sort()
   const loadTool = scoped && cold.size ? loadToolsDef([...cold.values()]) : undefined
 
-  // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
+  // Strict on eager client tools in snapshot order (stable prefix first, so suffix tools never flip earlier flags), while both API limits hold: <= MAX_STRICT_TOOLS tools and <= MAX_STRICT_OPTIONAL optional properties summed; a tool over budget is skipped (non-strict, still offered). Deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
-  const strictSet = new Set((anth ? eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS) : []))
+  const strictSet = new Set<Entry>()
+  let optLeft = MAX_STRICT_OPTIONAL
+  if (anth) for (const e of eager) {
+    if (!e.def || closed.get(e)!.bad || strictSet.size >= MAX_STRICT_TOOLS) continue
+    const o = optionalParams(closed.get(e)!.schema)
+    if (o <= optLeft) { strictSet.add(e); optLeft -= o }
+  }
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
@@ -201,7 +249,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     defs: [...(searchTool ? [searchTool] : []), ...(loadTool ? [loadTool] : []), ...[...eager, ...(local ? [] : lazy)].flatMap((e) => (e.def ? [e.def] : []))],
     params,
     owner: new Map([...entries.map((e) => [e.name, e.plugin] as [string, string]), ...(searchTool ? [[searchTool.name, 'core'] as [string, string]] : []), ...(loadTool ? [[loadTool.name, 'core'] as [string, string]] : [])]),
-    outbound, untrusted, deferred: lazy.length, local, unloaded: new Set(local ? lazy.map((e) => e.name) : []),
+    outbound, untrusted, untrustedFrom, deferred: lazy.length, local, unloaded: new Set(local ? lazy.map((e) => e.name) : []),
   }
 }
 
@@ -244,8 +292,18 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
     context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
+    computer: active.has('computer'),
     taskLocation: ctx.settings.get().taskLocation,
     notEnabled: ctx.plugins.notEnabled(agent),
     needsConnect: ctx.plugins.needsConnect(agent),
   })
+}
+
+/** P5: a result that carries a declared untrusted source taints the turn. Union only (never clears taint); a throwing declaration fails closed on the owning plugin. */
+export function taintFromResult(snap: Pick<Snapshot, 'untrustedFrom' | 'owner'>, turn: Pick<TurnState, 'tainted' | 'sources'>, tool: string, output: string): void {
+  for (const f of snap.untrustedFrom.get(tool) ?? []) {
+    let src: string | undefined
+    try { src = f(output) } catch (e) { log.error('plugin', `[taint] ${tool} untrustedFrom failed: ${errMsg(e)}`); src = snap.owner.get(tool) ?? tool }
+    if (src) (turn.tainted = true, turn.sources.add(src))
+  }
 }

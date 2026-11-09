@@ -1,10 +1,14 @@
 import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** After the owner lets go, the Bot waits this long before acting again. */
 export const HANDBACK_GRACE_MS = 10_000
 export const NOTE_MAX = 500
 
-export type HandoffEnd = { kind: 'handback'; note?: string } | { kind: 'cancel' }
+/** An owner who never answers must not hold the Bot (and its routine) forever. */
+export const HANDOFF_TIMEOUT_MS = 30 * 60_000
+
+export type HandoffEnd = { kind: 'handback'; note?: string } | { kind: 'cancel' } | { kind: 'timeout' }
 
 /**
  * Who holds the screen. Control is explicit: the owner turns it on (`POST /display/control`), the Bot is refused while it is on and for
@@ -73,7 +77,7 @@ export class Control {
   }
 
   /** Pauses the Bot until handback or cancel. One wait per Bot. */
-  waitHandoff(id: string, signal: AbortSignal): Promise<HandoffEnd> {
+  waitHandoff(id: string, signal: AbortSignal, timeoutMs = HANDOFF_TIMEOUT_MS): Promise<HandoffEnd> {
     if (this.held.has(id)) return Promise.resolve({ kind: 'cancel' })
     this.held.add(id)
     return new Promise((resolve) => {
@@ -81,6 +85,7 @@ export class Control {
       const finish = (r: HandoffEnd) => {
         if (done) return
         done = true
+        clearTimeout(timer)
         this.held.delete(id)
         this.waiting.delete(id)
         signal.removeEventListener('abort', onAbort)
@@ -90,6 +95,7 @@ export class Control {
         finish({ kind: 'cancel' })
         if (this.on.has(id)) this.stop(id)
       }
+      const timer = setTimeout(() => { finish({ kind: 'timeout' }); if (this.on.has(id)) this.stop(id) }, timeoutMs)
       this.waiting.set(id, finish)
       if (signal.aborted) onAbort()
       else signal.addEventListener('abort', onAbort)
@@ -114,5 +120,5 @@ export class Control {
   }
 }
 
-const per = new WeakMap<Ctx, Control>()
+const per = new CtxWeakMap<Control>()
 export const controlFor = (ctx: Ctx): Control => per.get(ctx) ?? per.set(ctx, new Control()).get(ctx)!

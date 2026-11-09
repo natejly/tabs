@@ -1,16 +1,20 @@
 import { log } from './log.js';
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
-import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
+import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
-import { denyNonOwner, makeAuthenticate, ownerOnly, type Principal } from './auth.js'
+import { actorOf } from './scheduler.js'
+import { denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
+import { dataRootId } from '@boathouse/protocol/dataroot'
+import { pluginHealth } from './plugins/pluginhealth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
@@ -20,9 +24,11 @@ import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { redact } from './redact.js'
+import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
+export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
@@ -51,7 +57,10 @@ const agentPatch = z.object({
   badge: z.enum(BADGE_CHOICES),
   ambition: z.enum(AMBITION_LEVELS as [AmbitionLevel, ...AmbitionLevel[]]),
   planMode: z.boolean(),
+  browserAgent: z.enum(BROWSER_AGENTS),
+  browserFallbackModel: z.string().regex(/^(openai:[\w.-]{1,100})?$/),
   skipPermissions: z.boolean(),
+  autoMode: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
   avatar: z.object({
@@ -84,15 +93,23 @@ const sendPrompt = z.object({
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
-const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
+const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal; eventsToken?: string } }>
+
+/** Standing grants must name real tools (no wildcard); names already stored stay, so an older Bot still saves. */
+function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | undefined, stored: string[]): void {
+  const fresh = (names ?? []).filter((n) => !stored.includes(n))
+  if (!fresh.length || !agent) return
+  const bad = [...fresh.filter(isWildcardTool), ...unknownTools(ctx, agent, fresh.filter((n) => !isWildcardTool(n)), false)]
+  if (bad.length) throw new HttpError(400, `Unknown tool(s): ${bad.join(', ')}. allowTools takes exact tool names, not wildcards.`)
+}
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
   const authenticate = makeAuthenticate(ctx, token)
 
   app.onError((err, c) => {
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
-    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
+    if (err instanceof HttpError) return c.json({ error: redact(err.message) }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: redact(err.message) }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     recordError(err, { source: 'http', scope: 'http' })
@@ -101,7 +118,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.use('*', cors({ origin: (o) => (ALLOWED_ORIGINS.has(o) ? o : null), allowHeaders: ['Authorization', 'Content-Type', 'X-Boathouse-Client'], allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] }))
 
-  app.get('/health', (c) => c.json({ ok: true }))
+  app.get('/health', (c) => c.json({ ok: true, ...(isLoopback(c) ? { dataRootId: dataRootId(ctx.cfg.dataRoot), ...pluginHealth(ctx) } : {}) }))
   hookRoutes(app, ctx) // unauthenticated besides /health and plugin `publicRoutes`; gated by its own secret and a Settings switch
   for (const p of ctx.plugins.list()) p.publicRoutes?.(app, ctx) // each authenticates itself (pairing code)
   app.route('/uc', bridgeRoutes(ctx.bridge, (kind, data) => ctx.audit.log(kind, undefined, data))) // machine-credential auth, not the owner token
@@ -118,8 +135,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('principal', p)
     await next()
   })
+  // EventSource can't set headers, so it trades its bearer for a 30s single-use ticket (never the token) in the URL.
+  const tickets = new Map<string, { token: string; exp: number }>()
+  app.post('/api/events/ticket', (c) => {
+    const now = Date.now()
+    for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k)
+    if (tickets.size >= 1000) return c.json({ error: 'busy' }, 429)
+    const ticket = crypto.randomBytes(24).toString('hex')
+    tickets.set(ticket, { token: bearer(c)!, exp: now + 30_000 })
+    return c.json({ ticket })
+  })
+  /** The credential for /events: Authorization header, else a ticket. Never ?token=: tokens in URLs leak into logs. */
+  const eventsToken = (c: Context): string | undefined => {
+    const h = bearer(c)
+    if (h) return h
+    const tk = c.req.query('ticket')
+    if (tk) { const t = tickets.get(tk); tickets.delete(tk); return t && t.exp >= Date.now() ? t.token : undefined }
+    return undefined
+  }
   app.use('/events', async (c, next) => {
-    const p = authenticate(bearer(c) ?? c.req.query('token')) // EventSource can't set headers, so device tokens are allowed here too
+    const presented = eventsToken(c)
+    pc(c).set('eventsToken', presented)
+    const p = authenticate(presented)
     if (!p) return deny(c)
     pc(c).set('principal', p)
     await next()
@@ -130,7 +167,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
-    const presented = bearer(c) ?? c.req.query('token')
+    const presented = pc(c).get('eventsToken')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
@@ -141,11 +178,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
         send(ch, p)
       })
       stream.onAbort(off)
+      stream.onAbort(trackSession(ctx, pc(c).get('principal'), () => stream.abort())) // revoke ends it now; the heartbeat recheck below is the backstop
       for (const e of ctx.tx.since(since, agentId)) send('entry', e)
       while (!stream.aborted) {
-        await stream.sleep(SSE_HEARTBEAT_MS)
+        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
         if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
-        if (!stream.aborted) await send.after(() => stream.write(': heartbeat\n\n'))
+        if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
       }
     })
   })
@@ -153,13 +191,28 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
   app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
+  app.get('/api/agents/failed', (c) => c.json(ctx.tx.lastFailed()))
   app.post('/api/agents', async (c) => {
     const input = agentPatch.partial().parse(await c.req.json())
+    checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
     for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
     return c.json(a, 201)
   })
-  app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
+  app.patch('/api/agents/:id', async (c) => {
+    const raw = await c.req.json()
+    // E22: a paired device reads autonomy but never raises it.
+    if (raw && typeof raw === 'object' && ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => k in raw)) { const no = denyNonOwner(c); if (no) return no }
+    const patch = agentPatch.partial().parse(raw)
+    const cur = ctx.agents.get(c.req.param('id'))
+    checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
+    const out = ctx.agents.update(c.req.param('id'), patch)
+    // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
+    for (const k of ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes'] as const) {
+      if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
+    }
+    return c.json(out)
+  })
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
     const a = ctx.agents.get(id)
@@ -202,19 +255,29 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/stop-all', (c) => {
     ctx.settings.setHalted(true)
     const loop = ctx.loop as unknown as { interruptAll?(): unknown }
-    const interrupted = loop.interruptAll?.()
-    const deniedApprovals = ctx.approvals.denyAll('Stopped by the kill switch')
+    const deny = () => ctx.approvals.denyAll('Stopped by the kill switch', 'stop-all')
+    // Before the aborts, or they settle these cards as 'interrupted' by 'user', uncounted. Nothing here awaits, so a denied tool can't resume until its run is aborted too.
+    let deniedApprovals = 0
+    try { deniedApprovals = deny() } catch (e) { log.error('plugin', `[stop-all] denyAll failed: ${errMsg(e)}`) } // the rest of the kill switch must still run
+    let interrupted: unknown
+    try { interrupted = loop.interruptAll?.() } catch (e) { log.error('plugin', `[stop-all] interruptAll failed: ${errMsg(e)}`) } // the rest of the kill switch must still run
+    deniedApprovals += deny() // and any card raised during teardown
     let pausedRoutines = 0
-    for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true }), pausedRoutines++)
-    ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines })
+    for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true, pausedBy: 'halt' }), pausedRoutines++)
+    ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines, ...actorOf(pc(c)) })
     return c.json({ halted: true, deniedApprovals, pausedRoutines })
   })
-  app.post('/api/resume', (c) => {
+  app.post('/api/resume', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // E22: lifting the kill switch is the owner's call
+    const body = (await c.req.json().catch(() => null)) as { resumeHaltPaused?: unknown } | null
     ctx.settings.setHalted(false)
     ctx.usage.clearPauses()
-    const stillPaused = ctx.scheduler.list().filter((r) => r.paused).map((r) => r.id) // routines stay paused until resumed one by one
-    ctx.audit.log('kill_switch', undefined, { action: 'resume', stillPausedRoutines: stillPaused.length })
-    return c.json({ halted: false, pausedRoutineIds: stillPaused })
+    // E29: only routines Stop all paused; owner-paused ones stay paused.
+    const haltPausedRoutineIds = ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt').map((r) => r.id)
+    if (body?.resumeHaltPaused === true) for (const id of haltPausedRoutineIds) ctx.scheduler.update(id, { paused: false })
+    const stillPaused = ctx.scheduler.list().filter((r) => r.paused).map((r) => r.id) // otherwise routines stay paused until resumed one by one
+    ctx.audit.log('kill_switch', undefined, { action: 'resume', stillPausedRoutines: stillPaused.length, resumedHaltPaused: body?.resumeHaltPaused === true ? haltPausedRoutineIds.length : 0, ...actorOf(pc(c)) })
+    return c.json({ halted: false, pausedRoutineIds: stillPaused, haltPausedRoutineIds })
   })
   app.post('/api/agents/:id/prewarm', async (c) => {
     const id = c.req.param('id')
@@ -225,7 +288,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
-  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
+  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)).map((l) => redact(l)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
   app.post('/api/errors', async (c) => {
     const b = z.object({ source: z.enum(['renderer', 'main', 'server-exit']), msg: z.string(), stack: z.string().optional(), botId: z.string().optional() }).parse(await c.req.json())
@@ -278,10 +341,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
-  app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
+  const HASH = z.string().regex(/^[0-9a-f]{64}$/)
+  app.post('/api/approvals/:id/rule', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // writes autoReview
+    return c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash))
+  })
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
-    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
@@ -299,6 +366,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ tail: ctx.tasks.tail(t.id) })
   })
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+  app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
 
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----
@@ -356,7 +424,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
   app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/inbox/:id/action', async (c) => {
-    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action)
+    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action, { owner: pc(c).get('principal')?.kind === 'owner' })
     return c.json({ ok: true, already: !ran })
   })
 
@@ -373,6 +441,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
     // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
     const raw = (await c.req.json()) as unknown
+    // E22: a device may PUT the page back, but not change the trust fields (compared to stored: clients send whole Settings).
+    if (pc(c).get('principal').kind !== 'owner' && raw && typeof raw === 'object') {
+      const j = JSON.stringify
+      const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
+      const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
+      const top = ['trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+    }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }

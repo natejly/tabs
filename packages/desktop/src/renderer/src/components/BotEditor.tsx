@@ -1,9 +1,9 @@
-import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
-import { agentBoxLabel } from '../lib/devices'
+import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
@@ -14,9 +14,23 @@ import { BADGE_ICON } from './RoleBadge'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Avatar, askConfirm, Field, Modal, Spinner, Switch } from '../ui'
-import { ModelField } from './ModelSelect'
+import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
+
+/** Who drives the owner's Chrome. OpenAI Decisions needs an OpenAI key; the fallback is used when the key can't reach the Decisions model. */
+function BrowserAgentFields({ agent, fallback, onAgent, onFallback }: { agent: BrowserAgent; fallback: string; onAgent(v: BrowserAgent): void; onFallback(v: string): void }) {
+  const { list } = useProviders()
+  const oa = list?.find((p) => p.id === 'openai')
+  const keyed = !!oa?.connected
+  const models = [...(oa?.models ?? []), ...(oa?.unavailable ?? [])]
+  return (
+    <>
+      <Field label="Browser agent">{(id) => <><select id={id} value={agent} onChange={(e) => onAgent(e.target.value as BrowserAgent)}><option value="default">OpenAI Ultrafast (default)</option>{agent === 'openai-ultrafast' && <option value="openai-ultrafast">OpenAI Ultrafast</option>}<option value="openai-decisions">OpenAI Decisions (step loop)</option><option value="model">Bot's model</option></select><span className="hint desc">{agent === 'default' && !keyed && list ? "No OpenAI key is set, so the Bot's model drives Chrome for now. Add a key in Settings to use Ultrafast." : "Who drives your Chrome. Ultrafast hands browsing tasks to a fast OpenAI model that picks each step in one quick request, and switches to the slower Decisions step loop if it gets stuck; the owner still approves risky steps."}</span></>}</Field>
+      {agent !== 'model' && <Field label="Browser fallback model">{(id) => <><select id={id} value={fallback} onChange={(e) => onFallback(e.target.value)}><option value="">Default</option>{models.map((m) => <option key={m.id} value={m.id} disabled={!keyed && m.id !== fallback}>{m.label}</option>)}</select><span className="hint desc">Used when your key can't reach the Decisions model.</span></>}</Field>}
+    </>
+  )
+}
 
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
@@ -77,11 +91,13 @@ export function BotEditor() {
   const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
+  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>(editor?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
   const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
+  const [browserAgent, setBrowserAgent] = useState<BrowserAgent>(existing?.browserAgent ?? 'default')
+  const [browserFallback, setBrowserFallback] = useState(existing?.browserFallbackModel ?? '')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
@@ -165,9 +181,9 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(browserAgent !== (existing.browserAgent ?? 'default') ? { browserAgent } : {}), ...(browserFallback !== (existing.browserFallbackModel ?? '') ? { browserFallbackModel: browserFallback } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -408,6 +424,7 @@ export function BotEditor() {
             </fieldset>
             <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
             <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
+            <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
             {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
             {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>

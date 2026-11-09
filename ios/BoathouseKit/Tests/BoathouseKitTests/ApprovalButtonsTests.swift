@@ -3,9 +3,9 @@ import XCTest
 
 final class ApprovalButtonsTests: XCTestCase {
     private func approval(_ status: ApprovalStatus = .pending, strength: String? = nil, unattended: Bool? = nil, expiresAt: Double? = nil,
-                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil, chatScope: String? = nil) -> ApprovalBody {
+                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil, chatScope: String? = nil, hash: String? = "abc") -> ApprovalBody {
         ApprovalBody(approvalId: "p", toolUseId: "t", surface: surface, title: "Run", summary: "ls", detail: nil, presentation: nil, status: status,
-                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember, chatScope: chatScope)
+                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember, chatScope: chatScope, actionHash: hash)
     }
 
     func testPendingNormal() {
@@ -31,6 +31,16 @@ final class ApprovalButtonsTests: XCTestCase {
         let late = ApprovalRules.ui(approval(unattended: true, expiresAt: 500), nowMs: 600)
         XCTAssertEqual(late.status, .expired)
         XCTAssertEqual(late.buttons, [.makeRule])
+    }
+    func testMissingHashDisablesApprove() {
+        let ui = ApprovalRules.ui(approval(hash: nil), nowMs: 0)
+        XCTAssertEqual(ui.buttons, [])
+        XCTAssertNotNil(ui.note)
+    }
+    func testAttendedPastExpiryIsExpired() {
+        let ui = ApprovalRules.ui(approval(expiresAt: 500), nowMs: 600)
+        XCTAssertEqual(ui.status, .expired)
+        XCTAssertEqual(ApprovalRules.ui(approval(expiresAt: 500), nowMs: 100).status, .pending)
     }
     func testDecidedHasNoButtons() {
         for s: ApprovalStatus in [.approved, .denied, .autoApproved, .autoBlocked, .skipped, .other] {
@@ -64,5 +74,12 @@ final class ApprovalIntentTests: XCTestCase {
     func testAutoLineIncludesIntent() throws {
         let a = try decode(#","intent":"List files""#)
         XCTAssertEqual(ApprovalRules.resolvedLine(a, status: .autoApproved), "Auto-approved: List files — read-only")
+    }
+    func testApprovedLineStatesTheDecision() throws {
+        let j = #"{"approvalId":"a","surface":"writes","title":"Send an email?","summary":"Email x@y.com","status":"approved"}"#
+        let a = try JSONDecoder().decode(ApprovalBody.self, from: Data(j.utf8))
+        let l = ApprovalRules.resolvedLine(a, status: .approved)
+        XCTAssertEqual(l, "✓ Approved: Email x@y.com")
+        XCTAssertFalse(l.contains("Emailed"))
     }
 }

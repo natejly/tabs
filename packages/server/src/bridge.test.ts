@@ -92,7 +92,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     await ctx.loop.idle(main.id)
     const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
-    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /Unknown tool "host_shell"/)
+    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /host_shell is unavailable right now: .*needs connecting/)
 
     // With a daemon connected
     ctx.claude = claude
@@ -156,4 +156,24 @@ test('bridge: resolveBox - per-Bot beats global, offline box falls back, nothing
   assert.deepEqual([r.machine.machineId, r.fallbackFrom?.label], ['home', 'Box A'])
   assert.deepEqual(ctx.bridge.resolveBox(agent, { agentBox: 'unknown' })!.fallbackFrom, { machineId: 'unknown', label: 'an unpaired computer' })
   cleanup()
+})
+
+test('a tool of an enabled app that needs reconnecting says so instead of "not enabled"', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[toolUse('g1', 'mail_search', { q: 'x' })], [text('ok')]]))
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.plugins.register({
+      id: 'mcp:mailx', name: 'Mailx', icon: 'mail', version: '1', description: 'mail', hot: [], outbound: [], defaultEnabled: false,
+      status: () => ({ state: 'needs_connection', hint: 'Both accounts need reconnecting' }),
+      tools: [{ name: 'mail_search', description: 's', properties: {}, required: [], summary: () => 'Search', run: async () => 'x' }],
+    })
+    ctx.agents.update(main.id, { plugins: [...main.plugins!, 'mcp:mailx'] })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
+    await ctx.loop.idle(main.id)
+    const b = ctx.tx.toolCall('g1')!.body as { status: string; output?: string }
+    assert.equal(b.status, 'error')
+    assert.match(b.output ?? '', /unavailable right now: Mailx needs connecting: Both accounts need reconnecting\. .*boathouse:\/\/connect\/mcp:mailx.*do not say it was disabled/)
+  } finally {
+    cleanup()
+  }
 })

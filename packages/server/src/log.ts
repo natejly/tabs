@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { redactSecrets, redactValue } from './redact.js'
+import { redact, redactDeep } from './redact.js'
 
 export type Level = 'debug' | 'info' | 'warn' | 'error'
 const RANK: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 }
@@ -17,6 +17,9 @@ export function initLog(dataRoot: string, o?: { maxBytes?: number }): void {
   file = ''
   maxBytes = o?.maxBytes ?? DEFAULT_MAX
 }
+
+/** The data root the log writes under ('' for `:memory:`/unset); other debug artifacts live beside the logs. */
+export const logRoot = (): string => root
 
 function level(): Level {
   const v = process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase()
@@ -73,9 +76,9 @@ function append(line: string): void {
 
 function write(lv: Level, scope: string, msg: string, fields?: Record<string, unknown>): void {
   if (RANK[lv] < RANK[level()]) return
-  const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redactSecrets(msg), fields: redactValue(plain(fields ?? {})) })
+  const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redact(msg), fields: redactDeep(plain(fields ?? {})) })
   emit(lv, line)
-  append(line)
+  if (process.env.BOATHOUSE_STDERR_LOGFILE !== '1') append(line) // the desktop already redirects our stderr into this same file
 }
 
 export const log = {

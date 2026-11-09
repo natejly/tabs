@@ -1,10 +1,11 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const DATA = { altitude: 'Crash-free app', depth: 'Read the crash logs first', range: 'SRE postmortems', verify: 'Run the tests', verdict: 'unverified', judge: 'owner', evidence: 'looks right' }
 
 test('Bot editor Ambition select defaults to High and persists', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
   await page.reload()
   await page.locator('.rail.wide').waitFor()
@@ -38,12 +39,12 @@ test('ambition.plan card: one muted line with a verdict chip, click expands the 
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   const card = page.locator('.wg-card[aria-label="Plan"]')
-  const line = card.getByRole('button', { name: /Plan: ↑ Crash-free app · ⌖ Read the crash logs first · ⇄ SRE postmortems/ })
+  const line = card.getByRole('button', { name: /Crash-free app/ })
   await expect(line).toBeVisible()
   await expect(line).toHaveAttribute('aria-expanded', 'false')
   await expect(card.locator('.wg-chip')).toHaveText('not verified')
   await expect(card.getByText('Run the tests')).toHaveCount(0)
   await line.click()
   await expect(line).toHaveAttribute('aria-expanded', 'true')
-  for (const t of ['Altitude', 'Depth', 'Range', 'Verify', 'Verdict', 'Judge', 'Evidence', 'Run the tests', 'looks right']) await expect(card.getByText(t, { exact: true })).toBeVisible()
+  for (const t of ['Goal', 'Approach', 'Borrowed from', 'Check', 'Evidence', 'Checked by', 'Run the tests', 'looks right']) await expect(card.getByText(t, { exact: true })).toBeVisible()
 })

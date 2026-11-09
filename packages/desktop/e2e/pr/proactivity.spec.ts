@@ -1,11 +1,12 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await openSettingsPage(page, 'Notifications')
 }
 
-test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode only', async ({ page }) => {
+test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page }) => {
   await openSettings(page)
   const sw = page.getByRole('switch', { name: 'Proactive check-ins' })
   await expect(sw).toBeChecked()
@@ -18,8 +19,11 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await page.locator('.rail').waitFor()
   await openSettings(page)
   await expect(page.getByRole('combobox', { name: 'Check every' })).toHaveValue('6')
-  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0) // Dev mode only
+  await page.evaluate(() => window.desktop.setDevMode(true))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openSettings(page)
   await expect(page.getByText('Run a check now')).toBeVisible()
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.getByText('Nothing new')).toBeVisible()
@@ -28,7 +32,6 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await expect(page.getByRole('combobox', { name: 'Check every' })).toBeDisabled()
   await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
   await page.getByRole('combobox', { name: 'Check every' }).selectOption('3')
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
 })
 
 test('an Inbox url action opens outside the app instead of calling the action', async ({ page, env }) => {
@@ -69,4 +72,5 @@ test('an Inbox url action opens outside the app instead of calling the action', 
   expect(await acted()).toBe(0)
   await page.getByRole('button', { name: 'Done' }).click()
   await expect.poll(acted).toBe(1)
+  await page.evaluate(() => window.desktop.setDevMode(false))
 })

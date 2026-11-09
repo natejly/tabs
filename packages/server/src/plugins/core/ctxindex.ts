@@ -11,6 +11,7 @@ import { rank, type Doc } from '../../toolsearch.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
 import type { IndexItem } from '../types.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Context table of contents: with a Bot's `contextIndex` on, files, canvases, docs, skills, past chats and stored tool outputs are one line each here instead of inlined. */
 export const INDEX_TOKENS = 2000
@@ -36,7 +37,7 @@ const PREFIX = 'ctxsum:'
 const keyOf = (agent: Agent, it: IndexItem): string => `${PREFIX}${agent.id}:${it.kind}:${it.id}`
 
 interface Pending { running: Map<string, Promise<void>>; failedUntil: Map<string, number>; startedAt: Map<string, number>; hour: number[]; forgetAt: Map<string, number> }
-const pending = new WeakMap<Ctx, Pending>()
+const pending = new CtxWeakMap<Pending>()
 const state = (ctx: Ctx): Pending => pending.get(ctx) ?? (pending.set(ctx, { running: new Map(), failedUntil: new Map(), startedAt: new Map(), hour: [], forgetAt: new Map() }), pending.get(ctx)!)
 /** Cost bounds: 4 in flight, a failed content waits 10 min, an edited item is re-summarized at most every 10 min, 60 calls an hour. */
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, HOURLY_CAP = 60
@@ -186,6 +187,7 @@ export const ctxTools: ToolDef[] = [
     properties: { q: S('Words to look for'), kind: { type: 'string', enum: [...KINDS], description: 'Only this kind of item' } },
     required: ['q'],
     when: on,
+    whenNot: 'the context index is turned off in Settings › Context (Dev mode)',
     summary: (i) => `Search the index: ${String(i.q ?? '')}`,
     async run(i, c) {
       const q = str(i.q, 'q')

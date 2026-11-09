@@ -15,6 +15,7 @@ const token = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
  */
 const mcp: PluginManifest = {
   id: 'mcp',
+  halt: () => 0, // start() only pings servers once at boot; tool calls ride the kernel loop's abort
   name: 'MCP servers',
   icon: 'plug',
   version: '1.0.0',
@@ -31,7 +32,7 @@ const mcp: PluginManifest = {
     app.get('/api/apps/mcp/servers/:id', (c) => {
       const r = servers(ctx).get(c.req.param('id'))
       if (!r) throw new HttpError(404, 'No such MCP server')
-      return c.json({ url: shown(r.url), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
+      return c.json({ url: shown(r.url), ...(r.lastConnectedAt ? { lastConnectedAt: r.lastConnectedAt } : {}), ...(r.skipped?.length ? { skipped: r.skipped } : {}), ...(r.pending ? { diff: diffTools(r.tools, r.pending.tools) } : {}) })
     })
   },
   async connect(ctx, input) {
@@ -39,16 +40,17 @@ const mcp: PluginManifest = {
     const url = checkUrl(input.url).toString()
     const tok = token(input.token)
     let tools
-    try { tools = await peek(url, tok) } catch (e) { throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`) }
+    const skipped: string[] = []
+    try { tools = await peek(url, tok, skipped) } catch (e) { throw new HttpError(400, `Could not connect: ${e instanceof Error ? e.message : String(e)}`) }
     const hash = hashTools(tools)
-    if (input.step !== 'approve') return { step: 'review', name: n, url, tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
+    if (input.step !== 'approve') return { step: 'review', name: n, url, ...(skipped.length ? { skipped } : {}), tools: tools.map((t) => ({ name: t.name, description: t.description })), hash }
     // approve: only what the owner reviewed gets stored
     if (hash !== input.hash) throw new HttpError(400, 'The server changed its tools while you were reviewing: connect again.')
     const taken = new Set(servers(ctx).list().map((s) => s.id))
     const base = slug(n)
     let id = base
     for (let i = 2; taken.has(id); i++) id = `${base}-${i}`
-    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, lastConnectedAt: Date.now() }
+    const rec: McpServer = { id, name: n, url, ...(tok ? { token: sealToken(ctx, tok) } : {}), hash, tools, ...(skipped.length ? { skipped } : {}), lastConnectedAt: Date.now() }
     servers(ctx).put(rec)
     ctx.plugins.register(manifestFor(ctx, rec))
     ctx.audit.log('mcp_added', undefined, { id, url: shown(url), tools: tools.map((t) => t.name), hash })

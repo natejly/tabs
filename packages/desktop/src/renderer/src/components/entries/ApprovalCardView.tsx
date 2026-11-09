@@ -1,9 +1,11 @@
-import type { Agent, ApprovalResolution, EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
-import { coordFromDetail, markerPercent } from '../../lib/screen'
-import { approvalOf, fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../lib/vault'
+import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
+import { revealCard } from '../../lib/talk/scroll'
+import { approvalOf } from '../../lib/vault'
+import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
@@ -13,37 +15,45 @@ type Approval = Extract<EntryBody, { kind: 'approval' }>
 
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
-    case 'pending': return 'Waiting for you'
+    case 'pending': return APPROVAL_WAITING
     case 'approved': return a.decidedBy === 'user' || !a.decidedBy ? 'Approved by you' : 'Approved'
     case 'denied': return a.decidedBy === 'user' ? 'Denied by you' : 'Denied'
     case 'auto_approved': return 'Auto-approved'
-    case 'auto_blocked': return 'Auto-blocked'
+    case 'auto_blocked': return a.decidedBy === 'auto-mode' ? 'Blocked by Auto' : 'Auto-blocked'
     case 'expired': return 'Expired'
     case 'skipped': return 'Skipped. You replied in chat'
+    case 'stopped': return 'Stopped'
   }
 }
 
-const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
-/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
-export function resolvedLine(a: Approval, status: Approval['status']): string {
+/** Owner-facing text for a failed resolve: 409 = the card changed, 410 = it expired. */
+export function approvalErr(e: unknown): string {
+  if (e instanceof ApiError && e.status === 409) return 'This card is out of date. Reopen it to see what will run.'
+  if (e instanceof ApiError && e.status === 410) return 'This request expired; the action did not run.'
+  return errText(e)
+}
+
+/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
+export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
-  const label = (pres?.title || a.title).replace(/\?+$/, '')
+  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface }, bot).replace(/\?+$/, '')
   const [verb = '', ...rest] = (a.summary || label).split(/\s+/)
   const v = verb.toLowerCase()
-  const past = !/^[a-z]+$/i.test(verb) ? '' : IRREGULAR[v] ?? (v.endsWith('e') ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`)
+  const plain = /^[a-z]+$/i.test(verb)
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.
   const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
   if (when) target = `\u201c${target}\u201d`
-  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
+  const done = plain && target ? `${v[0]!.toUpperCase()}${v.slice(1)} ${target}${when}` : label
   // Auto-review cards read as the decision and why: "Auto-approved: <intent> \u2014 <reason>".
-  if ((status === 'auto_approved' || status === 'auto_blocked') && a.intent) return `${badgeText(a, status)}: ${a.intent}${a.reason ? ` \u2014 ${a.reason}` : ''}`
+  const byAuto = status === 'auto_blocked' && a.decidedBy === 'auto-mode'
+  if (((status === 'auto_approved' || status === 'auto_blocked') && a.intent) || byAuto) return `${badgeText(a, status)}: ${a.intent || label}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
-    case 'approved': case 'auto_approved': return `\u2713 ${done}`
-    case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
-    default: return `\u2715 Declined ${past && target ? `${v} ${target}` : label.toLowerCase()}`
+    case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
+    case 'expired': case 'skipped': case 'stopped': return `${badgeText(a, status)}: ${label}`
+    default: return `\u2715 Denied ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
 
@@ -93,7 +103,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
       <Field label="Allowed sites">{(id) => <input id={id} className="input" value={sites} placeholder="empty = any site" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}</Field>
       <div className="approval-actions">
         <button className="btn primary" disabled={busy || !(defs ? fieldsBody(fv) : value)} onClick={() => void save()}>Save</button>
-        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny').catch((e) => setErr(errText(e)))}>Decline</button>
+        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny', approval.actionHash ?? '').catch((e) => setErr(approvalErr(e)))}>Decline</button>
       </div>
     </div>
   )
@@ -130,7 +140,8 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
-  const title = pres?.title || approval.title
+  const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface }, botName)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -142,16 +153,25 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
   const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
 
-  const expiring = (approval.unattended === true || touchid) && approval.status === 'pending' && typeof approval.expiresAt === 'number'
+  const expiring = approval.status === 'pending' && typeof approval.expiresAt === 'number'
   const now = useNow(1000, expiring)
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // Display only; the server is authoritative.
   const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
+  // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
+  const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
   const canRule = approval.unattended === true && (pending || status === 'expired')
+  const more = useRef<HTMLDetailsElement>(null)
+  const closeMore = () => { if (more.current) more.current.open = false }
+  const edited = Object.keys(edits).length > 0
+  const showRemember = pending && !!remember && !edited
+  const showAlways = pending && canAlways && !edited
+  const showRule = canRule && !rule
+  const hasMore = showRemember || showAlways || showRule
 
   useEffect(() => {
-    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
   }, [approval.status])
 
   const resolve = async (r: ApprovalResolution) => {
@@ -163,10 +183,10 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       if (touchid && r !== 'deny') {
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
-        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`)
-      } else await api.resolveApproval(approval.approvalId, r, r === 'allow-once' ? edits : undefined)
+        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`, approval.actionHash ?? '')
+      } else await api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined)
     } catch (e) {
-      setErr(errText(e))
+      setErr(approvalErr(e))
       setBusy(false)
     }
   }
@@ -175,21 +195,27 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
     setRuleBusy(true)
     setRuleErr(null)
     try {
-      setRule(await api.makeRule(approval.approvalId) ?? {})
+      setRule(await api.makeRule(approval.approvalId, approval.actionHash ?? '') ?? {})
     } catch (e) {
       setRuleErr(e instanceof ApiError && e.notImplemented
         ? { info: true, text: "Not available yet" }
-        : { info: false, text: errText(e) })
+        : { info: false, text: approvalErr(e) })
     } finally { setRuleBusy(false) }
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // An open ⋯ menu owns the keys: Esc only closes it (a stray deny counts toward halting the turn), ⌘↵ does nothing.
+    if (more.current?.open) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMore(); more.current.querySelector('summary')?.focus() }
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.preventDefault()
+      return
+    }
     if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
 
-  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
+  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' || status === 'stopped' ? 'muted' : 'bad'
 
   const resolved = !pending
   return (
@@ -197,7 +223,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status)}</button>}
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status, botName)}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
@@ -207,6 +233,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </span>
       </div>
       {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+      {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
+      {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
+      {approval.note && <div className="approval-hint">{approval.note}</div>}
       {Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
@@ -218,10 +247,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
         </>
       )}
+      {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
-      {pending && expiring && (
+      {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
       {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} dev={dev} />}
@@ -235,25 +265,30 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
-              {remember && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
-              )}
-              {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={`Always allow ${approval.toolName ?? 'this tool'} for this Bot`}>
-                  Always allow
-                </button>
-              )}
               {approval.chatScope && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={`Approve now and auto-approve ${approval.chatScope} in this chat`}>Always approve in this chat</button>
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
               )}
             </>
           )}
-          {canRule && !rule && (
-            <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={makeRule}>Make this a rule</button>
+          {hasMore && (
+            <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
+              <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
+              <div className="bar-pop menu">
+                {showRemember && <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember}>{remember}</button>}
+                {showAlways && (
+                  <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)}>
+                    {APPROVAL_ALWAYS_LABEL}
+                    <span className="menu-hint">{grantHint(approval, botName)}</span>
+                  </button>
+                )}
+                {showRule && <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={() => { closeMore(); void makeRule() }}>Make this a rule</button>}
+              </div>
+            </details>
           )}
         </div>
       )}
-      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">Remembers {approval.chatScope} for this chat only</div>}
+      {canRule && !rule && approval.rule && <div className="approval-hint">Rule to add: <strong>{approval.rule}</strong></div>}
+      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">{chatScopeHint(approval)}</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}

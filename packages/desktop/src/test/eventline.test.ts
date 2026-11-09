@@ -18,4 +18,8 @@ test('event line clicks open Settings or the side panel', () => {
   assert.deepEqual(consumePane(), { tab: 'Subagents', focus: 's1' })
   openEventLine({ kind: 'code', id: 'c1' }, nav, see)
   assert.deepEqual(consumePane(), { tab: 'Coding', focus: 'c1' })
+  const opened: string[] = []
+  openEventLine({ kind: 'code', id: 'c2' }, nav, see, (id) => opened.push(id)) // a session that ended opens directly, with or without a Coding tab
+  assert.deepEqual(opened, ['c2'])
+  assert.equal(consumePane(), null)
 })

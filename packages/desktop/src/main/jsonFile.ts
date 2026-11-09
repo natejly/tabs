@@ -1,3 +1,4 @@
+import { redact } from '@boathouse/protocol/redact'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 
 /** Missing file -> {}. A file that exists but won't parse is moved to <file>.corrupt-<ts> (kept for recovery, logged) so the next write can't silently replace it with defaults. */
@@ -10,7 +11,7 @@ export function readJsonObject<T extends object>(file: string): Partial<T> {
   } catch (e) {
     const kept = `${file}.corrupt-${Date.now()}`
     try { renameSync(file, kept) } catch { /* unreadable and unmovable: leave it */ }
-    console.error(`[desktop] ${file} is unreadable (${(e as Error).message}); kept as ${kept}`)
+    console.error(`[desktop] ${file} is unreadable (${redact((e as Error).message)}); kept as ${kept}`)
     return {}
   }
 }

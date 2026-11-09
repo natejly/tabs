@@ -14,9 +14,10 @@ import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
+import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { boxTools } from './tools.js'
+import { boxTools, shellWithoutComputer } from './tools.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { computerWidgets, plainName } from './widgets.js'
 
@@ -25,7 +26,9 @@ const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => {
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
-  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx) })
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx),
+    onBlocked: (agentId, tool, path) => ctx.audit.log('chrome_exfil_blocked', agentId, { agentId, tool, path }), // tool and path only
+    beforeStop: async (agentId) => { for (const m of ctx.plugins.list()) try { await m.beforeBoxStop?.(ctx, agentId) } catch { /* best effort */ } } })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
@@ -35,7 +38,7 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
-const SETUP = 'Open Settings › System to set up Bot computers.'
+const SETUP = 'Open Settings › General › Setup to set up Bot computers.'
 const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
@@ -47,17 +50,18 @@ const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join
 
 const computer: PluginManifest = {
   id: 'computer',
+  capabilities: ['box', 'host_shell'], // host_shell: agent_desktop is a host_* surface (per-chat Mac card, Skip re-ask); the box tools' surfaces are not
   name: "Bot's computer",
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, computerTool, handoffTool],
+  tools: [...base, computerTool, handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
-  hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory', 'deliver'],
-  outbound: [],
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
+  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
+  outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
-  untrusted: ['computer'],
+  untrusted: ['computer', 'agent_desktop'],
   defaultEnabled: true,
   requires: 'box',
   collections: ['computer_boxes'],
@@ -81,6 +85,10 @@ const computer: PluginManifest = {
     t.unref()
     return () => clearTimeout(t)
   },
+  settings: { fields: [{ key: 'agentDesktop', kind: 'toggle', label: 'Native Mac control (prototype)', desc: 'Lets a Bot read and operate apps on your Mac through agent-desktop, under your normal Mac approvals. Sends always ask.', default: false }] },
+  halt: () => haltDesktop(), // start() only schedules first-run runtime setup and the image build, which is not agent work; Stop all kills in-flight agent_desktop calls
+  haltAgent: (_ctx, id) => haltDesktopAgent(id),
+  client: { ios: 'bespoke' }, // iOS draws the handoff card itself (EntryRow HandoffCard) and builds newfiles/delivered via WidgetCards.custom: no `cards` here
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
   // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.
@@ -128,7 +136,7 @@ const computer: PluginManifest = {
     app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
-  guide: "Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
+  guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
   /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
   async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
     const id = t.agent.id

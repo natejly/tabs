@@ -108,8 +108,9 @@ function fileDocker(): DockerFn {
     if (args[0] === 'rm') exists = false
     if (args[0] !== 'exec') return ok
     if (args[1] === '-i') {
-      const [, , , cmd, ...rest] = args
-      if (cmd === 'cat') return { ...ok, stdout: files.get(rest[1]!) ?? '' }
+      const [, , , ...tail] = args
+      const [cmd, ...rest] = tail[0] === 'timeout' ? tail.slice(4) : tail // file ops run under `timeout -k 5 60`
+      if (cmd === 'cat' || cmd === 'head') return { ...ok, stdout: files.get(rest[rest.length - 1]!) ?? '' }
       if (cmd === 'sh') return (files.set(rest[rest.length - 1]!, o?.input ?? ''), ok)
       if (cmd === 'ls') {
         const dir = rest[rest.length - 1]!
@@ -190,7 +191,7 @@ test('isolation: with box-provision in the image the Bot runs as `box`, only ser
     if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
     if (args[0] === 'rm') exists = false
     if (args[0] === 'run') { exists = true; image = DISPLAY_BOX_IMAGE }
-    if (args[0] === 'exec' && args.at(-1)!.endsWith('box-provision && echo isolated')) return image === DISPLAY_BOX_IMAGE ? (provision++, { ...ok, stdout: 'isolated\n' }) : { ...ok, code: 3 }
+    if (args[0] === 'exec' && /box-provision && .*echo isolated$/.test(args.at(-1)!)) return image === DISPLAY_BOX_IMAGE ? (provision++, { ...ok, stdout: 'isolated\n' }) : { ...ok, code: 3 }
     return ok
   }
   const box = createDockerBox(DEFAULT_BOX_IMAGE, { docker })

@@ -10,13 +10,16 @@ export interface DenyCtx { home?: string; dataRoot?: string }
 
 /** Home-relative locations; `prefix` entries also match siblings that start with the name (e.g. .credentials.json). */
 const HOME_REL: { rel: string; prefix?: boolean }[] = [
-  { rel: '.grokbot' }, { rel: '.grokbot-clone' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
+  { rel: '.grokbot' }, { rel: '.grokbot-clone' }, { rel: '.boathouse' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
   { rel: 'Library/Keychains' },
   { rel: 'Library/Application Support/Google/Chrome' },
   { rel: 'Library/Application Support/BraveSoftware' },
   { rel: 'Library/Application Support/Firefox' },
   { rel: 'Library/Safari' }, { rel: 'Library/Cookies' }, { rel: 'Library/Messages' }, { rel: 'Library/Application Support/AddressBook' },
   { rel: '.claude/.credentials', prefix: true },
+  { rel: '.npmrc' }, { rel: '.netrc' }, { rel: '.git-credentials' }, { rel: '.config/gh' }, { rel: '.docker/config.json' }, { rel: '.kube/config' },
+  { rel: '.pypirc' }, { rel: '.cargo/credentials.toml' }, { rel: '.config/op' }, { rel: '.claude.json' }, { rel: 'Library/Mail' },
+  { rel: 'Library/Application Support/Arc' }, { rel: 'Library/Application Support/Microsoft Edge' }, { rel: 'Library/Application Support/Slack' }, { rel: 'Library/Application Support/1Password' },
 ]
 
 const real = (p: string) => { try { return realpathSync(p) } catch { return p } }

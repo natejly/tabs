@@ -4,7 +4,8 @@ import type { PluginManifest } from '../types.js'
 import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './accounts.js'
 import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
-import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { gmailTriggers, cursors, gmailJob } from './gmail-trigger.js'
+import { googleCards } from './cards.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { presenters } from './present.js'
 import { googleTools } from './tools.js'
@@ -27,6 +28,7 @@ const acct = (ctx: Ctx, agentId: string, want: unknown) => { try { return pick(c
 
 const google: PluginManifest = {
   id: 'google',
+  halt: () => 0, // start() runs the send outbox, which cancels queued sends while settings.halted; the Gmail poll is a kernel job, skipped while halted
   name: 'Google Workspace',
   icon: 'mail',
   homepage: 'https://google.com',
@@ -34,17 +36,19 @@ const google: PluginManifest = {
   description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets',
   tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
   hot: ['gmail_search', 'calendar_events', 'tasks_list'],
-  outbound: ['gmail_send', 'calendar_create', 'calendar_rsvp'],
+  outbound: ['gmail_send', 'calendar_create', 'calendar_update', 'calendar_rsvp'],
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
   collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
   library: libraryItems,
   widgets: googleWidgets,
+  cards: googleCards,
+  jobs: [gmailJob],
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
-  inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
+  inbox: { act: async (ctx, item) => { if (item.id.startsWith('held:')) cancelHeld(ctx, item.id.slice('held:'.length)) }, reconcile: heldInbox }, // act: other rows (sign-in-again) only navigate, so they are a no-op here
   connectVia: (ctx) => (creds(ctx) ? { kind: 'oauth' } : { kind: 'open', target: 'app', label: 'Add Google credentials' }),
   status: (ctx) => {
     if (!creds(ctx)) return { state: 'needs_connection', hint: NEED_CREDS }
@@ -92,10 +96,6 @@ const google: PluginManifest = {
     cursors(ctx).list().forEach((c) => cursors(ctx).del(c.id))
   },
   onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id)),
-  start: (ctx) => {
-    const a = startOutbox(ctx)
-    const b = startGmailTrigger(ctx)
-    return () => (a(), b())
-  },
+  start: (ctx) => startOutbox(ctx),
 }
 export default google

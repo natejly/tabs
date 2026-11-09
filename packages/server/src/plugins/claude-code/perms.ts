@@ -4,13 +4,12 @@ import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
+import { forceOrReset } from '../../gateapi.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
-import { cap, uid } from '../../util.js'
-import { ntfyNotifier } from '../notify/push.js'
-import { note, save, setState } from './runner.js'
-import { classify } from './policy.js'
-import { config, repoOf, type Rec } from './store.js'
+import { cap } from '../../util.js'
+import { ask } from './prompts.js'
+import type { Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
 export function surfaceFor(toolName: string): Surface {
@@ -38,30 +37,30 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'Write': return `${p}\n+ ${excerpt(i.content)}`
     case 'MultiEdit': return `${p}\n${Array.isArray(i.edits) ? i.edits.length : 0} edits`
     case 'NotebookEdit': return `${p}\n+ ${excerpt(i.new_source)}`
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return str(i.file_path) || str(i.path) || JSON.stringify(i) // the exact path, also when outside the folder
     case 'WebFetch': return str(i.url)
     case 'WebSearch': return str(i.query)
+    case 'ExitPlanMode': return cap(str(i.plan), 4096)
     default: return cap(JSON.stringify(i) ?? '', 4096)
   }
 }
 
+/** What the owner reads on a card: the exact command (each `;`/`&&`/pipe step on its own line when there are several) and where it runs. Display only, no policy. */
+export function cardDetail(cwd: string, toolName: string, i: Record<string, unknown>): string {
+  const d = detailOf(toolName, i)
+  if (toolName !== 'Bash') return d
+  const segs = segments(d)
+  return `In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
+}
+
 const READ = ['Read', 'Glob', 'Grep', 'LS']
 const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
-const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
-const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
+export const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
+export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
 
 /** A Bash command with a git force push (--force, --force-with-lease, -f, +refspec) or a hard reset, in any `&&`/`;`/`|` segment. */
 export function dangerous(toolName: string, input: Record<string, unknown>): boolean {
-  if (toolName !== 'Bash') return false
-  return segments(str(input.command).replace(/['"]/g, '')).some((seg) => {
-    const w = words(seg)
-    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
-    const g = w.indexOf('git') // anywhere: sudo/env/command/sh -c wrappers; over-cautious, a false positive is only a prompt
-    if (g < 0) return false
-    const i = w.indexOf('push', g)
-    if (i > 0 && w.slice(i + 1).some((a) => a === '--force' || a === '--force-if-includes' || a.startsWith('--force-with-lease') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+[^\s+]/.test(a))) return true
-    const r = w.indexOf('reset', g)
-    return r > 0 && w.slice(r + 1).includes('--hard')
-  })
+  return toolName === 'Bash' && forceOrReset(str(input.command))
 }
 
 /** realpath, resolving only the part that exists (a file about to be created still lives under its real parent). */
@@ -93,52 +92,7 @@ export function autoAllowed(perms: CodePermissions, cwd: string, toolName: strin
   return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e))) && parse(cmd).every((argv) => perms.allowedTools.some((e) => { const w = words(e); return w.length > 0 && w.every((x, n) => argv[n] === x) }))
 }
 
-/** Pending asks per session, oldest first: two parallel tool prompts must both resolve before the state returns to running. */
-const pendingAsks = new WeakMap<Rec, { approvalId: string; title: string }[]>()
-
-/** Builds the SDK `canUseTool` callback for one session, routed through `ctx.approvals.gate`. `rec` is the live shared record. */
+/** Builds the SDK `canUseTool` callback for one session; the decision itself is `ask` (shared with the TUI's PermissionRequest hook). `rec` is the live shared record. */
 export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
-  return async (toolName, input, o) => {
-    const t = targetFor(ctx, rec)
-    if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
-    const surface = surfaceFor(toolName)
-    const label = o.displayName ?? toolName
-    const risky = dangerous(toolName, input)
-    if (!risky && (config(ctx).permissions.skipPermissions || autoAllowed(config(ctx).permissions, rec.cwd, toolName, input))) return { behavior: 'allow', updatedInput: input }
-    const heading = `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
-    const summary = (o.title ?? label).slice(0, 300)
-    let asked = false
-    let mine: { approvalId: string; title: string } | undefined
-    const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
-    const intent = typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : undefined
-    const g = await ctx.approvals.gate({
-      t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-      input, intent, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
-      signal: o.signal, source: rec.source,
-      chatRule: !risky && !['ask', 'deny'].includes(classify({ toolName, toolInput: input, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }).r),
-      onAsk: (approvalId) => {
-        asked = true
-        mine = { approvalId, title: heading }
-        pendingAsks.set(rec, [...(pendingAsks.get(rec) ?? []), mine])
-        rec.waiting = mine
-        note(ctx, rec, `Waiting for approval: ${toolName}`)
-        setState(ctx, rec, 'waiting')
-        // The inbox item is published right after onAsk; if it is gone a tick later the approval already settled, so don't buzz for it.
-        const id = `approval:${approvalId}`
-        void Promise.resolve().then(() => ctx.inbox.get(id) && ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${intent ?? label} needs your approval`, urgent: true, click: `boathouse://inbox/${id}`, id })).catch(() => {})
-      },
-    })
-    const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)
-    pendingAsks.set(rec, left)
-    if (!o.signal.aborted && rec.state === 'waiting') {
-      if (left.length) (rec.waiting = left[left.length - 1], save(ctx, rec, true))
-      else (delete rec.waiting, setState(ctx, rec, 'running'))
-    }
-    if (g.ok) {
-      if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}`)
-      return { behavior: 'allow', updatedInput: g.input ?? input }
-    }
-    note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
-    return { behavior: 'deny', message: g.steered ? 'The owner replied in chat instead; ask again if it still matters' : `The owner declined: ${g.reason}` }
-  }
+  return (toolName, input, o) => ask(ctx, rec, toolName, input, o.signal, { title: o.title, displayName: o.displayName })
 }

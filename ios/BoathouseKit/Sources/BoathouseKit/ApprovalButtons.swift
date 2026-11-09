@@ -15,9 +15,10 @@ public enum ApprovalRules {
     public static func ui(_ a: ApprovalBody, nowMs: Double) -> ApprovalUI {
         let touchid = a.strength == "touchid"
         var status = a.status
-        if status == .pending, let exp = a.expiresAt, (a.unattended == true || touchid), exp - nowMs <= 0 { status = .expired }
+        if status == .pending, let exp = a.expiresAt, exp - nowMs <= 0 { status = .expired }
         switch status {
         case .pending:
+            if a.actionHash == nil { return ApprovalUI(buttons: [], note: "Out of date. Reopen it in the Mac app", status: status) }
             if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
@@ -26,7 +27,7 @@ public enum ApprovalRules {
             if a.unattended == true { b.append(.makeRule) } // the desktop offers a rule only on unattended cards
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
-            return ApprovalUI(buttons: [.makeRule], note: nil, status: status)
+            return ApprovalUI(buttons: a.actionHash == nil ? [] : [.makeRule], note: nil, status: status)
         default:
             return ApprovalUI(buttons: [], note: nil, status: status)
         }
@@ -38,18 +39,18 @@ public enum ApprovalRules {
     /// Badge text (desktop `badgeText`).
     public static func badge(_ a: ApprovalBody, status: ApprovalStatus) -> String {
         switch status {
-        case .pending: return "Waiting for you"
+        case .pending: return "Needs your OK"
         case .approved: return a.decidedBy == "user" || a.decidedBy == nil ? "Approved by you" : "Approved"
         case .denied: return a.decidedBy == "user" ? "Denied by you" : "Denied"
         case .autoApproved: return "Auto-approved"
-        case .autoBlocked: return "Auto-blocked"
+        case .autoBlocked: return a.decidedBy == "auto-mode" ? "Blocked by Auto" : "Auto-blocked"
         case .expired: return "Expired"
         case .skipped: return "Skipped. You replied in chat"
         case .other: return ""
         }
     }
 
-    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Fetched host", "✕ Declined fetch host".
+    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Approved: Fetch host", "✕ Denied fetch host".
     public static func resolvedLine(_ a: ApprovalBody, status: ApprovalStatus) -> String {
         let label = (a.presentation?.title ?? a.title).trimmingCharacters(in: CharacterSet(charactersIn: "?"))
         let words = (a.summary.isEmpty ? label : a.summary).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -57,19 +58,18 @@ public enum ApprovalRules {
         var target = words.dropFirst().joined(separator: " ")
         if let u = URL(string: target), u.scheme?.hasPrefix("http") == true, let h = u.host { target = h }
         if target.count > 80 { target = String(target.prefix(79)) + "…" }
-        let irregular = ["run": "ran", "send": "sent", "write": "wrote", "read": "read", "make": "made", "set": "set", "get": "got", "find": "found", "put": "put"]
         let plain = !verb.isEmpty && verb.allSatisfy { $0.isLetter }
-        let past = irregular[verb] ?? (verb.hasSuffix("e") ? verb + "d" : verb + "ed")
         // A calendar item carries its time in `secondary`: keep it on the one-liner.
         var when = ""
         if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
-        let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
-        if status == .autoApproved || status == .autoBlocked, let i = a.intent, !i.isEmpty {
+        let what = plain && !target.isEmpty ? verb.prefix(1).uppercased() + verb.dropFirst() + " " + target + when : label
+        let byAuto = status == .autoBlocked && a.decidedBy == "auto-mode"
+        if status == .autoApproved || status == .autoBlocked, let i = a.intent.flatMap({ $0.isEmpty ? nil : $0 }) ?? (byAuto ? label : nil) {
             return badge(a, status: status) + ": " + i + (a.reason.map { $0.isEmpty ? "" : " — " + $0 } ?? "")
         }
         switch status {
-        case .approved, .autoApproved: return "✓ " + ok
-        case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
+        case .approved, .autoApproved: return "✓ Approved: " + what
+        case .denied, .autoBlocked: return "✕ Denied " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
         default: return badge(a, status: status) + ": " + label
         }
     }
@@ -90,7 +90,7 @@ public extension ApprovalRules {
         case "host_write": return "Write files on your local computer"
         case "box_shell": return "Run a command on Boathouse's computer"
         case "automation_write": return "Create or change a routine"
-        case "subagent": return "Start a subagent"
+        case "subagent": return "Start a helper"
         case "outbound": return "Send or share something outside Boathouse"
         case "writes": return "Use a connected app"
         case "computer": return "Operate the Bot's screen"

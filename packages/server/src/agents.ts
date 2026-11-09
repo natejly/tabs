@@ -1,6 +1,6 @@
 import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
-import { Coll, type DB } from './db.js'
+import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
@@ -38,7 +38,7 @@ export class Agents {
   lookup?: { plugin(id: string): boolean; skill(name: string): boolean }
   /** Defaults for new Bots (manifests with defaultEnabled). Wired by createCtx. */
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
-  constructor(db: DB, private hub: Hub, private tx: Transcript) {
+  constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
     for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; this.coll.put(a) } // skip permissions resets to Normal on restart
   }
@@ -49,7 +49,7 @@ export class Agents {
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
     // Rebrand the stock names only. A name the owner chose stays.
-    if (!main) return this.create({ name: 'Boathouse', emoji: '🤖' }, true)
+    if (!main) return this.create({ name: 'Boathouse' }, true)
     return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'aboathouse' ? this.update(main.id, { name: 'Boathouse' }) : main
   }
 
@@ -57,7 +57,7 @@ export class Agents {
     const agent: Agent = {
       id: uid(),
       name: input.name?.trim() || 'New Bot',
-      emoji: input.emoji ?? '🤖',
+      emoji: input.emoji ?? '',
       color: input.color ?? '#8b8b8b',
       instructions: input.instructions ?? '',
       model: input.model || '', // '' = follow Settings.model
@@ -68,11 +68,15 @@ export class Agents {
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
     }
+    agent.autoMode = input.autoMode !== false // Auto is the default for new Bots
     agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (input.skills) agent.skills = this.cleanSkills(input.skills)
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
     if (input.ambition) agent.ambition = input.ambition
+    if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'openai-ultrafast' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
+    if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
+    if (input.agentBox) agent.agentBox = input.agentBox
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
@@ -90,6 +94,7 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.agentBox !== undefined) patch.agentBox ? (next.agentBox = patch.agentBox) : delete next.agentBox // null/'' = use Settings.agentBox
     if (patch.homeCrewId !== undefined) patch.homeCrewId === null ? delete next.homeCrewId : (next.homeCrewId = patch.homeCrewId)
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived
@@ -102,6 +107,9 @@ export class Agents {
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
+    if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
+    if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
+    if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
@@ -141,6 +149,17 @@ export class Agents {
     this.hub.publish('agent', a)
   }
 
+  setAnswering(id: string, messageId: string, on: boolean): void {
+    const a = this.get(id)
+    if (!a) return
+    const cur = a.answering ?? []
+    if (cur.includes(messageId) === on) return
+    const next = on ? [...cur, messageId] : cur.filter((x) => x !== messageId)
+    a.answering = next.length ? next : undefined
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+  }
+
   /** P3: heartbeat status tick. */
   setHeartbeat(id: string, at: number): void {
     const a = this.get(id)
@@ -157,6 +176,7 @@ export class Agents {
     a.currentSessionId = uid()
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
+    a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
     this.coll.put(a)
     this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)
@@ -180,6 +200,13 @@ export class Agents {
     }
   }
 
+  /** One-time: Bots from before autoMode existed (key absent) get Auto; an explicit false is the owner's Normal. */
+  migrateAutoMode(): void {
+    if (kvGet(this.db, 'migrated:autoMode')) return
+    for (const a of this.list()) if (a.kind === 'bot' && a.autoMode === undefined) this.coll.put({ ...a, autoMode: true })
+    kvSet(this.db, 'migrated:autoMode', '1')
+  }
+
   /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to gpt-6.1-sol; still-listed models are kept. */
   migrateModels(): void {
     for (const a of this.list()) {
@@ -199,7 +226,7 @@ export class Agents {
   }
 
   resetStatuses(): void {
-    for (const a of this.list()) this.setStatus(a.id, 'idle')
+    for (const a of this.list()) { this.setStatus(a.id, 'idle'); for (const m of a.answering ?? []) this.setAnswering(a.id, m, false) } // a crash leaves no turn running
   }
 
 

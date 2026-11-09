@@ -15,7 +15,7 @@ export interface AckOpts {
   /** The turn looks like real work: ack by timer too. Otherwise only a tool call acks. */
   timed: AckKind | false
   say(phrase: string): void
-  /** The owner just interrupted the bot: stay quiet. */
+  /** The owner just interrupted the bot: no silence timer. A tool-call (handoff) ack still speaks. */
   barge?: boolean
   signal?: AbortSignal
   setTimer?(fn: () => void, ms: number): unknown
@@ -29,9 +29,9 @@ export function pick(agentId: string, kind: AckKind, rnd = Math.random): string 
   return p
 }
 
-/** A spoken "on it" for a voice turn that goes quiet. At most one per turn, never after real text, an abort, or a barge-in. */
+/** A spoken "on it" for a voice turn that goes quiet. At most one per turn, never after real text or an abort. A barge-in only disarms the timer. */
 export function createAck(o: AckOpts): { text(): void; tool(kind: AckKind): void; done(): void } {
-  if (o.ms <= 0 || o.barge) return { text() {}, tool() {}, done() {} }
+  if (o.ms <= 0) return { text() {}, tool() {}, done() {} }
   const set = o.setTimer ?? ((f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return t })
   const clear = o.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
   let timer: unknown
@@ -43,7 +43,7 @@ export function createAck(o: AckOpts): { text(): void; tool(kind: AckKind): void
     used = true
     o.say(`${pick(o.agentId, kind)} `)
   }
-  if (o.timed) timer = set(() => fire(o.timed as AckKind), o.ms)
+  if (o.timed && !o.barge) timer = set(() => fire(o.timed as AckKind), o.ms)
   return {
     text() { used = true; stop() },
     tool(kind) { fire(kind) },

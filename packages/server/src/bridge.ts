@@ -46,6 +46,7 @@ export class Bridge {
   private queues = new Map<string, Pending[]>()
   private waiting = new Map<string, (f: ResponseFrame) => void>() // requestId -> handler
   private watchers = new Map<string, Set<(e: UcWatchEvent) => void>>()
+  private streams = new Map<string, Set<() => void>>() // open /uc/watch streams, ended on revoke
 
   constructor(private db: DB, private hub: Hub, private opts: BridgeOpts = {}) {
     this.machines = new Coll<Machine>(db, 'machines', 'machineId')
@@ -72,6 +73,13 @@ export class Bridge {
 
   revokeCredential(machineId: string): void {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
+    for (const close of [...(this.streams.get(machineId) ?? [])]) close()
+  }
+  /** Run `close` when this machine's credential is revoked; returns the unregister fn. */
+  onRevoke(machineId: string, close: () => void): () => void {
+    const set = this.streams.get(machineId) ?? this.streams.set(machineId, new Set()).get(machineId)!
+    set.add(close)
+    return () => void set.delete(close)
   }
 
   // ---- machines ----
@@ -224,7 +232,9 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
 
   app.get('/watch', (c) => {
     const machineId = c.get('machineId')
+    const cred = c.req.header('authorization')!.replace(/^Bearer /, '') // the middleware already checked it
     return streamSSE(c, async (stream) => {
+      stream.onAbort(bridge.onRevoke(machineId, () => stream.abort()))
       const send = (e: UcWatchEvent) => stream.writeSSE({ event: e.type, data: JSON.stringify(e) }).catch(() => {})
       const off = bridge.watch(machineId, (e) => void send(e))
       stream.onAbort(off)
@@ -232,6 +242,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
       if (bridge.pending(machineId) > 0) await send({ type: 'notify', pendingCount: bridge.pending(machineId) })
       while (!stream.aborted) {
         await stream.sleep(UC_HEARTBEAT_MS)
+        if (!stream.aborted && !bridge.verify(cred, machineId)) break // revoked, re-minted or expired: backstop for onRevoke
         if (!stream.aborted) await send({ type: 'heartbeat', pendingCount: bridge.pending(machineId) })
       }
     })

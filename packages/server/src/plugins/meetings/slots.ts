@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { transcriberFor } from '../voice/index.js'
 import { getOpenAiKey } from '../voice/key.js'
 import type { Transcriber } from '../../slots.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /**
  * THE ONE server-side adapter for capability slots. `transcriber` goes through ctx.slots (the voice plugin provides
@@ -11,7 +12,7 @@ import type { Transcriber } from '../../slots.js'
  */
 
 type Named = Transcriber & { id: string }
-const overrides = new WeakMap<Ctx, Named | undefined>()
+const overrides = new CtxWeakMap<Named | undefined>()
 /** Test seam: pin (or with undefined, clear) the transcriber for one ctx. */
 export const setTranscriber = (ctx: Ctx, t: Named | undefined): void => void (t ? overrides.set(ctx, t) : overrides.delete(ctx))
 

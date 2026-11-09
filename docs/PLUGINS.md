@@ -1,121 +1,163 @@
-# Desktop plugin contributions
+# Plugins
 
-Anything that is not the chat loop is a plugin. The server plugin lives in `packages/server/src/plugins/<id>`. The desktop side contributes through `createPluginHost()` (`packages/desktop/src/renderer/src/lib/pluginHost.ts`). One host in the renderer, one in the main process. Both follow the server plugin's enabled state (`settings.disabledPlugins`).
+Anything that is not the chat loop is a plugin. A plugin is a `PluginManifest` object plus, optionally, a desktop module and an iOS card. The kernel (loop, gate, approvals, settings, transcript) stays outside plugins and only asks them for data and hooks. Design intent: `docs/research/plugin-architecture-refactor-1102.md` §3-4. Where it and the code differ, the code wins and this file follows the code.
 
-While a plugin is enabled, its contributions are registered. Disabling calls each hook's unregister and drops the contribution from the snapshot:
+## 1. Where things live
 
-- **screens** — a panel slot (`shell`, `chat`) or a route (`voice` is the `#/voice` overlay window)
-- **settings** — a section on a Settings page (`place`: `general`, `models`)
-- **more** — a row in the More menu (the same list as Settings > Apps). Hidden server plugins, such as voice, add their row here
-- **ipc / shortcuts / windows** — main-process hooks. Each returns a function that removes handlers, global shortcuts, or windows
+| Part | Path | Notes |
+|---|---|---|
+| Server | `packages/server/src/plugins/<id>/index.ts` | Default export is a `PluginManifest`. Add it to `BUILTIN` in `plugins/builtin.ts` (the only registration step). |
+| Types | `packages/server/src/plugins/types.ts` (`PluginManifest`), `packages/protocol/src/plugin.ts` (`Capability`, `SettingsSchema`, `CardModel`, `CardAction`, `CardSpec`), `PluginManifestDto` in `packages/protocol/src/index.ts` | The manifest extends the DTO (the part clients see). |
+| Desktop | `packages/desktop/src/renderer/src/plugins/<id>/` | One folder per plugin, all optional, found by `import.meta.glob`, so no central edit (see below). |
+| iOS | `ios/BoathouseKit/Sources/BoathouseKit/WidgetCards.swift`, `ios/Boathouse/Views/Chat/EntryRow.swift` | Generic card from the server's `card`, or a bespoke SwiftUI view. |
 
-Voice (`voiceDesktop`) is the first plugin on this host. Its floating widget is the `chat` panel. A later notch pill is a different panel. Enabling the notch does not remove or hide the voice widget.
+Runtime plugins (`mcp:<id>`, `pkg:<id>`) are not in `BUILTIN`; they call `ctx.plugins.register(manifest)` (`plugins/registry.ts`) and go through `checkSafety` too. `collections`, `schema`, `routes`, `publicRoutes`, `upgrades` are boot-time only, so runtime plugins cannot use them. The MCP bridge is the `mcp` plugin (`plugins/mcp/`); read it for MCP behavior rather than this file.
+
+Desktop folder layout (each file optional):
+
+- `index.ts`: `PluginModule` (`plugins/registry.ts`): `decisionWidgets`, `toolIcons`, `desktop` (a `DesktopPlugin` for `lib/pluginHost.ts`: screens, settings sections, More entry, main-process `ipc`/`shortcuts`/`windows`). Pure data, no React.
+- `widgets.ts(x)`: `renderers` by widget type, optional `reviews` (`widgets/registry.ts`).
+- `settings.tsx`: exports `settingsPages` keyed by Settings page id (`pages/Settings.tsx`).
+- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx`.
+- `app.tsx`: the plugin's app view (`components/apps/views.ts`).
+- `rows.tsx`: `entryRows` for transcript entries (`plugins/rows.ts`).
+
+Server plugins, enabled state: `settings.disabledPlugins` (a safety key) and each Bot's `plugins` list. `core` cannot be turned off.
+
+## 2. Manifest fields
+
+Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools: ToolDef[]`, `hot: string[]`, `outbound: string[]`, `defaultEnabled`. Everything else is optional.
+
+| Field | Meaning |
+|---|---|
+| `capabilities` | What the scoped ctx may touch: `net`, `net:google`, `host_shell`, `box`, `fs:files`, `fs:dataRoot`, `credentials`, `vault:resolve`, `db:own`, `inbox`, `triggers`, `threads`, `loop:runTurn`, `settings:own`. Never a safety capability. Only `host_shell` and `vault:resolve` are enforced today (section 4); the rest are declarative. |
+| `risk.outbound` / `risk.untrusted` | Extra outbound / taint-causing tool names, unioned with `outbound` / `untrusted` (`outboundOf`, `untrustedOf`). |
+| `risk.untrustedFrom` | Tool -> `(output) => source \| undefined`. A returned source taints the turn. Cannot clear taint. |
+| `risk.destructive` | Extra destructive tool names. |
+| `risk.floors` | Tool -> extra Skip floors (`SkipFloor[]`); the kernel floor wins. |
+| `risk.surface` | Typed only; the kernel keeps reading `ToolDef.surface`. |
+| `tools`, `serverTools`, `forProvider` | Tool defs; Anthropic server tools; per-provider swap. `ToolDef.skipApproval` is restricted (section 7). |
+| `untrusted` | Tool names whose results taint the turn. |
+| `settings` | `SettingsSchema` (section 5). |
+| `cards` | `Record<widgetType, CardSpec>` (section 6). |
+| `widgets` | `Record<type, WidgetType>`: `parse(data)` plus `actions` (`tool` / `toInput` / `run` / `done` / `confirm`). Actions run through the plugin's tools, so policy and audit apply. |
+| `collections`, `schema` | Coll tables / raw `CREATE TABLE IF NOT EXISTS` the plugin owns. A table claimed twice (or clashing with the core) fails boot. |
+| `routes`, `publicRoutes`, `upgrades`, `principal` | Owner-authenticated Hono routes; pre-auth routes that authenticate themselves; websocket upgrades; non-owner bearer resolution (paired devices). |
+| `jobs` | `{ id, every, run(ctx, signal) }[]`, run by the kernel (`plugins/jobs.ts`). Needs `halt`. |
+| `halt` / `haltAgent` | Stop all / per-Bot Stop (section 3). |
+| `threads` | `ThreadDriver`: `owns`, `send`, `interrupt`, optional `interruptAll`. Needs `halt`. |
+| `migrate`, `start`, `booted` | Boot hooks (section 3). `start` returns its stop function and needs `halt`. |
+| `enable`, `disable` | Typed, but nothing calls them yet (comment in `types.ts`). |
+| `turnRoute` | Per owner message: `{ turnModel?, preface?, note? }`. First defined of each wins across plugins; asked of every registered plugin, enabled or not (`loop.ts` around L432). |
+| `context`, `ambient`, `contextOrder`, `contextInfo`, `contextSources`, `guide` | System-prompt blocks and context-panel metadata. `guide` is persona text added only when the turn has one of the plugin's tools. |
+| `index`, `library`, `search`, `viewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
+| `turnAgent`, `onRequest`, `viewMessages`, `serverCompaction`, `scrubToolResult`, `approvalNote`, `turnDone`, `turnEnd`, `onSteer`, `holdResume` | Per-turn and per-result hooks. Errors are logged, not fatal. |
+| `inbox` | `act` for inline buttons, `reconcile` run once per boot after `start`. |
+| `connect`, `disconnect`, `connectVia`, `connectFirst`, `account`, `status`, `purge`, `purgeSource` | App connection lifecycle. `status` of `needs_connection` / `error` removes the plugin's tools. |
+| `provides`, `consumes` | Slot implementations offered / slots used (`slots.ts`). Unavailable while a consumed slot has no ready provider. |
+| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
+| `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
+| `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
+
+## 3. Lifecycle and Stop all
+
+Boot is `recover()` in `packages/server/src/ctx.ts`, in this order:
+
+1. Static checks at construction: `checkDeclarations` (`registry.ts`) runs `checkSafety` per manifest, then fails boot if a manifest has `jobs`, `threads` or `start` without `halt()`, or two plugins claim one table. Settings schemas are checked for safety-key names (section 5).
+2. `migrate(ctx)` for every plugin, awaited in order. Runs every boot, so it must be idempotent. Errors are logged, not fatal.
+3. `ctx.plugins.start()`: each plugin's `start(ctx)` (its returned function is called by `stop()`), then the kernel job runner `startJobs`.
+4. `inbox.reconcile()`, then each plugin's `booted(ctx)`, then the scheduler.
+
+`halt` is required for anything that keeps work alive on its own (jobs, threads, `start`), because Stop all must be able to reach it. Stop all is `loop.interruptAll()` (`loop.ts`, triggered by `POST /api/stop-all` and setting `halted`):
+
+- aborts isolated runs and aux runs,
+- for each plugin, in isolation: `threads.interruptAll(ctx)` then `halt(ctx)`; a throw or a rejected Promise is logged and never blocks the rest. A returned Promise is not awaited. The numeric return of `halt` is counted,
+- `abortJobs(ctx)` aborts every in-flight job run via its `AbortSignal`.
+
+While `settings.halted` is true the job runner skips ticks (`jobs.ts`); a tick is also skipped while the previous run is still going. Each job interval is `unref`'d. There is no cron yet: `every` is milliseconds.
+
+Per-Bot Stop (`stopWorkers` in `loop.ts`) cancels the Bot's subagent tasks, then calls each plugin's `haltAgent(ctx, agentId)` and sums the returned counts. A throw is logged. Use it for in-flight work that belongs to one Bot (a coding session, a live run).
+
+`halt.test.ts` pins that Stop all survives throwing and rejecting hooks and still denies parked approvals.
+
+## 4. Scoped ctx
+
+Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins/scope.ts`, `scopeCtx`; the registry hands out per-manifest views and tool run sites use `ownerCtx`). `core` gets the raw ctx. A violation throws `PluginScopeError(plugin, key, msg)`. The throw is the default; tests inject a different `warn` handler.
+
+| Access | Throws when |
+|---|---|
+| `ctx.settings.put(patch)` | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
+| `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
+| `ctx.approvals` | any access (kernel-only; only `core` gets it) |
+| `ctx.gate` | the manifest lacks `gate`. `ask` (the approvals gate, which accepts `skip`), `settle` (allow-once or deny only), `isPending`, `chatRuleHit`, `ttlMs`, `runOwnerTool`. Built-ins only, pinned in the contract test |
+| `ctx.bridge` | the manifest lacks `host_shell` |
+| `ctx.vault.<anything but scrubAll>` | the manifest lacks `vault:resolve` (`scrubAll` is redaction only, so it is always allowed) |
+
+A manifest without `capabilities` declares none. Per-ctx kernel state is keyed through `CtxWeakMap` / `CtxWeakSet` (`rawctx.ts`), so the proxy and the raw ctx share it.
+
+`rawCtx(ctx)` (`rawctx.ts`) returns the real ctx behind a proxy. It is the kernel-only escape. Use it only in code that runs on the owner's authority, such as an owner-only route or the kernel remembering a site the owner approved (`loop.ts`, `addTrustedSite(rawCtx(ctx), site)`). Never use it to reach around a scope error from a tool or hook that the Bot can trigger.
+
+## 5. Settings
+
+`settings: SettingsSchema` in the manifest declares fields; values live in `settings.plugins[id][key]`. Field kinds (`packages/protocol/src/plugin.ts`):
+
+- `toggle` (`default: boolean`)
+- `select` (`options: {value,label}[]`, `default`)
+- `number` (`min`, `max`, `default`)
+- `text` (`default`, `multiline?`)
+
+All take `label`, optional `desc` (one sentence under the label), and optional `legacy`. `devOnly: string[]` hides keys unless Dev mode is on.
+
+Rules (`packages/server/src/settings.ts`):
+
+- A field key or `legacy` name may not be a safety key, or match `/skip|approv/i`; the server throws at boot. The schema is the only thing that can write `plugins[id]`: `put()` rejects unknown plugins, unknown keys and bad values with 400.
+- `legacy` names the old flat top-level key. Today: `docDiffs` (docs), `dashboardStyle`, `dashboardStylePrompt` (canvas), `rerank` (retrieval), `voiceAckMs` (voice). These are mirrored both ways on write and read, because older app builds and some current clients (iOS, parts of desktop) still read the flat key. A stored flat key wins on read (an older build may have written it after a rollback).
+- Migration copies `legacy` values into `plugins[id]` once per version (`PLUGINS_V`, currently 2; bump it when a release adds `legacy` fields). It never deletes the flat key, so a rollback build keeps working.
+- Whole-object PUT-backs echo `plugins`; unchanged entries are dropped so a removed field cannot 400 every save.
+
+Desktop: `plugins/SchemaSettings.tsx` renders a plugin's schema as rows and writes `{ plugins: { [id]: { [key]: value } } }`. A plugin that needs more ships `settings.tsx` exporting `settingsPages`, or places `<SchemaSettings id="..."/>` inside a page (`pages/SettingsContext.tsx` does this for retrieval).
+
+## 6. Cards
+
+A widget (`ctx.widget`, `WidgetType`) is an interactive transcript card. `cards[type].model(data, state)` returns a `CardModel`:
 
 ```ts
-import { createPluginHost } from './pluginHost'
-
-const host = createPluginHost()
-host.add({
-  id: 'voice',
-  screens: [{ id: 'widget', kind: 'panel', slot: 'chat' }],
-  settings: [{ id: 'voice', title: 'Voice', place: 'general' }],
-  more: { id: 'voice', label: 'Voice', to: 'settings:general' },
-  shortcuts() {
-    register()
-    return () => unregister()
-  },
-})
-host.setEnabled('voice', true) // registers
-host.setEnabled('voice', false) // unregisters
+{ title, chip?, lines: string[], rows: { id, title, detail?, done?, toggle?: CardAction }[], actions: CardAction[] }
+CardAction { label, action, input?, primary?, textKey?, url?, confirm? }
 ```
 
-The section below is an older packaging proposal. It is not the desktop contribution API.
+The transcript (`transcript.ts` via `tx.cardOf`, wired in `ctx.ts`) calls the owning plugin's spec when a widget entry is added or its data/state changes and stores the result as `body.card` beside the data. A throw is logged and the card is omitted (`cardattach.test.ts`). `action` is a name from the widget's `actions`. Keep `model` pure and tolerant: it receives stored data.
 
-# Plugins, skills and MCP servers (design, not built yet)
+- Desktop does not read `body.card`. It renders widgets with its own React in `plugins/<id>/widgets.ts(x)` (`renderers`, keyed by widget type).
+- iOS: `WidgetCards.resolve` (`WidgetCards.swift`) uses the SwiftUI view for types in `WidgetCards.custom`, else the server's `card` (`WidgetCardModel(card:)`, lenient decode), else the built-in switch. So a new widget with a `CardSpec` gets a phone card with no Swift change; a bespoke view means adding the type to `custom` and a view in `EntryRow.swift`.
 
-Status: proposal. Today the clone has a fixed built-in toolset and no MCP, plugins or skills.
-Sources: `personal-agent/docs/reverse-engineering/` (boathouse findings, claude-desktop `findings/mcp.md`), and the always-on agents research
-(`safety_and_approvals.md`, report §Blueprint).
+## 7. Safety
 
-## What the originals do
+The kernel owns, and plugins cannot change:
 
-| | Boathouse | Claude Desktop |
-|---|---|---|
-| Where MCP runs | In the cloud box. The Mac daemon has no MCP executor. Config travels as `mcpConfigJson` on each prompt. | Three planes: the web page as MCP client, local agent servers, and remote servers in a separate `directMcpHost` process. |
-| Local servers | none on the Mac | stdio in a utilityProcess (`disclaim:true`, env limited to HOME/PATH/…) |
-| Packaging | marketplace "plugins" = skills + MCP; skills in the per-agent store | `.mcpb/.dxt` bundles; Zod manifest; zip-slip and size caps; PKCS#7 signature (optional unless policy requires it); org `can_install` allowlist |
-| Tool control | per-server tool allowlist (`sand_tool_allowlist`), `mcpDisabledToolsByServerId`, `mcpCustomInstructions`, approval surface `mcp` (server + tool + destination) | per-tool toggles, `mcpCallsPerMinute` 30, `managedMcpServers.toolPolicy`, unattended MCP approval lifetime 0 days (fail closed) |
-| Auth | connectors gateway OAuth; tokens server-side | OAuth 2.1 + PKCE S256, loopback redirect, tokens in safeStorage |
-| UI | MCP Apps in `sand-mcp-app:` iframes with injected CSP | MCP-App widgets with a CDN-allowing CSP |
+- `gateDecision` and the tool pipeline (`toolpipeline.ts`), approvals (`approvals.ts`), Skip floors (`feel.ts`), auto mode, taint tracking (`snapshot.ts`).
+- Sends always ask; `trustedDomains` is owner-only (it is a safety key); Stop all.
 
-## Threats we design against
-1. **Supply chain** (ClawHavoc: 341 of 2,857 skills malicious, typosquatting, "install this prerequisite").
-2. **Tool poisoning:** a tool description or result carries instructions (Invariant Labs `~/.ssh` exfiltration; 5.5% of servers).
-3. **Rug pull:** a server changes its tools or descriptions after you approved it.
-4. **Lethal trifecta:** private data + untrusted content + an outbound channel in one turn.
-5. **Stale grants:** cached data still used after OAuth access is revoked (AIID 1675).
-6. **Cost and caching:** large tool schemas in every prompt and tools changing mid-turn break the cache.
+Plugins can only add restrictions:
 
-## Design
+- `risk.floors`, `risk.outbound`, `risk.untrusted`, `risk.untrustedFrom`, `risk.destructive` are unioned with the kernel's. The kernel floor wins; `untrustedFrom` sees only output so it can add taint, never clear it, and one plugin cannot mask another's.
+- `risk.surface` is typed but ignored: a plugin-supplied surface could replace a stricter one.
+- `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `chromectl`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
+- A tool with a static string surface starting `host_` requires `host_shell` in `capabilities` (`checkSafety`). Function-valued surfaces cannot be checked statically.
 
-**Units.** A *skill* is one `SKILL.md` (instructions + optional files, no executable install step). An *MCP
-server* is a connection. A *plugin* is a manifest that bundles skills and MCP server definitions.
+Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:
 
-**Where things run**
-- Remote MCP servers (streamable HTTP): the **server** is the MCP client (`@modelcontextprotocol/sdk`). OAuth
-  tokens are encrypted in the server DB and never enter the box or the prompt.
-- Local stdio MCP servers run **inside the Bot's box** (Docker), like Boathouse. Running a server on the Mac
-  is off and not offered in v1. If it is added later: daemon-spawned, scrubbed env, deny-list paths, `ask`.
-- We don't use Anthropic's hosted MCP connector (`mcp_servers` param). Anthropic would execute those calls
-  itself, which skips our per-call approval gate and audit log.
+- `plugins/contract.test.ts`: (a) plugins may not import `approvals`, `feel`, `toolpipeline`, `automode` (the pure helpers they need live in `gateapi.ts`, whose export names are pinned), and the built-ins declaring `gate` are pinned; (b) floors/outbound never lower a gate outcome, for every built-in tool, and `untrustedFrom` only adds taint; (c) `checkSafety` holds for every built-in, and boot refuses jobs/threads/start without `halt`; (d) `scopeCtx` throws on the section 4 cases.
+- `plugins/boot.test.ts`: boots every built-in with the throwing scope handler, calls the read hooks, runs Stop all and `stop()`, and fails on any `PluginScopeError` or scope message in the log.
+- `plugins/halt.test.ts`, `jobs.test.ts`, `scopewire.test.ts`: Stop all isolation, job runner, scope wiring.
 
-**Install and pinning**
-- Install only from a local file or URL the owner pastes. No marketplace, no auto-update, no install scripts.
-  The UI shows the manifest, every skill's full text and every tool description before enabling.
-- Each skill, plugin and server **toolset snapshot** (names + descriptions + schemas from `tools/list`) is
-  stored with a SHA-256. If the hash changes on reconnect, the server is **disabled** and the UI shows a diff
-  to re-approve (blocks rug pulls).
-- Skills are text only. A skill that says "install X first" gets no special path: the Bot must use normal
-  box_shell with normal approvals.
+## 8. New plugin checklist
 
-**Per-Bot enablement and tool policy**
-- Servers and skills are enabled per Bot (Boathouse shares them across Bots; per-Bot scope limits blast radius).
-- Each MCP tool has a policy: `always-allow | needs-approval | blocked`. The default is `needs-approval`;
-  the owner may mark read-only tools `always-allow`. The server's own `readOnlyHint` is shown but **not trusted**.
-- New approval surface `mcp`: the card shows server, tool and raw arguments. Auto-review stays
-  reasoning-blind (H5) and is never fed tool descriptions or results.
-- Limits: 30 calls/min per server, 60 s timeout, 100 KB result cap, budget caps apply (H1).
-
-**Prompt and caching**
-- MCP tools are sent with `defer_loading: true` plus the BM25 tool-search tool, so only the tools Claude
-  looks up enter context. Built-in tools stay non-deferred.
-- The tool set is fixed for a turn. Enable/disable changes apply at the next turn boundary, never mid-turn.
-- Tool descriptions are capped at 1,024 chars and labelled as third-party. Every MCP result is wrapped
-  `<untrusted_tool_output server="…" tool="…">`.
-- Enabled skills appear as a short index (name + one-line description) in the persona block; the Bot reads
-  the full `SKILL.md` on demand with a `skill_read {name}` tool.
-
-**Lethal-trifecta guard (light taint tracking)**
-- A turn becomes *tainted* once it has read untrusted content: a web fetch, an MCP result from a server marked
-  `untrusted-content`, or a routine payload.
-- In a tainted turn, any call to a tool the owner flagged as *outbound* (send email or message, post, write
-  outside the box) is forced to `needs-approval`, whatever its policy or auto-review says.
-
-**OAuth and revocation**
-- The desktop main process runs OAuth 2.1 + PKCE with a loopback redirect on 127.0.0.1, then hands the tokens
-  to the server.
-- Disconnecting a server revokes the token and **purges** cached data from it: memories and documents tagged
-  `source: mcp:<id>`, and stored tool results. The audit log keeps the record that they existed.
-
-**MCP Apps (later)**
-- Render in `<iframe sandbox="allow-scripts">` with `srcdoc`, a strict CSP (no network by default), and a
-  narrow postMessage bridge (`ui/notify`, `tools/call` routed through the approval gate).
-
-## Build order
-1. Registry + remote HTTP MCP client + per-Bot enablement + `mcp` approval surface + pinning + audit.
-2. Skills (local files, hash-pinned, `skill_read`, index in prompt).
-3. Box-hosted stdio servers.
-4. OAuth + revocation purge.
-5. Tool search / `defer_loading`.
-6. Plugins (manifest bundling 1–2).
-7. MCP Apps.
+1. `packages/server/src/plugins/<id>/index.ts` with a default-exported `PluginManifest`; add it to `BUILTIN` (`plugins/builtin.ts`).
+2. Declare `capabilities` for what the ctx must reach (`host_shell` for `host_*` surfaces and `ctx.bridge`, `vault:resolve` for vault reads). Do not touch safety keys from a hook; `ctx.approvals` is kernel-only. Needing to ask the owner or run a tool as them means `gate` (built-ins only, owner review); pure helpers come from `gateapi.ts`.
+3. Anything with `jobs`, `threads` or `start`: write `halt()` (and `haltAgent` if work is per Bot). Make `start` return its stop function. Use `unref`'d timers and an `AbortController` so Stop all works.
+4. State: `collections` or `schema`; make `migrate` idempotent.
+5. Mark untrusted-result tools in `untrusted` / `risk.untrustedFrom`, send-like tools in `outbound`, and add floors via `risk.floors` if needed. Do not set `skipApproval`.
+6. Settings: a `settings` schema (add `legacy` only to adopt an existing flat key, and bump `PLUGINS_V`). Desktop `settings.tsx` only if the schema is not enough.
+7. Widgets: `widgets` plus `cards` for iOS; desktop `plugins/<id>/widgets.tsx`. If iOS draws it by hand, set `client.ios: 'bespoke'`, omit `cards`, and add the type to `WidgetCards.custom`.
+8. Run `plugins/contract.test.ts` and `plugins/boot.test.ts` (`pnpm --filter @boathouse/server test` for the whole package is slow) plus `pnpm typecheck`.

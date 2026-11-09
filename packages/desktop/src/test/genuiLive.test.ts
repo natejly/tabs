@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ToolInputEvent } from '@boathouse/protocol'
-import { liveUi } from '../renderer/src/components/genui/logic'
+import { liveUi } from '../renderer/src/plugins/genui/logic'
 import { liveReduce, registerLiveTool, type Live } from '../renderer/src/lib/liveTools'
 
 registerLiveTool('ui_render', () => null)
@@ -50,7 +50,7 @@ test('reducer: only ui_render, cumulative input replaces, retry replaces, clear 
 })
 
 test('streaming GenUi on a cut-off spec renders skeletons, never throws', async () => {
-  const { GenUi } = await import('../renderer/src/components/genui/GenUi')
+  const { GenUi } = await import('../renderer/src/plugins/genui/GenUi')
   const spec = JSON.parse(SAMPLE).spec as string
   for (let i = 0; i <= spec.length; i += 3) renderToStaticMarkup(createElement(GenUi, { spec: spec.slice(0, i), streaming: true }))
 })

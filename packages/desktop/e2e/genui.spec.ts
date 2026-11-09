@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, expect, test } from './fixtures'
-import type { Page } from '@playwright/test'
+import { boxOf, expect, setMainSize, test } from './fixtures'
+import type { ElectronApplication, Page } from '@playwright/test'
 
 const SHOTS = process.env.GENUI_SHOTS_DIR ?? 'test-results/genui-shots'
 const SHOWCASE = ['flight-comparison', 'budget-calculator', 'bot-files-dashboard', 'sales-bar-chart', 'feedback-form']
@@ -46,18 +46,18 @@ const inColumn = (page: Page, card: ReturnType<Page['locator']>) => expect.poll(
   return b.x >= col.x - 1 && b.x + b.width <= col.x + col.width + 1 && b.x >= 0 && b.x + b.width <= vw + 1
 }, { message: 'card inside the chat column and window' }).toBe(true)
 
-type App = { evaluate: (fn: (a: { BrowserWindow: any }, arg: number[]) => void, arg: number[]) => Promise<void> }
-const resize = (app: App, w: number, h: number) => app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows()[0].setContentSize(a, b) }, [w, h])
+type App = ElectronApplication
+const resize = (app: App, page: Page, w: number, h: number) => setMainSize(app, page, w, h) // getAllWindows()[0] is sometimes the Quick panel
 /** Screenshot with the card's inner scroll opened and the window made tall, so the whole UI is in view for review. */
 async function shot(app: App, card: ReturnType<Page['locator']>, path: string, size: { width: number; height: number }) {
   const body = card.locator('.gu-card-body')
   await body.evaluate((e) => { e.style.maxHeight = 'none' })
-  await resize(app, size.width, 2400)
+  await resize(app, card.page(), size.width, 2400)
   await card.scrollIntoViewIfNeeded()
   await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await card.page().waitForTimeout(1000)
   await card.screenshot({ path })
-  await resize(app, size.width, size.height)
+  await resize(app, card.page(), size.width, size.height)
   await body.evaluate((e) => { e.style.maxHeight = '' })
 }
 
@@ -95,7 +95,7 @@ for (const c of GOLDEN) {
       }
       // narrow: 390px content width
       const size = win
-      await resize(env.app, 390, 800)
+      await resize(env.app, page, 390, 800)
       try {
         await page.waitForTimeout(300)
         const narrow = page.locator(FINAL).first().locator('xpath=ancestor::div[contains(@class,"gu-card-chat")]')
@@ -103,7 +103,7 @@ for (const c of GOLDEN) {
         await noOverflow(page, narrow)
         await inColumn(page, narrow)
         await shot(env.app, narrow, join(dir, `${c.id}-390.png`), { width: 390, height: 800 })
-      } finally { await resize(env.app, size.width, size.height) }
+      } finally { await resize(env.app, page, size.width, size.height) }
     }
   })
 }

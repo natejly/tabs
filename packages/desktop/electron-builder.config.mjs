@@ -8,14 +8,16 @@ import { resolve } from 'node:path'
 const bin = resolve(import.meta.dirname, '../../.stage/bin')
 const wakeBin = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'
 const sttBin = 'boathouse-stt.app/Contents/MacOS/boathouse-stt'
+const actBin = 'boathouse-act.app/Contents/MacOS/boathouse-act'
 const binaries = [
   'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app' && f !== 'boathouse-stt.app').map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app' && f !== 'boathouse-stt.app' && f !== 'boathouse-act.app').map((f) => `Contents/Resources/bin/${f}`) : []),
   ...(existsSync(resolve(bin, wakeBin)) ? [`Contents/Resources/bin/${wakeBin}`] : []),
   ...(existsSync(resolve(bin, sttBin)) ? [`Contents/Resources/bin/${sttBin}`] : []),
+  ...(existsSync(resolve(bin, actBin)) ? [`Contents/Resources/bin/${actBin}`] : []),
 ]
 
 export default {

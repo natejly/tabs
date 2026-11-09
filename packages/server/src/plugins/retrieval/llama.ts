@@ -2,8 +2,9 @@ import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_proces
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { downloadFile } from '../../download.js'
+import { downloadFile, verifyPinned } from '../../download.js'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
+import { offline } from '../../offline.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
 // Pinned HF commit of ggml-org/embeddinggemma-2-GGUF; sha256 = the LFS oid of the Q8_0 file there.
@@ -26,6 +27,7 @@ export function llamaCandidates(): string[] {
   return [process.env.BOATHOUSE_LLAMA_SERVER, res ? `${res}/bin/llama-server` : undefined, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'].filter((c): c is string => !!c)
 }
 const probeBin = (c: string): string | null => {
+  if (offline()) return null // sealed server: no llama-server runs
   const r = spawnSync(c, ['--version'], { encoding: 'utf8', timeout: 10_000 })
   return r.status === 0 ? `${r.stdout}\n${r.stderr}` : null
 }
@@ -49,6 +51,7 @@ export function llamaInfo(o: { now?: number; probe?: (c: string) => string | nul
 export const llamaPath = (): string | null => llamaInfo()?.path ?? null
 /** Fills the llamaInfo cache without blocking the event loop (`llama-server --version` loads Metal and blocks ~125ms when first probed from a request). */
 export async function warmLlamaInfo(): Promise<void> {
+  if (offline()) return
   for (const c of llamaCandidates()) {
     if (found !== undefined) return
     const out = await new Promise<string | null>((res) => execFile(c, ['--version'], { timeout: 10_000 }, (e, so, se) => res(e ? null : `${so}\n${se}`)))
@@ -182,13 +185,19 @@ async function ensureModel(): Promise<void> {
   await dl.p
   if (dlError) throw new Error(dlError.msg)
 }
+/** Managed GGUF only (not the BOATHOUSE_LLAMA_MODEL override): a file that fails its hash is set aside and the next start re-downloads it. */
+export async function checkEmbedModel(): Promise<void> {
+  const f = modelPath()
+  if (!f || process.env.BOATHOUSE_LLAMA_MODEL || !fs.existsSync(f)) return
+  await verifyPinned(f, MODEL_FILE.sha256, 'search model')
+}
 
 const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : modelPath() ? ['-m', modelPath()!] : ['-hf', MODEL.hf])
 class EmbedServer extends LlamaServer {
   override state(): LlamaState { return dl ? 'downloading' : needsModel() && dlError && Date.now() - dlError.at < DL_RETRY_MS ? 'failed' : super.state() }
   override ensure(): Promise<{ port: number }> {
-    if (!needsModel() || !llamaPath()) return super.ensure() // no binary: the usual "needs llama-server" error, no 300 MB fetch
-    return ensureModel().then(() => super.ensure(), (e) => { this.error = e.message; throw e })
+    if (!llamaPath() || (!needsModel() && super.state() === 'ready')) return super.ensure() // running (already checked at start) or no binary: the usual "needs llama-server" error, no 300 MB fetch
+    return ensureModel().then(() => checkEmbedModel()).then(() => super.ensure(), (e) => { this.error = e.message; throw e })
   }
 }
 /** The shared embedding server. */

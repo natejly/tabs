@@ -15,8 +15,8 @@
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Boathouse transcribes voice calls on this Mac when you choose Apple speech. Audio stays on this Mac.</string>
+  <string>Boathouse transcribes voice calls, Dictate anywhere and instant voice commands on this Mac. Audio stays on this Mac.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Boathouse uses on-device speech recognition for voice calls. Audio stays on this Mac.</string>
+  <string>Boathouse uses on-device speech recognition for voice calls, Dictate anywhere and instant voice commands. Audio stays on this Mac.</string>
 </dict>
 </plist>

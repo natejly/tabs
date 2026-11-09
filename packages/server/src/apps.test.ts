@@ -173,7 +173,7 @@ test('connect and disconnect go through the hooks; disconnect then purges the so
 
 test('start hooks run after migrate in recover and their stop functions run on shutdown', async () => {
   const log: string[] = []
-  const { ctx, cleanup } = mk([], acct([], { migrate: () => void log.push('migrate'), start: () => (log.push('start'), () => void log.push('stop')) }))
+  const { ctx, cleanup } = mk([], acct([], { migrate: () => void log.push('migrate'), start: () => (log.push('start'), () => void log.push('stop')), halt: () => 0 }))
   await recover(ctx)
   assert.deepEqual(log, ['migrate', 'start'])
   ctx.plugins.stop()
@@ -262,5 +262,15 @@ test('needsConnect: enabled needs_connection plugins get a connect note; ready a
   const notes = ctx.plugins.needsConnect(bot)
   assert.equal(notes.length, 1)
   assert.match(notes[0]!, /boathouse:\/\/connect\/n1/)
+  cleanup()
+})
+
+test('needsConnect: a hidden plugin that has tools (voice) is still named when it needs connecting; a hidden one without tools is not', () => {
+  const nc = { hidden: true, status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
+  const tool = { name: 'h_tool', description: 'x', properties: {}, required: [], summary: () => 'x', async run() { return 'ok' } }
+  const { ctx, cleanup } = mk([], acct([], { id: 'h1', name: 'h1', ...nc, tools: [tool] }), acct([], { id: 'h2', name: 'h2', ...nc, tools: [] }))
+  const notes = ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['h1', 'h2'] })
+  assert.equal(notes.length, 1)
+  assert.match(notes[0]!, /connect\/h1/)
   cleanup()
 })

@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { Crew } from '@boathouse/protocol'
-import { taskTools } from '../../tools/task.js'
+import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
@@ -11,6 +12,8 @@ const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.inst
 
 const agents: PluginManifest = {
   id: 'agents',
+  capabilities: ['gate'],
+  halt: () => 0, // start() only reacts to agent changes (local identity fields); exchange replies and gates already check settings.halted
   childExcluded: true,
   name: 'Subagents',
   icon: 'users',
@@ -63,8 +66,14 @@ const agents: PluginManifest = {
       return c.json({ exchange: x, lines })
     })
   },
+  // "cancel all" must not queue behind the running worker nor wait on the model (a mid-turn send is steered or queued past `notes`): sendPrompt runs this synchronously, so the stop happens in code.
+  turnRoute(ctx, { agent, req }) {
+    if (!cancelAllTyped(req)) return undefined
+    return cancelNotice(stopAllWorkers(ctx, agent.id))
+  },
   start: watchIdentity,
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
 }
 export default agents

@@ -7,13 +7,17 @@ import type { Hono } from 'hono'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
+import { kitSource, renderHtmlPng, tsxPage, withRenderCsp } from '../../uploads/sandboxRender.js'
 import { HttpError } from '../../util.js'
 import { canvases } from '../canvas/tools.js'
+import { compiledFor } from '../canvas/compile.js'
+import { attachments } from './attach.js'
 import { files } from './tools.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const run = promisify(execFile)
 /** What a thumbnail is made from: a name (its extension picks the renderer), and bytes (originals) or text. */
-export interface Src { name: string; text?: string; bytes?: Buffer }
+export interface Src { name: string; text?: string; bytes?: Buffer; /** A canvas page: drawn in the sandboxed renderer first. */ page?: string }
 export interface Out { bytes: Buffer; type: string }
 type Render = (s: Src) => Promise<Out | undefined>
 
@@ -42,6 +46,12 @@ async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>)
 /** SVG for text, `sips` for images, Quick Look for documents; undefined (404, the client shows the type icon) when none can. */
 export const renderThumb: Render = async (s) => {
   const ext = extOf(s.name)
+  if (s.page !== undefined) {
+    const png = await renderHtmlPng(s.page, { width: 480, height: 360, wait: 600 })
+    if (png) return { bytes: png, type: 'image/png' }
+    if (!s.text) return undefined // tsx: no fallback
+    s = { name: s.name, text: withRenderCsp(s.text) }
+  }
   if (s.bytes && IMG[ext]) {
     if (process.platform === 'darwin') {
       try { return await withTmp(s, async (f, d) => { const o = path.join(d, `out.${ext}`); await run('sips', ['-Z', '256', f, '--out', o], { timeout: 10_000 }); return { bytes: fs.readFileSync(o), type: IMG[ext]! } }) } catch { /* the original is the fallback */ }
@@ -93,7 +103,7 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
   }
 }
 
-const cache = new WeakMap<Ctx, ReturnType<typeof createThumbs>>()
+const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
 export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: renderThumb })); return t }
 
 type Item = { key: string; src: () => Src | undefined }
@@ -104,10 +114,18 @@ export function thumbItem(ctx: Ctx, type: string, id: string): Item | undefined 
     if (!f) return
     return { key: `file-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`, src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
   }
+  if (type === 'attachment') {
+    const a = attachments(ctx).get(id)
+    if (!a?.blobId) return
+    const blobId = a.blobId
+    return { key: `att-${a.id}-${blobId.slice(0, 8)}`, src: () => { const b = readBlob(ctx.cfg.dataRoot, blobId); return b ? { name: a.name, bytes: b } : undefined } }
+  }
   if (type === 'canvas') {
     const c = canvases(ctx).get(id) as Canvas | undefined
-    if (!c || c.format === 'tsx') return
-    return { key: `canvas-${c.id}-${c.version}`, src: () => ({ name: `${c.title}.html`, text: c.html }) }
+    if (!c) return
+    // canvas2: the sandboxed renderer replaced Quick Look renders. A tsx canvas that fails to compile or has no kit is undefined (placeholder).
+    if (c.format === 'tsx') return { key: `canvas2-${c.id}-${c.version}`, src: () => { const kit = kitSource(); if (!kit) return; try { return { name: `${c.title}.html`, page: tsxPage(compiledFor(c.id, c.version, c.html), kit) } } catch { return } } }
+    return { key: `canvas2-${c.id}-${c.version}`, src: () => ({ name: `${c.title}.html`, text: c.html, page: c.html }) }
   }
   if (type === 'doc') {
     const d = ctx.store<{ id: string; title: string; content: string; format?: string; updatedAt: number }>('documents').get(id)

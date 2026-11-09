@@ -45,13 +45,21 @@ export const OPENAI_MODELS: OpenAiModel[] = [
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 /** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+export const FIREWORKS_FAST = 'fireworks:accounts/fireworks/routers/glm-5p3-fast'
+
+/** The small model of each provider. Never another provider's: that would reset the Bot's session.
+ *  No `claude-cli` entry on purpose: triage, the steer ack and fast voice turns then skip it, which saves the owner's plan usage. */
+export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: FIREWORKS_FAST }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
-  fireworks: { medium: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', low: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' },
+  fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_FAST },
   local: { medium: 'local:default', low: 'local:default' },
+  'claude-cli': { medium: 'claude-cli:claude-sonnet-5-5', low: 'claude-cli:claude-haiku-5-5' },
 }
+/** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
+export const warmable = (p: ProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`
@@ -63,6 +71,8 @@ const AUX: Record<string, Price> = {
   'gpt-transcribe': O(2.5, 10), 'gpt-live-transcribe': O(2.5, 10), 'gpt-4o-transcribe': O(2.5, 10),
   'gpt-4o-mini-tts': O(66, 0),
 }
+/** Cap accounting only (A10): an unpriced paid model must still count against a daily cap, so assume a frontier-class price. */
+export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks has no table: always unpriced. */
 export function priceOf(model: string): Price | undefined {
   const { provider, id } = splitModel(model)
@@ -90,7 +100,7 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
   }
   const k = KNOWN.find(([re]) => re.test(id))
   const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
-  const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/models\//, '') : id
+  const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '') : id
   const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
   return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}) }
 }

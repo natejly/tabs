@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ApprovalCardView, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { ApiError, errText } from '../renderer/src/api'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
 type A = Extract<EntryBody, { kind: 'approval' }>
@@ -87,14 +88,28 @@ test('a click picture says when it is loading and when it failed', () => {
 test('resolved cards collapse to one muted line; denied reads as declined', () => {
   const f = mk({ title: 'Fetch a web page?', items: [{ icon: 'link', primary: 'https://jobs.ashbyhq.com/x/y' }] }, { summary: 'Fetch https://jobs.ashbyhq.com/x/y', status: 'approved' })
   const h = html(f)
-  assert.ok(h.includes('✓ Fetched jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
+  assert.ok(h.includes('✓ Approved: Fetch jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
   assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
-  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Declined fetch jobs.ashbyhq.com'))
+  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Denied fetch jobs.ashbyhq.com'))
+})
+
+test('approved line states the decision, not a past-tense outcome', async () => {
+  const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const l = resolvedLine(mk(undefined, { summary: 'Email x@y.com', status: 'approved' }), 'approved', 'Wren')
+  assert.equal(l, '✓ Approved: Email x@y.com')
+  assert.ok(!l.includes('Emailed'))
+})
+
+test('skipped and expired lines name the Bot\'s computer, not the raw gate title', async () => {
+  const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const a = mk(undefined, { surface: 'box_shell', toolName: 'box_write_file', title: "Run a command on Boathouse's computer" })
+  assert.equal(resolvedLine({ ...a, status: 'skipped' }, 'skipped', 'Wren'), "Skipped. You replied in chat: Write a file on Wren's computer")
+  assert.equal(resolvedLine({ ...a, status: 'expired' }, 'expired', 'Wren'), "Expired: Write a file on Wren's computer")
 })
 
 test('a resolved calendar card keeps its time on the one muted line', () => {
   const c = mk({ title: 'Create event?', items: [{ icon: 'calendar', primary: 'Lunch', secondary: 'Wed Oct 21 · 12–1 PM' }] }, { summary: 'Create event "Lunch"', status: 'approved' })
-  assert.ok(html(c).includes('✓ Created “Lunch” · Wed Oct 21 · 12–1 PM'))
+  assert.ok(html(c).includes('✓ Approved: Create “Lunch” · Wed Oct 21 · 12–1 PM'))
 })
 
 test('intent shows above the raw command and leads the auto-review line', async () => {
@@ -102,14 +117,62 @@ test('intent shows above the raw command and leads the auto-review line', async 
   const a = mk(undefined, { surface: 'host_shell', detail: 'ls -la', intent: 'List files to find the settings code' })
   const h = html(a)
   assert.ok(h.indexOf('List files to find') > -1 && h.indexOf('List files to find') < h.indexOf('ls -la'))
-  assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved'), 'Auto-approved: List files to find the settings code — read-only')
+  assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved', 'Wren'), 'Auto-approved: List files to find the settings code — read-only')
   assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
 })
 
-test('Always approve in this chat: button and hint only for a pending card with chatScope', () => {
+test('Allow for this chat: button and hint only for a pending card with chatScope, outside the ⋯ menu', () => {
   const h = html(mk(P, { chatScope: 'Bash: git status*' }))
-  assert.ok(h.includes('Always approve in this chat') && h.includes('Remembers Bash: git status* for this chat only') && h.includes('auto-approve Bash: git status* in this chat'))
-  assert.ok(!html(mk(P)).includes('Always approve in this chat'))
+  assert.ok(h.includes('Allow for this chat') && h.includes('Remembers `git status*` commands for this chat only') && !h.includes('Allow in this chat'))
+  assert.ok(!html(mk(P)).includes('Allow for this chat'))
   const done = html(mk(P, { chatScope: 'Bash: git status*', status: 'approved' }))
-  assert.ok(!done.includes('Always approve in this chat') && !done.includes('Remembers'))
+  assert.ok(!done.includes('Allow for this chat') && !done.includes('Remembers'))
+  assert.ok(!h.includes('approval-more'), 'a chat-scope-only card has nothing under ⋯')
+})
+
+test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Allow labels are distinct', () => {
+  const g = mk(undefined, { surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', grant: true, chatScope: 'box_write_file' })
+  const h = html(g, false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
+  assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
+  assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))
+  assert.ok(!h.includes('(all chats)') && !h.includes('box_write_file'))
+  assert.ok(h.includes('Needs your OK'))
+})
+
+test('⋯ menu: only when an item exists; Always allow and its visible hint live inside it, Allow for this chat outside', () => {
+  const g = html(mk(undefined, { grant: true, toolName: 'box_write_file', chatScope: 'box_write_file' }), false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
+  const [row, menu = ''] = g.split('<details class="approval-more"')
+  assert.ok(menu.includes('Always allow') && menu.includes('menu-hint') && menu.includes('in every chat with Wren') && menu.includes('aria-label="More options"'))
+  assert.ok(row.includes('Allow for this chat') && !row.includes('Always allow') && !menu.includes('Allow for this chat'))
+  assert.ok(!g.includes('role="menu"'), 'KeyNav treats any role=menu as a modal')
+  assert.ok(!html(mk(undefined)).includes('approval-more'), 'nothing to put under ⋯')
+  const rem = html(mk(undefined, { surface: 'browser', toolName: 'web_fetch', remember: 'Always allow example.com' as never }))
+  assert.ok(rem.includes('approval-more') && rem.includes('Always allow example.com'))
+})
+
+test('⋯ menu on an unattended card holds Make this a rule; the Rule to add hint stays outside it', () => {
+  const h = html(mk(undefined, { unattended: true, expiresAt: Date.now() + 60_000, rule: 'Allow box_shell with command="ls"' }))
+  const [row, menu = ''] = h.split('<details class="approval-more"')
+  assert.ok(menu.includes('Make this a rule') && !row.includes('Make this a rule') && row.includes('Approve'))
+  assert.ok(row.includes('Rule to add') || menu.split('</details>')[1]!.includes('Rule to add'))
+})
+
+test('expiry: attended cards show the clock only in the last 5 minutes and read Expired once past expiresAt', () => {
+  const now = Date.now()
+  assert.ok(!html(mk(undefined, { expiresAt: now + 30 * 60_000 })).includes('Expires in'))
+  assert.ok(html(mk(undefined, { expiresAt: now + 2 * 60_000 })).includes('Expires in'))
+  assert.ok(html(mk(undefined, { expiresAt: now + 30 * 60_000, unattended: true })).includes('Expires in'))
+  const gone = html(mk(undefined, { expiresAt: now - 1000 }))
+  assert.ok(gone.includes('Expired') && !gone.includes('>Approve<'))
+})
+
+test('Make rule shows the exact rule the server will add', () => {
+  const h = html(mk(undefined, { unattended: true, expiresAt: Date.now() + 60_000, rule: 'Allow box_shell with command="ls"' }))
+  assert.ok(h.includes('Make this a rule') && h.includes('Rule to add') && h.includes('Allow box_shell with command=&quot;ls&quot;'))
+})
+
+test('approvalErr: 409 is an out-of-date card, 410 an expired one', () => {
+  assert.match(approvalErr(new ApiError(409, 'x')), /out of date/)
+  assert.match(approvalErr(new ApiError(410, 'x')), /expired/)
+  assert.equal(approvalErr(new ApiError(500, 'boom')), errText(new ApiError(500, 'boom')))
 })

@@ -1,9 +1,10 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
 
-/** m:ss for a remaining duration; "expired" at <= 0. */
+/** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
   if (!(msRemaining > 0)) return 'expired'
+  if (msRemaining >= 3_600_000) return `${Math.floor(msRemaining / 3_600_000)} h`
   const total = Math.ceil(msRemaining / 1000)
   const m = Math.floor(total / 60)
   const s = total % 60
@@ -59,7 +60,7 @@ export function budgetBar(spent: number, cap: number): BudgetBar {
   }
 }
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local' }
+export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan (CLI)' }
 export const FEATURE_LABELS: Record<BudgetFeature, string> = {
   chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
 }
@@ -67,6 +68,7 @@ export const FEATURE_LABELS: Record<BudgetFeature, string> = {
 export function budgetRows(today: UsageResponse['today'], budget: Budget): { kind: 'provider' | 'feature'; id: string; name: string; spent: number; cap: number }[] {
   const out: ReturnType<typeof budgetRows> = []
   for (const id of PROVIDER_IDS) {
+    if (id === 'claude-cli') continue // a plan has no per-provider dollar cap
     const spent = today.perProvider?.[id] ?? 0, cap = budget.perProvider?.[id] ?? 0
     if (cap > 0 || spent > 0) out.push({ kind: 'provider', id, name: PROVIDER_LABELS[id], spent, cap })
   }

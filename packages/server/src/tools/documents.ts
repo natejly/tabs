@@ -64,6 +64,7 @@ export const documentTools: ToolDef[] = [
     properties: { id: S('Document id'), ...RANGE_PROPS },
     required: ['id'],
     when: (ctx, agent) => ctx.settings.contextFor(agent).contextIndex, // flag off: the tool list is unchanged
+    whenNot: 'the context index is turned off in Settings › Context (Dev mode)',
     summary: (i) => `Read document ${i.id}`,
     async run(i, c) {
       const d = c.ctx.store<LibraryDocument>('documents').get(str(i.id, 'id'))

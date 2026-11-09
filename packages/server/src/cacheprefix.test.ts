@@ -4,7 +4,7 @@ import type { Agent } from '@boathouse/protocol'
 import type { PluginManifest } from './plugins/types.js'
 import { contextLine, systemBlocks } from './prompt.js'
 import { mem } from './plugins/optmem/optmem.js'
-import { cachePrefix } from './snapshot.js'
+import { buildSnapshot, buildSystem, cachePrefix } from './snapshot.js'
 import { loadMemo, saveMemo } from './feel.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
@@ -114,5 +114,22 @@ test('earlier messages stay a byte-identical prefix when the clock jumps days', 
     assert.doesNotMatch(calls[0]!.msgs.at(-1)!, /resumed after/)
     assert.doesNotMatch(calls[1]!.msgs.at(-1)!, /resumed after/)
     assert.match(calls[2]!.msgs.at(-1)!, /resumed after 3 days/)
+  } finally { cleanup() }
+})
+
+test('a computerless Bot never sees the box in its system prompt or guides; a computer Bot still does', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sys = async (plugins: string[], taskLocation?: 'host' | 'box') => {
+      ctx.settings.put({ taskLocation })
+      const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
+      return (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
+    }
+    for (const loc of [undefined, 'host', 'box'] as const) {
+      const none = await sys(['core', 'files', 'mac'], loc)
+      assert.ok(!/home\/box|box_|your own computer/.test(none), `${loc}: ${none.match(/.{40}(home\/box|box_|your own computer).{20}/)?.[0]}`)
+    }
+    const withBox = await sys(['core', 'files', 'computer'], 'box')
+    assert.ok(withBox.includes('box_shell') && withBox.includes('/home/box/files'))
   } finally { cleanup() }
 })

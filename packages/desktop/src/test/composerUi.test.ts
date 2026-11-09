@@ -24,3 +24,23 @@ test('composer: trailing live-voice button when empty, Send when there is conten
   assert.match(src, /aria-label="Start live voice"[\s\S]*?onPointerDown=\{\(\) => \{ if \(!push\) return; talk\.hold\(true\)[\s\S]*?onPointerUp=\{\(\) => \{ if \(push\) talk\.hold\(false\)[\s\S]*?onClick=\{\(\) => \{ if \(!push\) emit\('talk:toggle', agentId\) \}\}/)
   assert.match(src, /<Icon name="wave" \/>/)
 })
+
+test('composer: mode label is a plain-text button that cycles the mode', () => {
+  const line = src.split('\n').find((l) => l.includes('className="mode-label"'))!
+  assert.ok(line)
+  assert.match(line, /<button type="button" className="mode-label"/)
+  assert.match(line, /onClick=\{cycleMode\}/)
+  assert.match(line, /aria-label=/)
+  assert.doesNotMatch(src, /<span className="mode-label"/)
+  assert.doesNotMatch(line, /<Icon/)
+})
+
+test('modeLabel: Normal reads Ask with the autonomy posture in the tooltip', async () => {
+  const { modeLabel } = await import('../renderer/src/lib/commands')
+  const n = modeLabel('normal', 'high', true)
+  assert.equal(n.text, 'Ask')
+  assert.match(n.title, /^Ask · Autonomy: Act on its own, asks before risky things\. Shift\+Tab or ⌘⇧M cycles/)
+  assert.match(modeLabel('normal', 'careful', false).title, /Asks before every write.*Ctrl\+Shift\+M/)
+  assert.equal(modeLabel('plan', 'high', true).text, 'Plan')
+  assert.doesNotMatch(modeLabel('plan', 'high', true).title, /Autonomy/)
+})

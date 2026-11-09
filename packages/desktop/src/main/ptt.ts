@@ -1,3 +1,6 @@
+// stdin must be a pipe we never write: the helper's EOF watcher is how it learns we died (even by SIGKILL).
+export const PTT_STDIO: ['pipe', 'ignore', 'pipe'] = ['pipe', 'ignore', 'pipe']
+
 export type PttLine = 'ready' | 'down' | 'up' | 'need-input'
 
 export function parsePttLine(line: string): PttLine | null {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backoffMs, createUploadQueue, MAX_ATTEMPTS } from '../renderer/src/lib/meetings/uploadQueue'
+import { backoffMs, createUploadQueue, MAX_ATTEMPTS } from '../renderer/src/plugins/meetings/lib/uploadQueue'
 
 test('retries with growing backoff, then succeeds', async () => {
   let fails = 2

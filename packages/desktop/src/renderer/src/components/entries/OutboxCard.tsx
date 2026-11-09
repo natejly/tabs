@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { heldView, sentView } from '../../lib/composer'
 import { outboxLabel } from '../../lib/apps'
-import { colorVar } from '../../lib/googleAccounts'
+import { colorVar } from '../../plugins/google/accountsLib'
 import { useNow } from '../../ui'
 import { Icon } from '../icons'
 

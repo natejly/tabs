@@ -60,16 +60,52 @@ final class WidgetCardsTests: XCTestCase {
     }
 
     func testAmbitionPlanCard() {
-        let m = WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"ship it","depth":"read logs","range":"SRE","verify":"run tests","verdict":"unverified"}"#), state: "done", fallback: "Plan")!
+        let m = WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"ship it","depth":"read logs","range":"SRE","verify":"run tests","verdict":"unverified","reason":"Finished without a check.","judge":"tool"}"#), state: "done", fallback: "Plan")!
         XCTAssertEqual(m.chip, "Not verified")
-        XCTAssertEqual(m.lines, ["Altitude: ship it", "Depth: read logs", "Range: SRE", "Verify: run tests"])
+        XCTAssertEqual(m.lines, ["Goal: ship it", "Approach: read logs", "Borrowed from: SRE", "Check: run tests", "Why: Finished without a check.", "Checked by: a tool run"])
         XCTAssertNil(WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"a"}"#), state: "active", fallback: "")!.chip)
         XCTAssertTrue(Visibility.isDecisionWidget("ambition.plan"))
+        XCTAssertTrue(Visibility.isDecisionWidget("computer.delivered"))
     }
 
     func testChoiceAndConfirmStillParse() {
         XCTAssertNotNil(ChoiceCard.parse(type: "core.choice", data: j(#"{"title":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}"#)))
         XCTAssertEqual(ChoiceCard.parse(type: "core.confirm", data: j(#"{"title":"Go?","label":"Do it"}"#))?.kind, .confirm("Do it"))
+    }
+
+    private let googleCard = #"{"title":"Reply to Sam","chip":"Draft","lines":["To sam@x.com","Hi"],"rows":[{"id":"t1","title":"Buy milk","detail":"today","done":false,"toggle":{"label":"Mark done","action":"toggle","input":{"taskId":"t1","done":true}}}],"actions":[{"label":"Reply","action":"reply","textKey":"body"},{"label":"Send","action":"send","primary":true,"confirm":true},{"label":"Open","action":"","url":"https://mail.google.com/x"}]}"#
+
+    func testServerCardDecodesEveryField() throws {
+        let m = try XCTUnwrap(WidgetCardModel(card: j(googleCard)))
+        XCTAssertEqual(m.title, "Reply to Sam"); XCTAssertEqual(m.chip, "Draft"); XCTAssertEqual(m.lines, ["To sam@x.com", "Hi"])
+        let r = try XCTUnwrap(m.rows.first)
+        XCTAssertEqual(r.id, "t1"); XCTAssertEqual(r.title, "Buy milk"); XCTAssertEqual(r.detail, "today"); XCTAssertEqual(r.done, false)
+        XCTAssertEqual(r.toggle?.action, "toggle"); XCTAssertEqual(r.toggle?.input, ["taskId": .string("t1"), "done": .bool(true)])
+        XCTAssertEqual(m.actions.map(\.label), ["Reply", "Send", "Open"])
+        XCTAssertEqual(m.actions[0].textKey, "body"); XCTAssertFalse(m.actions[0].confirm)
+        XCTAssertTrue(m.actions[1].primary); XCTAssertTrue(m.actions[1].confirm)
+        XCTAssertEqual(m.actions[2].url, URL(string: "https://mail.google.com/x"))
+    }
+
+    func testMalformedServerCard() {
+        XCTAssertNil(WidgetCardModel(card: nil))
+        XCTAssertNil(WidgetCardModel(card: j(#""str""#)))
+        XCTAssertNil(WidgetCardModel(card: j(#"{"lines":[]}"#)))
+        XCTAssertNil(WidgetCardModel(card: j(#"{"title":""}"#)))
+        XCTAssertNil(WidgetCardModel(card: j(#"{"title":"T","lines":"nope"}"#)))
+        let m = WidgetCardModel(card: j(#"{"title":"T","rows":[{"title":"no id"},{"id":"a","title":"ok"}],"actions":[{"label":"Bad","action":"x","url":"javascript:alert(1)"},{"label":"NoAction"},{"label":"Good","action":"g"}]}"#))
+        XCTAssertEqual(m?.rows.map(\.id), ["a"])
+        XCTAssertEqual(m?.actions.map(\.label), ["Good"])
+    }
+
+    func testResolvePrefersCustomThenCardThenDefault() throws {
+        let data = j(#"{"subject":"S","title":"T"}"#)
+        XCTAssertEqual(WidgetCards.resolve(type: "google.email", data: data, state: "active", fallback: "", card: j(googleCard)),
+                       WidgetCards.model(type: "google.email", data: data, state: "active", fallback: ""))
+        XCTAssertEqual(WidgetCards.resolve(type: "acme.thing", data: data, state: "active", fallback: "", card: j(googleCard))?.title, "Reply to Sam")
+        XCTAssertEqual(WidgetCards.resolve(type: "acme.thing", data: data, state: "active", fallback: "", card: j(#"{"title":"X","lines":"bad"}"#))?.title, "T")
+        XCTAssertEqual(WidgetCards.resolve(type: "acme.thing", data: j("{}"), state: nil, fallback: "fb", card: nil)?.title, "fb")
+        for t in ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft"] { XCTAssertTrue(WidgetCards.custom.contains(t), t) }
     }
 }
 
@@ -94,5 +130,12 @@ final class VoiceThreadTests: XCTestCase {
     func testSummaryDecodes() throws {
         let s = try JSONDecoder().decode(VoiceSummary.self, from: Data(#"{"type":"summary","agentId":"a","text":"Done."}"#.utf8))
         XCTAssertEqual(s.text, "Done.")
+    }
+
+    func testClaudeCodeQuestionsParseLikeCoreQuestions() {
+        let d = try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"title":"Claude Code: DB","sessionId":"s1","questions":[{"id":"q1","question":"Which?","options":[{"id":"o1","label":"A"},{"id":"o2","label":"B"}],"multi":false}]}"#.utf8))
+        XCTAssertEqual(QuestionsWidget.parse(type: "claude-code.questions", data: d)?.questions.first?.options.count, 2)
+        XCTAssertNil(QuestionsWidget.parse(type: "other.questions", data: d))
+        XCTAssertTrue(Visibility.isDecisionWidget("claude-code.questions"))
     }
 }

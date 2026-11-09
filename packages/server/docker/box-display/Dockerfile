@@ -27,6 +27,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
+# Decks: the Bot builds .pptx with python-pptx (not packaged in bookworm, so pip; pinned), renders them with LibreOffice + poppler and looks at the PNGs.
+# Carlito/Caladea/Liberation are metric-compatible with Calibri/Cambria/Arial/Times, so the render matches PowerPoint's line breaks. Helper scripts: render.py, check.py, grid.py.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libreoffice-impress-nogui \
+    poppler-utils \
+    python3-pip \
+    python3-pil \
+    python3-lxml \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
+    fonts-liberation2 \
+ && pip3 install --no-cache-dir --break-system-packages python-pptx==1.0.2 \
+ && rm -rf /var/lib/apt/lists/*
+
 # Two unprivileged users. `box` runs everything the Bot can reach (box_shell, code mode, file tools, deliver); `chrome` owns the screen and
 # Chromium, and its home (the browser profile, with any imported logins) is 0700. The two share no group, there is no sudo, the accounts have
 # no password and no-new-privileges is set, so the Bot's shell cannot read, signal or attach to the browser. Chromium's DevTools is a pipe
@@ -45,4 +59,5 @@ COPY tint2rc /etc/xdg/tint2/tint2rc
 # System-wide lxterminal defaults (read when ~/.config/lxterminal is absent).
 COPY lxterminal.conf /usr/share/lxterminal/lxterminal.conf
 COPY browser.desktop terminal.desktop files.desktop /usr/local/share/boathouse/
-RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium && chmod 644 /etc/profile.d/box-env.sh
+COPY pptx /usr/local/share/boathouse/pptx/
+RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium && chmod 644 /etc/profile.d/box-env.sh && chmod 755 /usr/local/share/boathouse/pptx/*.py

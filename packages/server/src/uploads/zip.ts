@@ -1,4 +1,5 @@
-import { deflateRawSync } from 'node:zlib'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { ExtractError } from './errors.js'
 
 const TABLE = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1
@@ -53,4 +54,44 @@ export function zipFiles(entries: { name: string; data: Buffer }[], now = new Da
   const z = zipBuilder(now)
   for (const e of entries) z.add(e.name, e.data)
   return z.finish()
+}
+
+/**
+ * Zip reader for office packages: central directory -> lazy entries. Inflation is capped by the REAL output (maxOutputLength), never the declared size.
+ * Names with `..`, absolute paths or backslashes are skipped (nothing is ever written to disk, but they are not followed either). Encrypted, zip64 and exotic methods are 'corrupt'.
+ */
+export function readZip(b: Buffer, { maxEntryBytes, maxTotalBytes }: { maxEntryBytes: number; maxTotalBytes: number }): { names: string[]; read(name: string): Buffer | undefined } {
+  const bad = () => new ExtractError('corrupt', "Couldn't read that file: its zip package is damaged")
+  let e = -1
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { e = i; break }
+  if (e < 0) throw bad()
+  const heads = new Map<string, { flags: number; method: number; csize: number; off: number }>()
+  let p = b.readUInt32LE(e + 16)
+  for (let i = 0, n = b.readUInt16LE(e + 10); i < n; i++) {
+    if (p + 46 > b.length || b.readUInt32LE(p) !== 0x02014b50) throw bad()
+    const len = b.readUInt16LE(p + 28), name = b.toString('utf8', p + 46, p + 46 + len)
+    if (!/(^|\/)\.\.(\/|$)|^\/|\\/.test(name)) heads.set(name, { flags: b.readUInt16LE(p + 8), method: b.readUInt16LE(p + 10), csize: b.readUInt32LE(p + 20), off: b.readUInt32LE(p + 42) })
+    p += 46 + len + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32)
+  }
+  let used = 0
+  return {
+    names: [...heads.keys()],
+    read(name) {
+      const h = heads.get(name)
+      if (!h) return undefined
+      if (h.flags & 1 || h.off + 30 > b.length || b.readUInt32LE(h.off) !== 0x04034b50) throw bad()
+      const start = h.off + 30 + b.readUInt16LE(h.off + 26) + b.readUInt16LE(h.off + 28)
+      if (start + h.csize > b.length) throw bad()
+      const raw = b.subarray(start, start + h.csize)
+      let out: Buffer
+      if (h.method === 0) out = raw
+      else if (h.method === 8) {
+        try { out = inflateRawSync(raw, { maxOutputLength: Math.min(maxEntryBytes, maxTotalBytes - used) }) } catch (x) {
+          throw (x as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE' ? new ExtractError('limit', 'That file is too large to read here') : bad()
+        }
+      } else throw bad()
+      if (out.length > maxEntryBytes || (used += out.length) > maxTotalBytes) throw new ExtractError('limit', 'That file is too large to read here')
+      return out
+    },
+  }
 }

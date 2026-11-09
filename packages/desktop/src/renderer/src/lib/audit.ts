@@ -58,7 +58,7 @@ export interface AuditFilter { agentId?: string; category?: AuditCategory | 'all
 export const UNDO_WINDOW_MS = 30 * 60_000
 /** A write the Bot did on its own (standing rule or auto-review, no approval card), or the undo record of one. */
 export const isAutomated = (e: Pick<AuditEvent, 'kind' | 'data'>): boolean =>
-  e.kind === 'tool_undoable' || (e.kind === 'tool_call' && e.data.status === 'done' && !!e.data.surface && (e.data.authorizedBy === 'standing' || e.data.authorizedBy === 'auto-review'))
+  e.kind === 'tool_undoable' || (e.kind === 'tool_call' && e.data.status === 'done' && !!e.data.surface && (e.data.authorizedBy === 'standing' || e.data.authorizedBy === 'auto-review' || e.data.authorizedBy === 'auto-mode'))
 /** The entry id to undo, while the window is open and nothing undid it yet. */
 export function undoableEntry(e: AuditEvent, all: AuditEvent[], now: number): string | undefined {
   const id = e.kind === 'tool_undoable' ? e.data.entryId : undefined

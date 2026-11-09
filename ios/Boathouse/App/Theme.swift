@@ -1,81 +1,84 @@
 import SwiftUI
 import UIKit
 
-/// Desktop tokens (styles.css): `:root` is dark, `[data-theme='light']` is light. Colors follow the system appearance unless `Appearance` overrides it.
+import BoathouseKit
+
+/// Desktop tokens (ThemeTokens.swift, generated from protocol themes.ts). The chosen theme wins; Auto follows the system between `light` and `dark`.
 enum Theme {
     static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8, radiusBubble: CGFloat = 20
     private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }
-    private static func dyn(_ dark: UIColor, _ light: UIColor, cream: UIColor? = nil) -> Color {
-        Color(UIColor { $0.userInterfaceStyle == .light ? (Appearance.theme == .cream ? cream ?? light : light) : dark })
-    }
-    private static func dyn(_ dark: UInt32, _ light: UInt32, cream: UInt32) -> Color { dyn(hex(dark), hex(light), cream: hex(cream)) }
+    private static func tokens(_ t: UITraitCollection) -> ThemeTokens { Appearance.resolved(dark: t.userInterfaceStyle != .light) }
+    private static func dyn(_ f: @escaping (ThemeTokens) -> UInt32) -> Color { Color(UIColor { hex(f(tokens($0))) }) }
     private static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
         var (r1, g1, b1, r2, g2, b2) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), x = CGFloat(0)
         a.getRed(&r1, green: &g1, blue: &b1, alpha: &x); b.getRed(&r2, green: &g2, blue: &b2, alpha: &x)
         return UIColor(red: r2 + (r1 - r2) * t, green: g2 + (g1 - g2) * t, blue: b2 + (b1 - b2) * t, alpha: 1)
     }
-    /// Accent for the current mode: a chosen swatch, else the theme's own.
-    private static func accentUI(_ dark: Bool, _ cream: Bool) -> UIColor {
-        if let (d, l) = Appearance.accent.pair { return hex(dark ? d : l) }
-        return hex(dark ? 0x7c93f0 : cream ? 0xa8501f : 0x3a55c8)
+    /// Accent hex: a chosen swatch (variant for the theme's base), else the theme's own.
+    private static func accentHex(_ t: ThemeTokens) -> UInt32 {
+        guard let a = ThemeCatalog.accent(Appearance.accent) else { return t.accent }
+        return t.dark ? a.dark : a.light
     }
-    private static func accentDyn(_ f: @escaping (UIColor, Bool) -> UIColor) -> Color {
-        Color(UIColor { t in
-            let dark = t.userInterfaceStyle != .light
-            return f(accentUI(dark, !dark && Appearance.theme == .cream), dark)
-        })
+    private static func accentDyn(_ f: @escaping (UIColor, ThemeTokens) -> UIColor) -> Color {
+        Color(UIColor { let t = tokens($0); return f(hex(accentHex(t)), t) })
     }
 
-    static let bg = dyn(0x0e0f11, 0xffffff, cream: 0xfaf6ee)
-    static let surface = dyn(0x15171a, 0xf6f7f8, cream: 0xf3ede0)
-    static let surface2 = dyn(0x1c1e22, 0xeff0f2, cream: 0xece4d3)
-    static let surfaceHover = dyn(0x23262b, 0xe6e8eb, cream: 0xe3d9c4)
-    static let border = dyn(0x25282d, 0xe3e5e8, cream: 0xe4dccb)
-    static let borderStrong = dyn(0x363a41, 0xc9cdd3, cream: 0xcbbfa6)
-    static let text = dyn(0xececee, 0x17181a, cream: 0x2b2218)
-    static let text2 = dyn(0xb4b8bf, 0x45494f, cream: 0x55483a)
-    static let text3 = dyn(0x8d929b, 0x636873, cream: 0x6b5d50)
+    static let bg = dyn(\.bg)
+    static let surface = dyn(\.surface)
+    static let surface2 = dyn(\.surface2)
+    static let surfaceHover = dyn(\.surfaceHover)
+    static let border = dyn(\.border)
+    static let borderStrong = dyn(\.borderStrong)
+    static let text = dyn(\.text)
+    static let text2 = dyn(\.text2)
+    static let text3 = dyn(\.text3)
     static let accent = accentDyn { c, _ in c }
-    static let accentFg = dyn(0x0b0d18, 0xffffff, cream: 0xfffaf0)
-    static let accentSoft = accentDyn { c, dark in c.withAlphaComponent(dark ? 0.14 : 0.11) }
-    static let ok = dyn(0x4cc38a, 0x17794a, cream: 0x2f6f3e)
-    static let warn = dyn(0xe5a93d, 0x8f5f00, cream: 0x8a5a00)
-    static let bad = dyn(0xf2706b, 0xc62a30, cream: 0xb3261e)
-    static let info = dyn(0x62a8ff, 0x0b62c4, cream: 0x1f5f99)
+    static let accentFg = Color(UIColor { trait in
+        let t = tokens(trait)
+        return Appearance.accent == "default" ? hex(t.accentFg) : hex(ThemeSync.accentFg(on: accentHex(t), preferDark: t.dark))
+    })
+    static let accentSoft = accentDyn { c, t in c.withAlphaComponent(0.09) }
+    static let ok = dyn(\.ok)
+    static let warn = dyn(\.warn)
+    static let bad = dyn(\.bad)
+    static let info = dyn(\.info)
+    /// Alpha of a status color behind its own text (banners). Keep equal to IOS_TINT in packages/protocol/src/themes.test.ts, which checks 4.5:1 in every theme.
+    static let statusTint = 0.08
     /// Desktop `.bubbles .bub-user .bubble.user`: accent 22% over surface.
-    static let userBubble = Color(UIColor { t in
-        let dark = t.userInterfaceStyle != .light
-        let cream = !dark && Appearance.theme == .cream
-        return mix(accentUI(dark, cream), hex(dark ? 0x15171a : cream ? 0xf3ede0 : 0xf6f7f8), 0.22)
+    static let userBubble = Color(UIColor { trait in
+        let t = tokens(trait)
+        return mix(hex(accentHex(t)), hex(t.surface), 0.22)
     })
 }
 
-/// Per-device appearance, stored in UserDefaults and read by the dynamic colors above.
+/// Per-device appearance in UserDefaults (synced with the server's theme/accent settings), read by the dynamic colors above.
 enum Appearance {
-    enum Mode: String, CaseIterable { case auto, light, dark, cream
-        var label: String { rawValue.capitalized }
-        var scheme: ColorScheme? { self == .auto ? nil : self == .dark ? .dark : .light }
-    }
-    enum Accent: String, CaseIterable { case `default`, blue, purple, pink, red, orange, green, graphite
-        /// (dark, light) hex; nil = theme default.
-        var pair: (UInt32, UInt32)? {
-            switch self {
-            case .default: nil
-            case .blue: (0x62a8ff, 0x0a63d6)
-            case .purple: (0xb48cff, 0x7b3fd0)
-            case .pink: (0xff7ab8, 0xc42a76)
-            case .red: (0xff7a74, 0xc62a30)
-            case .orange: (0xf59e42, 0xb45309)
-            case .green: (0x4cc38a, 0x17794a)
-            case .graphite: (0xb4b8bf, 0x4b5563)
-            }
-        }
-    }
+    /// "auto" or a ThemeCatalog id.
     static let themeKey = "appearance.theme", accentKey = "appearance.accent"
-    static var theme: Mode { Mode(rawValue: UserDefaults.standard.string(forKey: themeKey) ?? "") ?? .auto }
-    static var accent: Accent { Accent(rawValue: UserDefaults.standard.string(forKey: accentKey) ?? "") ?? .default }
+    static var theme: String { ThemeCatalog.theme(UserDefaults.standard.string(forKey: themeKey) ?? "") != nil ? UserDefaults.standard.string(forKey: themeKey)! : ThemeSync.auto }
+    /// "default" or a ThemeCatalog accent id.
+    static var accent: String { ThemeSync.local(accent: UserDefaults.standard.string(forKey: accentKey)) }
+    /// The ids the pickers list: Auto first.
+    static let themeIds = [ThemeSync.auto] + ThemeCatalog.themes.map(\.id)
+    static let accentIds = ["default"] + ThemeCatalog.accents.map(\.id)
+
+    static func scheme(_ raw: String) -> ColorScheme? { ThemeCatalog.theme(raw).map { $0.dark ? .dark : .light } }
+    static func label(_ id: String) -> String { ThemeCatalog.theme(id)?.label ?? "Auto" }
+    /// The tokens for a trait: the chosen theme, or light/dark when Auto.
+    static func resolved(dark: Bool) -> ThemeTokens {
+        ThemeCatalog.theme(theme) ?? ThemeCatalog.theme(dark ? "dark" : "light")!
+    }
+
+    /// Mirror the server's theme/accent into this device (launch / foreground), repainting only on a change.
+    static func apply(server settings: JSONValue) {
+        let (t, a) = (ThemeSync.local(theme: settings["theme"]?.stringValue), ThemeSync.local(accent: settings["accent"]?.stringValue))
+        let d = UserDefaults.standard
+        guard d.string(forKey: themeKey) != t || d.string(forKey: accentKey) != a else { return }
+        d.set(t, forKey: themeKey); d.set(a, forKey: accentKey)
+        refresh()
+    }
 
     /// Dynamic colors only re-resolve on a trait change, so flip the windows' style for a tick.
     static func refresh() {

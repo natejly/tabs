@@ -73,13 +73,6 @@ test('done clears the timer', () => {
   assert.equal(r.armed(), false)
 })
 
-test('a barge-in turn never acks', () => {
-  const said: string[] = []
-  const a = createAck({ agentId: 'b', ms: 1200, timed: 'work', barge: true, say: (p) => said.push(p), setTimer: () => { throw new Error('armed') } })
-  a.tool('work'); a.done()
-  assert.deepEqual(said, [])
-})
-
 test('consecutive acks for one agent differ, and every phrase is long enough for a first chunk', () => {
   for (const kind of ['work', 'lookup'] as const) {
     let p = ''
@@ -90,4 +83,13 @@ test('consecutive acks for one agent differ, and every phrase is long enough for
       p = next
     }
   }
+})
+
+test('barge disarms the timer but a tool call still acks once', () => {
+  const said: string[] = []
+  let armed = false
+  const a = createAck({ agentId: 'barge1', ms: 1200, timed: 'work', barge: true, say: (p) => said.push(p), setTimer: () => ((armed = true), 1), clearTimer: () => {} })
+  assert.equal(armed, false)
+  a.tool('work'); a.tool('work')
+  assert.equal(said.length, 1)
 })

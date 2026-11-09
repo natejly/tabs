@@ -7,6 +7,7 @@ import type { Loop } from './loop.js'
 import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
 import { errMsg } from './util.js'
+import { recordError } from './errors.js'
 import { presentationText } from './present.js'
 
 /** P3: idle-time proactivity is read-only. */
@@ -114,6 +115,10 @@ const GATE_MIN = 0.3
 
 /** One heartbeat run: isolated session `hb:<agentId>`, low effort, read-only tools. Reply NO_REPLY = show nothing. */
 export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: AbortSignal, why: string): Promise<void> {
+  if (ctx.usage.check(agent.id, { source: 'heartbeat' })) { // over a cap: skip quietly and wait a full interval
+    ctx.agents.setHeartbeat(agent.id, Date.now())
+    return void ctx.audit.log('heartbeat', agent.id, { result: 'skipped_budget' })
+  }
   const sid = `hb:${agent.id}`
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
@@ -147,6 +152,7 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
     ctx.agents.setHeartbeat(agent.id, Date.now())
     ctx.audit.log('heartbeat', agent.id, { result: 'error', error: errMsg(e) })
     if (errMsg(e).startsWith('Daily spend limit')) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'error', message: errMsg(e) })
+    else recordError(e, { source: 'heartbeat', scope: 'wake', level: 'soft', botId: agent.id }) // a broken check-in is a failed background wake; the budget stop is expected
     return
   }
   if (signal.aborted) return // preempted by the owner

@@ -19,6 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @AppStorage("ipad-inspector") private var inspector = false
+    @AppStorage("avatar.presence") private var presence = false
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -46,6 +47,15 @@ struct ChatView: View {
                         if !raw.isEmpty {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                        }
+                        if let err = state.transcriptErrors[id] {
+                            LoadNote(error: err, empty: nil, retry: { Task { await state.loadTranscript(id) } })
+                        } else if visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
+                            VStack(spacing: 8) {
+                                BotAvatar(agent: a, size: 48)
+                                Text("No messages yet").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                                Text("Say something below to start the conversation.").font(.footnote).foregroundStyle(Theme.text3)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 48)
                         }
                         ForEach(visible) { e in
                             entryRow(e, raw: raw, stopIds: stopIds, marks: marks, proxy: proxy).id(e.entryId)
@@ -107,7 +117,7 @@ struct ChatView: View {
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
         .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
-        } message: { Text("This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).") }
+        } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}
@@ -222,17 +232,17 @@ struct ChatView: View {
             .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)).hoverEffect()
     }
 
-    private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
-        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip
+    private func modeButton(_ title: String, plan: Bool, skip: Bool, auto: Bool = false) -> some View {
+        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip && (plan || skip || (agent?.autoMode == true) == auto)
         return Button {
-            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip) }
+            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip, auto: auto) }
         } label: {
-            Label(title, systemImage: current ? "checkmark" : "circle")
-        }.disabled(!state.canWrite)
+            if current { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }.disabled(!state.canWrite).accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    private func setMode(plan: Bool, skip: Bool) {
-        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } }
+    private func setMode(plan: Bool, skip: Bool, auto: Bool = false) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip, autoMode: auto)); return nil } }
     }
 
     private var topBar: some View {
@@ -249,6 +259,7 @@ struct ChatView: View {
             }
             Menu {
                 if !isCrew {
+                    modeButton("Auto", plan: false, skip: false, auto: true)
                     modeButton("Normal", plan: false, skip: false)
                     modeButton("Plan", plan: true, skip: false)
                     modeButton("Skip permissions", plan: false, skip: true)
@@ -291,7 +302,8 @@ struct ChatView: View {
 
     private var botHeader: some View {
         HStack(spacing: 8) {
-            BotAvatar(agent: agent, size: 28)
+            if presence { MoodAvatar(agent: agent, size: 28, entries: state.entries[id] ?? [], needsApproval: state.approvalBotIds.contains(id)) }
+            else { BotAvatar(agent: agent, size: 28) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
                 if let a = agent, a.status != .idle {
@@ -392,13 +404,14 @@ struct StatusShimmer: View {
     var body: some View {
         Group {
         if reduceMotion {
-            Text(text).font(.system(size: 17)).foregroundStyle(Theme.text3)
+            Text(text).font(.system(size: 17)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
         } else {
             TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let phase = (t.truncatingRemainder(dividingBy: 2.2)) / 2.2
                 Text(text)
                     .font(.system(size: 17))
+                    .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(
                         LinearGradient(
                             stops: [

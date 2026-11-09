@@ -10,9 +10,10 @@ const SHEET_ROWS = 20
 const DEF = /^(export |function |class |def |fn |pub |func |const |let |var |#|@)/
 
 export function chunkKindOf(name: string, fileKind?: string): ChunkKind {
-  const k = fileKind && ['pdf', 'docx', 'xlsx', 'csv', 'markdown', 'md'].includes(fileKind) ? fileKind : extOf(name)
+  const k = fileKind && ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'markdown', 'md'].includes(fileKind) ? fileKind : extOf(name)
   if (k === 'md' || k === 'markdown') return 'markdown'
   if (k === 'pdf' || k === 'docx') return k
+  if (k === 'pptx') return 'text'
   if (k === 'xlsx' || k === 'csv') return 'sheet'
   return CODE_EXT.has(extOf(name)) ? 'code' : 'text'
 }

@@ -6,6 +6,7 @@ import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -21,6 +22,8 @@ export const TAINT_WINDOW_MS = 15 * 60_000
 /** Files per Bot or crew. An object so a test can lower it. */
 export const caps = { files: 500 }
 const DAY = 86_400_000
+/** A blob-backed file whose disk copy changed less than this ago may still be mid-write: it is picked up once quiet. */
+const SETTLE_MS = 500
 /** Editor and sync leftovers that are never files of the owner. */
 const JUNK = /(~|\.sw[a-p]|\.(tmp|temp|part|crdownload)([._-]\w+)?)$/i
 const sha1 = (b: Buffer | string) => crypto.createHash('sha1').update(b).digest('hex')
@@ -31,6 +34,8 @@ interface Entry {
   mediaType?: string; blobId?: string; size?: number; pages?: number; sheets?: string[]
   /** Disk-backed only: hash, mtime and size of the content as we last wrote or saw it. A matching one is our own write. */
   h?: string; mt?: number
+  /** Blob-backed only: the disk copy changed and is being re-extracted; the old blob keeps serving until the new one replaces it. */
+  stale?: true
 }
 interface TrashRec { entry: Entry; deletedAt: number }
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
@@ -52,7 +57,7 @@ const cached = (key: string, load: () => string): string => {
 }
 
 /** Write via a temp file and rename. `root` (the files folder) makes it re-check, right before writing, that the parent still really is inside it. */
-const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
+export const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
   if (root) assertUnder(root, path.dirname(abs))
   const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
   try { fs.writeFileSync(tmp, data, { flag: 'wx' }); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }
@@ -68,6 +73,7 @@ class Owner {
   entries = new Map<string, Entry>()
   fold = new Map<string, string>()
   timer?: NodeJS.Timeout
+  settle?: NodeJS.Timeout // the one pending re-check of a file that was still being written
   watcher?: fs.FSWatcher
   since = 0
   /** Trash records live here (outside the folder), not in the trash folder the box can write: a forged one cannot launder a file's taint. */
@@ -169,7 +175,7 @@ export class FileStore {
     } catch { return '' }
   }
   private row(o: Owner, e: Entry, withText = true): BotFile {
-    const { h: _h, mt: _mt, ...m } = e
+    const { h: _h, mt: _mt, stale: _s, ...m } = e
     return strip({ ...m, agentId: o.ref.id, name: baseName(e.path), ...(o.ref.shared ? { ownerKind: 'crew' as const } : {}), text: withText ? this.text(o, e) : '' }) as BotFile
   }
   get(id: string): BotFile | undefined { this.load(); const o = this.byId.get(id); const e = o?.entries.get(id); return o && e ? this.row(o, e) : undefined }
@@ -194,6 +200,16 @@ export class FileStore {
     if (!o || !e) return undefined
     const abs = e.blobId ? undefined : this.fastAbs(o, e.path)
     return { dir: abs ? path.dirname(abs) : o.files, ...(abs ? { file: abs } : {}) }
+  }
+  /** A blob-backed file whose disk copy changed and whose new blob is not stored yet. */
+  stale(id: string): boolean { this.load(); return !!this.byId.get(id)?.entries.get(id)?.stale }
+  /** The disk copy of a blob-backed file when it no longer matches the index (rewritten outside, not yet re-adopted); undefined otherwise. */
+  freshBytes(id: string): Buffer | undefined {
+    this.load()
+    const o = this.byId.get(id), e = o?.entries.get(id)
+    const abs = o && e?.blobId ? this.fastAbs(o, e.path) : undefined
+    const st = abs ? fs.lstatSync(abs, { throwIfNoEntry: false }) : undefined
+    return abs && st && (e!.stale || st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, 100 * 1_048_576) : undefined
   }
   /** Folders that exist on disk (including empty ones), relative, sorted. */
   folders(ref: OwnerRef): string[] {
@@ -436,7 +452,7 @@ export class FileStore {
     this.load()
     const o = this.owners.get(this.key(ref))
     if (o) {
-      o.watcher?.close(); clearTimeout(o.timer)
+      o.watcher?.close(); clearTimeout(o.timer); clearTimeout(o.settle)
       for (const id of o.entries.keys()) this.byId.delete(id)
       this.owners.delete(this.key(ref))
     }
@@ -548,8 +564,20 @@ export class FileStore {
     const now = Date.now()
     const gone: Entry[] = []
     const seen = new Set<string>()
+    let waiting = false
     for (const e of [...o.entries.values()]) {
-      if (e.blobId) { seen.add(foldKey(e.path)); continue } // index-only: nothing on disk to compare
+      if (e.blobId) { // mostly index-only, but a file rewritten on disk under the same name (Claude Code, Finder) must not keep serving the old blob
+        const k = foldKey(e.path), d = disk.get(k)
+        seen.add(k)
+        if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
+        if (now - d.st.mtimeMs < SETTLE_MS) { waiting = true; continue } // still being written: look again once it is quiet
+        const { h } = this.hash(d.abs, d.st)
+        e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
+        e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
+        if (by.source) e.source = by.source
+        out.push({ type: 'edited', id: e.id, path: e.path })
+        continue
+      }
       const d = disk.get(foldKey(e.path))
       if (!d) {
         const k = foldKey(e.path)
@@ -609,6 +637,7 @@ export class FileStore {
       this.adopted?.(o.ref, out)
       for (const c of out) this.ctx.hub.publish('canvas', c.type === 'deleted' ? { type: 'deleted', id: c.id } : { type: 'updated', id: c.id, version: o.entries.get(c.id)?.version ?? 1 })
     } else if (fresh.length || gone.length) o.save()
+    if (waiting && !o.settle) { o.settle = setTimeout(() => { o.settle = undefined; try { this.reconcile(o.ref, by) } catch { /* the next watch pass retries */ } }, SETTLE_MS + 100); o.settle.unref() }
     return out
   }
   /** Hash of a file; for text also its content (undefined text = binary or over the text cap). */
@@ -673,14 +702,14 @@ export class FileStore {
     const stop = () => {
       clearInterval(poll)
       this.watching = undefined
-      for (const ow of this.owners.values()) { ow.watcher?.close(); ow.watcher = undefined; clearTimeout(ow.timer) }
+      for (const ow of this.owners.values()) { ow.watcher?.close(); ow.watcher = undefined; clearTimeout(ow.timer); clearTimeout(ow.settle) }
     }
     return stop
   }
 }
 const busy = (ctx: Pick<Ctx, 'agents'>, ow: Owner) => !ow.ref.shared && (ctx.agents.get(ow.ref.id)?.status ?? 'idle') !== 'idle'
 
-const stores = new WeakMap<object, FileStore>()
+const stores = new CtxWeakMap<FileStore>()
 /** The disk store of a Ctx: one per server, loaded lazily from `<dataRoot>/bots` and `<dataRoot>/crews`. */
 export function diskFiles(ctx: Ctx): FileStore {
   let s = stores.get(ctx)

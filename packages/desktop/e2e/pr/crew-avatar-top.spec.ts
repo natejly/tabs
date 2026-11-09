@@ -1,6 +1,8 @@
 import { expect, test } from '../fixtures'
 
 test('crew chat: sender avatar is at the top-left (first bubble of run), not bottom-left', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator('.rail-folder').first().click()
   await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()
   const box = page.locator('.composer textarea')

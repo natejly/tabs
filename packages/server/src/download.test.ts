@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { downloadFile } from './download.js'
+import { IntegrityError, downloadFile, markVerified, verifyPinned } from './download.js'
 
 const body = Buffer.from('hello model bytes'.repeat(1000))
 const sha = createHash('sha256').update(body).digest('hex')
@@ -42,4 +42,31 @@ test('a stalled body aborts after idleMs, cleans up, and a retry then succeeds',
 test('no response headers aborts after connectMs', async () => {
   const hang = ((_u: unknown, i: RequestInit) => new Promise((_, rej) => i.signal!.addEventListener('abort', () => rej(i.signal!.reason)))) as unknown as typeof fetch
   await assert.rejects(downloadFile({ url: 'x', dest: path.join(tmp(), 'm.bin'), fetch: hang, connectMs: 50 }), /stalled/)
+})
+
+test('verifyPinned: download writes a sidecar (fast path), tamper is refused and set aside, missing sidecar re-hashes, unpinned warns once', async () => {
+  const dir = tmp(), dest = path.join(dir, 'm.bin')
+  await downloadFile({ url: 'x', dest, sha256: sha, fetch: fake })
+  assert.equal(JSON.parse(fs.readFileSync(`${dest}.verified`, 'utf8')).sha256, sha)
+  await verifyPinned(dest, sha)
+  // fast path: with a sidecar that matches size+mtime the bytes are not read (bytes are not re-read)
+  fs.writeFileSync(dest, Buffer.alloc(body.length, 1)); markVerified(dest, sha) // sidecar matches current size+mtime
+  await verifyPinned(dest, sha)
+  // slow path: no sidecar -> hash -> mismatch refuses
+  fs.rmSync(`${dest}.verified`)
+  await assert.rejects(verifyPinned(dest, sha, 'test model'), (e) => e instanceof IntegrityError && /test model file failed its integrity check/.test(e.message))
+  assert.ok(!fs.existsSync(dest) && fs.existsSync(`${dest}.bad`))
+  // missing sidecar, good bytes: accepted and sidecar rewritten
+  fs.writeFileSync(dest, body)
+  await verifyPinned(dest, sha)
+  assert.ok(fs.existsSync(`${dest}.verified`))
+  // changed file (size differs) invalidates the sidecar
+  fs.writeFileSync(dest, 'other')
+  await assert.rejects(verifyPinned(dest, sha), IntegrityError)
+  // unpinned: allowed, warned once per file
+  fs.writeFileSync(dest, body)
+  const w: string[] = []
+  await verifyPinned(dest, undefined, 'm', (m) => w.push(m))
+  await verifyPinned(dest, undefined, 'm', (m) => w.push(m))
+  assert.equal(w.length, 1)
 })

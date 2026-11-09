@@ -6,7 +6,9 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { SendPromptResponse } from '@boathouse/protocol'
 import { PRODUCT_PROMPT } from './prompt.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, makeCtx, text } from './testutil.js'
+import { taskTools } from './tools/task.js'
+import type { ToolCtx } from './tools/types.js'
 import { backgroundLaunch, boxProbeScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, readTail, shellJobKind } from './jobs.js'
 
 test('readTail reads the end of a file', () => {
@@ -172,4 +174,186 @@ test('an owned child exit is the process event, not a name search', async () => 
   } finally {
     cleanup()
   }
+})
+
+test('a SIGKILLed owned child fails with a clear result', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.loop.sendPrompt = async () => ({ dispatched: true, mode: 'queued' }) as SendPromptResponse
+  const agent = ctx.agents.ensureMain().id
+  const child = spawn('sh', ['-c', 'sleep 30'], { stdio: 'ignore' })
+  try {
+    const { task } = ctx.tasks.start(agent, 'build', 'build', undefined, { watchPid: false })
+    ctx.tasks.watch(task.id, child)
+    child.kill('SIGKILL')
+    await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    await new Promise((r) => setImmediate(r))
+    const t = ctx.tasks.get(task.id)!
+    assert.equal(t.status, 'failed')
+    assert.match(t.result ?? '', /killed \(SIGKILL\)/)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    cleanup()
+  }
+})
+
+test('a failing completion wake records an error and tells the owner', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.loop.sendPrompt = async () => { throw new Error('wake blew sk-abcdefghijklmnopqrstuvwxyz12') }
+    const { task } = ctx.tasks.start(a.id, 'shell', 'nightly build', undefined, { sessionId: a.currentSessionId })
+    ctx.tasks.finish(task.id, 'done', 'ok', true)
+    await new Promise((r) => setTimeout(r, 20))
+    const it = ctx.inbox.list().find((i) => i.id.startsWith('wake-failed:'))
+    assert.ok(it)
+    assert.match(it.summary, /nightly build/)
+    assert.doesNotMatch(it.summary, /sk-abc|blew/)
+  } finally { cleanup() }
+})
+
+const audits = (ctx: { db: import('better-sqlite3').Database }, kind: string) => (ctx.db.prepare('SELECT data FROM audit WHERE kind=?').all(kind) as { data: string }[]).length
+const late = (ctx: ReturnType<typeof makeCtx>['ctx']) => ctx.inbox.list().filter((i) => i.id.startsWith('late-result:'))
+const setup = (extra: Partial<Parameters<ReturnType<typeof makeCtx>['ctx']['tasks']['start']>[4]> = {}, home?: string) => {
+  const m = makeCtx(new FakeClaude([]))
+  let wakes = 0
+  m.ctx.loop.sendPrompt = async () => { wakes++; throw new Error('No such agent') }
+  const homeId = home ?? m.ctx.agents.ensureMain().id
+  const { task } = m.ctx.tasks.start('rt:r1', 'subagent', 'dashboard refresh', undefined, { sessionId: 'rt:r1', homeAgentId: homeId, ...extra })
+  return { ...m, task, homeId, wakes: () => wakes }
+}
+const settle = () => new Promise((r) => setTimeout(r, 20))
+
+test('a worker finishing after its routine run ended leaves a passive notice: no turn, no error, not actionable', async () => {
+  const { ctx, cleanup, task, homeId, wakes } = setup()
+  try {
+    ctx.tasks.finish(task.id, 'done', 'board v7', true)
+    await settle()
+    assert.equal(wakes(), 0)
+    assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('wake-failed:')), false)
+    const items = late(ctx)
+    assert.equal(items.length, 1)
+    const it = items[0]!
+    assert.equal(it.id, `late-result:${task.id}`)
+    assert.equal(it.agentId, homeId)
+    assert.equal(it.actionable, false)
+    assert.ok(!it.actions?.length)
+    assert.equal(it.href, `chat/${homeId}`)
+    assert.match(it.summary, /Finished after its run ended\. board v7/)
+    assert.equal(audits(ctx, 'wake_noticed'), 1)
+    assert.equal(ctx.tasks.get(task.id)?.status, 'done')
+    assert.match(ctx.tasks.get(task.id)?.result ?? '', /board v7/)
+  } finally { cleanup() }
+})
+
+test('a late failure says Failed and carries the result', async () => {
+  const { ctx, cleanup, task } = setup()
+  try {
+    ctx.tasks.finish(task.id, 'failed', 'quota hit')
+    assert.match(late(ctx)[0]!.summary, /^Failed after its run ended\. quota hit/)
+  } finally { cleanup() }
+})
+
+test('a stalled late worker is replaced by its finish: one item, same id', async () => {
+  const { ctx, cleanup, task, wakes } = setup()
+  try {
+    ;(ctx.tasks as unknown as { wake(t: unknown, s: 'stalled'): void }).wake(ctx.tasks.get(task.id), 'stalled')
+    assert.match(late(ctx)[0]!.summary, /^Stalled after its run ended\.$/)
+    ctx.tasks.finish(task.id, 'done', 'ok now')
+    const items = late(ctx)
+    assert.equal(items.length, 1)
+    assert.equal(items[0]!.id, `late-result:${task.id}`)
+    assert.match(items[0]!.summary, /^Finished after its run ended\. ok now/)
+    assert.equal(wakes(), 0)
+  } finally { cleanup() }
+})
+
+test('a cancelled late worker leaves no notice', async () => {
+  const { ctx, cleanup, task } = setup()
+  try {
+    ctx.tasks.finish(task.id, 'cancelled', 'Cancelled')
+    assert.equal(late(ctx).length, 0)
+  } finally { cleanup() }
+})
+
+test('no home Bot (deleted, or a pre-upgrade task) is still dropped quietly', async () => {
+  for (const home of ['gone-bot', undefined]) {
+    const { ctx, cleanup, task, wakes } = setup(home ? {} : { homeAgentId: undefined }, home)
+    try {
+      ctx.tasks.finish(task.id, 'done', 'board v7')
+      await settle()
+      assert.equal(late(ctx).length, 0)
+      assert.equal(wakes(), 0)
+      assert.equal(audits(ctx, 'wake_dropped'), 1)
+      assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('wake-failed:')), false)
+    } finally { cleanup() }
+  }
+})
+
+test('a late result notice is redacted, single-line and capped', async () => {
+  const { ctx, cleanup, task } = setup()
+  try {
+    ctx.tasks.finish(task.id, 'done', `key sk-ant-api03-abcdefghijklmnopqrstuvwx\nnext\u0007line ${'x'.repeat(1000)}`)
+    const s = late(ctx)[0]!.summary
+    assert.doesNotMatch(s, /sk-ant-api03-abcdefghijklmnopqrstuvwx/)
+    assert.doesNotMatch(s, /[\u0000-\u0008\u000b-\u001f]/)
+    assert.ok(s.length <= 300)
+  } finally { cleanup() }
+})
+
+test('a worker on a live agent scope still wakes the agent and leaves no late notice', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let wakes = 0
+    ctx.loop.sendPrompt = async () => (wakes++, { dispatched: true, mode: 'queued' } as SendPromptResponse)
+    const id = ctx.agents.ensureMain().id
+    const { task } = ctx.tasks.start(id, 'subagent', 'live', undefined, { homeAgentId: id })
+    ctx.tasks.finish(task.id, 'done', 'fine')
+    await settle()
+    assert.equal(wakes, 1)
+    assert.equal(late(ctx).length, 0)
+  } finally { cleanup() }
+})
+
+test('the task tool records the calling Bot as home when started from a run scope', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('done')]]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const c = { ctx, t: { agent, tAgentId: 'rt:r1', tSessionId: 'rt:r1', mSessionId: 'rt:r1' }, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
+    await taskTools.find((t) => t.name === 'task')!.run({ description: 'Scoped', prompt: 'go', background: false }, c)
+    const t = ctx.tasks.list('rt:r1').find((x) => x.title === 'Scoped')
+    assert.equal(t?.homeAgentId, agent.id)
+  } finally { cleanup() }
+})
+
+test('touched handle jobs do not stall; idle ones never stall until a normal touch', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const wakes: string[] = []
+  ctx.loop.sendPrompt = async (req) => (wakes.push(req.text), { dispatched: true, mode: 'queued' } as SendPromptResponse)
+  const agent = ctx.agents.ensureMain().id
+  const log = path.join(ctx.cfg.dataRoot, 'jobs', 'handle.log')
+  try {
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(log, '')
+    const { task } = ctx.tasks.start(agent, 'cli', 'live', undefined, { handle: 'h:1', logPath: log, watchPid: false, where: 'host' })
+    const t0 = Date.now()
+    await ctx.tasks.tick(t0)
+    ctx.tasks.touchHandle('h:1', 'Turn finished', { idle: true })
+    assert.ok(ctx.tasks.get(task.id)?.idleAt)
+    assert.match(jobContext([ctx.tasks.get(task.id)!]), /status=idle/)
+    await ctx.tasks.tick(t0 + 30 * 60_000)
+    assert.equal(ctx.tasks.get(task.id)?.stalledAt, undefined)
+    assert.equal(wakes.length, 0)
+    ctx.tasks.touchHandle('h:1', 'Running tests')
+    assert.equal(ctx.tasks.get(task.id)?.idleAt, undefined)
+    await ctx.tasks.tick(t0 + 60 * 60_000)
+    assert.ok(ctx.tasks.get(task.id)?.stalledAt)
+  } finally {
+    cleanup()
+  }
+})
+
+test('jobWake collapses runs of identical tail lines and keeps distinct ones in order', () => {
+  const text = jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', logTail: `start\n${'working\n'.repeat(28)}read file\nworking\nworking\n` })
+  assert.match(text, /logTail:\nstart\nworking \(×28\)\nread file\nworking \(×2\)\ncommits:/)
+  assert.match(jobWake({ kind: 'shell', title: 't', status: 'done', logTail: 'a\nb' }), /logTail:\na\nb\n/)
 })

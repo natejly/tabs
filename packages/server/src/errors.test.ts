@@ -5,15 +5,59 @@ import { describe, test } from 'node:test'
 import { createDockerBox, type DockerFn } from './plugins/computer/docker.js'
 import type { PluginManifest } from './plugins/types.js'
 import { createApp } from './http.js'
+import { HttpError } from './util.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import os from 'node:os'
-import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter } from './errors.js'
+import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, repeatedErrors, setErrorReporter, postInstead, wakeRuns, watchRepeats } from './errors.js'
+
+test('repeated soft errors: 3 of the same (scope, message) count, 50 still one per scope, another scope is a second, silent and loud never', () => {
+  clearErrors()
+  let fired = 0
+  const off = watchRepeats(() => fired++)
+  try {
+    const soft = (scope: string, msg: string) => recordError(new Error(msg), { source: 'test', scope, level: 'soft' })
+    soft('memory', 'capture lost'); soft('memory', 'capture lost')
+    assert.deepEqual(repeatedErrors(), [])
+    soft('memory', 'capture lost')
+    assert.deepEqual(repeatedErrors().map((r) => [r.scope, r.msg, r.count]), [['memory', 'capture lost', 3]])
+    for (let i = 0; i < 47; i++) soft('memory', 'capture lost')
+    assert.equal(repeatedErrors().length, 1)
+    assert.equal(repeatedErrors()[0]!.count, 50)
+    assert.equal(fired, 1) // the listener runs when the threshold is crossed, not on every repeat
+    for (let i = 0; i < 3; i++) soft('retrieval', 'llama too old')
+    assert.deepEqual(repeatedErrors().map((r) => r.scope).sort(), ['memory', 'retrieval'])
+    for (let i = 0; i < 5; i++) { recordError(new Error('x'), { source: 'test', scope: 'q', level: 'silent' }); recordError(new Error('y'), { source: 'test', scope: 'q', level: 'loud' }) }
+    assert.equal(repeatedErrors().length, 2)
+    assert.deepEqual(repeatedErrors(Date.now() + 25 * 3_600_000), []) // stopped for 24 h: gone
+  } finally { off(); clearErrors() }
+})
 
 describe('errors', { concurrency: 1 }, () => {
+const httpErr: PluginManifest = {
+  id: 'httperr', name: 'H', icon: 'x', version: '1.0.0', description: 'h', hot: [], outbound: [], defaultEnabled: false, tools: [],
+  routes: (app) => { app.get('/api/httperr', () => { throw new HttpError(400, 'bad key sk-abcdefghijklmnopqrstuvwxyz12 at /Users/alice/f') }) },
+}
 const boom: PluginManifest = {
   id: 'boom', name: 'Boom', icon: 'x', version: '1.0.0', description: 'boom', hot: [], outbound: [], defaultEnabled: false, tools: [],
   routes: (app) => { app.get('/api/boom', () => { throw new Error('route blew sk-abcdefghijklmnopqrstuvwxyz12') }) },
 }
+
+test('recordError hides home paths and secrets', () => {
+  clearErrors()
+  recordError(new Error('boom /Users/alice/proj sk-abcdefghijklmnopqrstuvwxyz12'), { source: 'x', scope: 'y' })
+  const j = JSON.stringify(recentErrors())
+  assert.ok(!j.includes('/Users/alice') && !j.includes('sk-abcdefgh'), j)
+})
+
+test('HttpError messages are redacted in the response', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [httpErr])
+  try {
+    const r = await createApp(ctx, 'tok').request('/api/httperr', { headers: { authorization: 'Bearer tok' } })
+    const t = await r.text()
+    assert.equal(r.status, 400)
+    assert.ok(!t.includes('sk-abcdefgh') && !t.includes('/Users/alice'), t)
+  } finally { cleanup() }
+})
 
 test('route errors are redacted into errors.jsonl and GET /api/errors; client errors are not', async () => {
   clearErrors()
@@ -123,6 +167,35 @@ test('POST /api/errors records allowed sources, truncates, redacts, rejects othe
     assert.equal(hit.msg.length <= 2000, true)
     assert.equal(hit.stack?.length, 8000)
     assert.match(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'logs', 'errors.jsonl'), 'utf8'), /"source":"renderer"/)
+  } finally { cleanup() }
+})
+
+test('wakeRuns: true unless the Bot is a bot whose client says it would refuse; tolerates partial ctx', () => {
+  const claude = Object.assign(new FakeClaude([]), { runsUnattended: (m: string, s: string) => !(m.startsWith('claude-cli:') && s !== 'user') })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const id = ctx.agents.ensureMain().id
+    assert.equal(wakeRuns(ctx, id), true)
+    ctx.agents.update(id, { model: 'claude-cli:claude-sonnet-5-5' })
+    assert.equal(wakeRuns(ctx, id), false)
+    assert.equal(wakeRuns(ctx, id, 'user'), true)
+    assert.equal(wakeRuns(ctx, 'nobody'), true)
+    assert.equal(wakeRuns({} as never, id), true)
+    assert.equal(wakeRuns({ agents: { get: () => ({ kind: 'bot' }) }, settings: { modelFor: () => 'x' } } as never, id), true, 'no client')
+  } finally { cleanup() }
+})
+
+test('postInstead: a notice in the current session, unread dot, audit, and an optional note for the Bot', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    postInstead(ctx, a.id, 'Report here', 'see chat')
+    const e = ctx.tx.page(a.id, undefined, 10, a.currentSessionId).find((x) => x.body.kind === 'notice')
+    assert.equal((e!.body as { text: string }).text, 'Report here')
+    assert.equal(ctx.agents.get(a.id)!.markedUnread, true)
+    assert.deepEqual(ctx.suggestions.pendingNotices(a.id), ['see chat'])
+    postInstead(ctx, a.id, 'again')
+    assert.equal(ctx.suggestions.pendingNotices(a.id).length, 1)
   } finally { cleanup() }
 })
 })

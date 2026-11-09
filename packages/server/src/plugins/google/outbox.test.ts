@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { accounts, net, sealRefresh } from './client.js'
-import { holdSend, outbox, sweep } from './outbox.js'
+import { holdSend, outbox, startOutbox, sweep } from './outbox.js'
 
 const realFetch = net.fetch
 let ctx: Ctx
@@ -42,4 +42,14 @@ test('hold 0: a crash mid-send leaves a sending row that the next sweep reports 
   const row = outbox(ctx).put({ id: 'dead', agentId: 'a', tAgentId: 'a', entryId: '', accountId: 'main', to: ['a@x.com'], subject: 'Hi', body: 'x', dueAt: 1, status: 'sending' })
   await sweep(ctx)
   assert.equal(outbox(ctx).get(row.id)!.status, 'failed')
+})
+
+test('a failing boot sweep tells the owner instead of vanishing', async () => {
+  accounts(ctx).put({ ...accounts(ctx).get('main')!, holdSeconds: 90 })
+  await send()
+  ctx.settings.get = () => { throw new Error('settings down') }
+  const stop = startOutbox(ctx)
+  stop()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.ok(ctx.inbox.get('google:boot-sweep'))
 })

@@ -1,6 +1,7 @@
+import { postInstead, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -17,8 +18,15 @@ export interface JobBind {
   /** host: this machine. box: pid is inside the Bot's computer. */
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
+}
+
+/** ps identity check so a recycled pid is never killed (same idea as the claude-code runner). */
+export const recoverEnv = {
+  isCoder: (pid: number): boolean => { try { return /codex|cursor/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
 }
 
 /** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
@@ -26,6 +34,8 @@ export class Tasks {
   private coll: Coll<Task>
   private ctrls = new Map<string, AbortController>()
   private tails = new Map<string, string>()
+  /** Untrusted sources a finished worker had read, until its wake goes out. */
+  private taint = new Map<string, string[]>()
   private timer: NodeJS.Timeout
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
@@ -66,14 +76,14 @@ export class Tasks {
   /** The process we spawned exited. That event is the exit, including across the in-memory run. */
   watch(id: string, child: ChildProcess): void {
     if (child.pid) this.attach(id, { pid: child.pid, where: 'host', watchPid: false })
-    child.once('exit', (code) => {
+    child.once('exit', (code, signal) => {
       const task = this.coll.get(id)
       if (!task || task.status !== 'running') return
-      this.close(task, code === 0 ? 'done' : 'failed', code)
+      this.close(task, code === 0 ? 'done' : 'failed', code, signal ? `Process was killed (${signal})` : undefined)
     })
   }
 
-  touchHandle(handle: string, line = 'working'): void {
+  touchHandle(handle: string, line = 'working', opts?: { idle?: boolean; waiting?: boolean }): void {
     const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
     if (!task || task.where === 'box' || !task.logPath) return
     try {
@@ -83,6 +93,10 @@ export class Tasks {
       task.logAt = Date.now()
       task.result = bit
       delete task.stalledAt
+      if (opts?.idle) task.idleAt = Date.now()
+      else delete task.idleAt
+      if (opts?.waiting) task.waitingAt ??= Date.now()
+      else delete task.waitingAt
       this.coll.put(task)
       this.ctx.hub.publish('task', task)
     } catch { /* log dir gone */ }
@@ -94,9 +108,11 @@ export class Tasks {
   }
 
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
-  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
+  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true, sources?: string[], retry?: Task['retry']): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
+    if (retry) { task.retryable = true; task.retry = retry } // before close persists and publishes
+    if (sources?.length) this.taint.set(id, sources)
     this.close(task, status, task.exitCode ?? null, result, notify)
   }
 
@@ -117,6 +133,26 @@ export class Tasks {
     return true
   }
 
+  /** Kill switch: cancel every running shell/build job and every job in a Bot's computer (killing its process). Coding sessions belong to their plugin. */
+  cancelJobs(): number {
+    let n = 0
+    for (const t of this.coll.list()) if (t.status === 'running' && (t.kind === 'shell' || t.kind === 'build' || t.where === 'box') && this.cancel(t.id)) n++
+    return n
+  }
+
+  /** Owner tapped Retry on a config-error failure: ask the owning Bot to make the same call again, so every gate and approval applies as usual. */
+  retry(id: string): boolean {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'failed' || !task.retryable || task.retriedAt || !task.retry) return false
+    task.retriedAt = Date.now()
+    this.coll.put(task)
+    this.ctx.hub.publish('task', task)
+    const { tool, input, sources } = task.retry
+    const text = `[Boathouse] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why: `Owner tapped Retry on "${task.title}"`, hidden: true, plain: true, ...(sources?.length ? { inheritSources: sources } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `Retry of "${task.title}"`, e))
+    return true
+  }
+
   /**
    * A live pid is still the job: keep it and let tick watch it.
    * A dead pid is closed from its exit file. In-process work has no pid to reattach.
@@ -124,10 +160,16 @@ export class Tasks {
   recover(): void {
     for (const t of this.coll.list()) {
       if (t.status !== 'running') continue
+      if (/^(codex|cursor):/.test(t.handle ?? '')) { // the run's sink and queue died with the old server: no reattach, so stop the orphan and close the task
+        if (t.pid && t.where !== 'box' && pidAlive(t.pid) && recoverEnv.isCoder(t.pid)) killPid(t.pid)
+        this.finish(t.id, 'failed', 'server restarted', false) // a notice, never a wake: boot must not start a model turn, and the worker's log tail is untrusted
+        try { postInstead(this.ctx, t.agentId, `The ${t.handle!.split(':')[0]} job "${t.title}" was interrupted by a server restart. Ask the Bot to run it again.`, 'A coding job was interrupted by a server restart; the owner was told in this chat.') } catch { /* agents or transcript not ready: the task stays failed */ }
+        continue
+      }
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
-      else this.finish(t.id, 'failed', 'server restarted')
+      else this.finish(t.id, 'failed', 'server restarted', !t.handle?.startsWith('claude-code:')) // a Claude Code session already got its restart notice (recoverSessions); a wake here would start a model turn at boot
     }
   }
 
@@ -146,7 +188,7 @@ export class Tasks {
         }
         if (t.watchPid && t.pid && !pidAlive(t.pid)) {
           const code = readExit(t.logPath)
-          this.close(t, code === 0 ? 'done' : 'failed', code)
+          this.close(t, code === 0 ? 'done' : 'failed', code, code === null ? 'Process ended without an exit status (it was likely killed)' : undefined)
           continue
         }
         if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
@@ -179,11 +221,13 @@ export class Tasks {
       t.logBytes = bytes
       t.logAt = now
       delete t.stalledAt
+      delete t.idleAt
+      delete t.waitingAt
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
       return
     }
-    if (!t.stalledAt && now - t.logAt >= stallMs) {
+    if (!t.stalledAt && !t.idleAt && now - t.logAt >= stallMs) { // idle = waiting on the owner or between turns, nothing is stuck
       t.stalledAt = now
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
@@ -200,14 +244,14 @@ export class Tasks {
     this.tails.delete(task.id)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
     if (task.kind === 'cli' && commits[0]) task.commit = commits[0]
-    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result })
+    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result, retryable: task.retryable })
     task.result = (result ?? text).slice(0, 20_000)
     this.coll.put(task)
     this.ctrls.delete(task.id)
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (notify && status !== 'cancelled') this.send(task, text)
+    if (notify && status !== 'cancelled') this.send(task, text, result)
   }
 
   private wake(task: Task, status: 'stalled'): void {
@@ -218,10 +262,26 @@ export class Tasks {
     this.send(task, text)
   }
 
-  private send(task: Task, text: string): void {
+  private send(task: Task, text: string, result?: string): void {
     const sub = task.kind === 'subagent'
     const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
-    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { hidden: true, plain: true } : {}) }).catch(() => {})
+    const inheritSources = this.taint.get(task.id)
+    this.taint.delete(task.id)
+    // An ephemeral run scope (a routine's `rt:<id>`) is not an agent: nobody can take this turn, and the result is already on the task row. Leave the owner a passive notice (no turn, no outside send, not actionable) under a stable id so a stalled notice is replaced by the finish. No home Bot (deleted, or a pre-upgrade task): drop quietly, not as a loud wake failure.
+    if (!this.ctx.agents.get(task.agentId) && !this.ctx.plugins.threadDriver(task.agentId)) {
+      const home = task.homeAgentId ? this.ctx.agents.get(task.homeAgentId) : undefined
+      if (home) {
+        const summary = `${task.status === 'running' ? 'Stalled after its run ended.' : task.status === 'done' ? `Finished after its run ended. ${result ?? ''}` : `Failed after its run ended. ${result ?? ''}`}`.trim()
+        try {
+          this.ctx.inbox.publish({ id: `late-result:${task.id}`, pluginId: 'core', agentId: home.id, kind: 'info', title: `Late result: ${task.title}`, summary, href: `chat/${home.id}`, actionable: false })
+          this.ctx.audit.log('wake_noticed', task.agentId, { task: task.id, title: task.title })
+          return
+        } catch { /* inbox down: fall through to the quiet drop */ }
+      }
+      this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title })
+      return
+    }
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 
   private async probeBox(t: Task): Promise<ReturnType<typeof parseBoxProbe>> {

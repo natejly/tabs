@@ -364,6 +364,77 @@ struct AvatarStack: View {
     }
 }
 
+/// Presence avatar: the Pebble posed by `AvatarMood`, with volume shading, a slow head turn and a symbol mark for moods that
+/// have no face of their own. Still under Reduce Motion. Display only.
+struct MoodAvatar: View {
+    let agent: Agent?
+    var size: CGFloat = 32
+    var entries: [Entry] = []
+    var needsApproval = false
+    /// Pins the mood (gallery); otherwise it is derived from the transcript and status.
+    var fixed: AvatarMood?
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var turn = false
+    @State private var tick = false
+    @State private var finishedAt: Date?
+
+    private static let marks: [AvatarMood: (symbol: String, label: String)] = [
+        .error: ("exclamationmark.triangle.fill", "hit an error"), .sad: ("cloud.rain.fill", "a step was declined or failed"),
+        .approval: ("hand.raised.fill", "waiting for your approval"), .listening: ("ear.fill", "listening"), .speaking: ("speaker.wave.2.fill", "speaking"),
+    ]
+    private static let labels: [AvatarMood: String] = [
+        .idle: "idle", .thinking: "thinking", .working: "working", .celebrating: "finished the task", .surprised: "surprised", .sleeping: "asleep",
+    ]
+
+    /// Existing AvatarSpec expressions stand in for moods without a status face.
+    private static func posed(_ agent: Agent?, _ mood: AvatarMood) -> Agent? {
+        guard var a = agent, let x = [AvatarMood.sleeping: "sleepy", .surprised: "surprised", .celebrating: "starry"][mood] else { return agent }
+        var av = a.avatar ?? AvatarSpec(); av.expression = x; a.avatar = av; return a
+    }
+
+    var body: some View {
+        let _ = tick
+        let status = agent?.status ?? .idle
+        let res = fixed.map { AvatarMood.Result(mood: $0, until: nil) }
+            ?? AvatarMood.of(status: status, needsApproval: needsApproval, entries: entries, talking: agent != nil && SpeakingNow.shared.agentId == agent?.id, finishedAt: finishedAt)
+        let mood = res.mood
+        let a = Self.posed(agent, mood)
+        let face: AgentStatus = mood == .approval ? .waiting : mood == .working ? .working : mood == .thinking ? .thinking : .idle
+        let body = PebbleArt.shapes[a?.avatar?.shape ?? "pebble"] ?? PebbleArt.shapes["pebble"]!
+        let still = reduce || mood == .sleeping
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if a?.isMain == true { BoathouseMark(size: size, eye: 1) } else { Pebble(agent: a, status: face, size: size) }
+            }
+            .overlay {
+                Canvas { ctx, sz in
+                    ctx.scaleBy(x: sz.width / 100, y: sz.height / 100)
+                    ctx.clip(to: body)
+                    ctx.fill(body, with: .radialGradient(Gradient(colors: [.clear, .black.opacity(0.22)]), center: CGPoint(x: 38, y: 34), startRadius: 20, endRadius: 80))
+                    ctx.fill(Path(ellipseIn: CGRect(x: 24, y: 18, width: 26, height: 14)), with: .color(.white.opacity(0.28)))
+                }
+            }
+            .rotation3DEffect(.degrees(still ? 0 : turn ? 8 : -8), axis: (x: 0, y: 1, z: 0))
+            if let m = Self.marks[mood] {
+                Image(systemName: m.symbol).font(.system(size: size * 0.2, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: size * 0.4, height: size * 0.4).background(mood == .error ? Theme.bad : mood == .approval ? Theme.warn : Theme.accent, in: Circle())
+            }
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(agent?.name ?? "Bot"): \(Self.marks[mood]?.label ?? Self.labels[mood] ?? "idle")")
+        .onAppear { if !reduce { withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) { turn = true } } }
+        .onChange(of: status) { old, new in if AvatarAnim.finishedWork(from: old, to: new) { finishedAt = Date() } }
+        // One wake-up when a time window ends, no polling.
+        .task(id: res.until) {
+            guard let u = res.until, u > Date() else { return }
+            try? await Task.sleep(for: .seconds(u.timeIntervalSinceNow + 0.05))
+            if !Task.isCancelled { tick.toggle() }
+        }
+    }
+}
+
 #if DEBUG
 /// Launch with `-avatarGallery` to see every avatar part (compare with docs/branding/avatar-archetypes.png).
 struct AvatarGallery: View {
@@ -401,6 +472,14 @@ struct AvatarGallery: View {
                 }
                 row("Same at 28 / 18pt", ["a", "b", "c", "d"], size: 28) { s, id in s.hat = id == "a" ? "hood" : "crown"; s.eyewear = "round"; s.prop = "laptop" }
                 row("Status faces", ["thinking", "working", "waiting"], size: 56) { _, _ in }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Moods").font(.caption.bold())
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62))], alignment: .leading, spacing: 8) {
+                        ForEach(Array(AvatarMood.allCases.enumerated()), id: \.offset) { i, m in
+                            VStack(spacing: 2) { MoodAvatar(agent: bot(i) { _ in }, size: 56, fixed: m); Text(m.rawValue).font(.system(size: 9)) }
+                        }
+                    }
+                }
             }.padding()
         }
         .background(Color(red: 0.96, green: 0.95, blue: 0.92)).preferredColorScheme(.light)

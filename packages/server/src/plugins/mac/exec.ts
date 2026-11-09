@@ -31,10 +31,13 @@ export function zshExec(ctx: Ctx): LocalExec {
       const exitCode = terminal.type === 'control' ? (terminal.exitCode ?? (terminal.signal ? `signal ${terminal.signal}` : 'unknown')) : 'unknown'
       return { output: out.toString(), exitCode }
     },
-    async read(path, authorizedBy, o) {
+    async readBytes(path, authorizedBy, o) {
       const f = await one({ type: 'read', requestId: uid(), path, authorizedBy }, o?.machineId)
       if (f.type !== 'file' || f.contentBase64 === undefined) throw new Error('Unexpected response from the computer')
-      return cap(Buffer.from(f.contentBase64, 'base64').toString('utf8'))
+      return Buffer.from(f.contentBase64, 'base64')
+    },
+    async read(path, authorizedBy, o) {
+      return cap((await this.readBytes(path, authorizedBy, o)).toString('utf8'))
     },
     async ls(path, authorizedBy, o) {
       const f = await one({ type: 'ls', requestId: uid(), path, authorizedBy }, o?.machineId)

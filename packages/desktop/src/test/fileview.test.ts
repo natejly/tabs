@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FileToolbar } from '../renderer/src/components/viewers/DocCanvasView'
-import { FileBody } from '../renderer/src/components/viewers/FileBody'
+import { FileToolbar } from '../renderer/src/plugins/docs/DocCanvasView'
+import { FileBody } from '../renderer/src/plugins/docs/FileBody'
 import { CHUNK_PX, mdChunks, pushedFor, visibleRange } from '../renderer/src/lib/fileview'
 
 const big = (markdown: boolean) => {

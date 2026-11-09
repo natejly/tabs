@@ -19,6 +19,7 @@ struct AppSettingsSheet: View {
 
                 Section {
                     NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
+                    NavigationLink { DevicesView() } label: { Text("Devices") }
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 
@@ -30,7 +31,13 @@ struct AppSettingsSheet: View {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
                 } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
 
-                Section { Button("Forget this server", role: .destructive) { confirmUnpair = true } }
+                Section {
+                    Button("Forget this server", role: .destructive) { confirmUnpair = true }
+                } footer: {
+                    if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
+                        Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
+                    }
+                }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)
@@ -89,69 +96,74 @@ struct VoiceSettingsSection: View {
     }
 }
 
-/// Theme thumbnails and accent swatches; stored on this device only.
+/// Theme thumbnails and accent swatches; saved on this device and on the server, so the Mac follows.
 struct AppearanceSection: View {
-    @AppStorage(Appearance.themeKey) private var theme = Appearance.Mode.auto.rawValue
-    @AppStorage(Appearance.accentKey) private var accent = Appearance.Accent.default.rawValue
+    @Environment(AppState.self) private var state
+    @AppStorage(Appearance.themeKey) private var theme = ThemeSync.auto
+    @AppStorage(Appearance.accentKey) private var accent = "default"
+    @AppStorage("avatar.presence") private var presence = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var shown: ThemeTokens { Appearance.resolved(dark: scheme == .dark) }
+    private func swatch(_ id: String) -> Color {
+        guard let a = ThemeCatalog.accent(id) else { return Color(hex: shown.accent) }
+        return Color(hex: shown.dark ? a.dark : a.light)
+    }
+    private func save(_ changes: [String: JSONValue]) {
+        Task { await state.attempt { _ = try await state.api?.patchSettings(changes) } }
+    }
 
     var body: some View {
         Section {
-            HStack(spacing: 8) {
-                ForEach(Appearance.Mode.allCases, id: \.self) { m in
-                    Button { theme = m.rawValue } label: {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12)], spacing: 12) {
+                ForEach(Appearance.themeIds, id: \.self) { id in
+                    Button { theme = id; save(["theme": .string(ThemeSync.server(theme: id))]) } label: {
                         VStack(spacing: 8) {
-                            ThemeThumb(mode: m)
-                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(theme == m.rawValue ? Theme.accent : .clear, lineWidth: 2))
-                            Text(m.label).font(.caption).fontWeight(theme == m.rawValue ? .bold : .regular).foregroundStyle(Theme.text)
+                            ThemeThumb(id: id, accent: accent)
+                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(theme == id ? Theme.accent : .clear, lineWidth: 2))
+                            Text(Appearance.label(id)).font(.caption).fontWeight(theme == id ? .bold : .regular).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
                         }
                     }.buttonStyle(.plain)
                 }
-            }
-            HStack(spacing: 12) {
-                ForEach(Appearance.Accent.allCases, id: \.self) { a in
-                    Button { accent = a.rawValue } label: {
-                        Circle().fill(a.pair.map { Color(hex: $0.1) } ?? Theme.accent)
+            }.padding(.vertical, 4)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 10)], spacing: 10) {
+                ForEach(Appearance.accentIds, id: \.self) { a in
+                    Button { accent = a; save(["accent": .string(a)]) } label: {
+                        Circle().fill(swatch(a))
                             .frame(width: 26, height: 26)
-                            .overlay(Circle().strokeBorder(Theme.text, lineWidth: accent == a.rawValue ? 2 : 0).padding(-4))
-                            .overlay { if a == .default { Image(systemName: "sparkle").font(.caption2).foregroundStyle(Theme.accentFg) } }
-                    }.buttonStyle(.plain).accessibilityLabel(a.rawValue.capitalized)
+                            .overlay(Circle().strokeBorder(Theme.text, lineWidth: accent == a ? 2 : 0).padding(-4))
+                    }.buttonStyle(.plain).accessibilityLabel(a.capitalized)
                 }
             }.padding(.vertical, 4)
-        } header: { Text("Appearance") } footer: { Text("Applies to this device only.") }
+            Toggle("Animated avatar", isOn: $presence)
+        } header: { Text("Appearance") } footer: { Text("Shared with your Mac.") }
         .onChange(of: theme) { _, _ in Appearance.refresh() }
         .onChange(of: accent) { _, _ in Appearance.refresh() }
     }
 }
 
-/// Mini window (sidebar + bubbles) in a theme's own palette; Auto is split light / dark.
+/// Mini window (sidebar + bubbles) in a theme's own palette and the chosen accent; Auto is split light / dark.
 private struct ThemeThumb: View {
-    let mode: Appearance.Mode
-    private struct P { let bg, side, bubble, user: Color }
-    private static let light = P(bg: Color(hex: 0xffffff), side: Color(hex: 0xf6f7f8), bubble: Color(hex: 0xe3e5e8), user: Color(hex: 0x3a55c8))
-    private static let dark = P(bg: Color(hex: 0x0e0f11), side: Color(hex: 0x15171a), bubble: Color(hex: 0x25282d), user: Color(hex: 0x7c93f0))
-    private static let cream = P(bg: Color(hex: 0xfaf6ee), side: Color(hex: 0xf3ede0), bubble: Color(hex: 0xe4dccb), user: Color(hex: 0xa8501f))
-
-    private func window(_ p: P) -> some View {
-        HStack(spacing: 0) {
-            p.side.frame(width: 14)
+    let id: String
+    let accent: String
+    private func window(_ t: ThemeTokens) -> some View {
+        let user = ThemeCatalog.accent(accent).map { Color(hex: t.dark ? $0.dark : $0.light) } ?? Color(hex: t.accent)
+        return HStack(spacing: 0) {
+            Color(hex: t.surface).frame(width: 14)
             VStack(alignment: .leading, spacing: 4) {
-                Capsule().fill(p.bubble).frame(width: 26, height: 6)
-                Capsule().fill(p.user).frame(width: 20, height: 6).frame(maxWidth: .infinity, alignment: .trailing)
-                Capsule().fill(p.bubble).frame(width: 22, height: 6)
+                Capsule().fill(Color(hex: t.border)).frame(width: 26, height: 6)
+                Capsule().fill(user).frame(width: 20, height: 6).frame(maxWidth: .infinity, alignment: .trailing)
+                Capsule().fill(Color(hex: t.border)).frame(width: 22, height: 6)
             }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-        }.background(p.bg)
+        }.background(Color(hex: t.bg))
     }
 
     var body: some View {
         Group {
-            switch mode {
-            case .light: window(Self.light)
-            case .dark: window(Self.dark)
-            case .cream: window(Self.cream)
-            case .auto: window(Self.light).overlay(window(Self.dark).mask(HStack(spacing: 0) { Color.clear; Color.black }))
-            }
+            if let t = ThemeCatalog.theme(id) { window(t) }
+            else { window(ThemeCatalog.theme("light")!).overlay(window(ThemeCatalog.theme("dark")!).mask(HStack(spacing: 0) { Color.clear; Color.black })) }
         }
-        .frame(height: 54).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .frame(height: 56).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 }

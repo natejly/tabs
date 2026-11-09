@@ -22,7 +22,7 @@ const FAR = Number.MAX_SAFE_INTEGER
 export const CAP = 5
 export const near = (deadline: number | undefined, now: number): boolean => deadline != null && deadline - now <= DAY
 /** What counts as "changed": a newer message or a moved deadline. */
-export const fingerprint = (c: Pick<Candidate, 'at' | 'deadline'>): string => `${c.at}|${c.deadline ?? ''}`
+export const fingerprint = (c: Pick<Candidate, 'at' | 'deadline' | 'seriesFp'>): string => c.seriesFp ?? `${c.at}|${c.deadline ?? ''}`
 
 /** surface: new row or bump to the top. quiet: already in the Inbox, leave it. skip: not again. */
 export function shouldSurface(prev: Nudge | undefined, c: Candidate, now: number): 'surface' | 'quiet' | 'skip' {
@@ -30,7 +30,7 @@ export function shouldSurface(prev: Nudge | undefined, c: Candidate, now: number
   if (prev.status === 'muted') return 'skip'
   const changed = prev.fp !== fingerprint(c)
   if (prev.status === 'handled') return changed ? 'surface' : 'skip'
-  const closer = near(c.deadline, now) && !prev.near
+  const closer = c.seriesFp == null && near(c.deadline, now) && !prev.near // a series is always near before some occurrence
   if (prev.status === 'dismissed') return changed || closer ? 'surface' : 'skip'
   return changed || closer ? 'surface' : 'quiet'
 }

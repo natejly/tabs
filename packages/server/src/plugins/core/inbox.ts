@@ -6,12 +6,13 @@ import { runWidgetAction, WIDGET_DONE } from './widgets.js'
 
 const widgetItem = (w: WidgetEntry): InboxPublish => {
   const d = w.body.data as { title: string; body?: string; options?: { id: string; label: string }[]; label?: string }
-  const actions: InboxAction[] = d.options
+  // Only choice and confirm are answerable inline; questions and plan have no confirm/decline, so they open the chat. Omit the key (a [] is truthy and would hide "Open to review").
+  const actions: InboxAction[] | undefined = w.body.type === 'core.choice' && d.options
     ? d.options.map((o) => ({ id: `answer:${o.id}`, label: o.label, input: { option: o.id } }))
-    : [{ id: 'confirm', label: d.label ?? 'Yes', style: 'primary' }, { id: 'decline', label: 'No' }]
+    : w.body.type === 'core.confirm' ? [{ id: 'confirm', label: d.label ?? 'Yes', style: 'primary' }, { id: 'decline', label: 'No' }] : undefined
   return {
     id: `widget:${w.entryId}`, pluginId: 'core', agentId: w.authorAgentId ?? w.agentId, kind: 'question', title: d.title, summary: d.body ?? '',
-    actionable: true, href: `chat/${w.agentId}?entry=${w.entryId}`, actions, createdAt: w.createdAt,
+    actionable: true, href: `chat/${w.agentId}?entry=${w.entryId}`, ...(actions ? { actions } : {}), createdAt: w.createdAt,
   }
 }
 
@@ -36,7 +37,7 @@ export const coreInbox: NonNullable<PluginManifest['inbox']> = {
     const id = rest.join(':')
     if (kind === 'approval') {
       if (!ctx.approvals.inlineSafe(id)) throw new HttpError(409, 'Open the card to answer this one')
-      if (!ctx.approvals.resolve(id, action.id === 'deny' ? 'deny' : action.id === 'always-chat' ? 'always-chat' : 'allow-once')) throw new HttpError(409, 'No longer waiting')
+      if (!ctx.approvals.resolve(id, action.id === 'deny' ? 'deny' : action.id === 'always-chat' ? 'always-chat' : 'allow-once', undefined, undefined, item.actionHash)) throw new HttpError(409, 'No longer waiting')
     } else if (kind === 'widget') {
       try { await runWidgetAction(ctx, id, action.id.split(':')[0]!, action.input) } catch (e) {
         if (!(e instanceof HttpError && e.status === 409 && e.message === WIDGET_DONE)) throw e // answered on the card a moment ago: same result

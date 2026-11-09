@@ -5,6 +5,9 @@ const STOP_ERROR = 'The owner stopped Chrome control.';
 let ws = null;
 let backoff = 1000;
 let stopped = false;
+// Chrome can list debugger as granted in the profile while the API is absent (inactive), so contains() alone can say true while every click fails.
+const hasControl = async () => !!chrome.debugger && (await chrome.permissions.contains(BH_CTL_PERMS));
+let granted = null; // last known debugger/all-sites grant; null until checked, never assumed true
 let current = null; // the group tab commands default to
 let reqId = 0;
 let lastCmd = 0; // when the server last sent a command (the popup shows "Controlling a tab" for a few seconds after)
@@ -12,7 +15,8 @@ const waiting = new Map(); // our requests to the server (sites), by id
 const attached = new Set();
 
 const store = (k) => chrome.storage.local.get(k);
-const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+const send = (s, m) => s && s.readyState === 1 && s.send(JSON.stringify(m));
+const oneLine = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n); // tab titles are page-controlled: no fake lines, bounded
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function updateBadge() {
@@ -25,64 +29,94 @@ function updateBadge() {
 // On by default once Chrome has granted all sites (that needs a user gesture, so the first run is onboarding.html). An explicit false (popup switch off) always wins.
 async function isEnabled() {
   const { controlEnabled } = await store('controlEnabled');
-  return controlEnabled ?? (await chrome.permissions.contains({ origins: ['<all_urls>'] }));
+  return effectiveControlEnabled(controlEnabled, await chrome.permissions.contains(BH_CTL_PERMS));
 }
 
-let pairing = false;
+let connecting = false; // set synchronously: connect() is called from several places in the same tick
+let retry = null; // the one reconnect timer
+let repaired = false; // one automatic re-pair per chain of 4401 closes
+const later = (ms) => { clearTimeout(retry); retry = setTimeout(connect, ms); };
 async function connect() {
-  const { serverUrl = 'http://localhost:4000', token = '', stopped: was = false } = await store(['serverUrl', 'token', 'stopped']);
-  stopped = was;
-  if (ws || pairing || !(await isEnabled())) return;
-  if (!token) {
-    // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
-    if (!isLocal(serverUrl)) return;
-    pairing = true;
-    try { await pair(); } catch (e) { setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
-    return; // pair() stored the token; the storage listener reconnects
-  }
-  const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
-  let ping;
-  sock.onopen = () => {
-    backoff = 1000;
-    send({ type: 'hello', token });
-    send({ type: 'state', stopped });
-    ping = setInterval(() => send({ type: 'ping' }), 20000); // keeps the service worker alive
-    updateBadge();
-  };
-  sock.onmessage = (e) => { try { onServer(JSON.parse(e.data)); } catch (err) { console.error('Boathouse control:', err); } };
-  sock.onclose = (e) => {
-    clearInterval(ping);
-    ws = null;
-    for (const w of waiting.values()) w.reject(new Error('Not connected to Boathouse.'));
-    waiting.clear();
-    updateBadge();
-    setTimeout(connect, e.code === 4401 ? 30000 : backoff);
-    backoff = Math.min(backoff * 2, 30000);
-  };
-  sock.onerror = () => {};
+  if (ws || connecting) return;
+  connecting = true;
+  try {
+    const { serverUrl = 'http://localhost:4000', token = '', stopped: was = false } = await store(['serverUrl', 'token', 'stopped']);
+    stopped = was;
+    const on = await isEnabled();
+    if (!on) chrome.alarms?.clear('bh-reconnect');
+    if (ws || !on) return;
+    chrome.alarms?.create('bh-reconnect', { periodInMinutes: 0.5 }); // wakes a suspended service worker to reconnect (timers die with it)
+    if (!token) {
+      // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
+      if (!isLocal(serverUrl)) return;
+      try { await pair(); later(0); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } later(e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); }
+      return; // pair() stored the token
+    }
+    granted = await hasControl(); // before the socket: onopen must reach hello synchronously
+    const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
+    let ping;
+    sock.onopen = () => {
+      if (ws !== sock) return sock.close();
+      backoff = 1000;
+      send(sock, { type: 'hello', token, granted });
+      send(sock, { type: 'state', stopped });
+      ping = setInterval(() => send(sock, { type: 'ping' }), 20000); // keeps the service worker alive
+      chrome.storage.local.remove('lastClose');
+      updateBadge();
+    };
+    sock.onmessage = (e) => { if (ws !== sock) return; try { onServer(sock, JSON.parse(e.data)); } catch (err) { console.error('Boathouse control:', err); } };
+    sock.onclose = async (e) => {
+      clearInterval(ping);
+      if (ws !== sock) return; // a replaced socket must not take down the live one
+      ws = null;
+      for (const w of waiting.values()) w.reject(new Error('Not connected to Boathouse.'));
+      waiting.clear();
+      updateBadge();
+      await chrome.storage.local.set({ lastClose: { code: e.code, reason: oneLine(e.reason, 120), at: Date.now() } });
+      if (e.code === 4401) { // the server rejected our token: never retry the same one
+        const { serverUrl: u = LOCAL } = await store('serverUrl');
+        if (!isLocal(u) || repaired) return;
+        repaired = true;
+        connecting = true; // the token removal below must not start a second connect
+        try { await chrome.storage.local.remove('token'); await pair(); later(0); } catch { later(30000); } finally { connecting = false; }
+        return;
+      }
+      repaired = false;
+      // 4002: another browser holds the connection. No immediate retry here; the alarm retries once lastClose is older than 45 s, and
+      // explicit triggers (enable/token/server change, startup, permission change) reconnect sooner. Legacy 4000 'replaced' is an ordinary reconnect.
+      if (e.code === 4002) return;
+      later(backoff);
+      backoff = Math.min(backoff * 2, 30000);
+    };
+    sock.onerror = () => {};
+  } finally { connecting = false; }
 }
 
 function ask(type, extra) {
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== 1) return reject(new Error('Not connected to Boathouse.'));
     const id = 'x' + ++reqId;
-    waiting.set(id, { resolve, reject });
-    send({ type, id, ...extra });
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error('Boathouse did not answer.')); }, 10000);
+    waiting.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+    send(ws, { type, id, ...extra });
   });
 }
 
-async function onServer(m) {
+async function onServer(sock, m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return;
   if (!m.cmd) { // a reply to one of our requests
     const w = waiting.get(m.id);
-    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(m.error)); }
+    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(bhRedact(m.error))); }
     return;
   }
   try {
     if (stopped) throw new Error(STOP_ERROR);
+    const bad = bhCheckCmd(m.cmd, m.args); // allowlist + field types, before anything touches a tab
+    if (bad) throw new Error(bad);
     lastCmd = Date.now();
-    send({ id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
+    send(sock, { id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
   } catch (e) {
-    send({ id: m.id, ok: false, error: e.message });
+    send(sock, { id: m.id, ok: false, error: bhRedact(e.message) });
   }
 }
 
@@ -91,57 +125,96 @@ async function setStopped(v) {
   stopped = v;
   await chrome.storage.local.set({ stopped: v });
   if (v) {
-    for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
-    attached.clear();
+    detachAll();
     for (const t of await groupTabs()) mark(t.id, false);
   }
-  send({ type: 'state', stopped: v });
+  send(ws, { type: 'state', stopped: v });
   updateBadge();
 }
 
 // ---- tabs ----
 async function groupTabs() {
+  if (!chrome.tabGroups) return []; // optional permission, not granted yet
   const [g] = await chrome.tabGroups.query({ title: GROUP });
   return g ? chrome.tabs.query({ groupId: g.id }) : [];
 }
 
 async function addToGroup(tabId) {
+  if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   const [g] = await chrome.tabGroups.query({ title: GROUP });
   const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId] });
   if (!g) await chrome.tabGroups.update(id, { title: GROUP, color: 'orange' });
 }
 
+// `current` survives a service-worker restart in storage.session (restored lazily, on first use).
+let restored = false;
+async function restoreCurrent() {
+  if (restored) return;
+  restored = true;
+  try { if (current == null) current = (await chrome.storage.session.get('current')).current ?? null; } catch { /* no session storage */ }
+}
+function setCurrent(id) {
+  current = id;
+  try { chrome.storage.session.set({ current: id }); } catch { /* no session storage */ }
+}
+
 async function tabFor(tabId) {
+  await restoreCurrent();
   const tabs = await groupTabs();
   const t = tabId == null ? tabs.find((x) => x.id === current) || tabs.at(-1) : tabs.find((x) => x.id === tabId);
   if (!t) throw new Error(tabId == null ? 'No Boathouse tab yet. Use navigate or tab_new first.' : `Tab ${tabId} is not in the Boathouse group.`);
-  current = t.id;
+  setCurrent(t.id);
   return t;
 }
 
+// ~15 s cap; false means the tab was still loading.
 async function loaded(tabId) {
   for (let i = 0; i < 60; i++) {
-    if ((await chrome.tabs.get(tabId)).status === 'complete') return;
+    if ((await chrome.tabs.get(tabId)).status === 'complete') return true;
     await sleep(250);
   }
+  return false;
 }
 
 async function open(url, tabId) {
   if (url && !/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened.');
   let t;
   if (tabId === 'new') {
-    t = await chrome.tabs.create({ url: url || 'about:blank', active: true });
+    t = await chrome.tabs.create({ url: url || 'about:blank', active: false }); // never steal the owner's focus; handoff is the one deliberate exception
     await addToGroup(t.id);
   } else t = await chrome.tabs.update(tabId, { url });
-  current = t.id;
-  if (url) await loaded(t.id);
+  setCurrent(t.id);
+  if (url) {
+    await loaded(t.id);
+    const now = await chrome.tabs.get(t.id);
+    // Chrome keeps the requested URL on a tab showing its error page, but refuses scripts there ("... is showing error page").
+    const failed = /^chrome-error:/i.test(now.url || '') || (await inPage(t.id, () => 1).then(() => false, (e) => /error page|chrome-error/i.test(e.message)));
+    if (failed) throw new Error(`Could not load ${oneLine(url, 200)}: the page failed to load (site not found, no connection, or blocked).`);
+  }
   return page(t.id);
 }
 
 async function page(tabId) {
   const t = await chrome.tabs.get(tabId);
   await mark(tabId, true);
-  return { text: `Tab ${tabId}: "${t.title}" ${t.url}`, url: t.url, tabId }; // url: the server re-checks where we really landed (redirects)
+  const loading = t.status === 'loading' ? ' (still loading; the page may be incomplete)' : '';
+  const dlg = dialogs.get(tabId);
+  dialogs.delete(tabId);
+  const note = dlg ? ` A JavaScript dialog was dismissed automatically: ${dlg.join('; ')}.` : '';
+  return { text: `Tab ${tabId}: "${oneLine(t.title)}" ${t.url}${loading}${note}`, url: t.url, tabId }; // url: the server re-checks where we really landed (redirects)
+}
+
+// New tabs opened by a page in the group (target=_blank, window.open) join the group and become current; the next click reports them.
+const adopted = [];
+let adopting = Promise.resolve();
+function adopt(tab) {
+  if (tab.openerTabId == null || stopped || !ws) return;
+  adopting = adopting.then(async () => {
+    if (!(await groupTabs()).some((t) => t.id === tab.openerTabId)) return;
+    await addToGroup(tab.id);
+    setCurrent(tab.id);
+    adopted.push(tab.id);
+  }).catch(() => {});
 }
 
 // ---- page scripts (self-contained: they run inside the page) ----
@@ -169,77 +242,210 @@ function pillScript(on) {
 }
 const mark = (tabId, on) => inPage(tabId, pillScript, [on]).catch(() => {});
 
-function readPageScript() {
+// Everything that reads or locates elements, in one function (it is serialized into the page). It sees open shadow roots and same-origin iframes.
+// Refs live in the extension's isolated world (a Map), not in page-visible attributes, so a page cannot forge one.
+// ops: read {offset, viewportOnly, query} | point {ref, coordinate, check} | info {ref, coordinate} | focus {ref, append} | value {}
+function pageScript(op, a) {
   const SEL = 'a[href],button,input,select,textarea,[role],[contenteditable=""],[contenteditable="true"],[onclick]';
   const ROLE = { a: 'link', button: 'button', select: 'select', textarea: 'textbox' };
+  const SENSITIVE_AC = /\b(cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year|cc-name|one-time-code|current-password|new-password)\b/i;
+  const SENSITIVE_NAME = /card|cvv|cvc|iban|ssn/i;
   const one = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const R = (window.__bhRefs ||= { n: 0, byRef: new Map(), byEl: new WeakMap() });
+  const frameDoc = (el) => { if (el.tagName !== 'IFRAME' && el.tagName !== 'FRAME') return undefined; try { return el.contentDocument || null; } catch { return null; } };
+  const up = (n) => n.parentNode || n.host || (n.defaultView && n.defaultView.frameElement) || null;
+  const within = (a, b) => { for (let n = b; n; n = up(n)) if (n === a) return true; return false; };
+  const related = (el, hit) => el === hit || within(el, hit) || within(hit, el);
+  const all = (root, out = []) => {
+    for (const el of root.querySelectorAll('*')) {
+      out.push(el);
+      if (el.shadowRoot) all(el.shadowRoot, out);
+      const d = frameDoc(el);
+      if (d) all(d, out);
+    }
+    return out;
+  };
+  const crossFrame = (el) => frameDoc(el) === null; // an iframe we cannot look into
+  const sensitive = (el) => el.type === 'password' || SENSITIVE_AC.test(el.getAttribute('autocomplete') || '') || SENSITIVE_NAME.test(`${el.name || ''} ${el.id || ''}`);
+  const pos = (el) => { // viewport rect of el, in top-window coordinates
+    const r = el.getBoundingClientRect();
+    let x = r.left, y = r.top;
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+      const f = w.frameElement.getBoundingClientRect();
+      x += f.left + w.frameElement.clientLeft;
+      y += f.top + w.frameElement.clientTop;
+    }
+    return { x, y, w: r.width, h: r.height };
+  };
   const visible = (el) => {
     if (el.closest('[aria-hidden="true"]')) return false; // a common hiding place for text aimed at the model
     const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0;
   };
-  document.querySelectorAll('[data-boathouse-ref]').forEach((e) => e.removeAttribute('data-boathouse-ref'));
-  const lines = [one(document.title, 200), location.href];
-  let n = 0;
-  for (const el of document.querySelectorAll(SEL)) {
-    if (!visible(el)) continue;
-    if (n >= 300) { lines.push('... more elements below; scroll, or use find'); break; }
-    const tag = el.tagName.toLowerCase();
-    const type = el.type || '';
-    const role = el.getAttribute('role') || (tag === 'input' ? (['button', 'submit', 'reset'].includes(type) ? 'button' : type === 'checkbox' || type === 'radio' ? type : type === 'password' ? 'password' : 'textbox') : ROLE[tag] || 'element');
-    const name = one(el.getAttribute('aria-label') || el.innerText || el.placeholder || el.title || el.alt || (['button', 'submit'].includes(type) ? el.value : ''), 80);
-    let extra = '';
-    if (tag === 'a') extra = ' -> ' + one(el.getAttribute('href'), 60);
-    else if ((tag === 'input' || tag === 'textarea') && type !== 'password' && el.value && !['button', 'submit', 'checkbox', 'radio'].includes(type)) extra = ` value "${one(el.value, 40)}"`;
-    else if (type === 'checkbox' || type === 'radio') extra = el.checked ? ' (checked)' : '';
-    const ref = String(++n);
-    el.setAttribute('data-boathouse-ref', ref);
-    lines.push(`[${ref}] ${role} "${name}"${extra}`);
+  const deepHit = (x, y) => { // the element a click at (x, y) really lands on, through shadow roots and same-origin frames
+    let doc = document, hit = null;
+    for (let i = 0; i < 10; i++) {
+      let h = doc.elementFromPoint(x, y);
+      if (!h) break;
+      for (let j = 0; j < 10 && h.shadowRoot; j++) { const s = h.shadowRoot.elementFromPoint(x, y); if (!s || s === h) break; h = s; }
+      hit = h;
+      const d = frameDoc(h);
+      if (!d) break;
+      const r = h.getBoundingClientRect();
+      x -= r.left + h.clientLeft; y -= r.top + h.clientTop; doc = d;
+    }
+    return hit;
+  };
+  const deepActive = () => { let d = document, el = d.activeElement; for (let i = 0; i < 10 && el; i++) { const n = el.shadowRoot ? el.shadowRoot.activeElement : frameDoc(el) ? frameDoc(el).activeElement : null; if (!n) break; el = n; } return el; };
+  const find = (ref) => { const el = R.byRef.get(String(ref)); return el && el.isConnected ? el : null; };
+  const describe = (t) => ({ text: one([t.type, t.getAttribute('aria-label'), t.innerText, t.title, t.placeholder, ['button', 'submit'].includes(t.type) ? t.value : ''].join(' '), 120), type: t.type || t.tagName.toLowerCase(), isPassword: t.type === 'password' || crossFrame(t), inForm: t.tagName === 'INPUT' && !!t.form && !['button', 'submit', 'checkbox', 'radio'].includes(t.type), sensitiveForm: !!t.form && !!t.form.querySelector('input[type=password], input[autocomplete^=cc-], input[name*=card i], input[id*=card i], input[name*=cvv i], input[id*=cvv i], input[name*=expiry i], input[id*=expiry i], input[name*=iban i], input[id*=iban i]'), composer: t.tagName === 'TEXTAREA' || t.isContentEditable === true || t.getAttribute('contenteditable') === '' || t.getAttribute('contenteditable') === 'true' || t.getAttribute('role') === 'textbox' });
+  const center = (el) => { const p = pos(el); return { x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h / 2) }; };
+  const short = (el) => one(el.getAttribute('aria-label') || el.innerText || el.title || el.alt || el.tagName.toLowerCase(), 40);
+
+  if (op === 'read') {
+    const q = a.query ? String(a.query).toLowerCase() : '';
+    if (!a.offset && !q) { R.n = 0; R.byRef.clear(); R.byEl = new WeakMap(); } // a fresh listing renumbers; paging and find keep earlier refs valid
+    const rows = [];
+    for (const el of all(document)) {
+      const cross = crossFrame(el);
+      if (!cross && !el.matches(SEL)) continue;
+      if (!visible(el)) continue;
+      const tag = el.tagName.toLowerCase();
+      const type = el.type || '';
+      const role = cross ? 'frame' : el.getAttribute('role') || (tag === 'input' ? (['button', 'submit', 'reset'].includes(type) ? 'button' : type === 'checkbox' || type === 'radio' ? type : type === 'password' ? 'password' : 'textbox') : ROLE[tag] || 'element');
+      const name = cross ? 'cross-origin frame, contents not readable' : one(el.getAttribute('aria-label') || el.innerText || el.placeholder || el.title || el.alt || (['button', 'submit'].includes(type) ? el.value : ''), 80);
+      if (q && !`${role} ${name}`.toLowerCase().includes(q)) continue;
+      const p = pos(el);
+      const dy = p.y + p.h < 0 ? -(p.y + p.h) : p.y > innerHeight ? p.y - innerHeight : 0;
+      const dx = p.x + p.w < 0 ? -(p.x + p.w) : p.x > innerWidth ? p.x - innerWidth : 0;
+      rows.push({ el, d: dx + dy, role, name, tag, type });
+    }
+    const pool = a.viewportOnly ? rows.filter((r) => r.d === 0) : rows;
+    pool.sort((x, y) => x.d - y.d); // stable: in-viewport first in page order, then nearest
+    const off = Math.max(0, a.offset | 0);
+    const shown = pool.slice(off, off + 300);
+    const lines = [one(document.title, 200), location.href];
+    lines.push(off ? `showing ${off + 1}-${off + shown.length} of ${pool.length}` : `showing ${shown.length} of ${pool.length}`);
+    for (const { el, role, name, tag, type } of shown) {
+      let ref = R.byEl.get(el);
+      if (!ref) { ref = String(++R.n); R.byEl.set(el, ref); R.byRef.set(ref, el); }
+      let extra = '';
+      if (tag === 'a') extra = ' -> ' + one(el.getAttribute('href'), 60);
+      else if ((tag === 'input' || tag === 'textarea') && el.value && !['button', 'submit', 'checkbox', 'radio'].includes(type)) extra = sensitive(el) ? ' value [hidden]' : ` value "${one(el.value, 40)}"`;
+      else if (type === 'checkbox' || type === 'radio') extra = el.checked ? ' (checked)' : '';
+      lines.push(`[${ref}] ${role} "${name}"${extra}`);
+    }
+    if (off + shown.length < pool.length) lines.push(`... ${pool.length - off - shown.length} more; call read_page with offset ${off + shown.length}, or use find`);
+    return lines.join('\n');
   }
-  return lines.join('\n');
+
+  if (op === 'point' || op === 'info') {
+    let el = null, hit = null;
+    if (a.ref) {
+      el = find(a.ref);
+      if (!el) return { error: `No element [${a.ref}]. Run read_page again.` };
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const c = center(el);
+      hit = deepHit(c.x, c.y) || el;
+      if (op === 'point') {
+        if (a.check && !related(el, hit)) return { error: `covered by ${short(hit)}` }; // the click would land on something else
+        return c;
+      }
+    } else if (a.coordinate) {
+      hit = el = deepHit(a.coordinate[0], a.coordinate[1]);
+    } else hit = el = deepActive();
+    const t = hit && hit !== document.body && hit !== document.documentElement ? hit : null;
+    if (!t) return { url: location.href, target: undefined };
+    const target = describe(t); // what a click would actually press
+    if (el && el !== hit && el.type === 'password') target.isPassword = true; // typing goes to the ref'd element, not the one on top
+    return { url: location.href, target };
+  }
+
+  if (op === 'gate') { // cheap visible-only heuristics: what is blocking the agent here?
+    const els = all(document).filter((el) => visible(el));
+    const text = (el) => `${el.getAttribute('src') || ''} ${el.getAttribute('class') || ''} ${el.id || ''} ${el.getAttribute('title') || ''}`;
+    const body = one(document.body && document.body.innerText, 5000).toLowerCase();
+    if (els.some((el) => el.tagName === 'IFRAME' && /recaptcha|hcaptcha|turnstile|captcha/i.test(text(el))) || els.some((el) => /g-recaptcha|h-captcha|cf-turnstile/.test(el.getAttribute('class') || '')) || /verify you are human|are you a robot|i'm not a robot/.test(body)) return { kind: 'captcha' };
+    if (els.some((el) => el.tagName === 'INPUT' && (/one-time-code/i.test(el.getAttribute('autocomplete') || '') || /otp|verification.?code|2fa|mfa/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label') || ''}`))) || /verification code|two-factor|2-step verification/.test(body)) return { kind: '2fa' };
+    if (els.some((el) => el.tagName === 'INPUT' && el.type === 'password')) return { kind: 'login' };
+    return { kind: null };
+  }
+
+  if (op === 'focus') {
+    let el = a.ref ? find(a.ref) : deepActive();
+    if (!el) return { ok: false };
+    if (a.ref) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); el.focus(); }
+    try {
+      const edit = el.isContentEditable;
+      const sel = el.ownerDocument.getSelection();
+      if (edit && sel) { sel.selectAllChildren(el); if (a.append) sel.collapseToEnd(); }
+      else if (el.select) { if (a.append) el.setSelectionRange(el.value.length, el.value.length); else el.select(); }
+    } catch { /* types without a selection (number, email): select() above still ran or typing appends */ }
+    return { ok: true };
+  }
+
+  if (op === 'value') {
+    const el = deepActive();
+    if (!el || el === document.body) return { has: false };
+    const isField = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+    if (!isField && !el.isContentEditable) return { has: false };
+    return { has: true, value: sensitive(el) ? '[hidden]' : one(isField ? el.value : el.innerText, 200) };
+  }
+  return undefined;
 }
 
 function getTextScript() {
   const el = document.querySelector('main, article, [role="main"]') || document.body;
   return `${document.title}\n${location.href}\n${(el.innerText || '').trim().slice(0, 50000)}`; // innerText leaves out hidden elements
 }
-
-// Where an action lands: the element's center (scrolled into view), or the page as it is. Never returns password values.
-function targetScript(ref, coordinate, measure) {
-  let el = null;
-  if (ref) el = document.querySelector(`[data-boathouse-ref="${CSS.escape(ref)}"]`);
-  else if (coordinate) el = document.elementFromPoint(coordinate[0], coordinate[1]);
-  else el = document.activeElement;
-  if (measure) {
-    if (!el) return { error: `No element [${ref}]. Run read_page again.` };
-    el.scrollIntoView({ block: 'center', inline: 'center' });
-    const r = el.getBoundingClientRect();
-    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
-  }
-  const t = el && el !== document.body && el !== document.documentElement ? el : null;
-  const text = t ? [t.type, t.getAttribute('aria-label'), t.innerText, t.title, t.placeholder, ['button', 'submit'].includes(t.type) ? t.value : ''].join(' ').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
-  return { url: location.href, target: t ? { text, type: t.type || t.tagName.toLowerCase(), isPassword: t.type === 'password' } : undefined };
-}
-
-const focusScript = (ref) => {
-  const el = document.querySelector(`[data-boathouse-ref="${CSS.escape(ref)}"]`);
-  if (!el) return false;
-  el.scrollIntoView({ block: 'center' });
-  el.focus();
-  return true;
-};
 const viewScript = () => ({ w: innerWidth, h: innerHeight });
 
+// A PDF opens in Chrome's viewer, which has no page text for us.
+async function isPdf(t) {
+  if (/\.pdf([?#]|$)/i.test(t.url || '')) return true;
+  try { return (await inPage(t.id, () => document.contentType)) === 'application/pdf'; } catch { return false; }
+}
+const PDF_TEXT = 'This tab shows a PDF. Its text is not readable here. Ask the owner to paste the text, or open it another way.';
+
 // ---- input and screenshots (CDP) ----
+const dialogs = new Map(); // tabId -> dialogs we dismissed since the last result
+let idleTimer = null;
+function detachAll() {
+  for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
+  attached.clear();
+}
 async function cdp(tabId, method, params) {
+  if (!chrome.debugger) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw e; }
     attached.add(tabId);
+    await chrome.debugger.sendCommand({ tabId }, 'Page.enable').catch(() => {}); // for javascriptDialogOpening
   }
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(detachAll, 10000); // the "debugging" infobar goes away when we are idle
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
-chrome.debugger.onDetach.addListener((src) => attached.delete(src.tabId));
+// debugger is an optional permission: register once it exists (at load if already granted, else from permissions.onAdded).
+let detachWatched = false;
+function watchDetach() {
+  if (detachWatched || !chrome.debugger) return;
+  detachWatched = true;
+  chrome.debugger.onDetach.addListener((src, reason) => {
+    attached.delete(src.tabId);
+    if (reason === 'canceled_by_user') setStopped(true); // the owner pressed Cancel on Chrome's infobar
+  });
+  chrome.debugger.onEvent.addListener((src, method, p) => {
+    if (method !== 'Page.javascriptDialogOpening') return;
+    const list = dialogs.get(src.tabId) || [];
+    list.push(`${p.type} "${oneLine(p.message, 100)}"`);
+    dialogs.set(src.tabId, list);
+    chrome.debugger.sendCommand({ tabId: src.tabId }, 'Page.handleJavaScriptDialog', { accept: p.type === 'alert' || p.type === 'beforeunload' }).catch(() => {});
+  });
+  // After a service-worker restart our attachments are still there: pick them up so they get detached again.
+  chrome.debugger.getTargets().then((ts) => { for (const t of ts) if (t.attached && t.tabId != null) attached.add(t.tabId); if (attached.size) idleTimer = setTimeout(detachAll, 10000); }).catch(() => {});
+}
+watchDetach();
 
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Home: [36], End: [35], PageUp: [33], PageDown: [34], Space: [32, ' '] };
 const COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut' };
@@ -256,10 +462,10 @@ async function pressKey(tabId, spec) {
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', modifiers, key: base.key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode });
 }
 
-async function pointAt(tabId, a) {
+async function pointAt(tabId, a, check = false) {
   if (a.ref) {
-    const r = await inPage(tabId, targetScript, [a.ref, null, true]);
-    if (r.error) throw new Error(r.error);
+    const r = await inPage(tabId, pageScript, ['point', { ref: a.ref, check }]);
+    if (r.error) throw new Error(bhRedact(r.error));
     return r;
   }
   if (Array.isArray(a.coordinate)) return { x: a.coordinate[0], y: a.coordinate[1] };
@@ -271,14 +477,17 @@ async function run(cmd, a) {
   switch (cmd) {
     case 'confirm': return confirmWithOwner(a);
     case 'navigate': {
+      if (a.tabId != null) return open(a.url, (await tabFor(a.tabId)).id); // only tabs of the Boathouse group
+      await restoreCurrent();
       const tabs = await groupTabs();
-      const id = a.tabId ?? (tabs.find((x) => x.id === current) || tabs.at(-1))?.id;
+      const id = (tabs.find((x) => x.id === current) || tabs.at(-1))?.id;
       return open(a.url, id == null ? 'new' : id);
     }
     case 'tab_new': return open(a.url, 'new');
     case 'tabs_list': {
+      await restoreCurrent();
       const tabs = await groupTabs();
-      return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${t.title}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
+      return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${oneLine(t.title)}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
     }
     case 'tab_close': {
       const t = await tabFor(a.tabId);
@@ -295,25 +504,43 @@ async function run(cmd, a) {
   const t = await tabFor(a.tabId);
   await mark(t.id, true);
   switch (cmd) {
-    case 'info': return inPage(t.id, targetScript, [a.ref ?? null, a.coordinate ?? null, false]); // undefined args are unserializable
-    case 'read_page': return { text: await inPage(t.id, readPageScript) };
-    case 'get_text': return { text: await inPage(t.id, getTextScript) };
+    case 'handoff': { // the one place focus is deliberately taken: the owner must act in this tab (login, captcha, 2FA). Never closes tabs (SSO redirects).
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      return page(t.id);
+    }
+    case 'detect_gate': return inPage(t.id, pageScript, ['gate', {}]);
+    case 'info': return inPage(t.id, pageScript, ['info', { ref: a.ref ?? null, coordinate: a.coordinate ?? null }]); // undefined args are unserializable
+    case 'read_page': {
+      if (await isPdf(t)) return { text: PDF_TEXT };
+      return { text: await inPage(t.id, pageScript, ['read', { offset: a.offset ?? 0, viewportOnly: !!a.viewport_only, query: a.query ?? '' }]) };
+    }
+    case 'get_text': return { text: (await isPdf(t)) ? PDF_TEXT : await inPage(t.id, getTextScript) };
     case 'screenshot': {
       const v = (await cdp(t.id, 'Page.getLayoutMetrics')).cssVisualViewport;
       const r = await cdp(t.id, 'Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: 1 } });
       return { text: `Screenshot attached (${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)}). Coordinates are viewport pixels.`, jpegBase64: r.data };
     }
     case 'click': {
-      const { x, y } = await pointAt(t.id, a);
+      const { x, y } = await pointAt(t.id, a, true);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp(t.id, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
       await sleep(400);
+      await adopting;
+      const fresh = adopted.splice(0).at(-1); // a click that opened a tab in the group: report that tab, so the server checks its site
+      if (fresh != null) {
+        await loaded(fresh);
+        const p = await page(fresh);
+        return { ...p, text: `Clicked. A new tab opened (now current). ` + p.text };
+      }
       const p = await page(t.id);
       return { ...p, text: 'Clicked. ' + p.text };
     }
     case 'type': {
-      if (a.ref && !(await inPage(t.id, focusScript, [a.ref]))) throw new Error(`No element [${a.ref}]. Run read_page again.`);
+      const f = await inPage(t.id, pageScript, ['focus', { ref: a.ref ?? null, append: !!a.append }]);
+      if (a.ref && !f.ok) throw new Error(`No element [${a.ref}]. Run read_page again.`);
       await cdp(t.id, 'Input.insertText', { text: String(a.text ?? '') });
-      return { text: 'Typed.' };
+      const v = await inPage(t.id, pageScript, ['value', {}]).catch(() => ({ has: false }));
+      return { text: v.has ? `Typed. The field now contains: ${JSON.stringify(v.value)}` : 'Typed.' };
     }
     case 'key': {
       await pressKey(t.id, String(a.keys || ''));
@@ -336,7 +563,7 @@ async function run(cmd, a) {
 async function confirmWithOwner(a) {
   const id = crypto.randomUUID();
   const base = chrome.runtime.getURL('approve.html');
-  const q = new URLSearchParams({ id, text: String(a.text || ''), site: String(a.site || ''), offer: a.offerAllowSite ? '1' : '0' });
+  const q = new URLSearchParams({ id, text: oneLine(a.text, 500), site: oneLine(a.site, 255), offer: a.offerAllowSite ? '1' : '0' });
   const win = await chrome.windows.create({ url: `${base}?${q}`, type: 'popup', width: 440, height: 300, focused: true });
   return new Promise((resolve) => {
     const finish = (r) => {
@@ -346,7 +573,7 @@ async function confirmWithOwner(a) {
       chrome.windows.remove(win.id).catch(() => {});
       resolve(r);
     };
-    const onMsg = (m, sender) => { if (m.type === 'approve' && m.id === id && (sender.url || '').startsWith(base)) finish({ ok: !!m.ok, allowSite: !!m.allowSite }); };
+    const onMsg = (m, sender) => { if (m && typeof m === 'object' && m.type === 'approve' && m.id === id && (sender.url || '').startsWith(base)) finish({ ok: !!m.ok, allowSite: !!m.allowSite }); };
     const onGone = (wid) => { if (wid === win.id) finish({ ok: false }); };
     const timer = setTimeout(() => finish({ ok: false }), 60000);
     chrome.runtime.onMessage.addListener(onMsg);
@@ -359,29 +586,35 @@ const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 
 // One-step pairing with a Boathouse on this Mac. Done here (not in the popup) so the request carries our chrome-extension:// Origin, which the server checks.
-async function pair() {
+// panelOnly (the side panel's re-pair for an older install): mint just the chat device, leave the control token, switch and Stop state alone.
+async function pair(panelOnly = false) {
   const { serverUrl = LOCAL } = await store('serverUrl');
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
+  // A random id per Chrome profile, kept in this profile's storage: two profiles pairing with one Boathouse don't replace each other.
+  let { deviceId } = await store('deviceId');
+  if (!deviceId) { deviceId = crypto.randomUUID(); await chrome.storage.local.set({ deviceId }); }
   let res;
-  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair', { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
-  if (!res.ok) throw Object.assign(new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
-  const { token } = await res.json();
-  await chrome.storage.local.set({ token, controlEnabled: true, stopped: false });
+  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair?device=' + deviceId + (panelOnly ? '&panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
+  const revoked = res.status === 403 && panelOnly && (await res.json().catch(() => ({}))).error?.startsWith('Revoked');
+  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Boathouse Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
+  const { token, deviceToken } = await res.json();
+  // deviceToken authenticates the side panel's chat calls (a Settings > Devices row, revocable there).
+  if (panelOnly) await chrome.storage.local.set({ deviceToken });
+  else await chrome.storage.local.set({ token, deviceToken, controlEnabled: true, stopped: false });
   return 'ok';
 }
 
 // Off: same cleanup as Stop (detach the debugger, remove the pill), then drop the socket so the badge clears.
 async function disable() {
   await chrome.storage.local.set({ controlEnabled: false });
-  for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
-  attached.clear();
+  detachAll();
   for (const t of await groupTabs()) mark(t.id, false);
   if (ws) ws.close();
   updateBadge();
 }
 
 // ---- popup / pill messages ----
-function controlMessage(msg) {
+function controlMessage(msg) { // msg and sender are already vetted by bhCheckMessage in background.js
   if (msg.type === 'stop') return setStopped(true).then(() => 'stopped');
   if (!/^control:/.test(msg.type)) return undefined;
   return (async () => {
@@ -389,18 +622,35 @@ function controlMessage(msg) {
       const controlEnabled = await isEnabled();
       const connected = !!ws && ws.readyState === 1;
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
-      return { enabled: controlEnabled, connected, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      await restoreCurrent();
+      const { lastClose = null } = await store('lastClose');
+      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
-    if (msg.type === 'control:pair') return pair();
+    if (msg.type === 'control:pair') { repaired = false; return pair(); }
+    if (msg.type === 'control:pair-panel') return pair(true);
     if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
     if (msg.type === 'control:disable') { await disable(); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
-    if (msg.type === 'control:sites') return ask('sites:set', { sites: msg.sites });
     throw new Error('unknown control message');
   })();
 }
 
-chrome.storage.onChanged.addListener((c) => { if (c.controlEnabled || c.token || c.serverUrl) { if (ws) ws.close(); else connect(); } });
+chrome.storage.onChanged.addListener(async (c) => {
+  if (!(c.controlEnabled || c.token || c.serverUrl)) return;
+  const { lastClose } = await store('lastClose');
+  if (lastClose?.code === 4002) await chrome.storage.local.remove('lastClose'); // an explicit change lifts the refusal
+  if (ws) ws.close(); else connect();
+});
+chrome.alarms?.onAlarm.addListener(async (al) => {
+  if (al.name !== 'bh-reconnect' || ws || connecting) return;
+  const { lastClose } = await store('lastClose');
+  // 4002 is usually our own dead socket that the server reaps within ~30 s (ping 20 s + pong 10 s), e.g. after a service-worker restart.
+  // Retry once it is old enough; a genuine second browser is just refused again.
+  if (lastClose?.code !== 4002 || Date.now() - (lastClose.at || 0) > 45000) connect();
+});
 chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
+chrome.tabs.onCreated.addListener(adopt);
 chrome.runtime.onStartup.addListener(connect);
+chrome.permissions.onAdded.addListener(async () => { watchDetach(); granted = await hasControl(); send(ws, { type: 'state', stopped, granted }); connect(); });
+chrome.permissions.onRemoved.addListener(async () => { granted = await hasControl(); if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
 connect();
