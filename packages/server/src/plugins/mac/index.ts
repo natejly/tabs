@@ -11,7 +11,7 @@ const mac: PluginManifest = {
   version: '1.0.0',
   description: "Run commands and read or write files on the owner's computer, with approval",
   tools: hostTools,
-  hot: [],
+  hot: ['host_shell'], // 57 calls in 19 days, each behind a tool_search hop
   outbound: [],
   // File contents are not the owner's words: a read taints the turn like web_fetch. Listings and shell stay as they were.
   untrusted: ['host_read_file', 'host_read_pdf'],

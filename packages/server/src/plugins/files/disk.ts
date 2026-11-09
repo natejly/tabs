@@ -340,22 +340,6 @@ export class FileStore {
     if (!f) throw new Error('No such file')
     return this.put({ ...f, path: cleanRel(to), name: baseName(cleanRel(to)) })
   }
-  /** Rename a folder (and everything below it). */
-  moveFolder(ref: OwnerRef, from: string, to: string): number {
-    const o = this.owner(ref)
-    const a = cleanRel(from), b = cleanRel(to)
-    if (foldKey(b).startsWith(`${foldKey(a)}/`)) throw new Error('A folder cannot move into itself')
-    const moving = [...o.entries.values()].filter((e) => foldKey(e.path).startsWith(`${foldKey(a)}/`))
-    for (const e of moving) { const t = `${b}/${e.path.slice(a.length + 1)}`; const c = o.fold.get(foldKey(t)); if (c && c !== e.id) throw new Error(`"${t}" already exists`) }
-    for (const e of moving) this.move(e.id, `${b}/${e.path.slice(a.length + 1)}`)
-    const src = resolveIn(o.files, a).abs
-    if (fs.existsSync(src)) { // empty folders (or ones holding only unadopted files) move too
-      const dest = resolveIn(o.files, b, true).abs
-      if (!fs.existsSync(dest)) fs.renameSync(src, dest)
-      else rmEmptyDirs(o.files, src)
-    }
-    return moving.length
-  }
   makeFolder(ref: OwnerRef, rel: string): string {
     const o = this.owner(ref)
     const r = resolveIn(o.files, `${cleanRel(rel)}/x`, true) // creates the parents

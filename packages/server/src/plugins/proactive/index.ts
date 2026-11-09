@@ -222,7 +222,6 @@ const proactive: PluginManifest = {
       return c.json(b)
     })
     app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
-    app.get('/api/proactive/nudges', (c) => c.json(nudges(ctx).list().sort((a, b) => b.updatedAt - a.updatedAt)))
   },
   turnDone: onTurn,
   start(ctx) {

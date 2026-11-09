@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
-import { clock, net, post, push, resetPushLimits } from './plugins/notify/push.js'
+import notifyPlugin from './plugins/notify/index.js'
+import { newRec } from './plugins/claude-code/fakesdk.js'
+import { canUseToolFor } from './plugins/claude-code/perms.js'
+import { clear, clock, net, post, push, resetPushLimits } from './plugins/notify/push.js'
 import { open } from './secrets.js'
 import { recentErrors } from './errors.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
@@ -169,6 +172,80 @@ test('post: an image goes up as a PUT with Filename and the text in Message; no 
   assert.equal(calls[0]!.init.method, 'POST')
   assert.equal(calls[0]!.init.body, 'x')
   assert.equal((calls[0]!.init.headers as Record<string, string>).Filename, undefined)
+})
+
+test('push with an id sends a sequence id; clear PUTs <topic>/<seq>/clear and never throws', async () => {
+  const t = mk()
+  try {
+    await t.put({ topic: 'my_own-topic1', server: 'https://ntfy.example' })
+    await push(t.ctx, t.main.id, { message: 'hi', id: 'approval:ab-1' })
+    assert.equal((calls[0]!.init.headers as Record<string, string>)['X-Sequence-ID'], 'approval_ab-1')
+    await clear(t.ctx, 'approval:ab-1')
+    assert.equal(calls[1]!.url, 'https://ntfy.example/my_own-topic1/approval_ab-1/clear')
+    assert.equal(calls[1]!.init.method, 'PUT')
+    await clear(t.ctx, 'approval:ab-1') // second clear: nothing left to do
+    await clear(t.ctx, 'never-pushed')
+    assert.equal(calls.length, 2)
+    for (const bad of [() => { throw new Error('network') }, () => new Response('no', { status: 500 })]) {
+      await push(t.ctx, t.main.id, { message: 'hi', id: 'x' })
+      reply = bad
+      await clear(t.ctx, 'x') // swallowed
+      reply = () => new Response('ok')
+    }
+    const log = JSON.stringify(t.ctx.db.prepare('SELECT * FROM audit').all())
+    assert.ok(!log.includes('my_own-topic1'))
+  } finally { t.cleanup() }
+})
+
+test('inbox retract / read clears the phone push; an unread upsert does not', async () => {
+  const t = mk()
+  try {
+    await t.put({ topic: 'my_own-topic1', server: 'https://ntfy.example' })
+    const off = notifyPlugin.start!(t.ctx)
+    const item = { id: 'result:e1', pluginId: 'routines', agentId: t.main.id, kind: 'result' as const, title: 'T', summary: 's', actionable: false, href: `chat/${t.main.id}` }
+    t.ctx.inbox.publish(item)
+    await push(t.ctx, t.main.id, { message: 'hi', id: 'result:e1' })
+    calls.length = 0
+    t.ctx.inbox.markRead('result:e1', true)
+    t.ctx.inbox.retract('result:e1')
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(calls.map((c) => c.url), ['https://ntfy.example/my_own-topic1/result_e1/clear']) // once: the retract finds nothing left
+    off()
+  } finally { t.cleanup() }
+})
+
+test('approving a Claude Code ask pushes with a stable id, then clears it', async () => {
+  const t = mk()
+  try {
+    await t.put({ topic: 'my_own-topic1', server: 'https://ntfy.example' })
+    const off = notifyPlugin.start!(t.ctx)
+    const rec = newRec(t.main.id, '/tmp')
+    const ctl = new AbortController()
+    const p = canUseToolFor(t.ctx, rec)('Bash', { command: 'ls' }, { signal: ctl.signal, toolUseID: 'x' } as never)
+    for (let i = 0; i < 100 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10))
+    const id = (calls[0]!.init.headers as Record<string, string>)['X-Sequence-ID']!
+    assert.match(id, /^approval_/)
+    const approvalId = id.slice('approval_'.length)
+    assert.equal(t.ctx.approvals.resolve(approvalId, 'allow-once'), true)
+    await p
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.at(-1)!.url, `https://ntfy.example/my_own-topic1/${id}/clear`)
+    off()
+  } finally { t.cleanup() }
+})
+
+test('an approval settled before the next tick is never pushed', async () => {
+  const t = mk()
+  try {
+    await t.put({ topic: 'my_own-topic1', server: 'https://ntfy.example' })
+    const rec = newRec(t.main.id, '/tmp')
+    const ctl = new AbortController()
+    ctl.abort() // the gate settles the ask in the same tick it is raised
+    const p = canUseToolFor(t.ctx, rec)('Bash', { command: 'ls' }, { signal: ctl.signal, toolUseID: 'x' } as never)
+    await p
+    await new Promise((r) => setTimeout(r, 30))
+    assert.equal(calls.length, 0)
+  } finally { t.cleanup() }
 })
 
 test('post redacts secrets and home paths from title and message', async () => {
