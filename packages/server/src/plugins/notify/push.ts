@@ -48,17 +48,22 @@ export function saveConfig(ctx: Ctx, i: { topic?: unknown; server?: unknown }): 
   return { topic, server }
 }
 
+// ponytail: in memory, so a restart forgets which pushes to clear; persist via a store if that matters.
+const pushed = new Set<string>()
 const sent = new Map<string, number[]>()
 const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
+
+/** ntfy sequence ids ride in a URL path: keep them to a safe charset (inbox ids carry a colon). */
+export const seqId = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
 
 /** App scheme, or the https /open page. Anything else (a bare https host, another path) is dropped. */
 const CLICK = /^(?:(?:boathouse|grokbot-clone):\/\/|https:\/\/[^\s/]+\/open\?)/
 /** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
-export async function post(server: string, topic: string, m0: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<void> {
+export async function post(server: string, topic: string, m0: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<void> {
   const m = { ...m0, message: redact(m0.message), ...(m0.title ? { title: redact(m0.title) } : {}) } // ntfy topics are public
   const res = await net.fetch(`${server}/${topic}`, {
     method: m.image ? 'PUT' : 'POST',
-    headers: { ...(m.image ? { Filename: 'screen.jpg', Message: header(m.message.replace(/[\r\n]+/g, ' ').slice(0, 500)) } : {}), ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },
+    headers: { ...(m.image ? { Filename: 'screen.jpg', Message: header(m.message.replace(/[\r\n]+/g, ' ').slice(0, 500)) } : {}), ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}), ...(m.id ? { 'X-Sequence-ID': seqId(m.id) } : {}) },
     body: m.image ? new Uint8Array(m.image) : m.message.slice(0, 500),
     signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
   })
@@ -66,7 +71,7 @@ export async function post(server: string, topic: string, m0: { title?: string; 
 }
 
 /** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
-export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<PushResult> {
+export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<PushResult> {
   m = { ...m, message: stripNoReply(m.message) }
   if (!m.message) return 'sent' // nothing to say: NO_REPLY is never pushed
   const c = config(ctx)
@@ -81,6 +86,12 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
   sent.set(agentId, recent)
   try {
     await post(c.server, open(ctx.cfg.dataRoot, c.topicSealed), m)
+    if (m.id) {
+      const k = seqId(m.id)
+      pushed.delete(k)
+      pushed.add(k)
+      if (pushed.size > 500) pushed.delete(pushed.values().next().value as string)
+    }
     ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
     return 'sent'
   } catch (e) {
@@ -90,6 +101,23 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
   }
 }
 
+/**
+ * The owner dealt with the item on another surface: mark its phone notification read and dismiss it (ntfy `PUT <topic>/<seq>/clear`).
+ * Best effort: a missing config, a timeout or a non-2xx is swallowed. `id` is the same one passed to `push`.
+ */
+export async function clear(ctx: Ctx, id: string): Promise<void> {
+  const c = config(ctx)
+  const k = seqId(id)
+  if (!c || !pushed.delete(k)) return // never pushed (or already cleared): no traffic
+  try {
+    const res = await net.fetch(`${c.server}/${open(ctx.cfg.dataRoot, c.topicSealed)}/${k}/clear`, { method: 'PUT', signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    ctx.audit.log('notify_cleared', undefined, {}) // never the topic
+  } catch (e) {
+    ctx.audit.log('notify_clear_failed', undefined, { error: e instanceof Error ? e.name : 'error' })
+  }
+}
+
 export const ntfyNotifier = { push }
 /** Test hook: forget the per-Bot counters. */
-export const resetPushLimits = (): void => sent.clear()
+export const resetPushLimits = (): void => (sent.clear(), pushed.clear())

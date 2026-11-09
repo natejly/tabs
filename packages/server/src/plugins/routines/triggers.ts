@@ -38,7 +38,7 @@ export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('ki
 
 /** Where a push goes. A later capability-slots refactor makes this the notify slot. */
 export interface Notifier {
-  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult>
+  push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; id?: string }): Promise<PushResult>
 }
 
 export interface Payload { label: string; text: string }
@@ -372,7 +372,7 @@ export class Triggers {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
         // Headline only: the report text stays in the app (E25).
-        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://inbox/${item.id}` })
+        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://inbox/${item.id}`, id: item.id })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'
