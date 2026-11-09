@@ -192,3 +192,34 @@ test('router: Stop while the router call hangs ends the turn at once, with no mo
   assert.equal(s.cast.calls.length, 0)
   assert.equal(s.audit('main_route_failed').length, 0) // a Stop is not a router failure
 }))
+
+test('router prefilter: a message naming no other Bot or role word decides self with no model call', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  const t0 = Date.now()
+  assert.equal(await s.note("what's the weather tomorrow"), undefined)
+  assert.ok(Date.now() - t0 < 100)
+  assert.equal(s.cast.reviews.length, 0)
+  assert.deepEqual(s.audit('main_route').map((d) => [d.decision, d.reason]), [['self', 'no other Bot named']])
+}))
+
+test('router prefilter: naming a Bot calls the model', run(async (s) => {
+  const school = s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  s.cast.pick = { id: school.id, confidence: 0.1 }
+  await s.note('can the School bot check my calendar')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a role keyword of another Bot calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  await s.note('did I finish my assignments')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: with one other Bot an unrelated message still skips the model, a related one calls it', run(async (s) => {
+  s.ctx.agents.update(s.home.id, { archived: true })
+  await s.note('tell me a joke')
+  assert.equal(s.cast.reviews.length, 0)
+  await s.note('how much did I spend?')
+  assert.equal(s.cast.reviews.length, 1)
+}))
