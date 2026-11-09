@@ -4,7 +4,7 @@ import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { contextLine } from '../prompt.js'
 import { describeApiError } from '../claude.js'
-import { errMsg } from '../util.js'
+import { errMsg, regexTest } from '../util.js'
 import { checkOutput, JOB_TYPES, routeJob, tierModel, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
@@ -287,7 +287,7 @@ export const taskTools: ToolDef[] = [
       if (i.check && typeof i.check === 'object') {
         const k = i.check as Check
         check = { ...(k.json ? { json: true } : {}), ...(Array.isArray(k.contains) && k.contains.length ? { contains: k.contains.map(String) } : {}), ...(typeof k.pattern === 'string' && k.pattern ? { pattern: k.pattern } : {}) }
-        if (check.pattern) try { new RegExp(check.pattern) } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
+        if (check.pattern) try { regexTest(check.pattern, '', '') } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
         if (!Object.keys(check).length) check = undefined
       }
       return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check }, retry: { tool: 'run_in_background', input: i } })

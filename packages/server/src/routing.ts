@@ -1,4 +1,5 @@
 import { DEFAULT_MODEL } from '@boathouse/protocol'
+import { regexTest } from './util.js'
 import { FAST, OPENAI_DEFAULT, providerOf } from './providers/models.js'
 
 export type Tier = 'low' | 'medium' | 'high'
@@ -34,9 +35,7 @@ export function checkOutput(text: string, c: Check): { ok: boolean; why?: string
   const miss = c.contains?.find((s) => !text.includes(s))
   if (miss !== undefined) return { ok: false, why: `missing "${miss}"` }
   if (c.pattern) {
-    let re: RegExp
-    try { re = new RegExp(c.pattern) } catch { return { ok: false, why: 'invalid pattern' } }
-    if (!re.test(text)) return { ok: false, why: 'pattern did not match' }
+    try { if (!regexTest(c.pattern, '', text)) return { ok: false, why: 'pattern did not match' } } catch { return { ok: false, why: 'invalid pattern' } }
   }
   return { ok: true }
 }

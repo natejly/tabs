@@ -256,6 +256,18 @@ test('A8: a quiet non-worker run (heartbeat) that hits the round cap gets no [pa
   } finally { cleanup() }
 })
 
+test('run_in_background: an over-long or non-compiling check.pattern is refused up front, quickly', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
+    const run = taskTools.find((t) => t.name === 'run_in_background')!
+    const t0 = Date.now()
+    for (const pattern of ['a'.repeat(300), '(']) assert.throws(() => run.run({ title: 't', instructions: 'i', check: { pattern } }, c), /not a valid regex/)
+    assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0} ms`)
+  } finally { cleanup() }
+})
+
 // ---- worker tier: a plain `task` worker defaults to the Bot provider's low tier ----
 test('task worker model: low tier on the Bot provider by default; an explicit run_in_background tier and claude-cli keep the Bot model', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
