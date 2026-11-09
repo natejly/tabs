@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createApp } from '../../http.js'
 import { kvGet } from '../../db.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { files } from '../files/tools.js'
+import { createFile, files } from '../files/tools.js'
 import selfimprove, { exportPrompt, resolveGap, type GapRec } from './index.js'
 
 const setup = () => {
@@ -84,5 +84,20 @@ test('migrate gives existing Bots the plugin once; a later removal sticks', () =
   s.ctx.agents.update(s.agent.id, { plugins: ['core'] })
   selfimprove.migrate!(s.ctx)
   assert.ok(!s.ctx.agents.get(s.agent.id)!.plugins!.includes('selfimprove'))
+  s.cleanup()
+})
+
+test('#610: old self-improvement/*.md files import once into the gaps row, and resolve takes the old path', async () => {
+  const s = setup()
+  const mk = (slug: string, status: string, title: string) =>
+    createFile(s.ctx, s.agent.id, `self-improvement/${slug}.md`, `---\nstatus: ${status}\ncount: 3\nfirst: 2026-10-01T00:00:00.000Z\nlast: 2026-10-05T00:00:00.000Z\ntitle: ${title}\n---\n# ${title}\n\n## Occurrences\n- 2026-10-01 10:00 · Main\n  - Wanted: a\n- 2026-10-05 10:00 · Main\n  - Wanted: b\n`, 'agent')
+  mk('read-docx-comments', 'open', 'Read DOCX comments'); mk('send-faxes', 'resolved', 'Send faxes')
+  await selfimprove.migrate!(s.ctx)
+  assert.deepEqual(s.all().map((g) => [g.id, g.status, g.count, g.occ.length]), [['read-docx-comments', 'open', 3, 2], ['send-faxes', 'resolved', 3, 2]])
+  assert.equal(s.lib().length, 2)
+  await selfimprove.migrate!(s.ctx)
+  assert.equal(s.all().length, 2)
+  assert.match(await s.manage({ action: 'resolve', path: 'self-improvement/read-docx-comments.md' }), /Resolved read-docx-comments/)
+  assert.equal(s.all()[0]!.status, 'resolved')
   s.cleanup()
 })
