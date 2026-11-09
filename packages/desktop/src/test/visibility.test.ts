@@ -263,3 +263,14 @@ test('failedSteps: the real chrome messages fit the footer unchanged', () => {
     'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.',
   ]) { const a = A(); assert.equal(fs([U(), T('chrome', 'error', m), a]).get(a.entryId)![0]!.reason, m) }
 })
+
+test('a send while the server is down says so, instead of "Something went wrong"', async () => {
+  const { OFFLINE_ERROR, isNetworkError } = await import('../renderer/src/lib/visibility')
+  const { surfaceError } = await import('../renderer/src/lib/chatSend')
+  assert.equal(isNetworkError(new TypeError('Failed to fetch')), true)
+  assert.equal(isNetworkError(new TypeError('fetch failed')), true)
+  assert.equal(isNetworkError(new Error('Model error (500)')), false)
+  assert.match(OFFLINE_ERROR, /can't reach its server/)
+  assert.equal(surfaceError(OFFLINE_ERROR, false), OFFLINE_ERROR)
+  assert.equal(surfaceError('{"error":"x"}', false), PLAIN_ERROR)
+})
