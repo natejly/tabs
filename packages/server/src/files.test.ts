@@ -5,12 +5,14 @@ import { recover, type Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
+import { pairExtensionToken } from './plugins/capture/index.js'
 import { caps, diskFiles } from './plugins/files/disk.js'
 import { ragPlugin } from './ragtest.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   const done = () => (ctx.scheduler.stop(), cleanup())
   const r = fn({ ctx, a: ctx.agents.ensureMain().id })
   return r instanceof Promise ? r.finally(done) : done()
