@@ -449,7 +449,7 @@ function messageWaitMs(msg: string): number | undefined {
 
 /**
  * Wait before retry number `attempt` (1 = the first retry) of a model call that failed before streaming, or null when the failure is terminal.
- * Transient set only (see isTransient) plus one retry of an Anthropic 429 (the SDK no longer retries). Backoff 500ms·2^(n-1) ±20%, cap 8s;
+ * Transient set only (see isTransient) plus two retries of an Anthropic 429 (the SDK no longer retries). Backoff 500ms·2^(n-1) ±20%, cap 8s;
  * a provider Retry-After wins when it is at most 30s, a longer one gives up. A ProviderError rate limit (429, or the in-stream `rate_limit_exceeded` that has no status) gets 2 retries
  * waiting the provider hint (retryAfter, else "try again in 1.2s" from the message) but at least 4 steps; plan usage limits (resetsInSeconds/resetsAt) never. Quota/usage-limit, auth, invalid-request and context errors are never retried.
  */
@@ -469,7 +469,7 @@ export function retryDelay(e: unknown, attempt: number): number | null {
   const ra = retryAfterMs(e)
   if (ra !== undefined && ra > MAX_RETRY_AFTER_MS) return null
   const wait = ra !== undefined ? ra * guardTiming.scale : backoff
-  if (e instanceof Anthropic.APIError && e.status === 429) return attempt > 1 ? null : Math.round(ra !== undefined ? wait : Math.max(backoff, step * 4))
+  if (e instanceof Anthropic.APIError && e.status === 429) return attempt > 2 ? null : Math.round(ra !== undefined ? wait : Math.max(backoff, step * 4))
   return isTransient(e) ? Math.round(wait) : null
 }
 

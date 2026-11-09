@@ -106,13 +106,13 @@ test('B12: an overloaded (529) stream costs 5 HTTP requests (1 + MAX_RETRIES), n
   assert.equal(describeApiError(r.err).code, 'overloaded')
 })
 
-test('B12: a 429 with retry-after: 1 is retried once, after about a second', async () => {
+test('B12: a 429 with retry-after: 1 is retried twice, about a second each (3 requests)', async () => {
   const prev = guardTiming.scale
   guardTiming.scale = 1
   try {
     const r = await run(fail(429, 'rate_limit_error', { 'retry-after': '1' }))
-    assert.equal(r.requests, 2)
-    assert.ok(r.ms >= 900 && r.ms < 2500, `waited ${r.ms}ms`)
+    assert.equal(r.requests, 3)
+    assert.ok(r.ms >= 1900 && r.ms < 4000, `waited ${r.ms}ms`)
   } finally { guardTiming.scale = prev }
 })
 
