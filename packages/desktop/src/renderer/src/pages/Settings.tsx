@@ -31,7 +31,7 @@ import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { RecentErrors } from './RecentErrors'
-import { HealthPage } from './Health'
+import { HealthPage, NeedsAttention } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 
 const MODE_LABEL: Record<Mode, string> = {
@@ -142,6 +142,7 @@ export function Settings() {
                 <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
               </SettingRow>
             </Sec>
+            {!devMode && <NeedsAttention />}
             <Sec title="Dev mode">
               <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
