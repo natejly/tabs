@@ -3,6 +3,7 @@ import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { contextLine } from '../prompt.js'
+import { describeApiError } from '../claude.js'
 import { errMsg } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
@@ -23,6 +24,9 @@ export function parseTools(v: unknown): string[] | undefined {
 /** A worker made no usable tool call because its tools were misconfigured: not a result, and the owner may Retry. */
 class ConfigError extends Error {}
 const CONFIG_REJECT = /^Unknown tool "|is not available to background workers/
+
+/** A worker's failure as the same readable text the main loop shows; plain errors keep their own message. */
+const failText = (e: unknown): string => { const d = describeApiError(e); return d.code === 'internal' ? errMsg(e) : d.message }
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -142,7 +146,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
   const detach = (p: Promise<string>) => {
     p.then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
-      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint], retryOf(e))))
+      .catch((e) => (done('failed', failText(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', failText(e), true, [...taint], retryOf(e))))
   }
   if (i.background) {
     detach(i.route ? routed(signal, i.route) : run(signal))
@@ -167,10 +171,10 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
-    done('failed', errMsg(e))
+    done('failed', failText(e))
     finishTrace(c.signal.aborted || signal.aborted ? 'cancelled' : 'failed')
-    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false, undefined, retryOf(e))
-    throw new Error(`task failed because ${errMsg(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
+    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', failText(e), false, undefined, retryOf(e))
+    throw new Error(`task failed because ${failText(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
   }
 }
 

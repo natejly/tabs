@@ -1574,7 +1574,7 @@ export class Loop {
     }
     // Out of rounds is a plain end, not a failure: the owner can say "continue", and a worker hands its parent what it has.
     end.reason = 'round_limit'
-    if (quiet || o.child) return finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`
+    if (quiet || o.child) return `[partial: stopped at ${maxRounds} rounds] ` + (finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`)
     ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Stopped after ${maxRounds} tool rounds. Say "continue" and I'll pick up from here.` }, t.author)
     return finalText
   }
