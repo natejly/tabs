@@ -1,4 +1,5 @@
 import { test, expect, stubApi } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 // Stubs GET /api/recovery in the renderer so the spec does not need an interrupted journal on the server.
 const item = (id: string, title: string) => ({ id, kind: 'claude-code', title, agentName: 'Bot 01', detail: 'feat/x · worktree', interruptedAt: Date.now() - 120_000, status: 'interrupted' })
@@ -45,9 +46,7 @@ test('Later hides the banner; autoResume select persists', async ({ page, boot }
   await banner.getByRole('button', { name: 'Later' }).click()
   await expect(banner).toHaveCount(0)
 
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill('Autonomy settings')
-  await page.getByRole('option', { name: /Autonomy settings/ }).click() // a phrase also offers "Start a task" first, so Enter would not open settings
+  await openSettingsPage(page, 'general') // the setting sits on General; the "Autonomy settings" palette entry is gone (#600)
   const sel = page.getByLabel('Resume interrupted work on launch')
   await expect(sel).toHaveValue('ask')
   await sel.selectOption('auto')

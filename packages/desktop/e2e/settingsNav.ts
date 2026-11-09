@@ -23,5 +23,5 @@ export async function openSettingsPage(page: Page, idOrLabel: string): Promise<v
   if (!(await page.locator('.settings-page').first().isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const tab = page.locator('.set-nav').getByRole('tab', { name: label, exact: true })
   if (await tab.isVisible()) await tab.click()
-  else await page.getByLabel('Settings page').selectOption({ label })
+  else await page.getByLabel('Settings page', { exact: true }).selectOption({ label })
 }
