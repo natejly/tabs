@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { FAST, FIREWORKS_FAST, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
+import { FAST, FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -50,10 +50,12 @@ test('migrateOpenAi: removed ids -> gpt-6.1-sol, old cheap slots -> gpt-6-luna, 
 })
 
 test('fireworks tiers and FAST point at live models, not the retired llama ids', () => {
-  assert.equal(FAST.fireworks, FIREWORKS_FAST)
-  assert.equal(tierModel('fireworks', 'low'), FIREWORKS_FAST)
+  assert.equal(FAST.fireworks, FIREWORKS_LOW)
+  assert.equal(tierModel('fireworks', 'low'), FIREWORKS_LOW)
   assert.equal(tierModel('fireworks', 'medium'), 'fireworks:accounts/fireworks/models/glm-5p3')
-  assert.equal(describeModel('fireworks', 'accounts/fireworks/routers/glm-5p3-fast')?.label, 'glm-5p3-fast')
+  assert.equal(FIREWORKS_LOW, 'fireworks:accounts/fireworks/models/glm-5p3-flash') // low must be cheaper than medium (the -fast router was 1.5x)
+  assert.ok(priceOf(FIREWORKS_LOW)!.in < priceOf(tierModel('fireworks', 'medium'))!.in)
+  assert.equal(describeModel('fireworks', 'accounts/fireworks/models/glm-5p3-flash')?.label, 'glm-5p3-flash')
 })
 
 test('fireworks prices: three exact ids incl. cache read; unknown ids stay unpriced', () => {
