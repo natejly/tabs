@@ -474,7 +474,7 @@ test('L2: ask_owner with invalid input (throws) then empty is still nudged', asy
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'a', 'go')
     await ctx.loop.idle(main.id)
-    assert.ok(nudged(claude.calls.at(-1)!))
+    assert.ok(nudged(claude.calls.at(-1)!), 'the empty reply is nudged')
   } finally { cleanup() }
 })
 
@@ -490,7 +490,7 @@ test('L2: ask_owner whose card could not be posted (No card was shown) then empt
     await ctx.loop.idle(main.id)
     assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'widget'), 'oversized card must not post')
     assert.match(JSON.stringify(claude.calls[1].messages), /No card was shown/)
-    assert.ok(nudged(claude.calls.at(-1)!))
+    assert.ok(nudged(claude.calls.at(-1)!), 'the empty reply is nudged')
   } finally { wt.parse = parse; cleanup() }
 })
 
@@ -502,7 +502,7 @@ test('L2: ask_owner in one round, another tool in a later round, then empty is n
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
     await send(ctx, main.id, 'a', 'go')
     await ctx.loop.idle(main.id)
-    assert.ok(nudged(claude.calls.at(-1)!))
+    assert.ok(nudged(claude.calls.at(-1)!), 'the empty reply is nudged')
   } finally { cleanup() }
 })
 
@@ -521,7 +521,25 @@ test('L2: an owner steer riding in with the ask_owner results means the reply is
     await send(ctx, main.id, 'a', 'go')
     await ctx.loop.idle(main.id)
     assert.match(JSON.stringify(claude.calls[1].messages), /work account/)
-    assert.ok(nudged(claude.calls.at(-1)!))
+    assert.ok(nudged(claude.calls.at(-1)!), 'the empty reply is nudged')
+  } finally { cleanup() }
+})
+
+test('L2: the owner answers while the model produces the empty reply after a card: the answer runs as its own turn, no nudge', async () => {
+  const claude = new FakeClaude([
+    [toolUse('t1', 'ask_owner', ASK)],
+    () => { void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'ans', text: 'use the work account' }); return [] },
+    [text('Sent.')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  const main = ctx.agents.ensureMain()
+  try {
+    await send(ctx, main.id, 'a', 'email bob')
+    await waitFor(() => claude.calls.length >= 3 && ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Sent.'))
+    await ctx.loop.idle(main.id)
+    assert.ok(/use the work account/.test(JSON.stringify(claude.calls[2].messages)), 'the answer reaches a later model request')
+    assert.ok(!claude.calls.some(nudged), 'no empty-reply nudge in any request')
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Sent.'), 'Sent. posted')
   } finally { cleanup() }
 })
 
