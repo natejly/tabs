@@ -255,3 +255,26 @@ test('A8: a quiet non-worker run (heartbeat) that hits the round cap gets no [pa
     assert.doesNotMatch(out, /partial/)
   } finally { cleanup() }
 })
+
+// ---- worker tier: a plain `task` worker defaults to the Bot provider's low tier ----
+test('task worker model: low tier on the Bot provider by default; an explicit run_in_background tier and claude-cli keep the Bot model', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let agent = ctx.agents.update(ctx.agents.ensureMain().id, { model: 'openai:gpt-6.1-sol' })
+    const models: Array<string | undefined> = []
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+    loop.takeSources = () => []
+    loop.sendPrompt = async () => ({})
+    loop.runConversation = async (a: { model?: string }) => { models.push(a.model); return 'ok' }
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'a', prompt: 'p', background: false }, c())
+    assert.equal(models.at(-1), 'openai:gpt-6-luna')
+    await taskTools.find((t) => t.name === 'run_in_background')!.run({ title: 'a', instructions: 'p', job: 'code' }, c())
+    await waitFor(() => models.length === 2)
+    assert.equal(models.at(-1), 'openai:gpt-6.1-sol') // explicit job tier wins
+    agent = ctx.agents.update(agent.id, { model: 'claude-cli:claude-sonnet-5-5' })
+    await task.run({ description: 'a', prompt: 'p', background: false }, c())
+    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // no FAST entry: keeps the Bot's model
+  } finally { cleanup() }
+})
