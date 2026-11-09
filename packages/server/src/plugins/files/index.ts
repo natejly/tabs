@@ -28,7 +28,7 @@ const plugin: PluginManifest = {
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
   tools: [...fileTools, exportPdf, attachmentTool, shareTool],
-  hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
+  hot: ['file_read', 'file_edit', 'file_search'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
   partOfCore: true,

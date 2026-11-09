@@ -636,6 +636,58 @@
         }
       },
       {
+        "name": "file_search",
+        "description": "Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string",
+              "description": "What to find"
+            },
+            "folder": {
+              "type": "string",
+              "description": "Only search inside this folder"
+            },
+            "exact": {
+              "type": "boolean",
+              "description": "true for a literal match, e.g. an id"
+            }
+          },
+          "required": [
+            "q"
+          ]
+        }
+      },
+      {
+        "name": "host_shell",
+        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "Shell command"
+            },
+            "description": {
+              "type": "string",
+              "description": "Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"
+            },
+            "cwd": {
+              "type": "string",
+              "description": "Working directory on the owner computer"
+            },
+            "timeoutSec": {
+              "type": "number",
+              "description": "Timeout in seconds (default 120)"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      },
+      {
         "name": "memory_note",
         "description": "Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action.",
         "input_schema": {
@@ -1337,6 +1389,58 @@
             }
           },
           "required": []
+        }
+      },
+      {
+        "name": "file_search",
+        "description": "Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string",
+              "description": "What to find"
+            },
+            "folder": {
+              "type": "string",
+              "description": "Only search inside this folder"
+            },
+            "exact": {
+              "type": "boolean",
+              "description": "true for a literal match, e.g. an id"
+            }
+          },
+          "required": [
+            "q"
+          ]
+        }
+      },
+      {
+        "name": "host_shell",
+        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "Shell command"
+            },
+            "description": {
+              "type": "string",
+              "description": "Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"
+            },
+            "cwd": {
+              "type": "string",
+              "description": "Working directory on the owner computer"
+            },
+            "timeoutSec": {
+              "type": "number",
+              "description": "Timeout in seconds (default 120)"
+            }
+          },
+          "required": [
+            "command"
+          ]
         }
       },
       {
