@@ -20,7 +20,7 @@ function applyEntry(e: Entry, connectedAt: number): boolean {
   return true
 }
 
-export function startEvents(onFreshEntry: (e: Entry) => void): void {
+export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entry) => void, onInbox?: (id: string) => void): void {
   void (async () => {
     let dog: NodeJS.Timeout | undefined
     for (let attempt = 0; !lifecycle.isQuitting; ) {
@@ -60,8 +60,14 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
             } else if (f.event === 'entry') {
               const e = data as Entry
               if (applyEntry(e, connectedAt)) emitState()
+              onEntry?.(e)
               if (e.body.kind === 'tool_call' && trackTool(state.runs, e.authorAgentId ?? e.agentId, e.body.toolUseId, e.body.name, Date.now())) emitState()
               if (e.createdAt >= connectedAt - 30_000) onFreshEntry(e)
+            } else if (f.event === 'inbox') {
+              // Read/archived/removed on any device retires the matching notification.
+              const ev = data as { type: 'upsert'; item: { id: string; read: boolean; archived: boolean } } | { type: 'remove'; id: string }
+              if (ev.type === 'remove') onInbox?.(ev.id)
+              else if (ev.item.read || ev.item.archived) onInbox?.(ev.item.id)
             }
           }
         }

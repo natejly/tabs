@@ -66,9 +66,10 @@ t('an ask creates an approval card in the owning Bot chat, an inbox item and one
   assert.equal(cards[0]!.body.title, 'Claude Code: Bash')
   assert.equal(cards[0]!.body.detail, 'In /tmp\necho hunter2 && make deploy\n\nSteps:\n1. echo hunter2\n2. make deploy')
   assert.ok(x.ctx.inbox.list().some((i) => i.id === `approval:${id}`))
+  await new Promise((r) => setTimeout(r, 0)) // the push waits a tick to see the inbox item
   assert.equal(x.pushes.length, 1)
   assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
-  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://inbox/approval:${id}` })
+  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://inbox/approval:${id}`, id: `approval:${id}` })
   assert.ok(events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && e.text === 'Waiting for approval: Bash'))
   x.ctx.approvals.resolve(id, 'deny')
   await p
