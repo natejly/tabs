@@ -1,7 +1,7 @@
 import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
-import { Sec } from '../pages/common'
+import { MoreRows, Sec } from '../pages/common'
 import { TalkProvider } from './TalkProvider'
 
 type PanelProps = { agentId?: string }
@@ -36,9 +36,11 @@ export function PluginSettings({ place }: { place: string }) {
   })}</>
 }
 
-/** A titled Settings section for a place, hidden while no enabled plugin contributes to it. */
-export function Placed({ title, place, setting }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string }) {
-  const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
-  if (n === 0) return null
-  return <Sec title={title} setting={setting}><PluginSettings place={place} /></Sec>
+/** A titled Settings section for a place, hidden while no enabled plugin contributes to it. Surfaces in `morePlace` come last, under the section's one collapsed More toggle (it is always the card's final row, whatever other plugins add above it). */
+export function Placed({ title, place, setting, morePlace }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string; morePlace?: string }) {
+  const settings = useDesktopPlugins().settings
+  const n = settings.filter((s) => s.place === place).length
+  const more = morePlace ? settings.filter((s) => s.place === morePlace).length : 0
+  if (n + more === 0) return null
+  return <Sec title={title} setting={setting}><PluginSettings place={place} />{more > 0 && <MoreRows><PluginSettings place={morePlace!} /></MoreRows>}</Sec>
 }

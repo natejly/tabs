@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Generative UI', 'Files']
+const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Files']
 
 const openApps = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -18,6 +18,9 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   const core = card(page, 'Core')
   for (const n of FOLDED) await expect(core).toContainText(n)
   await expect(core).not.toContainText('Default on')
+  await expect(core).not.toContainText('Generative UI') // #597 took genui out of Core: it is an ordinary app, off by default
+  await expect(card(page, 'Generative UI')).toBeVisible()
+  await expect(card(page, 'Generative UI').locator('.badge', { hasText: 'Off by default' })).toBeVisible()
   for (const n of ['Your computer', "Bot's computer", 'Code mode']) await expect(card(page, n).locator('.badge', { hasText: 'Default on' })).toBeVisible()
   const off = ((await get('/api/plugins/manage')) as { id: string; name: string; kind: string; app?: boolean; defaultOn?: boolean }[]).find((r) => r.defaultOn === false && r.kind === 'builtin' && !r.app && !r.id.startsWith('pkg:'))!
   await expect(card(page, off.name).locator('.badge', { hasText: 'Off by default' })).toBeVisible()

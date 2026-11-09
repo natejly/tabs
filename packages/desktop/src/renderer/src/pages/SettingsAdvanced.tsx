@@ -6,7 +6,7 @@ import { ModelPicker } from '../components/ModelPicker'
 import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
+import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
 import { QuickChecks } from './SettingsVoice'
 import { SettingRow, rowShown } from './settingRow'
 import { shownError } from '../lib/visibility'
@@ -33,44 +33,29 @@ export function ModelDefaults({ save }: { save: Save }) {
 
 /** One overrides list for the Bots: each Bot's own model with a per-row Reset, and a link to its schedule in the Bot editor. */
 export function BotOverrides() {
-  const { agents, refreshAgents, setEditor } = useApp()
+  const { agents, refreshAgents } = useApp()
   const { list } = useProviders()
   const [err, setErr] = useState<string | null>(null)
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const own = bots.filter((a) => a.model).length
+  const over = agents.filter((a) => a.kind === 'bot' && a.model)
   const setBot = (a: Agent, model: string) => {
     setErr(null)
     api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
   }
   return (
-    <Sec title="Per Bot">
+    <Sec title="Per Bot" setting="models.per-bot">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
-        <>
-          <p className="hint">{own === 0 ? 'Every Bot uses the default model.' : `${own} ${own === 1 ? 'Bot uses' : 'Bots use'} their own model.`} Heartbeat, active hours and the daily digest are set per Bot in its editor.</p>
-          <table className="table" data-setting="models.per-bot">
-            <thead><tr><th>Bot</th><th>Model</th><th /></tr></thead>
-            <tbody>
-              {bots.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.name}</td>
-                  <td>
-                    {list
-                      ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
-                      : <span className="hint">{a.model || 'Use default'}</span>}
-                  </td>
-                  <td>
-                    <span className="row gap">
-                      {a.model && <button type="button" className="btn sm ghost" aria-label={`Reset ${a.name} to the default model`} onClick={() => setBot(a, '')}>Reset</button>}
-                      <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}'s schedule`} onClick={() => setEditor({ agent: a, tab: 'proactivity' })}>Schedule</button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      {over.length === 0 && <p className="hint">Every Bot uses the default model.</p>}
+      {over.map((a) => (
+        <SettingRow key={a.id} label={a.name}>
+          <span className="row gap">
+            {list
+              ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
+              : <span className="hint">{a.model}</span>}
+            <button type="button" className="btn sm ghost" aria-label={`Reset ${a.name} to the default model`} onClick={() => setBot(a, '')}>Reset</button>
+          </span>
+        </SettingRow>
+      ))}
+      <p className="hint">Heartbeat, active hours and digest are set per Bot in its editor.</p>
     </Sec>
   )
 }
