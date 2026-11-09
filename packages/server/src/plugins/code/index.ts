@@ -135,7 +135,11 @@ const code: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   requires: 'box',
-  consumes: ['sandbox'], // no sandbox, no execute: otherwise it is offered and fails at call time
+  // No ready sandbox, no execute (it would fail at call time). Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
+  status: (ctx) => {
+    const st = ctx.slots.status('sandbox')
+    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode runs in the Bot's computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
+  },
   // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
   halt: () => 0,
   // Once: existing Bots predate this plugin. After the flag, an owner who turns it off stays off.
