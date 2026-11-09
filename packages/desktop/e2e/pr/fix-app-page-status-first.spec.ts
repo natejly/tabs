@@ -30,7 +30,7 @@ const stubGet = (page: Page, path: string, make: string) => page.evaluate(([p, m
 async function openSettings(page: Page, tab: string) {
   const nav = page.getByRole('button', { name: 'Settings', exact: true })
   if (await nav.isVisible()) await nav.click()
-  await page.getByRole('tab', { name: tab, exact: true }).click()
+  await openSettingsPage(page, tab)
 }
 
 test('app pages show their status view before Used by', async ({ page }) => {
@@ -98,16 +98,16 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await openSettingsPage(page, 'General'); await openSettingsPage(page, 'Health') }
+    const reopen = async () => { await openSettingsPage(page, 'Appearance'); await openSettingsPage(page, 'General') }
     await setTs(ts); await setBox(status())
-    await openSettings(page, 'Health') // the System page became Health in f61ea6a0
+    await openSettings(page, 'General') // the setup checklist (Container runtime) is on General
     const idle = await reference('idle'), bad = await reference('bad')
     expect(idle).not.toBe(bad)
 
     // off / not running / waiting: gray
     await expect(page.getByText('Docker is not running')).toBeVisible()
     await expect(page.getByText('Waiting for the container runtime')).toBeVisible()
-    await expect(page.getByText('Off', { exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Setup' }).getByText('Off', { exact: true })).toBeVisible() // General also has Voice selects with an Off option
     for (const t of ['Container runtime', 'Bot computer image', 'Phone access']) expect(await color(dotOf(t)), t).toBe(idle)
     await shot(page, 'system')
 
@@ -127,7 +127,8 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     expect(await color(dotOf('Bot computer image'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
-    const sys = page.getByRole('region', { name: 'Health', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
+    await openSettingsPage(page, 'Privacy & Approvals') // Stop all moved here from Health
+    const sys = page.getByRole('region', { name: 'Stop and local control', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
     await stop.click()
     try {
       await expect(sys.getByText('Stopped', { exact: true })).toBeVisible()

@@ -7,6 +7,7 @@ test('Quick checks and its model picker are on Models without Dev mode', async (
   const localOk = rt.runtimes.some((x) => x.id === rt.active && x.logprobs && (x.running || (x.id === 'llama' && x.installed)))
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
   const sw = page.getByRole('switch', { name: 'Quick checks' })
   await expect(sw).toBeVisible()
   await expect(page.getByText('A cheaper model answers simple checks.')).toBeVisible()
