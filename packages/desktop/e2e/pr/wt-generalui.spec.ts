@@ -3,19 +3,22 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
-/** Visual QA for every Settings tab. SHOTS=before|after picks the folder. */
+/** Visual QA for every Settings page (7 plain, 14 with Dev mode). SHOTS=before|after picks the folder. */
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings-qa', SHOTS)
 
-const PLAIN = ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Voice', 'Routines', 'Models', 'Usage', 'Health', 'Memory', 'Activity']
-const DEV = ['Computer', 'Context', 'Limits', 'Loop log', 'Raw health']
+const PLAIN = ['General', 'Appearance', 'Bots & Models', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals']
+const DEV = ['Context', 'Agent loop', 'Computer', 'Engines & plugins', 'Voice engines', 'Server', 'Logs']
 
 async function setDev(page: Page, on: boolean) {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
   await page.reload()
   await page.locator('.rail').waitFor()
 }
+
+const openMore = (page: Page) => page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
 
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -50,16 +53,15 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Routines', exact: true }).click()
-  await expect(page.getByLabel('Morning note')).toBeVisible()
-  const box = await page.locator('.set-row-label', { hasText: 'Morning note' }).boundingBox()
-  expect(box && box.height < 40 && box.width > 80).toBe(true)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Notifications') // the morning note became the Briefings card's morning briefing
+  await expect(page.getByLabel('Morning note')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toBeVisible()
+  await openSettingsPage(page, 'General') // Voice is a section of General
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
-  await expect(page.getByLabel('Dictation')).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
   await setDev(page, true)
   await openSettings(page)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Voice engines')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
 })

@@ -1,5 +1,6 @@
 import { test, expect, boxOf } from './fixtures'
 import type { Locator } from '@playwright/test'
+import { openSettingsPage } from './settingsNav'
 
 // Regression: ISSUE-002 — `label.row` lost to the global `label:not(.check)` column rule, so the Library auto-save checkbox and the
 // Models "Live activity line" switch stacked above their text. Found by /qa on 2026-10-21
@@ -13,7 +14,7 @@ const sameLine = async (control: Locator, label: Locator) => {
 // Settings rows are now `.set-row` (label left, switch right, vertically centred); the control must still sit on the label's line.
 test('Settings: save long replies sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Models' }).click() // Save long replies moved from General to Models
+  await openSettingsPage(page, 'Memory') // Save long replies sits with the memory lists
   const row = page.locator('.set-row', { hasText: 'Save long replies as files' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))
@@ -21,7 +22,8 @@ test('Settings: save long replies sits inline with its text', async ({ page }) =
 
 test('Models: the live activity switch sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Models' }).click() // Models is visible without Dev mode since #284
+  await openSettingsPage(page, 'Models') // Bots & Models is visible without Dev mode since #284
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // the live activity line sits under More
   const row = page.locator('.set-row', { hasText: 'Live activity line' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))

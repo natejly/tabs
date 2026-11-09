@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, path: string) => {
@@ -151,7 +152,7 @@ test('canvas frames get the app theme: --bh-bg set, background not white in dark
     const bh = () => fr.locator('html').evaluate((e) => getComputedStyle(e).getPropertyValue('--bh-bg').trim())
     const setTheme = async (name: RegExp) => {
       await page.keyboard.press('ControlOrMeta+,') // the open doc covers the Settings button
-      await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+      await openSettingsPage(page, 'Appearance')
       await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name }).click()
       await page.keyboard.press('ControlOrMeta+Shift+e')
       if (!(await page.locator('.resizable-embed iframe').first().isVisible())) {

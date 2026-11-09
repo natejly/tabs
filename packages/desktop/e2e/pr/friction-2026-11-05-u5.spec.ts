@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { boxOf, expect, test, type Box } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -94,9 +95,9 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     await expect(page.locator('[aria-label*="waiting for approval"]:not(.rail-badge)')).toHaveCount(0)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Settings', exact: true }).locator('.rail-dot')).toHaveCount(0)
-    await page.getByRole('tab', { name: 'Activity' }).click()
+    await openSettingsPage(page, 'Activity') // Activity is a section of Privacy & Approvals now
     await expect(page.locator('.set-dot')).toHaveCount(0)
-    await expect(page.getByRole('tab', { name: 'Activity' }).locator('.rail-dot')).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Privacy & Approvals' }).locator('.rail-dot')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
   })
 

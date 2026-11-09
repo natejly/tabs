@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { openSettingsPage } from '../settingsNav'
 
 // CHAT_ACTIVITY_SHOTS=<dir> saves screenshots; CHAT_ACTIVITY_CPU=<file.json> runs the CPU comparison (slow, wants a quiet machine) and writes its results there.
 const SHOTS = process.env.CHAT_ACTIVITY_SHOTS
@@ -113,7 +114,7 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
 test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stays; back on restores it', async ({ page }) => {
   const toggle = async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+    await openSettingsPage(page, 'Appearance')
     await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
   }
   await toggle()

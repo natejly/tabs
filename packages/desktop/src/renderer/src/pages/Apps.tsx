@@ -1,12 +1,11 @@
-import type { AppRow, CapabilitySlot, Skill, StageResponse } from '@boathouse/protocol'
+import type { AppRow, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError } from '../api'
+import { api } from '../api'
 import { CodexStatus } from '../plugins/codex/CodexStatus'
 import { AddMcpDialog } from '../components/apps/AddMcpDialog'
 import { AddSkillDialog } from '../components/apps/AddSkillDialog'
 import { AppDetail } from '../components/apps/AppDetail'
 import { AppIcon } from '../components/apps/AppIcon'
-import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { ConnectButton } from '../components/apps/ConnectButton'
 import { SkillDetail } from '../components/apps/SkillDetail'
@@ -17,10 +16,8 @@ import { defaultBadge, pillOf } from '../lib/apps'
 import { groupPage, pluginCards } from '../lib/plugins'
 import { takeOpenApp } from '../lib/tour'
 import { EmptyState, SkeletonList } from '../ui'
-import { visibleSlots } from '../lib/capabilities'
 import { ErrorBanner } from './common'
-import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
-import { rowShown } from './settingRow'
+import { PluginAdmin } from './SettingsPlugins'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
@@ -42,16 +39,15 @@ function Group({ title, setting, children }: { title: string; setting: string; c
   return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
 }
 
-/** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
-export function Apps() {
+/** Settings > Connections > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
+export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   const { devMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
-  const [slots, setSlots] = useState<CapabilitySlot[]>([])
   const [q, setQ] = useState('')
   const [err, setErr] = useState<unknown>(null)
   const [open, setOpen] = useState<Open>(() => { const t = takeOpenApp(); return t ? { type: 'app', ...t } : null })
-  const [dialog, setDialog] = useState<'mcp' | 'skill' | 'install' | null>(null)
+  const [dialog, setDialog] = useState<'mcp' | 'skill' | null>(null)
   const [review, setReview] = useState<StageResponse | null>(null)
 
   const load = useCallback(() => {
@@ -60,12 +56,11 @@ export function Apps() {
     api.skills().then(setSkills).catch((e) => { setErr(e); setSkills((s) => s ?? []) })
   }, [])
   useEffect(load, [load])
-  const loadSlots = useCallback(() => { api.capabilities().then(setSlots).catch((e) => { setSlots([]); if (!(e instanceof ApiError && e.notImplemented)) setErr(e) }) }, [])
-  useEffect(loadSlots, [loadSlots])
-  const onError = useCallback((e: unknown) => setErr(e), [])
 
   useEffect(() => on('apps:open', () => { const t = takeOpenApp(); if (t) { setOpen({ type: 'app', ...t }); load() } }), [load])
 
+  useEffect(() => { onDetail?.(open !== null) }, [open, onDetail])
+  useEffect(() => () => onDetail?.(false), [onDetail])
   const back = () => { setOpen(null); load() }
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
   // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
@@ -92,7 +87,6 @@ export function Apps() {
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
           <Group title="Apps" setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add server" onClick={() => setDialog('mcp')} /></Group>
-          {rowShown('apps.engines', devMode) && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
           <Group title="Plugins" setting="apps.plugins">{plugins.map(appCard)}</Group>
           <Group title="Skills" setting="apps.skills">
             {mine.map((s) => (
@@ -102,17 +96,10 @@ export function Apps() {
             <AddCard setting="apps.add-skill" label="Add skill" onClick={() => setDialog('skill')} />
           </Group>
           {q && !g.apps.length && !plugins.length && !mine.length && <EmptyState title="No matches" />}
-          {rowShown('apps.catalog', devMode) && (
-            <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
-              <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog('install')}>Install from URL or file…</button></div>
-              <Catalog installed={rows} onStage={setReview} onError={onError} />
-            </section>
-          )}
         </div>
       )}
       {dialog === 'mcp' && <AddMcpDialog onClose={() => setDialog(null)} onAdded={(id) => { setDialog(null); load(); setOpen({ type: 'app', id }) }} />}
       {dialog === 'skill' && <AddSkillDialog onClose={() => setDialog(null)} onInstalled={() => { setDialog(null); load() }} />}
-      {dialog === 'install' && <InstallDialog onClose={() => setDialog(null)} onStaged={(s) => { setDialog(null); setReview(s) }} />}
       {reviewer}
     </div>
   )

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 async function setCoding(page: Page, enabled: boolean) {
   await page.evaluate(async (on) => {
@@ -25,18 +26,18 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   })
   await page.locator('.rail').waitFor()
 
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
   await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
   await expect(page.getByText(sessionCopy)).toBeVisible()
 
@@ -44,9 +45,9 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await expect(page.getByText(sessionCopy)).toHaveCount(0, { timeout: 10_000 })
   await expect(page.getByRole('heading', { name: 'Repos' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await openSettingsPage(page, 'General')
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
   await expect(page.getByRole('option', { name: 'Coding', exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -55,11 +56,11 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
 
   await setCoding(page, true)
   await expect(page.getByRole('heading', { name: 'Coding' })).toHaveCount(0) // the Session view row is gone; sessions always open in Terminal
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
   await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
   await expect(page.getByText(sessionCopy)).toBeVisible({ timeout: 10_000 })
   expect(stops).toEqual([])

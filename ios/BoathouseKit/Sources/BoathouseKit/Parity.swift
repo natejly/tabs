@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows: General, Permissions (the desktop Autonomy page), Logins and Plugins. Appearance, Apps accounts and Devices stay desktop-only.
+/// The Settings pages the phone shows: General, Permissions (the desktop Privacy & Approvals page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
 /// `desktopPages` and `devPages` mirror lib/nav.ts; packages/desktop/src/test/nav.test.ts fails when they drift.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case general, autonomy, logins, plugins
@@ -13,11 +13,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "autonomy", "appearance", "apps", "devices", "voice", "routines", "models", "usage", "health", "memory", "activity"]
+    public static let desktopPages = ["general", "appearance", "bots", "memory", "connections", "notifications", "privacy"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
-    public static let devPages = ["computer", "context", "limits", "loop", "rawhealth"]
-    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Autonomy as Permissions).
-    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "autonomy" }
+    public static let devPages = ["advanced/context", "advanced/loop", "advanced/computer", "advanced/engines", "advanced/voice", "advanced/server", "advanced/logs"]
+    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Privacy & Approvals as Permissions).
+    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "privacy" }
 }
 
 // MARK: - Bot editor (general + proactivity)

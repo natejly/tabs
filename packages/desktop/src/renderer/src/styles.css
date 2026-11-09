@@ -1217,6 +1217,7 @@ button.sysline:hover { color: var(--text-2); }
 .settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .settings-page { max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
+.more-toggle { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 /* macOS System Settings feel: title > section header > grouped rows (label left, control right). */
 .settings-page { gap: var(--s-8); }
 .settings-page > .sec { gap: 0; }

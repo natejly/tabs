@@ -8,6 +8,7 @@ import { createChrome } from '../../daemon/src/chrome'
 import { createExecutor } from '../../daemon/src/executor'
 import { createTransport } from '../../daemon/src/transport'
 import { expect, test } from './fixtures'
+import { openSettingsPage } from './settingsNav'
 
 // A fixture Chrome profile (never the owner's real one) read by the REAL daemon code with a fake Keychain, paired to the throwaway server.
 // The final import needs Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:2
@@ -63,7 +64,7 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
 }
 async function openComputer(page: Page, botId: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()

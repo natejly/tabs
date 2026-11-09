@@ -183,8 +183,9 @@ test('dictation unmounts with voice, so its global shortcut cannot outlive its h
   assert.deepEqual(enabledDesktopIds(['voice', 'dictation'], ['dictation']), ['voice'])
 })
 
-test('More links with a target resolve to a real Settings page; voice, dictation and notch open Voice', () => {
-  for (const d of [voiceDesktop, dictationDesktop, notchDesktop]) assert.equal(settingsPage(d.more!.to!), 'voice', d.id)
+test('More links with a target resolve to a real Settings page; voice and dictation open General, the notch opens Appearance', () => {
+  for (const d of [voiceDesktop, dictationDesktop]) assert.equal(settingsPage(d.more!.to!), 'general', d.id)
+  assert.equal(settingsPage(notchDesktop.more!.to!), 'appearance')
   for (const d of [voiceDesktop, dictationDesktop, notchDesktop, codingDesktop, meetingsDesktop]) {
     if (d.more?.to) assert.notEqual(settingsPage(d.more.to), null, `${d.id} more.to ${d.more.to}`)
   }
