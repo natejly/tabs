@@ -11,7 +11,7 @@ import { git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { interrupt, resume, steer, stop } from './runner.js'
-import { config, events, merges, pub, repoOf, saveConfig, sessions } from './store.js'
+import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
 const Repo = z.object({
@@ -20,10 +20,9 @@ const Repo = z.object({
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
-  maxBudgetUsd: z.number().positive().max(1000),
-  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
+  ...SCALAR,
   interactive: z.boolean().optional(),
-  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), agentDecides: z.boolean().optional() }).optional(),
+  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
 /** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */

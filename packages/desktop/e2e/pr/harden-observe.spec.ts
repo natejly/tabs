@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.reload()
@@ -6,23 +7,24 @@ const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
 }
 
-test('Dev mode shows a Health page with stats and recent errors; plain mode has no Health page', async ({ page, env }) => {
+// f61ea6a0: Health is for everyone now; the stats page is Raw health.
+test('Dev mode shows a Raw health page with stats and recent errors; plain mode has no Raw health page', async ({ page, env }) => {
   const msg = `observe-probe-${Date.now()}`
   const r = await fetch(env.url + '/api/errors', { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ source: 'renderer', msg }) })
   expect(r.status).toBe(200)
 
   await page.evaluate(() => window.desktop.setDevMode(false))
   await openSettings(page)
-  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: 'Health' })).toHaveCount(0)
+  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: 'Logs' })).toHaveCount(0)
 
   try {
     await page.evaluate(() => window.desktop.setDevMode(true))
     await openSettings(page)
-    await page.locator('.set-nav [role=tab]').filter({ hasText: 'Health' }).click()
+    await openSettingsPage(page, 'Raw health') // the Logs page
     await expect(page.getByText('Failed background wakes')).toBeVisible()
     await expect(page.getByText('Crashes (24 h)')).toBeVisible()
     await expect(page.getByText('Reconnects since start')).toBeVisible()
     await expect(page.locator('.list-item').filter({ hasText: msg })).toContainText('loud', { timeout: 15_000 }) // a renderer crash is loud on the renderer surface
-    await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Raw health' }).getByRole('button', { name: 'Refresh' })).toBeVisible() // the Logs page has a Refresh in Loop log too
   } finally { await page.evaluate(() => window.desktop.setDevMode(false)) }
 })

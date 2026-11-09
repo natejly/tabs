@@ -75,4 +75,11 @@ final class ApprovalIntentTests: XCTestCase {
         let a = try decode(#","intent":"List files""#)
         XCTAssertEqual(ApprovalRules.resolvedLine(a, status: .autoApproved), "Auto-approved: List files — read-only")
     }
+    func testApprovedLineStatesTheDecision() throws {
+        let j = #"{"approvalId":"a","surface":"writes","title":"Send an email?","summary":"Email x@y.com","status":"approved"}"#
+        let a = try JSONDecoder().decode(ApprovalBody.self, from: Data(j.utf8))
+        let l = ApprovalRules.resolvedLine(a, status: .approved)
+        XCTAssertEqual(l, "✓ Approved: Email x@y.com")
+        XCTAssertFalse(l.contains("Emailed"))
+    }
 }

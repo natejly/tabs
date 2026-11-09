@@ -7,7 +7,7 @@ import { pageCsp } from '../main/remote'
 const R = join(import.meta.dirname, '../renderer')
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) ? [p] : [] })
 // Email content (subjects, snippets, quoted text, names) must stay text: these are the files that show it.
-const mail = ['src/components/composer', 'src/widgets/google', 'src/components/apps/GoogleAccounts.tsx'].flatMap((p) => (p.endsWith('.tsx') ? [join(R, p)] : walk(join(R, p))))
+const mail = ['src/components/composer', 'src/plugins/google'].flatMap((p) => (p.endsWith('.tsx') ? [join(R, p)] : walk(join(R, p))))
   .concat(join(R, 'src/components/entries/OutboxCard.tsx'), join(R, 'src/lib/composer.ts'))
 
 test('email-showing files never inject HTML, frames or remote images', () => {

@@ -144,7 +144,9 @@ export function Switch({ checked, onChange, label, disabled }: {
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>
 export const Spinner = ({ label = 'Loading' }: { label?: string }) => <span className="spinner" role="status" aria-label={label} />
 
-export function Segmented<T extends string>({ value, options, onChange, label }: {
+export function Segmented<T extends string>({ value, options, onChange, label, setting }: {
+  /** Registry id of this row (see pages/settingRow.tsx). */
+  setting?: string
   value: T
   options: { value: T; label: ReactNode }[] | readonly T[]
   onChange: (v: T) => void
@@ -152,7 +154,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }) {
   const opts = (options as unknown[]).map((o) => (typeof o === 'string' ? { value: o as T, label: o } : (o as { value: T; label: ReactNode })))
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={label} data-setting={setting}>
       {opts.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
@@ -163,14 +165,16 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }
 
 /** Label + control + error stack. `children` may be a function receiving the control id. */
-export function Field({ label, error, children }: {
+export function Field({ label, error, setting, children }: {
   label: ReactNode
+  /** Registry id of this row (see pages/settingRow.tsx). */
+  setting?: string
   error?: ReactNode
   children: ReactNode | ((id: string) => ReactNode)
 }) {
   const id = useId()
   return (
-    <div className="field">
+    <div className="field" data-setting={setting}>
       <label htmlFor={id}>{label}</label>
       {typeof children === 'function' ? children(id) : children}
       {error && <div className="error-text" role="alert">{error}</div>}
@@ -351,7 +355,8 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   const ref = useRef<HTMLElement>(null)
   const p = children.props as Record<string, ((e: never) => void) | undefined>
   const show = () => {
-    const r = ref.current!.getBoundingClientRect()
+    const r = ref.current?.getBoundingClientRect() // null when the child dropped the ref or already unmounted
+    if (!r) return
     const cx = Math.min(Math.max(r.left + r.width / 2, 140), window.innerWidth - 140)
     setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
   }
@@ -388,10 +393,11 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     return () => window.removeEventListener('resize', on)
   }, [])
   useLayoutEffect(() => {
-    const r = ref.current!.getBoundingClientRect()
+    const r = ref.current?.getBoundingClientRect()
+    if (!r) return
     setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
   }, [x, y, openSub, vw])
-  useEffect(() => { ref.current!.querySelector<HTMLElement>('button')?.focus() }, [])
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('button')?.focus() }, [])
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     window.addEventListener('mousedown', down)
@@ -401,7 +407,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     if (e.key === 'Escape') { e.preventDefault(); return onClose() }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const b = Array.from(ref.current!.querySelectorAll<HTMLElement>('button'))
+    const b = Array.from(ref.current?.querySelectorAll<HTMLElement>('button') ?? [])
+    if (!b.length) return
     const i = b.indexOf(document.activeElement as HTMLElement)
     b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
   }

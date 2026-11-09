@@ -18,7 +18,7 @@ function setup() {
   const agent = m.ctx.agents.ensureMain()
   const app = createApp(m.ctx, 'tok')
   const targetOf = (a: Agent): Target => ({ agent: a, tAgentId: a.id, tSessionId: a.currentSessionId, mSessionId: a.currentSessionId })
-  const gate = (a: Agent, input: Record<string, unknown>, o: { toolName?: string; grant?: boolean; chatRule?: boolean; source?: 'user' | 'routine'; signal?: AbortSignal; surface?: 'box_shell' | 'writes' } = {}) =>
+  const gate = (a: Agent, input: Record<string, unknown>, o: { toolName?: string; grant?: boolean; chatRule?: boolean; source?: 'user' | 'routine' | 'task'; signal?: AbortSignal; surface?: 'box_shell' | 'writes' } = {}) =>
     m.ctx.approvals.gate({
       t: targetOf(a), surface: o.surface ?? 'box_shell', toolName: o.toolName ?? 'box_shell', toolUseId: uid(), toolEntryId: uid(), input, summary: String(input.command ?? 's'), detail: 'd',
       signal: o.signal ?? new AbortController().signal, source: o.source, grant: o.grant, chatRule: o.chatRule,
@@ -140,6 +140,19 @@ test('expiry: attended cards expire (clock check beats a stalled timer): 410, st
   } finally { Date.now = realNow; s.cleanup() }
 })
 
+test('expiry: an attended card is still live after 1 h + 1 min (TTL is 12 h)', async () => {
+  const s = setup()
+  const realNow = Date.now
+  try {
+    assert.equal(ATTENDED_APPROVAL_TTL_MS, 12 * 3_600_000)
+    const a = await s.ask(s.agent, { command: 'ls' }, { source: 'user' })
+    const t0 = Date.now()
+    Date.now = () => t0 + 3_660_000
+    assert.equal(s.ctx.approvals.isPending(a.id), true)
+    assert.equal((await s.resolve(a.id, 'allow-once', a.hash)).status, 200)
+  } finally { Date.now = realNow; s.cleanup() }
+})
+
 test('cross-Bot: a hash from Bot A cannot approve Bot B; "always" never sweeps or grants across Bots', async () => {
   const s = setup()
   try {
@@ -250,5 +263,37 @@ test('sweep skips a card whose input was mutated', async () => {
     assert.equal(s.ctx.approvals.isPending(second.approvalId), true) // not swept
     assert.throws(() => s.ctx.approvals.resolve(second.approvalId, 'allow-once'), (e: unknown) => e instanceof HttpError && e.status === 409)
     assert.equal((await p2).ok, false) // a changed card never runs
+  } finally { s.cleanup() }
+})
+
+test('repeat of an expired routine action is denied at once with no card; other input and task source still ask', async () => {
+  const s = setup()
+  try {
+    s.ctx.approvals.ttlMs = 50
+    const first = await s.ask(s.agent, { command: 'ls' }, { source: 'routine' })
+    assert.deepEqual(await first.p, { ok: false, reason: EXPIRED_REASON })
+    const n = s.entries(s.agent).length
+    assert.deepEqual(await s.gate(s.agent, { command: 'ls' }, { source: 'routine' }), { ok: false, reason: EXPIRED_REASON, repeat: true }) // no `run`: browse-style call
+    assert.equal(s.entries(s.agent).length, n)
+    assert.ok(s.audit().some((a) => a.kind === 'approval_repeat_denied'))
+    const other = await s.ask(s.agent, { command: 'pwd' }, { source: 'routine' })
+    assert.deepEqual(await other.p, { ok: false, reason: EXPIRED_REASON })
+    const task = await s.ask(s.agent, { command: 'ls' }, { source: 'task' }) // a task is the owner's own helper: never short-circuited
+    assert.deepEqual(await task.p, { ok: false, reason: EXPIRED_REASON })
+    assert.deepEqual(s.ctx.approvals.takeExpired(s.agent.currentSessionId).length, 2)
+    assert.deepEqual(s.ctx.approvals.takeExpired(s.agent.currentSessionId), [])
+  } finally { s.cleanup() }
+})
+
+test('after an expiry, flipping the surface to always-allow still runs and to blocked still denies with its own reason', async () => {
+  const s = setup()
+  try {
+    s.ctx.approvals.ttlMs = 50
+    await (await s.ask(s.agent, { command: 'ls' }, { source: 'routine' })).p
+    s.ctx.agents.update(s.agent.id, { approvalModes: { box_shell: 'always-allow' } })
+    assert.equal((await s.gate(s.agent, { command: 'ls' }, { source: 'routine' })).ok, true)
+    s.ctx.agents.update(s.agent.id, { approvalModes: { box_shell: 'blocked' } })
+    const d = await s.gate(s.agent, { command: 'ls' }, { source: 'routine' })
+    assert.deepEqual(d, { ok: false, reason: 'Blocked by your approval settings' })
   } finally { s.cleanup() }
 })

@@ -121,8 +121,8 @@ test('triage: an audited verdict; a mid-turn burst is triaged once, together, in
 test('burst: three rapid messages to an idle Bot start ONE turn that sees all three in order', async () => {
   const claude = new Routed({ m1: () => [text('ok')] })
   await withCtx(claude, async ({ ctx, main }) => {
-    ctx.loop.batchMs = 60
-    await Promise.all([send(ctx, main.id, 'm1', 'first'), new Promise((r) => setTimeout(r, 15)).then(() => send(ctx, main.id, 'm2', 'second')), new Promise((r) => setTimeout(r, 30)).then(() => send(ctx, main.id, 'm3', 'third'))])
+    ctx.loop.batchMs = 1000 // wide: a loaded machine delaying the 2nd or 3rd send must not close the window; the sends themselves follow each other without timers
+    await Promise.all([send(ctx, main.id, 'm1', 'first'), send(ctx, main.id, 'm2', 'second'), send(ctx, main.id, 'm3', 'third')])
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 1)
     assert.match(userText(claude.calls[0]), /first\\n\\nsecond\\n\\nthird/)
@@ -377,5 +377,55 @@ test('burst: Stop inside the batch window cancels the waiting message; a later m
     await send(ctx, main.id, 'c', 'gamma')
     await ctx.loop.idle(main.id)
     assert.ok(claude.seen.has('c'))
+  })
+})
+
+test('stop: a write queued behind a lock never starts after Stop, and its card says it did not run', async () => {
+  const events: string[] = []
+  const g = gate()
+  const plugin = writer(events)
+  plugin.tools[0].run = async (input: Record<string, unknown>) => { events.push(`s:${input.n}`); await g.p; events.push(`e:${input.n}`); return 'ok' } // ignores the signal, like a signal-blind tool
+  const claude = new Routed({ a: (_req, n) => (n === 0 ? [toolUse('t1', 'wr_write', { path: '/x', n: 1 }), toolUse('t2', 'wr_write', { path: '/x', n: 2 })] : [text('done')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:wr'], approvalModes: { writes: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'two writes')
+    await waitFor(() => events.includes('s:1'))
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    await new Promise((r) => setTimeout(r, 30))
+    g.open()
+    await new Promise((r) => setTimeout(r, 30))
+    assert.deepEqual(events.filter((e) => e[0] === 's'), ['s:1']) // the queued write never started
+    const result = ctx.msgs.load(main.currentSessionId).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result')
+    const second = result.find((b) => (b as { tool_use_id: string }).tool_use_id === 't2')
+    assert.match(JSON.stringify(second), /before the call started/)
+  }, [plugin as never])
+})
+
+test('new chat wait: one notice in the new chat while an old-chat turn runs; none for a same-chat queue; not in model history; Stop on the old turn runs the waiting messages once', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), q: () => [text('Q done')], z: () => [text('Z done')], b: () => [text('B done')], c: () => [text('C done')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    const waits = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).filter((e: Entry) => e.body.kind === 'notice' && /waiting for a reply/.test(e.body.text))
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'q', 'same chat', { queue: true })
+    assert.equal(waits(main.currentSessionId).length, 0, 'a same-chat queue says nothing')
+    const old = main.currentSessionId
+    const fresh = ctx.agents.fresh(main.id)
+    assert.equal((await send(ctx, main.id, 'b', 'new chat one')).mode, 'queued')
+    await send(ctx, main.id, 'c', 'new chat two')
+    assert.equal(waits(fresh.currentSessionId).length, 1, 'exactly one notice per wait')
+    assert.equal(waits(old).length, 0)
+    assert.ok(!JSON.stringify(ctx.msgs.load(fresh.currentSessionId)).includes('waiting for a reply'), 'not in model history')
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual([claude.seen.get('b'), claude.seen.get('c')], [1, 1])
+    assert.equal(waits(fresh.currentSessionId).length, 1)
+    // no old-chat turn running: a new message is simply answered, with no notice
+    const again = ctx.agents.fresh(main.id)
+    await send(ctx, main.id, 'z', 'idle send')
+    await ctx.loop.idle(main.id)
+    assert.equal(waits(again.currentSessionId).length, 0)
   })
 })

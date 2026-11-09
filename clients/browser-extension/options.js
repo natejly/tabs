@@ -5,7 +5,8 @@ const show = () => ($('custom').hidden = $('sel').value !== 'custom');
 $('sel').onchange = show;
 
 api.storage.local.get(['serverUrl', 'token', 'controlEnabled']).then(async ({ serverUrl = LOCAL, token = '', controlEnabled }) => {
-  $('ctl').checked = effectiveControlEnabled(controlEnabled, await api.permissions.contains(BH_CTL_PERMS));
+  const granted = await api.permissions.contains(BH_CTL_PERMS);
+  $('ctl').checked = effectiveControlEnabled(controlEnabled, granted) && granted;
   if (serverUrl !== LOCAL) { $('sel').value = 'custom'; $('custom').value = serverUrl; }
   $('token').value = token;
   show();

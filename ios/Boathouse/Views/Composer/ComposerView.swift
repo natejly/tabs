@@ -11,6 +11,8 @@ struct ComposerView: View {
     var voice: VoiceSession
 
     @State private var text = ""
+    @State private var confirmSkip = false
+    @State private var skipOk: Set<String> = [] // sessions where Skip was confirmed (mirrors desktop skipOk)
     @State private var images: [(ImageInput, UIImage)] = []
     @State private var files: [PendingFile] = []
     @State private var picks: [PhotosPickerItem] = []
@@ -67,7 +69,7 @@ struct ComposerView: View {
                             guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
                             submit(busy ? .steer : .send); return .handled
                         }
-                        // Hardware keyboard: Shift+Tab cycles Normal -> Plan -> Skip permissions (no confirm, like the Mac composer).
+                        // Hardware keyboard: Shift+Tab cycles Normal -> Plan -> Skip permissions (asks once per chat before Skip, like the Mac composer).
                         .onKeyPress(.tab, phases: .down) { press in
                             guard press.modifiers == .shift, !isCrew, state.canWrite else { return .ignored }
                             cycleMode()
@@ -93,13 +95,16 @@ struct ComposerView: View {
         }
         #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
+        .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { skipOk.insert(agent?.currentSessionId ?? ""); applyMode((plan: false, skip: true, auto: false)) }
+        } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { for u in urls { importFile(u) } }
         }
     }
 
-    private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .data].compactMap { $0 } + ["md", "docx", "xlsx"].compactMap { UTType(filenameExtension: $0) }
+    private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .image, .data].compactMap { $0 } + ["md", "docx", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
     @ViewBuilder private var attachMenu: some View {
         Menu {
@@ -140,6 +145,11 @@ struct ComposerView: View {
         // Auto -> Plan -> Skip permissions -> Normal -> Auto
         let plan = agent?.planMode == true, skip = agent?.skipPermissions == true, auto = agent?.autoMode == true
         let next = (plan: auto && !plan && !skip, skip: plan, auto: !plan && !skip && !auto)
+        if next.skip, !skipOk.contains(agent?.currentSessionId ?? "") { confirmSkip = true; return }
+        applyMode(next)
+    }
+
+    private func applyMode(_ next: (plan: Bool, skip: Bool, auto: Bool)) {
         Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: next.plan, skipPermissions: next.skip, autoMode: next.auto)); return nil } }
     }
 
@@ -238,6 +248,11 @@ struct ComposerView: View {
     private func importFile(_ url: URL) {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+            guard images.count < ImageProcessing.maxImages else { state.show("Up to \(ImageProcessing.maxImages) images per message."); return }
+            guard let ui = UIImage(contentsOfFile: url.path) else { state.show("Could not read that image."); return }
+            add(ui); return
+        }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"

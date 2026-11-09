@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/lib/devices'
+import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }

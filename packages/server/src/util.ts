@@ -79,7 +79,7 @@ export async function fetchWithPolicy(f: typeof fetch, url: string | URL, init: 
 }
 
 export const REGEX_MAX = 200
-export const REGEX_TIMEOUT_MS = 200
+export const REGEX_TIMEOUT_MS = 100
 /**
  * Items matching a model-supplied regex. It runs in a vm with a time limit (one limit for the whole list), so a pattern like /(a+)+$/ cannot freeze the server thread.
  * Throws "invalid pattern" for an over-long pattern or a timeout, "bad regex: ..." for a syntax error.

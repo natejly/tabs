@@ -1,10 +1,11 @@
 import { boxOf, expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 /** Wide-sidebar rows must be split-screen drag sources (regression: only icon-rail tiles were). Synthetic DragEvents: see tiles.spec.ts. */
 for (const dev of [false, true]) {
   test(`wide sidebar row drags into the chat to split (Dev mode ${dev ? 'on' : 'off'})`, async ({ page }) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+    await openSettingsPage(page, 'General')
     const sw = page.getByRole('switch', { name: 'Dev mode' })
     if ((await sw.getAttribute('aria-checked') === 'true') !== dev) await sw.click()
     await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
@@ -39,7 +40,7 @@ for (const dev of [false, true]) {
 /** Right-click menu on sidebar Bots: the same full list with Dev mode on or off. */
 const wide = async (page: import('@playwright/test').Page, dev: boolean) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked') === 'true') !== dev) await sw.click()
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
@@ -53,13 +54,19 @@ for (const dev of [false, true]) {
   test(`Bot row context menu has every action (Dev mode ${dev ? 'on' : 'off'})`, async ({ page }) => {
     await wide(page, dev)
     await rowOf(page, 'Bot 11').click({ button: 'right' })
-    for (const l of ['Edit', 'Mark as unread', 'Pin', 'Move to crew', 'New chat', 'Hide from sidebar', 'Archive…', 'Replace…', 'Delete']) await expect(item(page, l).first()).toBeVisible()
+    for (const l of ['Edit', 'Mark as unread', 'Pin', ...(dev ? ['Move to crew'] : []), 'New chat', 'Hide from sidebar', 'Archive…', 'Replace…', 'Delete']) await expect(item(page, l).first()).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Copy ID' })).toHaveCount(dev ? 1 : 0)
+    await expect(page.getByRole('menuitem', { name: 'Move to crew' })).toHaveCount(dev ? 1 : 0)
     await expect(item(page, 'Delete')).toHaveClass(/danger/)
   })
 }
 
-test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page }) => {
+test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page, env }) => {
+  // The worker shares its Bots with every later spec, so this one deletes a Bot of its own (not env.throwaway) and puts the others back.
+  const api = (method: string, path: string, body?: unknown) => fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json() as Promise<any>)
+  const doomed = (await api('POST', '/api/agents', { name: 'Doomed' })).id as string
+  const named = async (n: string) => ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === n)!.id
+  try {
   await wide(page, false)
   await rowOf(page, 'Bot 01').click()
   await rowOf(page, 'Bot 11').click({ button: 'right' })
@@ -77,9 +84,14 @@ test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page 
   await rowOf(page, 'Bot 13').click({ button: 'right' })
   await item(page, 'Hide from sidebar').click()
   await expect(rowOf(page, 'Bot 13')).toHaveCount(0)
-  await rowOf(page, 'Throwaway').click({ button: 'right' })
+  await rowOf(page, 'Doomed').click({ button: 'right' })
   await item(page, 'Delete').click()
-  await expect(item(page, /^Delete Throwaway\? Click to confirm/)).toBeVisible()
-  await item(page, /^Delete Throwaway\?/).click()
-  await expect(rowOf(page, 'Throwaway')).toHaveCount(0)
+  await expect(item(page, /^Delete Doomed\? Click to confirm/)).toBeVisible()
+  await item(page, /^Delete Doomed\?/).click()
+  await expect(rowOf(page, 'Doomed')).toHaveCount(0)
+  } finally {
+    await api('DELETE', `/api/agents/${doomed}`).catch(() => {})
+    await api('PATCH', `/api/agents/${await named('Bot 13')}`, { hidden: false })
+    await api('PATCH', `/api/agents/${await named('Bot 11')}`, { markedUnread: false })
+  }
 })

@@ -1,20 +1,18 @@
 import crypto from 'node:crypto'
 import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { alwaysHuman, EXPIRED_REASON } from '../../approvals.js'
+import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, ownerTexts, skipFloor } from '../../gateapi.js'
 import { cap, HttpError, uid } from '../../util.js'
-import { deterministicIntent } from '../../approvals.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
+import { autoAllowed, cardDetail, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
-import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, webLeak, type Judged } from './policy.js'
-import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
+import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
+import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -127,7 +125,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   let off = (): void => {}
   const r = await new Promise<Reply | 'timeout' | 'abort'>((resolve) => {
     waiters.set(e.entryId, resolve)
-    if (unattended) timer = setTimeout(() => resolve('timeout'), ctx.approvals.ttlMs)
+    if (unattended) timer = setTimeout(() => resolve('timeout'), ctx.gate.ttlMs)
     const onAbort = (): void => resolve('abort')
     off = () => signal.removeEventListener('abort', onAbort)
     if (signal.aborted) onAbort()
@@ -157,17 +155,25 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input)
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
+  if (ctx.settings.get().halted) return // F1: Stop all approves nothing
   for (const [id, e] of pending) {
     if (e.rec.agentId !== agentId || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
     e.skip = true
     audit(ctx, e.rec, e.toolName, 'allow', 'rule', 'skip permissions')
     note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
-    ctx.approvals.resolve(id, 'allow-once')
+    ctx.gate.settle(id, 'allow-once')
   }
+}
+
+/** F1: Stop all denies every card waiting on the owner (ask reports HALTED once the gate returns). */
+export function denyPendingHalted(ctx: Ctx): number {
+  const ids = [...pending.keys()]
+  for (const id of ids) ctx.gate.settle(id, 'deny')
+  return ids.length
 }
 
 // ---- the one entry point ----
@@ -179,6 +185,10 @@ export function approveSkipped(ctx: Ctx, agentId: string): void {
 export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
+  if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
+    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
@@ -204,18 +214,21 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
-  if (!risky) {
-    if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
-    if (!noAuto && (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
-  }
-  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const level = ctx.settings.get().autonomy
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
+  if (!risky) {
+    if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
+    // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
+    if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
+  }
+  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
-  if (autoOn(ctx)) {
+  // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
+  const screened = autoOn(ctx) && (plan || !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (plan) {
       const j = level === 'high' ? await attempt(() => judgePlan(ctx, rec, typeof input.plan === 'string' ? input.plan : '')) : undefined
@@ -229,7 +242,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     } else if (rule.r === 'allow' && !noAuto) return done('rule', rule.why)
     else {
       const agent = ctx.agents.get(rec.agentId)
-      const hit = !hard && agent ? ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
+      const hit = !hard && agent ? ctx.gate.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
       if (hit) return done('rule', `Always-approved in this chat: ${hit.label}`)
       if (!hard) {
         const p = await attempt(() => policyEnv.quick(ctx, 'Is this tool call read-only or clearly inside the coding task, local and reversible?', JSON.stringify({ task: rec.title, cwd: rec.cwd, tool: toolName, input: cap(JSON.stringify(input) ?? '', 1500), rule: rule.why }), { agentId: rec.agentId, source: 'cc-approval' }))
@@ -249,9 +262,9 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
-  const g = await ctx.approvals.gate({
+  const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true,
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
@@ -259,7 +272,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: cardDetail(rec.cwd, toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
@@ -268,6 +281,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (mine) unwait(ctx, rec, mine, signal.aborted)
   const viaSkip = pending.get(pid)?.skip
   pending.delete(pid)
+  if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
+    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
     if (g.always) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))

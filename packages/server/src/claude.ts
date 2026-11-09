@@ -5,7 +5,7 @@ import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
-import { ProviderError, StreamStall } from './providers/wire.js'
+import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -50,6 +50,10 @@ export interface StreamHandlers {
   toolInput?(id: string, name: string, delta: string): void
   /** A tool_use block has started (its input is still streaming). */
   tool?(name: string): void
+  /** Token usage known so far (message_start, then message_delta), so a failed or stopped call can still be billed. */
+  usage?(t: Tokens): void
+  /** A silent stall is about to be retried. */
+  retrying?(): void
 }
 export interface ReviewRequest {
   model: string
@@ -60,6 +64,8 @@ export interface ReviewRequest {
   sessionId?: string
   /** Usage ledger source (default 'reviewer'). */
   source?: string
+  /** Aborts the call (Stop all); combined with the review timeout. */
+  signal?: AbortSignal
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
@@ -73,6 +79,8 @@ export interface ClaudeClient {
   review(req: ReviewRequest): Promise<unknown>
   /** P8: cache pre-warm, one request with max_tokens 0 over the Bot's real prefix. Optional so fakes can omit it. */
   prewarm?(req: TurnRequest): Promise<BetaMessage>
+  /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
+  runsUnattended?(model: string, source: string): boolean
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -124,7 +132,7 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env'
 /** Owner-fixable setup problem (missing key): describeApiError shows the real text with code `config`. */
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
-export const STRICT_REJECTED = /strict|additionalproperties/
+export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|grammar compilation/
 export class ConfigError extends Error {}
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
@@ -132,7 +140,7 @@ export class BudgetError extends Error {}
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
-const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+export const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
 /** Retry policy timing for `withGuards`. Fields so tests and the loop eval can shrink them; production never touches them. `retryMs` is the first backoff step (500ms·2^n, cap 16 steps), `scale` shrinks a provider's Retry-After. */
 export const guardTiming = { retryMs: 500, scale: 1 }
@@ -188,8 +196,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           { signal: ac.signal },
         )
         const uses = new Map<number, { id: string; name: string }>()
+        let seenUsage: Tokens | undefined
         for await (const ev of s) {
           arm()
+          if (ev.type === 'message_start') { seenUsage = tokensOf(ev.message); h.usage?.(seenUsage) }
+          else if (ev.type === 'message_delta' && seenUsage) { seenUsage = { ...seenUsage, output: ev.usage.output_tokens ?? seenUsage.output }; h.usage?.(seenUsage) }
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (ev.content_block.type === 'tool_use') h.tool?.(ev.content_block.name)
@@ -206,7 +217,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
-        if (stalled && !req.signal?.aborted) throw new Anthropic.APIConnectionTimeoutError({ message: `no data from the model for ${Math.round(stallMs() / 1000)}s` })
+        if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
@@ -252,7 +263,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       system: req.system,
       messages: [{ role: 'user', content: req.user }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
-    }, { signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) })
+    }, { signal: AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]) })
     req.onUsage?.(tokensOf(r as unknown as BetaMessage))
     const text = r.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
@@ -324,9 +335,12 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const t0 = Date.now()
       let ttftMs: number | undefined
       const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
+      let words = 0
+      let known: Tokens | undefined
       const handlers = {
         start(k: Parameters<typeof h.start>[0]) { mark(); h.start(k) },
-        delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); h.delta(k, t) },
+        delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); if (k === 'text') words += t.split(/\s+/).filter(Boolean).length; h.delta(k, t) }, // a word split across two deltas counts twice: close enough for copy
+        usage(t: Tokens) { known = t },
         toolInput(id: string, name: string, j: unknown) { mark(); h.toolInput?.(id, name, j as never) },
         tool(name: string) { h.tool?.(name) },
       }
@@ -335,6 +349,12 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         if (attempt > 1) before(req.agentId, source, req.model) // a retry is a new call: budget and halt are checked again
         try { m = await inner.stream(req, handlers); break } catch (e) {
           const d = errorDetails(e, req.model)
+          // The provider bills what it started, so the usage seen so far is recorded the same way a finished call is; a failed attempt's tokens are spent even if the retry succeeds.
+          if (known && known.input + known.output + known.cacheRead + known.cacheWrite > 0) {
+            g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: known, billing: billingOf(req.model, req.paid), sessionId: req.sessionId, ...why(req.paid) })
+            known = undefined
+          }
+          if (e instanceof StreamStall && !(e instanceof TtftTimeout) && ttftMs !== undefined) e.words = words
           log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
           // Retry only before any output reached the caller (a retry after output would double it). Model calls only; tools never come through here.
           const delayMs = req.signal?.aborted || ttftMs !== undefined ? null : retryDelay(e, attempt)
@@ -342,6 +362,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
             if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
             throw e
           }
+          if (e instanceof StreamStall) h.retrying?.()
           g.trace?.({ type: 'model_retry', attempt, provider: d.provider, status: d.status, code: d.code, delayMs, model: req.model, agentId: req.agentId, source })
           await new Promise<void>((ok) => { const t = setTimeout(ok, delayMs); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
           if (req.signal?.aborted) throw e
@@ -369,6 +390,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       })
       return out
     },
+    ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
         before(req.agentId, 'prewarm', req.model)
@@ -384,7 +406,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
 const NET_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|ENOTFOUND|EAI_AGAIN)$/
 const causes = (e: unknown): any[] => { const out: any[] = []; for (let c = (e as any)?.cause; c && out.length < 3; c = c.cause) out.push(c); return out }
 const bodyType = (e: unknown): string | undefined => { const b = (e as any)?.error; return b?.error?.type ?? b?.type }
-const isNodeNet = (e: unknown): boolean =>
+export const isNodeNet = (e: unknown): boolean =>
   (e instanceof TypeError && /fetch failed|terminated/i.test(e.message)) || [e, ...causes(e)].some((c) => NET_CODES.test(c?.code ?? ''))
 
 /** Plain (log-safe) description of a model failure: provider, status, code, request id, message and the cause chain. */
@@ -408,18 +430,42 @@ function retryAfterMs(e: unknown): number | undefined {
   return raw !== undefined && raw !== null && raw !== '' && Number.isFinite(sec) && sec >= 0 ? sec * 1000 : undefined
 }
 const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient|billing/i
+const RATE_CODE = /^rate_limit(_exceeded|ed)$/i
+/** A short provider rate limit (per-minute tokens/requests), HTTP 429 or an in-stream failure with no status; never a usage/quota/plan stop. */
+function isProviderRateLimit(e: unknown): boolean {
+  if (!(e instanceof ProviderError) || e.resetsInSeconds !== undefined || e.resetsAt !== undefined) return false
+  if (OUT_OF_QUOTA.test(`${e.code ?? ''} ${e.message}`)) return false
+  return e.status === 429 || RATE_CODE.test(e.code ?? '')
+}
+/** "try again in 1.156s" / "in 20ms" / "in 1m3s" from a provider message, in ms. */
+function messageWaitMs(msg: string): number | undefined {
+  const m = /try again in ((?:\d+(?:\.\d+)?(?:ms|[smh]))+)/i.exec(msg)
+  if (!m) return undefined
+  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as const
+  let t = 0
+  for (const [, n, u] of m[1]!.matchAll(/(\d+(?:\.\d+)?)(ms|[smh])/gi)) t += Number(n) * unit[u!.toLowerCase() as keyof typeof unit]
+  return t
+}
 
 /**
  * Wait before retry number `attempt` (1 = the first retry) of a model call that failed before streaming, or null when the failure is terminal.
  * Transient set only (see isTransient) plus one cautious extra retry of an Anthropic 429 (the SDK already retried it 3x). Backoff 500ms·2^(n-1) ±20%, cap 8s;
- * a provider Retry-After wins when it is at most 30s, a longer one gives up. Quota/usage-limit, auth, invalid-request and context errors are never retried.
+ * a provider Retry-After wins when it is at most 30s, a longer one gives up. A ProviderError rate limit (429, or the in-stream `rate_limit_exceeded` that has no status) gets 2 retries
+ * waiting the provider hint (retryAfter, else "try again in 1.2s" from the message) but at least 4 steps; plan usage limits (resetsInSeconds/resetsAt) never. Quota/usage-limit, auth, invalid-request and context errors are never retried.
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
+  if (e instanceof StreamStall && attempt > 1) return null // each attempt is a silent stall-long wait (90s; ttft 3min); one retry, not 5x
   const x = e as any
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs
   const backoff = Math.min(step * 2 ** (attempt - 1), step * 16) * (0.8 + Math.random() * 0.4)
+  if (isProviderRateLimit(e)) {
+    if (attempt > 2) return null
+    const hint = retryAfterMs(e) ?? messageWaitMs((e as Error).message)
+    if (hint !== undefined && hint > MAX_RETRY_AFTER_MS) return null
+    return Math.round(Math.max(hint !== undefined ? hint * guardTiming.scale : backoff, step * 4))
+  }
   const ra = retryAfterMs(e)
   if (ra !== undefined && ra > MAX_RETRY_AFTER_MS) return null
   const wait = ra !== undefined ? ra * guardTiming.scale : backoff
@@ -461,6 +507,7 @@ const ANTHROPIC_BODY: Record<string, string> = {
 
 /** Human-readable message for the transcript `error` entry. */
 export function describeApiError(e: unknown): { message: string; code?: string } {
+  if (e instanceof StreamStall && !(e instanceof TtftTimeout)) return { message: e.words === undefined ? "The model didn't start responding" : `The model stopped responding${e.words ? ` after ${e.words} word${e.words === 1 ? '' : 's'}` : ' mid-answer'}`, code: 'timeout' }
   if (e instanceof Anthropic.APIConnectionTimeoutError) return { message: "The model didn't start responding in time", code: 'timeout' }
   if (e instanceof Anthropic.APIConnectionError) return { message: LOST(e), code: 'network' }
   if (e instanceof Anthropic.APIError) {
@@ -474,6 +521,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     const m = safeProviderText((e as any).error?.error?.message ?? (e as any).error?.message)
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
+  if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
   if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
@@ -482,6 +530,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
+    if (isProviderRateLimit(e)) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' } // in-stream failures carry the org id in their text
     const m = safeProviderText(e.message)
     if (e.status === undefined) return { message: `${e.provider} error${m ? `: ${m}` : ''}${e.code ? ` (${safeProviderText(e.code)})` : ''}`, code: 'api_error' }
     return { message: `Model error (${e.status})${m ? `: ${m}` : ''}`, code: 'api_error' }

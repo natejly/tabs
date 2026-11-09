@@ -20,7 +20,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected)/.test(b.text)) // the connection list is its own block, tested in v3.test.ts
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test(b.text)) // the connection list and the serving-model line (providers, ambient) are their own blocks, tested in v3.test.ts and providers/context.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {
@@ -64,7 +64,7 @@ test('duplicate route across plugins throws naming both', () => {
 
 test('guide only when the turn has a plugin tool; context is its own block after the persona', async () => {
   const { ctx, cleanup } = mk(fake({ guide: 'FAKE-GUIDE', context: (_c, a, has) => (has('fake_tool') ? `CTX ${a.name}` : undefined) }))
-  const on = await system(ctx, ['core', 'fake'])
+  const on = (await system(ctx, ['core', 'fake'])).filter((b) => !/^Your memory is empty/.test(b.text)) // memory is part of Core, so its wake block is always there
   assert.match(on[1]!.text, /FAKE-GUIDE/)
   assert.equal(on.length, 3)
   assert.match(on[2]!.text, /^CTX /)
@@ -217,12 +217,9 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.equal(withShared[2]!.text, 'What you know about the owner, shared by all Bots, oldest first (1 notes; summaries need memory_zoom {scope: "owner"}). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Name: Ada')
   assert.equal(withShared[3]!.text, all[2]!.text)
   assert.doesNotMatch(persona, /About the owner/)
+  // memory, docs and canvas are part of Core: a narrow stored list gets the identical prompt
   const none = await system(ctx, ['core'])
-  assert.equal(none.length, 2)
-  assert.doesNotMatch(none[1]!.text, /Canvases:/)
-  // ruling: the memory and docs lines moved from the shared product prompt into plugin guides, so Bots without those plugins no longer carry them
-  assert.equal(MEM_LINES.reduce((n, l) => n + count(none[0]!.text + none[1]!.text, l), 0) + count(none[0]!.text + none[1]!.text, DOC_LINE), 0)
-  assert.doesNotMatch(none.map((b) => b.text).join('\n'), /Your memory, oldest first/)
+  assert.deepEqual(none.map((b) => b.text), withShared.map((b) => b.text))
   cleanup()
 })
 
@@ -231,8 +228,8 @@ test('retired profile plugin id is stripped from Bots once; rooms untouched', as
   const a = ctx.agents.ensureMain().id
   new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove', 'deck'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove', 'deck'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
   cleanup()
 })

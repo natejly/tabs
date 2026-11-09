@@ -5,6 +5,7 @@ import type { Target, ToolDef } from '../../tools/types.js'
 import { completeExchange } from '../agents/exchange.js'
 import { mentionedIds } from './mentions.js'
 import { pickSpeakers, type Candidate } from './router.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** The brakes. Enforced here, never by the model. Tests shrink them. */
 export const LIMITS = { botMsgs: 16, perBot: 6, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
@@ -12,7 +13,7 @@ export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
 export const BUDGET_NOTICE = 'Crew paused (budget). Say continue.'
 
 /** What Bot-started floors spent, per crew, over the last hour. In memory: a restart resets it (ponytail: persist in kv if restarts matter). */
-const spend = new WeakMap<Ctx, { at: number; crewId: string; usd: number }[]>()
+const spend = new CtxWeakMap<{ at: number; crewId: string; usd: number }[]>()
 const HOUR = 3_600_000
 export function botSpent(ctx: Ctx, crewId?: string, now = Date.now()): number {
   const l = (spend.get(ctx) ?? []).filter((s) => now - s.at < HOUR)

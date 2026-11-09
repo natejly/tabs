@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChromeGrant, ChromeLogin, ChromeOrigin } from '@boathouse/protocol'
-import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
+import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/plugins/chromeimport/lib'
 
 const NOW = 1_800_000_000_000
 const O: ChromeOrigin[] = [

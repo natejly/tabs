@@ -2,7 +2,8 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
+import { displayedAutonomy } from '../lib/nav'
+import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -14,12 +15,12 @@ import { ContextBar } from './ContextBar'
 import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
 import { useTile } from '../lib/tileContext'
-import { runMeetingCommand } from './meetings/command'
-import { runCodeCommand } from '../lib/code/command'
+import { runMeetingCommand } from '../plugins/meetings/command'
+import { runCodeCommand } from '../plugins/coding/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
 import { dictateShortcut } from '../lib/dictateHold'
-import { useVoiceSettings } from '../lib/voiceApi'
+import { useVoiceSettings } from '../plugins/voice/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
@@ -35,7 +36,9 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending }: {
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
+  above?: ReactNode
   agentId: string
   /** The crew whose thread this is (@everyone is offered there). */
   crewId?: string
@@ -52,7 +55,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
@@ -117,7 +120,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
   const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
-  const modelArg = devMode ? /^\/model\s+(\S*)$/i.exec(text) : null
+  const modelArg = /^\/model\s+(\S*)$/i.exec(text)
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   const slashItems: Item[] = modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
@@ -146,16 +149,16 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
   const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
   const setMode = async (m: ComposerMode, confirm = true) => {
-    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
+    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: SKIP_COPY, confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
   }
-  const cycleMode = () => { setMode(nextComposerMode(mode), false).catch((e) => setError(errText(e))) }
+  const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
-        meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
+        meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
         code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
@@ -282,7 +285,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
-    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
+    if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
+    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
@@ -311,6 +315,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   return (
     <div className="composer-wrap">
+      {above}
       {error && (
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
@@ -337,6 +342,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </ul>
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
+      {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       <form
         className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
@@ -402,8 +408,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {mode !== 'normal' && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={`Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`}>{MODE_LABEL[mode]}</button>}
-          {devMode && !isCrew && (
+          {!isCrew && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>}
+          {!isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
             </span>
@@ -434,7 +440,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           )}
         </div>
       </form>
-      {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )

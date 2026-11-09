@@ -6,6 +6,7 @@ import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -708,7 +709,7 @@ export class FileStore {
 }
 const busy = (ctx: Pick<Ctx, 'agents'>, ow: Owner) => !ow.ref.shared && (ctx.agents.get(ow.ref.id)?.status ?? 'idle') !== 'idle'
 
-const stores = new WeakMap<object, FileStore>()
+const stores = new CtxWeakMap<FileStore>()
 /** The disk store of a Ctx: one per server, loaded lazily from `<dataRoot>/bots` and `<dataRoot>/crews`. */
 export function diskFiles(ctx: Ctx): FileStore {
   let s = stores.get(ctx)

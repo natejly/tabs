@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
+import type { ClaudePlanStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import { apiKey } from '../config.js'
 import type { Ctx } from '../ctx.js'
@@ -11,12 +11,13 @@ import { describeModel, OPENAI_MODELS, tierModel } from './models.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
-export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local' }
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan (CLI)' }
 const ENV: Record<ProviderId, () => string | undefined> = {
   anthropic: () => apiKey(),
   openai: () => process.env.OPENAI_API_KEY || undefined,
   fireworks: () => process.env.FIREWORKS_API_KEY || undefined,
   local: () => undefined,
+  'claude-cli': () => undefined,
 }
 interface Rec { id: ProviderId; enc: string; last4: string }
 const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
@@ -35,7 +36,10 @@ export const storeKey = (ctx: Ctx, p: ProviderId, key: string): void => {
   rememberSecret(key)
   recs(ctx).put({ id: p, enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
 }
-export const removeKey = (ctx: Ctx, p: ProviderId): void => void recs(ctx).del(p)
+export const removeKey = (ctx: Ctx, p: ProviderId): void => {
+  if (p === 'claude-cli') throw new HttpError(400, 'Claude plan has no key to remove. Turn it off in Settings → Models.')
+  void recs(ctx).del(p)
+}
 
 export async function listAnthropic(key: string, f: typeof fetch = fetch): Promise<ModelInfo[]> {
   const res = await f('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } })
@@ -44,7 +48,7 @@ export async function listAnthropic(key: string, f: typeof fetch = fetch): Promi
   return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id) ?? [])
 }
 const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = {
-  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [],
+  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [], 'claude-cli': async () => [],
 }
 
 /** Plain-language reason a key check failed. */
@@ -73,6 +77,11 @@ async function lockedModels(ctx: Ctx, p: ProviderId, have: Set<string>): Promise
     : [tierModel('fireworks', 'medium'), tierModel('fireworks', 'low')].flatMap((m) => describeModel('fireworks', m.slice('fireworks:'.length)) ?? [])
   return rows.filter((m) => !have.has(m.id)).map((m) => ({ ...m, unavailable: reason }))
 }
+/** Filled by the Claude plan plugin when it loads: its switch and the CLI's sign-in state, from a cache (never blocks long). */
+let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
+export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
+const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+const CLI_WHY = { off: 'Turn on Claude plan in Settings → Models', not_installed: 'Install the claude CLI', signed_out: 'Run claude auth login in your terminal', expired: 'Claude sign-in expired: run claude auth login' }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
 export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => { planModels = fn }
@@ -84,6 +93,14 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   if (p === 'local') {
     const models = (await listedLocal(ctx).catch(() => [])).map((m) => ({ ...m, pays: 'local' as const }))
     return { id: 'local', name: 'Local', connected: models.length > 0, source: null, models }
+  }
+  if (p === 'claude-cli') {
+    // No key and no model list call: the owner's CLI login is the only credential, so resolveKey/LIST never run for it.
+    const st = await cliProvider(ctx).catch(() => ({ enabled: false, state: 'not_installed' as const }))
+    const rows = CLI_MODELS.flatMap((id) => describeModel(p, id) ?? [])
+    if (st.enabled && st.state === 'signed_in') return { id: p, name: NAMES[p], connected: true, source: null, models: rows.map((m) => ({ ...m, pays: 'plan' as const })) }
+    const why = !st.enabled ? CLI_WHY.off : st.state === 'signed_in' ? CLI_WHY.off : CLI_WHY[st.state]
+    return { id: p, name: NAMES[p], connected: false, source: null, models: [], unavailable: rows.map((m) => ({ ...m, unavailable: why })) }
   }
   const k = resolveKey(ctx, p)
   const base = { id: p, name: NAMES[p] }
@@ -109,6 +126,7 @@ export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(c
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {
+  if (p === 'claude-cli') throw new HttpError(400, 'Claude plan uses your claude CLI sign-in, not a key. Turn it on in Settings → Models.')
   if (p === 'local') { saveEndpoint(ctx, endpointOf(ctx), key); forgetModels(ctx, p); return providerInfo(ctx, p, f) }
   try { await LIST[p](key, f) } catch (e) { throw new HttpError(400, keyProblem(p, e)) }
   storeKey(ctx, p, key)

@@ -75,7 +75,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
     await panel.getByRole('radio', { name: 'Terminal' }).click()
     await expect(panel.getByRole('log', { name: 'Session terminal' })).toBeVisible()
     await expect(panel.getByRole('textbox', { name: 'Message this session' })).toHaveCount(0)
-    for (const name of ['Steer', 'Stop', 'Interrupt', 'Resume', 'Queue merge']) {
+    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toBeVisible() // a live session can be stopped from its header
+    for (const name of ['Steer', 'Interrupt', 'Resume', 'Queue merge']) {
       await expect(panel.getByRole('button', { name, exact: true })).toHaveCount(0)
     }
 

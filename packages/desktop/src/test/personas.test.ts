@@ -2,29 +2,27 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { findCommand, matchCommands } from '../renderer/src/lib/commands'
 import { helpLine } from '../renderer/src/lib/helpme'
-import { visibleSettingsPages } from '../renderer/src/lib/nav'
+import { resolvePage, visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN } from '../renderer/src/lib/plain'
 import { startersFor } from '../renderer/src/lib/starters'
 import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
 import { paneTabs } from '../renderer/src/lib/paneTabs'
 
-test('everyday: one welcome line, and settings is General, Appearance, Apps and Devices', () => {
+test('everyday: one welcome line, and settings lists the task pages', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
-  for (const hidden of ['memory', 'computer', 'activity'] as const) {
-    assert.equal(visibleSettingsPages(false).includes(hidden), false)
-  }
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy'])
+  assert.equal(visibleSettingsPages(false).includes('advanced/computer'), false)
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'appearance', 'memory', 'apps', 'devices', 'routines', 'computer', 'models', 'context', 'autonomy', 'limits', 'system', 'loop'] as const) {
+  for (const id of ['general', 'appearance', 'memory', 'connections', 'bots', 'privacy', 'notifications', 'advanced/computer', 'advanced/context', 'advanced/loop', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
   const names = matchCommands('', false).map((c) => c.name)
-  for (const on of ['talk', 'remember', 'guide', 'help', 'context']) assert.ok(names.includes(on), on)
-  for (const off of ['code', 'computer', 'model', 'edit']) assert.equal(names.includes(off), false, off)
+  for (const on of ['talk', 'remember', 'guide', 'help', 'context', 'model']) assert.ok(names.includes(on), on)
+  for (const off of ['code', 'computer', 'edit']) assert.equal(names.includes(off), false, off)
   assert.equal(findCommand('talk', false)?.name, 'talk')
   assert.equal(findCommand('code', false), undefined)
 })
@@ -38,9 +36,10 @@ test('everyday and coder: activity tabs show only while that work is on', () => 
   assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 
-test('productivity: Routines is a settings page in both modes', () => {
-  assert.equal(visibleSettingsPages(true).includes('routines'), true)
-  assert.equal(visibleSettingsPages(false).includes('routines'), true)
+test('productivity: Routines live under Bots & Models in both modes', () => {
+  assert.equal(visibleSettingsPages(true).includes('bots'), true)
+  assert.equal(visibleSettingsPages(false).includes('bots'), true)
+  assert.equal(resolvePage('routines'), 'bots')
   assert.deepEqual(startersFor({ name: 'Inbox', role: 'Inbox helper', plugins: ['google'] }).slice(0, 2), [
     'Summarize unread email', 'Draft a reply I can send',
   ])

@@ -11,7 +11,7 @@ import { net } from '../notify/push.js'
 import { WebSocket } from 'ws'
 import { termRegister } from '../claude-code/term.js'
 import { upgradeListener } from '../../upgrade.js'
-import { mintLocalDevice, REFRESH_GRACE_MS, TOKEN_TTL_MS } from './index.js'
+import devices, { mintLocalDevice, REFRESH_GRACE_MS, TOKEN_TTL_MS } from './index.js'
 import { Pairing } from './pairing.js'
 import { phoneClick, pingReason } from './rules.js'
 
@@ -25,7 +25,7 @@ test('phone ping: https /open when the serve origin is https, else the app link;
   assert.equal(pingReason(e({ kind: 'routine_report', routineId: 'r', name: 'N', text: 'hi', held: true })), null)
   assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'build', title: 'x', event: 'finished' })), 'task')
   assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' })), null)
-  assert.equal(pingReason(e({ kind: 'widget', pluginId: 'computer', type: 'computer.delivered', data: {}, fallback: 'Delivered', state: 'done' })), 'handoff')
+  assert.equal(pingReason(e({ kind: 'widget', pluginId: 'computer', type: 'computer.delivered', data: {}, fallback: 'Delivered', state: 'done' })), null)
 })
 
 test('pairing: single use, expiry, 3 wrong guesses burn the code, per-IP limit', () => {
@@ -543,4 +543,8 @@ test('devices: revoking a phone rotates the ntfy topic; a computer does not', as
     assert.deepEqual(await self.json(), { ok: true, phoneTopicReset: true })
     assert.notEqual(await topic(), t1)
   } finally { s.close() }
+})
+
+test('devices: Stop all has nothing to stop (phone pings are not agent work)', () => {
+  assert.equal(devices.halt!({} as never), 0)
 })

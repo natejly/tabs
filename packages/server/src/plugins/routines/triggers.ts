@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
+import { BudgetError } from '../../claude.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
 import { worthReporting } from '../proactive/decide.js'
@@ -13,16 +14,20 @@ import { ntfyNotifier, type PushResult } from '../notify/push.js'
 
 // Limits (constants, see the triggers spec).
 export const MAX_RUNS_PER_HOUR = 30
+/** E27: wall clock for one isolated run; a stuck model or tool must not hold the Bot (and its budget) forever. */
+export const ROUTINE_MAX_MS = 30 * 60_000
+const LIMIT_TEXT = 'stopped (30 min limit)'
 export const WATCH_MAX_RUNS = 200
 export const WATCH_MAX_MS = 30 * 24 * 3_600_000
 export const ONCE_GRACE_MS = 3_600_000
 export const LATE_MS = 5 * 60_000
 export const ONCE_ARM_MAX_MS = 24 * 3_600_000
 export const PAYLOAD_MAX = 8192
+export const PENDING_MAX = 5
 const ERRORS_TO_PAUSE = 5
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
-export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number }
+export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean }
 
 export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
@@ -75,7 +80,7 @@ export function needsOf(ctx: Ctx, r: Stored): string | undefined {
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
-  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, ...rest } = r
+  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, ...rest } = r
   const needs = needsOf(ctx, r)
   return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(needs ? { needs } : {}) }
 }
@@ -131,16 +136,21 @@ export const buildPrompt = (r: Stored, p?: Payload): string =>
     STYLE,
   ].filter(Boolean).join('\n\n')
 
-interface Report { message: string; done: boolean; note?: string }
+interface Report { message: string; done: boolean; note?: string; entryId?: string }
 
 /** `ctx.triggers`: fires routines for every trigger kind, and carries the run limits and timers. */
 export class Triggers {
   now = (): number => Date.now()
+  maxMs = ROUTINE_MAX_MS // tests shorten it
   notifier: Notifier = ntfyNotifier
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
   private timers = new Map<string, NodeJS.Timeout>()
   private reports = new Map<string, Report>()
+  /** Events that arrived while the routine's previous run was still going; drained one at a time as runs finish. */
+  private pending = new Map<string, (Payload | null)[]>()
+  /** Event ids (Gmail message ids) each routine has already accepted. */
+  private delivered = new Map<string, Set<string>>()
   constructor(private ctx: Ctx) {}
 
   private get coll(): Coll<Stored> { return new Coll<Stored>(this.ctx.db, 'routines') }
@@ -168,7 +178,9 @@ export class Triggers {
     for (const r of this.ctx.scheduler.list()) {
       if (r.trigger.kind !== 'once' || r.state !== 'active' || this.running.has(r.id)) continue
       const late = now - r.trigger.at
-      if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
+      if (r.lastRunAt != null && r.lastRunAt >= r.trigger.at) { // A6: it already started (the server died mid-run); never run it twice
+        this.ctx.scheduler.put({ ...r, state: 'done' }, 'done')
+      } else if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
         this.ctx.scheduler.put({ ...r, state: 'done', lastResult: { at: now, outcome: 'rejected', text: 'Server was offline at the time' } }, 'done')
       } else if (late >= 0) void this.fireRoutine(r.id)
       else if (!this.timers.has(r.id)) this.armOnce(r)
@@ -176,43 +188,77 @@ export class Triggers {
   }
 
   // ---- plugin events ----
-  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many were started. */
-  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean): number {
+  /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started or queued) and how many dropped it. */
+  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]): { started: number; dropped: number } {
     const m = this.ctx.plugins.get(pluginId)
-    if (!m?.triggers?.some((t) => t.event === event)) return 0
+    const n = { started: 0, dropped: 0 }
+    if (!m?.triggers?.some((t) => t.event === event)) return n
     const keys = key === undefined ? [] : [key].flat()
-    let n = 0
     for (const r of this.ctx.scheduler.list()) {
       const t = r.trigger
       if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId)) || needsOf(this.ctx, r)) continue
-      n++
-      void this.fireRoutine(r.id, { label: pluginId, text: asText(payload) })
+      const seen = this.delivered.get(r.id) ?? new Set<string>()
+      if (dedupe?.length && dedupe.every((d) => seen.has(d))) continue // A5: this routine already got this mail; only the routines that dropped it retry
+      if (this.admit(r.id, { label: pluginId, text: asText(payload) })) {
+        n.started++
+        for (const d of dedupe ?? []) seen.add(d)
+        this.delivered.set(r.id, new Set([...seen].slice(-500))) // ponytail: in memory, so a restart may re-deliver once
+      } else n.dropped++
     }
     return n
   }
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
-    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean) => this.fire(pluginId, event, payload, key, allow) }
+    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe) }
   }
 
   // ---- one run ----
-  /** Run a routine in an isolated quiet session. Never throws. `manual` (Run now) ignores paused state. */
+  /** Run a routine in an isolated quiet session and wait for it. Never throws. `manual` (Run now) ignores paused state. */
   async fireRoutine(id: string, payload?: Payload, o: { manual?: boolean } = {}): Promise<void> {
+    await this.admit(id, payload, o)
+  }
+
+  /** Gate one trigger event. False = dropped; otherwise a promise that settles when the run is over (an event that arrives while the routine is busy is queued and runs after it). */
+  admit(id: string, payload?: Payload, o: { manual?: boolean } = {}): Promise<void> | false {
     const { ctx } = this
     const r = ctx.scheduler.get(id) as Stored | undefined
     const agent = r && ctx.agents.get(r.agentId)
-    if (!r || !agent || agent.kind !== 'bot' || (!o.manual && r.state !== 'active')) return
-    const drop = (reason: string) => void ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason })
+    if (!r || !agent || agent.kind !== 'bot' || (!o.manual && r.state !== 'active')) return false
+    const drop = (reason: string): false => (ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason }), false)
     if (ctx.settings.get().halted) return drop('halted')
-    if (!r.reminder && ctx.usage.isPaused(agent.id)) return drop('usage_paused') // a reminder never needs the model
+    if (!r.reminder && (ctx.usage.isPaused(agent.id) || ctx.usage.check(agent.id, { source: 'routine' }))) { // a reminder never needs the model
+      ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } })
+      return drop('usage_paused')
+    }
     if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) return drop('needs_plugin')
-    if (this.running.has(r.id)) return drop('busy')
+    if (this.running.has(r.id)) {
+      const q = this.pending.get(r.id) ?? []
+      if (q.length >= PENDING_MAX) return drop('busy')
+      q.push(payload ?? null)
+      this.pending.set(r.id, q)
+      return Promise.resolve()
+    }
     if (r.reminder) return this.fireReminder(r, agent, !!o.manual)
+    return this.execute(r, agent, payload)
+  }
+
+  /** The run is over: start the next queued event, if any. */
+  private release(id: string): void {
+    this.running.delete(id)
+    const q = this.pending.get(id)
+    if (q?.length) {
+      const next = q.shift()
+      queueMicrotask(() => void this.admit(id, next ?? undefined))
+    }
+  }
+
+  private async execute(r: Stored, agent: Agent, payload?: Payload): Promise<void> {
+    const { ctx } = this
     const t = this.now()
     const recent = (this.starts.get(r.id) ?? []).filter((x) => t - x < 3_600_000)
     this.starts.set(r.id, recent)
     if (recent.length >= MAX_RUNS_PER_HOUR) {
-      drop('rate_limited')
+      ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason: 'rate_limited' })
       ctx.scheduler.put({ ...(ctx.scheduler.get(r.id) as Stored), lastResult: { at: t, outcome: 'rejected', text: 'Rate limited' } })
       return
     }
@@ -221,20 +267,45 @@ export class Triggers {
     const runId = uid()
     let result: RoutineResult
     let failed = false
+    let halted = false // denials_stop
+    let skipped: string[] = [] // cards nobody answered in time
     let report: Report | undefined
+    let timedOut = false
+    // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
+    const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
-      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool] })
+      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool], onExpired: (l) => { skipped = l } })
       report = this.reports.get(runId)
-      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : timedOut ? { at: this.now(), outcome: 'error', text: LIMIT_TEXT } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
-      failed = true
-      result = { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) }
-      ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: result.text })
+      const err = scrub(errMsg(e))
+      halted = (e as { code?: string }).code === 'denials_stop'
+      report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
+      const over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
+      if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
+      failed = !report && !over && !timedOut // a timeout is a stop, not an error streak
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err }
+      if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
+      clearTimeout(cap)
       this.reports.delete(runId)
-      this.running.delete(r.id)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
+      this.release(r.id)
+    }
+    // Cards nobody answered in time are not an error; say what was skipped.
+    if (skipped.length) {
+      const line = `${halted ? 'This run stopped early. ' : ''}Skipped, nobody answered in time: ${skipped.join('; ')}.`
+      if (report?.entryId) {
+        ctx.tx.update(report.entryId, { text: `${report.message}\n\n${line}` })
+        if (result.text) result = { ...result, text: `${result.text} (skipped ${skipped.length})` }
+      } else {
+        const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
+        const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: line, ...extras })
+        ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: line.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
+        if (!timedOut && (result.outcome === 'quiet' || halted)) result = { at: result.at, outcome: 'reported', text: scrub(line) }
+      }
+      if (halted) failed = false
     }
     const cur = ctx.scheduler.get(r.id) as Stored | undefined
     if (!cur) return
@@ -247,8 +318,11 @@ export class Triggers {
       state = 'done'
       notice = `Watch "${cur.name}" ended after reaching its limit (${WATCH_MAX_RUNS} runs or 30 days).`
     }
+    if (failed) notice = `Routine "${cur.name}" stopped: ${result.text}`
+    else if (timedOut) notice = `Routine "${cur.name}" was stopped after running for 30 minutes.`
     if (errStreak >= ERRORS_TO_PAUSE && state === 'active') {
       state = 'paused'
+      notice = `Routine "${cur.name}" paused after repeated errors. Last error: ${result.text}`
       result = { at: result.at, outcome: 'error', text: 'Paused after repeated errors' }
     }
     ctx.scheduler.put({ ...cur, state, errStreak, lastResult: result }, state === 'done' && cur.state !== 'done' ? 'done' : undefined)
@@ -274,7 +348,7 @@ export class Triggers {
     } catch (e) {
       ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: scrub(errMsg(e)) })
     } finally {
-      this.running.delete(r.id)
+      this.release(r.id)
     }
   }
 
@@ -292,12 +366,13 @@ export class Triggers {
     const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
     const item = ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: i.message.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
     const prev = this.reports.get(rt.runId)
-    const rep: Report = { message: i.message, done: i.done || !!prev?.done }
+    const rep: Report = { message: i.message, done: i.done || !!prev?.done, entryId: entry.entryId }
     let tail = ''
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
-        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `boathouse://inbox/${item.id}` })
+        // Headline only: the report text stays in the app (E25).
+        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://inbox/${item.id}` })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'

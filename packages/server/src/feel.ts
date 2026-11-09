@@ -1,11 +1,11 @@
-import type { DangerId, Persistence } from '@boathouse/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
+import { gitForceOrReset, parse, unwrap } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
-export const DONE_NUDGE = 'You said this is done. Verify it (the tests, the merge, or the commit) before you say done. If you cannot, say the true state in one sentence: waiting on X, or failed because Y. Do not invent a result.'
 export const CORRECTION_PREFIX = 'Correction: '
 export const CONFIRMED_PREFIX = 'Confirmed: '
 
@@ -62,12 +62,6 @@ export function isNarration(text: string): boolean {
   return NARR.test(t)
 }
 
-/** A claim that work finished, not a bare "Done." */
-export function claimsDone(text: string): boolean {
-  if (/\b(not done|isn't done|is not done|waiting on|failed because)\b/i.test(text)) return false
-  return /\b(all set|merged|committed|tests pass|shipped|it's done|it is done)\b/i.test(text)
-}
-
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 
 /** A test, merge, or commit that actually succeeded. */
@@ -99,10 +93,12 @@ export function untriedRoutes(available: string[], used: Set<string>): string[] 
 
 /** Appended to a failed tool's error. Tells the Bot to try another route until the persistence limit, then to report. `priorFails` counts this tool, `priorTotal` the whole run. */
 export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[], priorTotal = priorFails): string {
-  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200).replace(/\.+$/, '') // the template adds the period
+  // The call's own arguments were wrong: fixing them is the move, not another route. The call site passes only the first line, so match that.
+  const badInput = /Invalid input for|must be a string|"old" not found|unknown op|is at version/.test(why)
   // The limit is per tool, so one flaky tool does not use up the budget of unrelated ones; the run total (2x) is the backstop.
   if (priorFails + 1 >= FAIL_LIMIT[persistence] || priorTotal + 1 >= 2 * FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
-  const alt = untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
+  const alt = badInput ? ` Fix the input and call ${tool} again; do not switch tools for this.` : untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
   return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this. This is an error, not a permission denial.${alt} Do not guess a result. If you end up stopping, say which step failed and that it is not done.</system-note>`
 }
 
@@ -154,28 +150,22 @@ export const giveUpNudge = (untried: string[]): string =>
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
-function forcePush(cmd: string): boolean {
-  return segs(cmd).some((seg) => {
-    const w = words(seg)
-    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
-    const g = w.indexOf('git')
-    if (g < 0) return false
-    const i = w.indexOf('push', g)
-    return i > 0 && w.slice(i + 1).some((a) => a === '--force' || a.startsWith('--force-with-lease') || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a))
-  })
-}
-
-/** A git force push (--force, --force-with-lease, -f, +refspec) or a hard reset in any `&&`/`;`/`|`/`&` segment; shared with Claude Code's `dangerous`. */
+/** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
-  return cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n|&/).some((seg) => {
-    const w = words(seg)
-    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
-    const g = w.indexOf('git') // anywhere: sudo/env/command/sh -c wrappers; over-cautious, a false positive is only a prompt
-    if (g < 0) return false
-    const i = w.indexOf('push', g)
-    if (i > 0 && w.slice(i + 1).some((a) => a === '--force' || a === '--force-if-includes' || a.startsWith('--force-with-lease') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+[^\s+]/.test(a))) return true
-    const r = w.indexOf('reset', g)
-    return r > 0 && w.slice(r + 1).includes('--hard')
+  return parse(cmd).some((argv) => {
+    const u = unwrap(argv)
+    if (!u) return false
+    const name = u.name.toLowerCase()
+    if (name === 'git') return gitForceOrReset(u.args)
+    if (name === 'gh') {
+      const a = u.args
+      return (a[0] === 'pr' && a[1] === 'merge' && a.includes('--admin')) || (a[0] === 'repo' && a[1] === 'delete')
+    }
+    if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
+      const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
+      return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
+    }
+    return name === 'eval' && forceOrReset(u.args.join(' '))
   })
 }
 
@@ -194,15 +184,27 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
   return paths.some(outside)
 }
 
-export const SEND_NAME = /(^|_)(send|mail|imessage|sms)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx)\b|\bmail\s+-s\b/i
-export const PAY = /\b(purchase|checkout|stripe|venmo|paypal)\b|\b(pay|charge|buy)\b(?!\.)/i
+export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
+export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
+/** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
+export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
+const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
+/** camelCase and hyphens to snake, so gmailSend / send-message hit the token regexes (\b treats _ as a word char). */
+const snake = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/-/g, '_')
+/** What a call's text is scanned as: the command, plus what a host_session_* tool types into a terminal. */
+const textOf = (name: string, input: Record<string, unknown>): string => {
+  const cmd = cmdOf(input)
+  return name.startsWith('host_session_') && typeof input.input === 'string' ? `${cmd} ${input.input}` : cmd
+}
+// One send / payment test for dangerHit and skipFloor, so the two cannot disagree. A host_session_* name is a keystroke tool, never a send by name.
+const sendHit = (name: string, cmd: string): boolean => (!name.startsWith('host_session_') && SEND_NAME.test(snake(name))) || SEND_CMD.test(cmd)
+const payHit = (name: string, cmd: string): boolean => PAY_NAME.test(snake(name)) || PAY.test(cmd)
 const SYSTEM = /\b(sudo|doas|launchctl|systemctl|diskutil|shutdown|reboot|halt|poweroff|csrutil|nvram|pfctl|mkfs)\b|\bdefaults\s+write\b/i
 const SECRET = /(\.ssh|id_rsa|\.env\b|credentials|keychain|security\s+find-|api[_-]?key|secret[_-]?key|AWS_SECRET|GITHUB_TOKEN)/i
 const EGRESS = /\b(curl|wget|nc|ncat|scp|rsync|pbcopy|mail|sendmail)\b/
 
 function secretExfil(cmd: string, blob: string): boolean {
-  if (/\b(printenv|^env| env)\b/.test(` ${cmd}`) && EGRESS.test(cmd)) return true
+  if (/(^|[\s;&|])(printenv|env)\b/.test(cmd) && EGRESS.test(cmd)) return true
   return SECRET.test(blob) && EGRESS.test(cmd)
 }
 
@@ -216,12 +218,12 @@ export interface DangerOpts { outbound?: boolean; cwd?: string; irreversible?: b
 /** First enabled danger rule this call matches. */
 export function dangerHit(name: string, input: Record<string, unknown>, enabled: readonly string[], o: DangerOpts = {}): DangerId | undefined {
   const on = (id: DangerId) => enabled.includes(id)
-  const cmd = cmdOf(input)
-  const blob = `${name} ${cmd}`.slice(0, 4000)
-  if (on('force-push') && forcePush(cmd)) return 'force-push'
+  const cmd = textOf(name, input)
+  const blob = `${name} ${cmd}`
+  if (on('force-push') && forceOrReset(cmd)) return 'force-push'
   if (on('delete-outside') && deleteOutside(cmd, o.cwd ?? (name.startsWith('box_') ? '/home/box' : undefined))) return 'delete-outside'
-  if (on('send') && (o.outbound || SEND_NAME.test(name) || SEND_CMD.test(cmd))) return 'send'
-  if (on('payment') && PAY.test(blob)) return 'payment'
+  if (on('send') && (o.outbound || sendHit(name, cmd))) return 'send'
+  if (on('payment') && payHit(name, cmd)) return 'payment'
   if (on('secrets') && (VAULT_NAME.test(name) || secretExfil(cmd, blob))) return 'secrets'
   if (on('permanent-delete') && o.irreversible) return 'permanent-delete'
   if (on('account-security') && ACCOUNT_NAME.test(name)) return 'account-security'
@@ -231,9 +233,13 @@ export function dangerHit(name: string, input: Record<string, unknown>, enabled:
 
 const WATCH = /\b(?:keep an eye on|let me know when|ping me when|tell me when)\b\s+(.{3,80})/i
 const EVERY_MORNING = /\bevery (?:weekday )?morning\b/i
-const EVERY_DAY = /\b(?:every day|daily|each day)\b/i
 const EVERY_WEEK = /\b(?:every week|each week|every monday)\b/i
 const UNSURE = /\b(?:maybe|sometimes|occasionally|if you think|when you can)\b/i
+/** A standing request, not a statement: starts with the schedule then a verb ("Every morning, summarize ..."), or starts with an imperative and carries the schedule. */
+const ASK = '(?:send|check|summari[sz]e|brief|give|tell|remind|post|email|look|review|run|find|pull|compile|update|text|ping|draft|scan|fetch|read|list|search|report)'
+const SCHEDULE = '(?:every (?:weekday )?morning|every day|daily|every week|each week|every monday|each day)'
+const ASKED = new RegExp(`^(?:please\\s+|can you\\s+|could you\\s+)?(?:${SCHEDULE}[,:]?\\s+(?:please\\s+)?${ASK}\\b|${ASK}\\b.*\\b(?:every (?:weekday )?morning|every day|daily|every week|every monday)\\b)`, 'i')
+const YOU = /^(?:you|i|we|it|they)\b/i
 
 export interface RoutineIntent {
   action: 'create' | 'offer'
@@ -247,35 +253,58 @@ export interface RoutineIntent {
 }
 
 const REMIND = /\bremind me(?:\s+(?:to|about|that))?\s+(.{3,120})/i
-const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i
+const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b/i
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const WEEKDAY = new RegExp(`\\b(?:on\\s+|next\\s+)?(${DAYS.join('|')})\\b`, 'i')
+const DURATION = /\bin\s+(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)\b/i
 
-/** Minutes from local now until h:mi in `tz`. Negative when that clock time already passed today. */
-function localDelta(now: number, tz: string, h: number, mi: number): number {
-  try {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now))
-    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
-    return ((h - n('hour')) * 60 + (mi - n('minute'))) * 60_000
-  } catch {
-    const d = new Date(now)
-    return ((h - d.getHours()) * 60 + (mi - d.getMinutes())) * 60_000
-  }
+/** Offset (ms) of `tz` from UTC at the instant `t`. */
+function zoneOffset(t: number, tz: string): number {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(t))
+  const n = (k: string) => Number(p.find((x) => x.type === k)?.value)
+  return Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second')) - Math.floor(t / 1000) * 1000
 }
 
-/** Next epoch for "at 3pm" / "tomorrow at 9am". Undefined when there is no clock time. */
+/** Epoch of the wall clock y-m-d h:mi in `tz` (d may overflow the month). Two passes settle the DST offset. */
+function zoned(y: number, mo: number, d: number, h: number, mi: number, tz: string): number {
+  const wall = Date.UTC(y, mo, d, h, mi)
+  let t = wall - zoneOffset(wall, tz)
+  t = wall - zoneOffset(t, tz)
+  return t
+}
+
+/** Next epoch for "at 3pm" / "tomorrow at 9am" / "on friday at 3pm" / "in 2 hours", in `tz`. Undefined when unsure (no clock time, bad zone, under 15 min away). */
 export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | undefined {
-  const m = CLOCK.exec(line)
-  if (!m) return undefined
-  let h = Number(m[1])
-  const mi = Number(m[2] ?? 0)
-  if (h < 1 || h > 12 || mi > 59) return undefined
-  const ap = m[3]!.toLowerCase()
-  if (ap === 'pm' && h < 12) h += 12
-  if (ap === 'am' && h === 12) h = 0
-  let delta = localDelta(now, tz, h, mi)
-  if (/\btomorrow\b/i.test(line)) delta += 24 * 60 * 60_000
-  let at = now + delta
-  if (at <= now + 1000) at += 24 * 60 * 60_000
-  return at
+  try {
+    const dur = DURATION.exec(line)
+    if (dur) {
+      const mins = Number(dur[1]) * (/^h/i.test(dur[2]!) ? 60 : 1)
+      return mins >= MIN_ROUTINE_INTERVAL_MIN ? now + mins * 60_000 : undefined // a nearer time is left to the model
+    }
+    const m = CLOCK.exec(line)
+    if (!m) return undefined
+    let h: number
+    let mi: number
+    if (m[3]) {
+      h = Number(m[1])
+      mi = Number(m[2] ?? 0)
+      if (h < 1 || h > 12 || mi > 59) return undefined
+      const pm = m[3].toLowerCase() === 'pm'
+      h = pm ? (h < 12 ? h + 12 : h) : h === 12 ? 0 : h
+    } else {
+      h = Number(m[4])
+      mi = Number(m[5])
+    }
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'long' }).formatToParts(new Date(now))
+    const n = (k: string) => p.find((x) => x.type === k)!.value
+    const [y, mo, d] = [Number(n('year')), Number(n('month')) - 1, Number(n('day'))]
+    const wd = WEEKDAY.exec(line)
+    let days = /\btomorrow\b/i.test(line) ? 1 : 0
+    if (wd) days = (DAYS.indexOf(wd[1]!.toLowerCase()) - DAYS.indexOf(n('weekday').toLowerCase()) + 7) % 7
+    let at = zoned(y, mo, d + days, h, mi, tz)
+    if (at <= now + 1000) at = zoned(y, mo, d + days + (wd ? 7 : 1), h, mi, tz)
+    return at
+  } catch { return undefined }
 }
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -291,22 +320,25 @@ export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): Routi
   const line = text.trim().split('\n')[0]?.trim() ?? ''
   if (!line || line.length > 400 || pointerOnlyPrompt(line)) return null
   const watch = WATCH.exec(line)
-  const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
+  const recurring = ASKED.test(line)
   const rem = !watch && !recurring ? REMIND.exec(line) : null
   if (!watch && !recurring && !rem) return null
   if (line.includes('?') && !watch) return null
   const unsure = UNSURE.test(line)
   if (watch) {
     const what = watch[1].replace(/[.!]+$/, '').trim().slice(0, 60)
+    if (YOU.test(what)) return null // "tell me when you are done": a message to the model, not a watch
     const cron = '0 * * * *'
     const base = { name: `Watch: ${what}`.slice(0, 80), cron, until: true, prompt: `Check whether this happened: ${what}. If it did, call routine_report and stop the watch with done:true. If not, reply NO_REPLY.` }
     return unsure ? { action: 'offer', ...base } : { action: 'create', ...base }
   }
   if (rem) {
-    const what = rem[1].replace(/\b(?:tomorrow\s+)?at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 60)
     const at = remindAt(line, now, tz)
-    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: at ? '' : '0 9 * * *', prompt: line, ...(at ? { onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) } : {}) }
-    return unsure || !at ? { action: 'offer', ...base } : { action: 'create', ...base }
+    const what = rem[1].replace(DURATION, '').replace(/\b(?:(?:on|next)\s+)?(?:tomorrow|tonight|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/ig, '').replace(new RegExp(CLOCK.source, 'ig'), '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').replace(/^(?:to|about|that)\s+/i, '').replace(/\s+(?:to|about|that)$/i, '').trim().slice(0, 60)
+    // no usable time: only an offer (creates nothing, the model asks once); never default to a daily cron
+    if (!at) return { action: 'offer', name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line }
+    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line, onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) }
+    return { action: unsure ? 'offer' : 'create', ...base }
   }
   const cron = EVERY_WEEK.test(line) ? '0 9 * * 1' : EVERY_MORNING.test(line) && /weekday/.test(line) ? '0 8 * * 1-5' : EVERY_MORNING.test(line) ? '0 8 * * *' : '0 9 * * *'
   const base = { name: line.replace(/[.!]+$/, '').slice(0, 80), cron, prompt: line }
@@ -394,12 +426,12 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 /** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments. Everything else is waived. */
 export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault'
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
-  const cmd = cmdOf(input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
+  const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (forceOrReset(cmd)) return 'force-push'
-  if (o.send || SEND_NAME.test(name) || SEND_CMD.test(cmd)) return 'send'
+  if (o.send || sendHit(name, cmd)) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
   if (sens === 'payment' || sens === 'send') return sens // a prepared browser action carries its own sensitivity
-  if (PAY.test(`${name.replace(/_/g, ' ')} ${cmd}`.slice(0, 4000))) return 'payment' // \b treats _ as a word char
+  if (payHit(name, cmd)) return 'payment'
   return undefined
 }

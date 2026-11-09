@@ -151,6 +151,30 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
   } finally { cleanup() }
 })
 
+test('a budget refusal pauses no routine; the next day runs and a reminder is never blocked (A12)', async () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    const a = ctx.agents.ensureMain()
+    const cron = ctx.scheduler.create(a.id, { name: 'Morning brief', prompt: 'brief me', cron: '0 9 * * *' })
+    const rem = ctx.scheduler.create(a.id, { name: 'Reminder: pills', prompt: 'Reminder', reminder: 'Take pills', cron: '0 21 * * *' })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1, ntfy: false } })
+    spend(ctx, 2)
+    await assert.rejects(ctx.claude.stream(req(a.id, SONNET), h.handlers), /Daily spend limit/)
+    assert.equal(ctx.scheduler.get(cron.id)!.state, 'active')
+    assert.equal(ctx.scheduler.get(rem.id)!.state, 'active')
+    // still paused today: the run is skipped and recorded, the reminder still fires
+    await ctx.triggers.fireRoutine(cron.id)
+    assert.equal(ctx.scheduler.get(cron.id)!.lastResult?.text, 'skipped (budget)')
+    await ctx.triggers.fireRoutine(rem.id)
+    assert.equal(ctx.scheduler.get(rem.id)!.lastResult?.text, 'Take pills')
+    // next day
+    ctx.usage.clearPauses()
+    ctx.settings.put({ budget: { dailyUsdTotal: 1000, ntfy: false } })
+    await ctx.triggers.fireRoutine(cron.id)
+    assert.equal(ctx.scheduler.get(cron.id)!.runs, 1)
+  } finally { cleanup() }
+})
+
 test('featureOf source map', async () => {
   const { featureOf } = await import('@boathouse/protocol')
   const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
@@ -185,5 +209,18 @@ test('raising a cap mid-day lets alerts fire again', () => {
     spend(ctx, 10); assert.deepEqual(pcts(), [100])
     ctx.settings.put({ budget: { dailyUsdTotal: 20 } })
     assert.deepEqual(pcts(), [50])
+  } finally { cleanup() }
+})
+
+test('A7: a heartbeat is skipped while a cap is reached', async () => {
+  const inner = new Metered()
+  const { ctx, cleanup } = makeCtx(inner)
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 3, ntfy: false } })
+    spend(ctx, 4)
+    await ctx.loop.heartbeat(a.id)
+    assert.equal(inner.calls, 0)
+    assert.ok(ctx.audit.list().some((e) => e.kind === 'heartbeat' && e.data.result === 'skipped_budget'))
   } finally { cleanup() }
 })

@@ -12,6 +12,9 @@ const send = (ctx: Ctx, agentId: string, id: string, msg: string, initiator: 'us
 const ownerLines = async (ctx: Ctx, id: string) =>
   (await ctx.slots.get('memory', { agent: ctx.agents.get(id) }).list({ scope: 'owner' })).map((l) => l.text)
 
+/** turnEnd capture runs after idle() returns: wait until `n` owner lines exist. */
+const landed = async (ctx: Ctx, id: string, n: number) => { for (let k = 0; k < 500 && (await ownerLines(ctx, id)).length < n; k++) await new Promise((r) => setTimeout(r, 10)) }
+
 const reviewer = (facts: string[]) => (r: ReviewRequest) => {
   if (r.source === 'memory-capture') return { facts }
   if (r.source === 'memory') { const id = /^- (\S+): /m.exec(r.user)?.[1]; return id ? { op: 'NOOP', id, text: '' } : { op: 'ADD', id: '', text: '' } } // the deciding model: a near line is the same fact
@@ -29,6 +32,7 @@ test('a clean owner turn stores the model proposal in shared memory after the pr
     await send(ctx, main.id, 'u1', 'My sister is Ada.')
     await ctx.loop.idle(main.id)
     assert.equal(JSON.stringify(claude.calls[0]!.system).includes('Sister is Ada'), false)
+    await landed(ctx, main.id, 1)
     assert.deepEqual(await ownerLines(ctx, main.id), ['Sister is Ada'])
     const cap = claude.reviews.filter((r) => r.source === 'memory-capture')
     assert.equal(cap.length, 1)
@@ -43,8 +47,10 @@ test('the same fact proposed again is stored once', async () => {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u1', 'My sister is Ada.')
     await ctx.loop.idle(main.id)
+    await landed(ctx, main.id, 1)
     await send(ctx, main.id, 'u2', 'My sister is Ada.')
     await ctx.loop.idle(main.id)
+    await new Promise((r) => setTimeout(r, 300)) // the second capture must also finish (as a NOOP) before we count
     assert.deepEqual(await ownerLines(ctx, main.id), ['Sister is Ada'])
   } finally { cleanup() }
 })
@@ -91,6 +97,7 @@ test('questions and overlong proposals are dropped', async () => {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u1', 'My sister is Ada.')
     await ctx.loop.idle(main.id)
+    await landed(ctx, main.id, 1)
     assert.deepEqual(await ownerLines(ctx, main.id), ['Sister is Ada'])
   } finally { cleanup() }
 })

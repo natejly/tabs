@@ -339,6 +339,7 @@ test('vault_list shows no value; no vault_get/reveal tool exists; audit pins', a
     s.add({ note: 'GitHub' })
     const out = await vaultToolDefs[0]!.run({}, { ctx: s.ctx, t: s.t } as never)
     for (const f of forms(VALUE)) assert.ok(!out.includes(f))
+    assert.ok(!out.includes(VALUE.slice(-4)) && !out.includes('••••'), 'S17: no last-4 hint') // the hint stays in the owner UI only
     assert.match(out, /\{\{vault:gh\}\}/)
     assert.ok(!vault.tools.some((t) => /vault_(get|reveal|read)/.test(t.name)))
     s.ctx.audit.log('x', undefined, { sealed: 'v1:abc', value: 'kept', secret: 'z' })

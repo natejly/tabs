@@ -20,13 +20,16 @@ export interface CommandEnv {
   toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
-  /** `/skip`: turn Skip permissions on (asks to confirm first; the Shift+Tab cycle does not). */
+  /** `/skip`: turn Skip permissions on (asks to confirm first, like the Shift+Tab cycle). */
   skip(): Promise<void> | void
   /** `/auto`: turn Auto mode on (a classifier allows, asks or denies each gated call). */
   auto(): Promise<void> | void
   notify(msg: string): void
 }
-/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto; /skip asks to confirm. */
+/** The Skip confirm dialog; names the four floors the gate still asks for (P14). */
+export const SKIP_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
+
+/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto. Both the cycle and /skip ask to confirm before turning Skip on. */
 export type ComposerMode = 'normal' | 'auto' | 'plan' | 'skip'
 export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : a?.autoMode ? 'auto' : 'normal')
 export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto' ? 'plan' : m === 'plan' ? 'skip' : m === 'skip' ? 'normal' : 'auto')
@@ -34,7 +37,14 @@ export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto'
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && (e.key === 'Tab' ? !e.metaKey && !e.ctrlKey : e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey))
 export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean; autoMode: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip', autoMode: m === 'auto' })
-export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
+export const MODE_LABEL: Record<ComposerMode, string> = { normal: 'Ask', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
+const POSTURE = { high: 'Act on its own, asks before risky things', balanced: 'A reviewer checks writes and sends', careful: 'Asks before every write', custom: 'Set by hand' } as const
+/** Composer mode label + tooltip. Normal reads "Ask": the Bot asks per the Autonomy setting, unlike Plan/Skip. */
+export function modeLabel(mode: ComposerMode, autonomy: keyof typeof POSTURE, mac: boolean): { text: string; title: string } {
+  const text = MODE_LABEL[mode]
+  const cycle = `Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`
+  return { text, title: mode === 'normal' ? `${text} · Autonomy: ${POSTURE[autonomy]}. ${cycle}` : cycle }
+}
 export interface Command {
   name: string
   aliases?: string[]
@@ -70,7 +80,7 @@ export const COMMANDS: Command[] = [
   pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {
-    name: 'model', args: '<model|default>', description: "Set this Bot's model (Dev mode only)", advancedOnly: true,
+    name: 'model', args: '<model|default>', description: "Set this Bot's model",
     async run(a, e) {
       const v = a.trim()
       if (!v) throw new Error('Usage: /model <model|default>')

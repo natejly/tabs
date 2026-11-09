@@ -3,7 +3,7 @@ import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
-import { agentBoxLabel } from '../lib/devices'
+import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
@@ -91,7 +91,7 @@ export function BotEditor() {
   const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
+  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>(editor?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')

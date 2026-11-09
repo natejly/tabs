@@ -30,6 +30,8 @@ export function mergeEntry(list, e) {
 export const mergeAll = (list, entries) => entries.reduce(mergeEntry, list);
 export const maxUpdatedSeq = (list) => list.reduce((m, e) => Math.max(m, e.updatedSeq || 0), 0);
 
+// Field values keep their line breaks (the server already sanitized them); dd is pre-wrap.
+const lines = (s, n) => { const t = String(s ?? '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 /** A bot's own emoji, or '' when unset. The old '🤖' default (stored on existing installs) counts as unset. */
@@ -73,7 +75,7 @@ export function toRows(entries, bot = '', now = Date.now()) {
       case 'approval': {
         const intent = short(b.intent, 400);
         const sum = short(b.presentation?.summary || b.summary, 400);
-        const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: short(f.value, 300) }));
+        const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: lines(f.value, 300) }));
         const detail = short(b.detail, 600);
         const st = b.status === 'pending' && b.expiresAt && b.expiresAt <= now ? 'expired' : b.status; // display only; the server is authoritative
         rows.push({
@@ -115,6 +117,7 @@ export function approvalsByBot(pending, botId) {
 /** Why the control socket last closed, in plain words ('' when there is nothing useful to say). */
 export function closeReason(c) {
   if (c.code === 4401) return 'Boathouse rejected this browser\'s token (' + (c.reason || 'unauthorized') + '). Open options to pair again';
+  if (c.code === 4002) return 'Another browser is connected';
   if (c.code === 4000) return 'another browser took over';
   return c.reason || '';
 }
@@ -122,6 +125,7 @@ export function closeReason(c) {
 /** Control state -> [tone, label]. Tones: off, ok, use, bad. Never the permission (amber) tone: that is for approval cards only. */
 export function controlLabel(st) {
   if (!st.enabled) return ['off', 'Off'];
+  if (st.granted === false) return ['bad', 'Needs permission, turn on the switch']; // stored on, but Chrome dropped the permissions
   if (!st.connected) return ['bad', st.lastClose ? 'Not connected' + (closeReason(st.lastClose) ? ': ' + closeReason(st.lastClose) : '') : 'Not connected'];
   if (st.stopped) return ['off', 'Stopped'];
   return st.controlling ? ['use', 'Controlling a tab'] : ['ok', 'Connected, ready'];
@@ -147,6 +151,8 @@ export function pickerBots(agents, openId) {
 export const agentMode = (a) => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal');
 export const nextMode = (m) => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal');
 export const modePatch = (m) => ({ planMode: m === 'plan', skipPermissions: m === 'skip' });
+/** Entering Skip asks once per chat session (mirrors desktop skipOk); `ok` is a Set of session ids. */
+export const skipNeedsConfirm = (next, ok, sessionId) => next === 'skip' && !ok.has(sessionId);
 export const MODE_LABEL = { normal: '', plan: 'Plan', skip: 'Skip permissions' };
 /** Plain Shift+Tab, not mid-IME. */
 export const isModeKey = (e) => e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing;

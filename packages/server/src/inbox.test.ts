@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, InboxItem, SseChannelMap } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
 import { net, resetPushLimits } from './plugins/notify/push.js'
@@ -20,13 +21,13 @@ const mk = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
   const app = createApp(m.ctx, 'tok')
   const api = (method: string, url: string, body?: unknown) => app.request(url, { method, headers: H, ...(body ? { body: JSON.stringify(body) } : {}) })
   /** Gate one tool call and wait until it shows in the inbox. Resolves with the pending promise and the item. */
-  const gate = async (o: { surface?: 'box_shell' | 'host_shell' | 'outbound'; strict?: boolean; force?: boolean; strength?: 'touchid'; source?: 'user' | 'routine'; ttl?: number } = {}) => {
+  const gate = async (o: { surface?: 'box_shell' | 'host_shell' | 'outbound'; strict?: boolean; force?: boolean; strength?: 'touchid'; source?: 'user' | 'routine'; ttl?: number; chatRule?: boolean } = {}) => {
     if (o.ttl) m.ctx.approvals.ttlMs = o.ttl
     const toolEntry = m.ctx.tx.add(main.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
     const n = m.ctx.inbox.list().length
     const p = m.ctx.approvals.gate({
       t, surface: o.surface ?? 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: {}, summary: '$ ls', detail: 'ls',
-      signal: new AbortController().signal, source: o.source, strict: o.strict, force: o.force, strength: o.strength, verify: () => true,
+      signal: new AbortController().signal, source: o.source, strict: o.strict, force: o.force, strength: o.strength, chatRule: o.chatRule, verify: () => true,
     })
     await waitFor(() => m.ctx.inbox.list().length > n)
     return { p, item: m.ctx.inbox.list()[0]! }
@@ -179,7 +180,22 @@ test('approval inbox item uses the card\'s presentation title and summary when t
   } finally { s.cleanup() }
 })
 
-test('approval inbox item prefers an explicit intent over the card summary', async () => {
+test('approval inbox item names the tool and the Bot, not the generic gate title', async () => {
+  const s = mk()
+  try {
+    const toolEntry = s.ctx.tx.add(s.main.id, s.t.tSessionId, { kind: 'tool_call', toolUseId: 'tu3', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const p = s.ctx.approvals.gate({
+      t: s.t, surface: 'box_shell', toolName: 'box_write_file', toolUseId: 'tu3', toolEntryId: toolEntry.entryId, input: {}, summary: 'Write u3.txt', detail: 'u3.txt',
+      signal: new AbortController().signal, verify: () => true,
+    })
+    await waitFor(() => s.ctx.inbox.list().length > 0)
+    assert.equal(s.ctx.inbox.list()[0]!.title, `Write a file on ${s.main.name}'s computer`)
+    s.ctx.approvals.denyAll('done')
+    await p
+  } finally { s.cleanup() }
+})
+
+test('approval inbox item uses the tool presentation summary, not the acting model\'s own intent', async () => {
   const s = mk()
   try {
     const toolEntry = s.ctx.tx.add(s.main.id, s.t.tSessionId, { kind: 'tool_call', toolUseId: 'tu3', name: 'x', input: {}, status: 'running', startedAt: 0 })
@@ -189,7 +205,7 @@ test('approval inbox item prefers an explicit intent over the card summary', asy
       signal: new AbortController().signal, verify: () => true,
     })
     await waitFor(() => s.ctx.inbox.list().length > 0)
-    assert.equal(s.ctx.inbox.list()[0]!.summary, 'Check the build output.')
+    assert.equal(s.ctx.inbox.list()[0]!.summary, 'Look at what is in the Bot folder.')
     s.ctx.approvals.denyAll('done')
     await p
   } finally { s.cleanup() }
@@ -206,6 +222,16 @@ test('approval retracts on expiry and denyAll', async () => {
     s.ctx.approvals.denyAll('stop')
     await b.p
     assert.equal(s.ctx.inbox.list().length, 0)
+  } finally { s.cleanup() }
+})
+
+test("the inbox offers the chat-scope action under the card's own label", async () => {
+  const s = mk()
+  try {
+    const g = await s.gate({ chatRule: true })
+    assert.deepEqual(g.item.actions!.map((x) => [x.id, x.label]), [['allow-once', 'Approve'], ['deny', 'Deny'], ['always-chat', APPROVAL_CHAT_LABEL]])
+    s.ctx.approvals.denyAll('stop')
+    await g.p
   } finally { s.cleanup() }
 })
 
@@ -254,6 +280,20 @@ test('ask_owner widget: published, retracted when answered via the widget route 
     const w = s.ctx.tx.get(c!.id.slice('widget:'.length))!.body as { state: string }
     assert.equal(w.state, 'done')
   } finally { await s.ctx.loop.idle(s.main.id); s.cleanup() } // the answer wakes the Bot: let that turn end before the db closes
+})
+
+test('ask_owner guard: at high autonomy a reversible confirm returns a nudge and posts no card; others still post', async () => {
+  const s = mk()
+  try {
+    s.ctx.plugins.start()
+    s.ctx.settings.put({ autonomy: 'high', autonomyOverride: false } as never)
+    const ask = (title: string) => runOwnerTool(s.ctx, { t: s.t, plugin: 'core', tool: 'ask_owner', input: { title, confirm: { label: 'Go' } } })
+    const r = await ask('Archive these 14 emails?')
+    assert.match(String(typeof r === 'string' ? r : JSON.stringify(r)), /Reversible and in scope: do it now/)
+    assert.equal(s.ctx.inbox.list().length, 0)
+    await ask('Send the invoice to Sam?')
+    assert.equal(s.ctx.inbox.list().length, 1)
+  } finally { await s.ctx.loop.idle(s.main.id); s.cleanup() }
 })
 
 test('held send: published, retracted on cancel via the inbox and via the route', async () => {
@@ -395,4 +435,53 @@ test('delete: archive is the default; delete removes finished items but not ones
     assert.equal((await s.api('DELETE', '/api/inbox/x:done')).status, 404)
     assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['x:wait'])
   } finally { s.cleanup() }
+})
+
+test('revision: same keeps read and position, a different one makes the row unread, unarchived and newest', () => {
+  const s = mk()
+  try {
+    const first = s.ctx.inbox.publish(pub('x:rev', { revision: '1', createdAt: 1000 }))
+    assert.equal(first.read, false) // first publish with a revision is unread
+    s.ctx.inbox.markRead('x:rev', true)
+    s.ctx.inbox.publish(pub('x:newer', { createdAt: 5000 }))
+    const same = s.ctx.inbox.publish(pub('x:rev', { revision: '1', title: 'again', createdAt: 9000 }))
+    assert.deepEqual([same.read, same.createdAt, same.title], [true, 1000, 'again'])
+    s.ctx.inbox.archive('x:rev', true)
+    const bumped = s.ctx.inbox.publish(pub('x:rev', { revision: '2', createdAt: 7000 }))
+    assert.deepEqual([bumped.read, bumped.archived, bumped.createdAt, bumped.revision], [false, false, 7000, '2'])
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['x:rev', 'x:newer'])
+  } finally { s.cleanup() }
+})
+
+test('revision: a re-publish without one keeps the stored revision and never bumps, even with new text', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(pub('x:nr', { revision: '1', createdAt: 1000 }))
+    s.ctx.inbox.markRead('x:nr', true)
+    const r = s.ctx.inbox.publish(pub('x:nr', { summary: 'refined intent' }))
+    assert.deepEqual([r.read, r.createdAt, r.revision, r.summary], [true, 1000, '1', 'refined intent'])
+    const later = s.ctx.inbox.publish(pub('x:nr', { revision: '1' }))
+    assert.deepEqual([later.read, later.createdAt], [true, 1000])
+  } finally { s.cleanup() }
+})
+
+test('ownerOnly action: a paired device gets 403 and nothing runs; the owner runs it; ctx.inbox.act without a principal fails closed', async () => {
+  const ran: string[] = []
+  const probe = {
+    id: 'ownerprobe', name: 'Probe', icon: 'terminal', version: '1.0.0', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+    principal: (_c: unknown, token: string) => (token === 'dev-token' ? { kind: 'device' as const, deviceId: 'phone' } : undefined),
+    inbox: { act: async (_c: unknown, _i: unknown, a: { id: string }) => { ran.push(a.id) } },
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [probe as never])
+  try {
+    const app = createApp(ctx, 'tok')
+    const post = (tok: string) => app.request('/api/inbox/x:o/action', { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'go' }) })
+    ctx.inbox.publish(pub('x:o', { pluginId: 'ownerprobe', actionable: true, actions: [{ id: 'go', label: 'Go', ownerOnly: true }] }))
+    assert.equal(ctx.inbox.get('x:o')!.actions![0]!.ownerOnly, true)
+    assert.equal((await post('dev-token')).status, 403)
+    assert.deepEqual(ran, [])
+    await assert.rejects(ctx.inbox.act('x:o', 'go'), { status: 403 })
+    assert.equal((await post('tok')).status, 200)
+    assert.deepEqual(ran, ['go'])
+  } finally { cleanup() }
 })

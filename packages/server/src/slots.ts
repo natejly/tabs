@@ -51,9 +51,9 @@ export interface Sandbox {
   /** Short human label for the UI. */
   label(agentId: string): string
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
-  readFile(agentId: string, path: string): Promise<string>
-  writeFile(agentId: string, path: string, content: string): Promise<void>
-  list(agentId: string, path: string): Promise<string>
+  readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
+  writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
+  list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   reset(agentId: string): Promise<void>
   /** Stop the sandbox without erasing it; a later call starts it again. */
   stop?(agentId: string): Promise<void>
@@ -103,6 +103,8 @@ export interface Browser {
 export interface MemoryStore {
   /** Returns the model-facing result text. `agentId` is the writer; for `owner` scope it is attribution only. Default scope `bot`. */
   note(agentId: string, text: string, o?: { scope?: MemoryScope; source?: string; at?: number; /** Retire this line id; the new line replaces it (soft-delete). */ supersedes?: string; /** Background capture: leave this chat's pinned wake (and its cached prefix) alone; the line shows in the next chat. */ keepPin?: boolean }): Promise<string>
+  /** Throws what `note` would throw for this text, so callers can fail before slow work. */
+  check?(text: string): void
   /** Default: both scopes. */
   recall(agentId: string, query: string, o?: { scope?: MemoryScope }): Promise<string>
   /** The context block for a turn, or undefined. `has` tells which tools the turn has. */
@@ -155,6 +157,8 @@ export interface LocalExec {
   shell: { id: 'zsh' | 'bash' | 'powershell'; label: string; pathHint: string }
   exec(cmd: string, o: { cwd?: string; timeoutSec: number; signal: AbortSignal; authorizedBy: AuthorizedBy; machineId?: string; onChunk?: (s: string) => void }): Promise<{ output: string; exitCode: number | string }>
   read(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
+  /** The file's raw bytes (a PDF), through the same daemon `read` frame and its path checks. */
+  readBytes(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<Buffer>
   ls(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<DirEntry[]>
   write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<void>
 }
@@ -226,14 +230,14 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason}. Choose another in Settings › Plugins.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in Settings › Connections.`)
   }
 }
 
 const ID_RE = /^[a-z0-9-]{1,40}$/
 const NOT_HERE = 'Not available on this platform'
-/** What to do about it. An agent slot needs the desktop app paired on that kind of computer. */
-const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? `${NOT_HERE}: no computer of that kind is paired. Open the Boathouse desktop app on it` : NOT_HERE)
+/** What to do about it. An agent slot (no platform prefix: agents read this text, and there is no provider to choose) needs the desktop app paired on that kind of computer. */
+const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? 'no computer of that kind is paired. Open the Boathouse desktop app on it' : NOT_HERE)
 
 /** Startup check for one plugin's provisions against the others'. Throws naming both plugins. */
 export function checkProvisions(m: PluginManifest, others: Iterable<PluginManifest>): void {
@@ -257,7 +261,8 @@ export class Slots {
   constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>, private dynamic: Partial<Record<SlotId, (ctx: Ctx) => string>> = {}) {}
 
   providers(slot: SlotId): { pluginId: string; p: Provision }[] {
-    return this.ctx.plugins.list().filter((m) => !this.ctx.plugins.isOff(m.id)).flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
+    const off = this.ctx.plugins.offTest()
+    return this.ctx.plugins.list().filter((m) => !off(m.id)).flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
   }
 
   /**
@@ -288,7 +293,7 @@ export class Slots {
     const av = all.filter((x) => this.available(slot, x.p, w))
     const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: 'Choose one in Settings › Plugins' }
+    if (top.length > 1) return { reason: 'Choose one in Settings › Connections' }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 
@@ -375,4 +380,9 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('capability_set', agent?.id, { slot, provider, ...(agent ? { agentId: agent.id } : {}) })
     return c.json(row(slot, { client: w.client }))
   })
+}
+
+/** How document search matches right now, for tool descriptions and result lines: meaning only while a hybrid engine is ready. */
+export const searchHow = (ctx: Ctx): string => {
+  try { return ctx.slots.get('retrieval').mode === 'hybrid' ? 'by meaning and words' : 'by words' } catch { return 'by words' }
 }

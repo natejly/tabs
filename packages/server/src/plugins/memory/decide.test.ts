@@ -109,3 +109,14 @@ test('decideMemory: a note from the web cannot SUPERSEDE or UPDATE a clean line,
     assert.equal(own.op, 'SUPERSEDE')
   } finally { cleanup() }
 })
+
+test('memory_note: over-length text is rejected before the decide model is called', async () => {
+  const claude = new FakeClaude([], () => ({ op: 'ADD', id: '', text: '' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const a = ctx.agents.ensureMain().id
+    await note(ctx, a, { text: 'a neighbour' })
+    await assert.rejects(note(ctx, a, { text: 'a neighbour '.repeat(40) }), /Too long/)
+    assert.equal(claude.reviews.length, 0)
+  } finally { cleanup() }
+})

@@ -184,13 +184,14 @@ test('new Bots and new chats default to Auto; existing Bots are untouched', () =
   try {
     const a = ctx.agents.create({ name: 'A' })
     assert.equal(a.autoMode, true)
-    assert.equal(ctx.agents.create({ name: 'B', autoMode: false }).autoMode, undefined)
+    assert.equal(ctx.agents.create({ name: 'B', autoMode: false }).autoMode, false)
     const old = ctx.agents.create({ name: 'Old', autoMode: false })
     ctx.agents.update(a.id, { autoMode: false, skipPermissions: true })
-    assert.equal(ctx.agents.get(a.id)!.autoMode, undefined)
-    assert.equal(ctx.agents.fresh(a.id).autoMode, true)
+    assert.equal(ctx.agents.get(a.id)!.autoMode, false) // explicit Normal is stored, not deleted (audit P11)
+    assert.equal(ctx.agents.fresh(a.id).autoMode, false) // New chat keeps the owner's Normal
+    assert.equal(ctx.agents.fresh(ctx.agents.create({ name: 'C' }).id).autoMode, true)
     assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
-    assert.equal(ctx.agents.get(old.id)!.autoMode, undefined)
+    assert.equal(ctx.agents.get(old.id)!.autoMode, false)
   } finally { cleanup() }
 })
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { SKIP_COPY, COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -11,10 +11,11 @@ test('parseCommand: name, args, case, non-commands', () => {
 
 test('aliases and advanced filtering', () => {
   assert.equal(findCommand('new', false)?.name, 'clear')
-  assert.equal(findCommand('model', false), undefined)
+  assert.equal(findCommand('model', false)?.name, 'model')
   assert.equal(findCommand('model', true)?.name, 'model')
   assert.equal(findCommand('nope', true), undefined)
-  assert.ok(!matchCommands('', false).some((c) => c.name === 'model'))
+  assert.ok(matchCommands('', false).some((c) => c.name === 'model'))
+  assert.equal(findCommand('computer', false), undefined)
   assert.ok(matchCommands('', true).some((c) => c.name === 'model'))
   assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'context'])
   assert.equal(findCommand('computer', false), undefined)
@@ -82,4 +83,8 @@ test('/auto is a listed command and calls env.auto', () => {
   let n = 0
   void findCommand('auto', false)!.run('', { auto: () => { n++ } } as never)
   assert.equal(n, 1)
+})
+
+test('P14: the Skip dialog names the four floors and says routines still ask', () => {
+  for (const floor of ['sending as you', 'payments', 'force pushes / hard resets', 'saved secrets', 'Routines and background runs still ask']) assert.ok(SKIP_COPY.includes(floor), floor)
 })

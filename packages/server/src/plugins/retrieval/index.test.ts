@@ -10,6 +10,7 @@ import retrieval, { sweep } from './index.js'
 import { notes } from './notes.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
 import { ragPlugin } from '../../ragtest.js'
+import { storeKey } from '../../providers/keys.js'
 
 test('a document whose embedding fails is backed off, then parked as failed; the others still index', async () => {
   const db = new Database(':memory:')
@@ -139,4 +140,34 @@ test('touching a non-chosen engine never wipes the active index', () => {
     for (const id of ['fireworks', 'openai', 'keyword']) (retrieval.provides!.find((p) => p.id === id)!.impl as (c: typeof m.ctx) => { stats(): unknown })(m.ctx).stats()
     assert.equal((m.ctx.db.prepare('SELECT count(*) n FROM rag_vecs').get() as { n: number }).n, 1)
   } finally { m.cleanup() }
+})
+
+test('Stop all: indexing pauses while halted (queue paused, sweep inert), resumes on Resume', async () => {
+  const real = globalThis.fetch
+  let embeds = 0
+  globalThis.fetch = (async (_u: unknown, init: any) => {
+    const input = JSON.parse(init.body).input as string[]
+    embeds += input.length
+    return new Response(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: Array.from({ length: 256 }, (_, i) => (i === index ? 1 : 0)) })) }))
+  }) as typeof fetch
+  const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'openai' })
+  const { ctx, cleanup } = m
+  try {
+    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
+    const e = ctx.slots.get('retrieval')
+    const doc = (id: string) => ({ id, owner: 'o', kind: 'file' as const, ref: id, title: id, text: `text of ${id}`, updatedAt: 1 })
+    ctx.settings.setHalted(true)
+    e.upsert(doc('a')); await e.idle()
+    assert.equal(embeds, 0)
+    assert.equal(e.stats().queued, 1)
+    await sweep(ctx) // inert: a file created now is not hashed or queued
+    createFile(ctx, ctx.agents.ensureMain().id, 'n.md', 'hello', 'owner')
+    await sweep(ctx); await e.idle()
+    assert.equal(e.stats().queued, 1)
+    ctx.settings.setHalted(false)
+    e.upsert(doc('b')) // any upsert kicks
+    await e.idle()
+    assert.equal(e.stats().queued, 0)
+    assert.ok(embeds >= 2)
+  } finally { globalThis.fetch = real; cleanup() }
 })

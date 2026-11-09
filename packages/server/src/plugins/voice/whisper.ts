@@ -218,5 +218,5 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({
   slot: 'transcriber', id: 'local', label: 'Local (whisper.cpp)', description: 'Runs on this computer. No key, works offline.',
   impl: (ctx) => whisperTranscriber(ctx, deps),
-  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > General > Voice.' } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: 'Download the whisper model in Settings > General > Voice.' } : { state: 'ready' }),
+  status: (ctx) => (!findBinary() ? { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Voice.' } : !localStatus(ctx).ready ? { state: 'needs_connection', hint: 'Download the whisper model in Settings > Voice.' } : { state: 'ready' }),
 })

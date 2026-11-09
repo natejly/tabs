@@ -1,10 +1,12 @@
 import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
+import { OUTBOUND_SURFACE, WRITES_SURFACE, outboundOf } from './plugins/types.js'
+import { ownerCtx } from './plugins/scope.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { eventLine, quoted } from './eventline.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import { dangerHit, skipFloor, type SkipFloor } from './feel.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
 export const WIDGET_MAX_BYTES = 16_384
@@ -22,11 +24,11 @@ export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Rec
  * The approval decision for a gated call, as the loop makes it. 'plan' / 'decide': runs unasked. 'gate': goes to approvals.gate,
  * where `force` means the owner is asked whatever the surface mode says.
  */
-export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
-  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.blocked && f.policy !== 'ask' && f.policy !== 'block'
-  if (f.planned && !f.hard && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
+export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string; floor?: boolean }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
+  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.destructive && !f.blocked && f.policy !== 'ask' && f.policy !== 'block' && !f.floor
+  if (f.planned && !f.hard && !f.hit && !f.tainted && !f.destructive && !f.floor && f.policy !== 'ask' && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
   if (auto) return { kind: 'decide', force: false }
-  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) }
+  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) || !!f.floor }
 }
 
 /** The deck plugin's sandboxed tools: exact names, and only when the built-in `deck` plugin owns the call (a same-named tool from another plugin is not covered). */
@@ -100,14 +102,14 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const { t } = o
   const source = o.source ?? 'user'
   const toolUseId = uid()
-  const surface = surfaceOf(def, m.outbound.includes(o.tool), policy, o.input)
+  const surface = surfaceOf(def, outboundOf(m).includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
   const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
+      ctx: ownerCtx(ctx, o.plugin), t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)
@@ -185,3 +187,27 @@ export async function undoCall(ctx: Ctx, entryId: string): Promise<string> {
     throw err
   }
 }
+
+/** The one place a task grant's limits live, so the loop and a tool that gates its own steps can't drift. */
+export const taskGrantLimits = (f: { tainted: boolean; hit: boolean; floor: boolean; policy: string; blocked: boolean; vault: boolean; source?: string }): boolean =>
+  !f.tainted && !f.hit && !f.floor && f.policy !== 'ask' && f.policy !== 'block' && !f.blocked && !f.vault && (f.source === 'user' || f.source === 'task')
+
+/** Whether a task grant may waive the card for a tool that gates its own steps (browse). Auto and auto-review decide by classifier, never by grant. */
+export function taskGrantOk(ctx: Ctx, o: { t: Target; owner: string; names: string[]; surface: Surface; input: Record<string, unknown>; source?: Initiator; tainted: boolean }): boolean {
+  const agent = ctx.agents.get(o.t.agent.id) ?? o.t.agent
+  const mode = ctx.settings.modeFor(agent, o.surface), danger = ctx.settings.get().assistant.danger
+  if (agent.autoMode || mode === 'auto-review') return false
+  return o.names.every((n) => taskGrantLimits({ tainted: o.tainted, hit: !!dangerHit(n, o.input, danger), floor: !!(skipFloor(n, o.input) ?? pluginFloor(ctx, o.owner, n)), policy: ctx.plugins.policy(o.owner, n), blocked: mode === 'blocked', vault: false, source: o.source }))
+}
+
+/** The owning plugin's extra Skip floor for a tool (first `risk.floors` entry). Judged after the kernel's skipFloor, so it can only add a floor. */
+export const pluginFloor = (ctx: Ctx, owner: string | undefined, tool: string): SkipFloor | undefined => (owner ? ctx.plugins.get(owner)?.risk?.floors?.[tool]?.[0] : undefined)
+
+/**
+ * Gate checks that used to match tool NAMES, now read the declared surface. cursor/codex also declare host_shell but were never
+ * part of the box-only refusal or Auto's blanket vet (approvaltable.golden.json), so those two also require the Mac plugin as owner.
+ * Static (string) surfaces only: this runs before the input is validated.
+ */
+export const isMacHostTool = (def: Pick<ToolDef, 'surface'> | undefined, owner: string | undefined): boolean => owner === 'mac' && typeof def?.surface === 'string' && def.surface.startsWith('host_')
+/** A tool whose gate surface is on the owner's Mac: one Mac approval per chat (macChat) and the E9 re-ask. Every built-in host_* surface (mac, cursor, codex) is a Mac tool. A function-valued surface can't be boot-checked, so the owner must also declare host_shell. */
+export const onMacSurface = (ctx: Ctx, owner: string | undefined, gateSurface: string | undefined): boolean => !!gateSurface?.startsWith('host_') && !!owner && !!ctx.plugins.get(owner)?.capabilities?.includes('host_shell')

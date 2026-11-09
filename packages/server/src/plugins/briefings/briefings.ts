@@ -5,7 +5,7 @@ import { kvGet, kvSet } from '../../db.js'
 import { localMinutes, toMinutes } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
 import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
-import { pickAll } from '../google/accounts.js'
+import { pickReadable } from '../google/accounts.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { push } from '../notify/push.js'
@@ -30,7 +30,7 @@ export const sources = {
   async events(ctx: Ctx, agentId: string, from: number, to: number): Promise<Ev[]> {
     const tz = ctx.settings.timezone()
     const out = new Map<string, Ev>()
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       try {
         const cals = visible(await calendars(ctx, a.id))
         for (const e of await rangeEvents(ctx, a.id, new Date(from).toISOString(), new Date(to).toISOString(), tz, cals)) {
@@ -45,7 +45,7 @@ export const sources = {
     const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
     const rows: { at: number; from: string; subject: string }[] = []
     let count = 0, any = false
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'gmail'), [])) {
       try {
         const l = await g(ctx, GMAIL, { query: { q: 'is:unread in:inbox', maxResults: 5 } }, a.id)
         count += Number(l.resultSizeEstimate) || (l.messages?.length ?? 0)
@@ -91,7 +91,7 @@ const dateOf = (ms: number, tz: string): string => new Intl.DateTimeFormat('en-C
 const nextDate = (d: string): string => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
 const weekend = (ms: number, tz: string): boolean => /^S/.test(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(ms))
 export interface MorningBits {
-  events: { title: string; when: string }[]
+  events: { title: string; when: string; /** A timed event whose start has passed. */ started?: boolean }[]
   mail?: { count: number; recent: { from: string; subject: string }[] }
   waiting: number
 }
@@ -102,7 +102,8 @@ export function morningNote(b: MorningBits): string | undefined {
   const ev = b.events.filter((e) => e.title)
   if (ev.length) {
     const bit = (e: { title: string; when: string }) => e.when === 'all day' ? `${e.title} (all day)` : e.when ? `${e.title} at ${e.when}` : e.title
-    parts.push(ev.length <= 3 ? `Today: ${ev.map(bit).join(', ')}.` : `You have ${ev.length} things today, starting with ${bit(ev[0]!)}.`)
+    const next = ev.find((e) => !e.started)
+    parts.push(ev.length <= 3 ? `Today: ${ev.map(bit).join(', ')}.` : ev[0]!.started && next ? `You have ${ev.length} things today, next up ${bit(next)}.` : `You have ${ev.length} things today, starting with ${bit(ev[0]!)}.`)
   }
   if (b.mail && b.mail.count > 0) {
     const n = b.mail.count
@@ -124,7 +125,7 @@ export async function buildMorning(ctx: Ctx, agent: Agent, cfg: Config, now: num
   const mail = s.email ? await sources.mail(ctx, agent.id).catch(() => undefined) : undefined
   const waiting = s.inbox ? ctx.inbox.list().filter((i) => i.actionable).length : 0
   const text = morningNote({
-    events: evs.map((e) => ({ title: clean(e.title, 100), when: e.allDay ? 'all day' : hm(e.start, tz) })),
+    events: evs.map((e) => ({ title: clean(e.title, 100), when: e.allDay ? 'all day' : hm(e.start, tz), started: !e.allDay && e.start <= now })),
     ...(mail?.count ? { mail: { count: mail.count, recent: mail.recent.map((m) => ({ from: clean(m.from, 40), subject: clean(m.subject, 80) })) } } : {}),
     waiting,
   })
@@ -152,7 +153,8 @@ export const setConfig = (ctx: Ctx, c: Config): void => void cfgStore(ctx).put({
 
 const target = (ctx: Ctx, cfg: Config): Agent => { const a = cfg.agentId ? ctx.agents.get(cfg.agentId) : undefined; return a?.kind === 'bot' ? a : ctx.agents.ensureMain() }
 
-async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boolean): Promise<void> {
+async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boolean, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return // Stop all landed while the digest was being built
   // plain: the text carries email subjects and event titles written by other people.
   ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: b.text, streaming: false, plain: true, proactive: { source: 'routine', why } })
   if (notify) await push(ctx, agent.id, { title: 'Boathouse', message: b.headline }).catch(() => undefined)
@@ -161,7 +163,7 @@ async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boole
 export interface State { fetchedAt: number; events: Ev[] }
 const EVENT_TTL = 10 * 60_000, LOOKAHEAD = 2 * 3_600_000
 
-export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriever): Promise<void> {
+export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriever, signal?: AbortSignal): Promise<void> {
   const cfg = getConfig(ctx)
   if ((!cfg.morning.enabled && !cfg.meetings.enabled) || ctx.settings.get().halted) return
   const agent = target(ctx, cfg), tz = ctx.settings.timezone()
@@ -170,7 +172,7 @@ export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriev
     if (m >= t && m < t + 60 && kvGet(ctx.db, 'briefings:morning:last') !== day) {
       kvSet(ctx.db, 'briefings:morning:last', day)
       const b = await buildMorning(ctx, agent, cfg, now)
-      if (b) await post(ctx, agent, b, 'Morning briefing', cfg.morning.notify)
+      if (b) await post(ctx, agent, b, 'Morning briefing', cfg.morning.notify, signal)
     }
   }
   if (cfg.meetings.enabled) {
@@ -179,7 +181,7 @@ export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriev
       const key = `briefings:meet:${e.id}:${e.start}`
       if (e.allDay || e.declined || e.start <= now || e.start - now > cfg.meetings.leadMinutes * 60_000 || kvGet(ctx.db, key)) continue
       kvSet(ctx.db, key, '1')
-      await post(ctx, agent, await buildMeeting(ctx, agent, cfg, e, now, retriever), `Before ${clean(e.title, 80)}`, cfg.meetings.notify)
+      await post(ctx, agent, await buildMeeting(ctx, agent, cfg, e, now, retriever), `Before ${clean(e.title, 80)}`, cfg.meetings.notify, signal)
     }
   }
 }

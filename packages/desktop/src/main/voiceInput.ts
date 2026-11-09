@@ -5,15 +5,16 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, type BrowserWindow } from 'electron'
 import { getVoice } from './local-settings'
-import { createPttController } from './ptt'
+import { createPttController, PTT_STDIO } from './ptt'
 import { createBinaryResolver } from './sck'
 import { parseWakeLine } from './wake'
 import type { ShortcutApi } from './voice'
+import type { HoldRoute } from './commands'
 
 const run = promisify(execFile)
 const SWIFTC = '/usr/bin/swiftc'
 
-function helper(bin: string, srcName: string, missing: string) {
+export function helper(bin: string, srcName: string, missing: string) {
   const src = join(__dirname, '../../native', srcName, 'main.swift')
   return createBinaryResolver({
     shipped: () => (app.isPackaged ? [join(process.resourcesPath ?? '', 'bin', bin)] : [join(__dirname, '../../resources/native', bin)]).find(existsSync),
@@ -44,7 +45,7 @@ function lines(stream: NodeJS.ReadableStream | null, onLine: (s: string) => void
   })
 }
 
-export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shortcut: ShortcutApi }) {
+export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shortcut: ShortcutApi; holdRoute?: HoldRoute }) {
   const send = (ch: string, payload: unknown) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
   if (process.env.BOATHOUSE_E2E === '1' || process.platform !== 'darwin') {
     return { mode: (): 'fn' | 'shortcut' => 'shortcut', armed: () => false, sync() {}, stop() {} }
@@ -72,7 +73,12 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
   let wakeArmed = false
   let closed = false
   const ptt = createPttController({
-    onPhase: (p) => send('voice:ptt', p),
+    onPhase: (p) => {
+      // Only a held fn reaches the router. The shortcut fallback is a toggle with no held key, so it never does.
+      const route = d.holdRoute
+      if (!route || ptt.mode() !== 'fn') { send('voice:ptt', p); return }
+      if (p === 'down') { route.down(); send('voice:ptt', 'down') } else route.up((r) => send('voice:ptt', r))
+    },
     register: (accel) => { try { return d.shortcut.register(accel, () => ptt.shortcutFired()) } catch { return false } },
     unregister: (accel) => { try { d.shortcut.unregister(accel) } catch { /* already gone */ } },
   })
@@ -84,7 +90,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
     if (pttChild) return
     let bin: string
     try { bin = await pttBins.resolve() } catch { ptt.armShortcut(getVoice().pttShortcut); return }
-    const child = spawn(bin, [], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(bin, [], { stdio: PTT_STDIO }) // open stdin pipe: the helper exits on EOF when we die
     pttChild = child
     lines(child.stderr, (line) => {
       ptt.line(line)
@@ -92,6 +98,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
     })
     child.once('exit', () => {
       if (pttChild === child) pttChild = null
+      d.holdRoute?.abort()
       if (!closed) ptt.armShortcut(getVoice().pttShortcut)
     })
   }
@@ -99,7 +106,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
     if (wakeChild || !getVoice().wake) return
     let bin: string
     try { bin = await wakeBins.resolve() } catch (e) { send('voice:wake-state', { armed: false, reason: e instanceof Error ? e.message : 'The wake word helper is not available.' }); return }
-    const child = spawn(bin, [], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(bin, [], { stdio: PTT_STDIO }) // open stdin pipe: the helper exits on EOF when we die
     wakeChild = child
     lines(child.stderr, (line) => {
       const ev = parseWakeLine(line)
@@ -127,7 +134,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
       if (getVoice().wake) void startWake()
       else stopWake()
     },
-    stop() { closed = true; ptt.stop(); stopChild(pttChild); pttChild = null; stopWake() },
+    stop() { closed = true; d.holdRoute?.abort(); ptt.stop(); stopChild(pttChild); pttChild = null; stopWake() },
   }
 }
 

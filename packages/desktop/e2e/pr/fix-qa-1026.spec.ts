@@ -26,18 +26,17 @@ test('#253 composer: Mod+Shift+M cycles Auto -> Plan -> Skip -> Normal -> Auto w
   await expect(composer).toHaveClass(/mode-plan/)
   expect(await flags()).toEqual([true, false, false])
 
-  await box.press(CHORD) // Plan -> Skip: no confirm
+  await box.press(CHORD) // Plan -> Skip: asks to confirm
+  await page.getByRole('dialog', { name: 'Skip permissions?' }).getByRole('button', { name: 'Turn on' }).click()
   await expect(label).toHaveText('Skip permissions')
   expect(await flags()).toEqual([false, true, false])
   await box.press(CHORD)
-  await expect(label).toHaveCount(0) // Normal shows no label
+  await expect(label).toHaveText('Ask')
   expect(await flags()).toEqual([false, false, false])
 
   // /skip is explicit (/skip) and asks once per chat per run: accept the confirm.
   await box.fill('/skip'); await box.press('Enter')
-  const dlg = page.getByRole('dialog', { name: /Skip permissions/ })
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: 'Turn on' }).click()
+  // The cycle above already confirmed Skip for this chat, so /skip does not ask again.
   await expect(label).toHaveText('Skip permissions')
   await expect(composer).toHaveClass(/mode-skip/)
   expect(await flags()).toEqual([false, true, false])
@@ -60,7 +59,7 @@ test('#253 composer: declining the /skip confirm leaves Plan on', async ({ page,
 })
 
 // The routine_create tool card needs a real model call (the fake provider only echoes), so only the run path is covered here.
-test('#233 routine run-now produces a routine turn in chat; plumbing rows stay hidden without Dev mode', async ({ page, env }) => {
+test('#233 routine run-now runs a quiet routine turn; plumbing rows stay hidden without Dev mode', async ({ page, env }) => {
   const id = await bot01(env)
   const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'QA rowing log', prompt: 'log', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload()
@@ -68,6 +67,8 @@ test('#233 routine run-now produces a routine turn in chat; plumbing rows stay h
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   await api(env, 'POST', `/api/routines/${r.id}/run`)
   const log = page.getByRole('log', { name: 'Conversation' })
-  await expect(log).toContainText('A scheduled routine fired', { timeout: 30_000 }) // fake provider echoes the routine prompt
+  // Since cde46328 a run is isolated and quiet: its text is not posted to the chat, only a routine_report call is. The fake provider only echoes, so the run ends 'quiet'.
+  await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).find((x) => x.id === r.id)?.lastResult?.outcome, { timeout: 30_000 }).toBe('quiet')
+  await expect(log).not.toContainText('A scheduled routine fired')
   await expect(log.getByText(/^Routine (fired|started) ·/)).toHaveCount(0)
 })

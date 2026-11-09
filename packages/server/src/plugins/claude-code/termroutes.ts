@@ -12,11 +12,8 @@ import { termEntry, termList, termRead, termReady, termSeed, termSnapshot, termS
 
 const Input = z.object({ data: z.string().min(1).max(8192) })
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
-/** Keystrokes and resize: the owner (desktop) or a paired device (the phone), the same gate as the Bot's screen. */
-export const canDrive = (c: unknown): boolean => {
-  const k = (c as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind
-  return k === 'owner' || k === 'device'
-}
+/** Keystrokes and resize: owner only, like steer (E22). A phone token must not type into a coding CLI that can run anything. */
+export const canDrive = (c: unknown): boolean => (c as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind === 'owner'
 
 /** Generic coding-terminal endpoints: list, scrollback, input, resize. Any CLI plugin registers entries with `termRegister`. */
 export function termRoutes(app: Hono, ctx: Ctx): void {
@@ -38,6 +35,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     if (!canDrive(c)) return c.json({ error: 'Only the owner can do that' }, 403)
     const p = Input.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'Nothing to send')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.') // E19
     const e = live(c)
     if (!e.write) throw new HttpError(409, 'This session has no interactive terminal')
     e.write(p.data.data)
@@ -77,7 +75,7 @@ export function termUpgrades(ctx: Ctx) {
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       const e = termEntry(ctx, decodeURIComponent(m[1]!))
       if (!e) return refuse(404, 'Not Found')
-      const drive = principal.kind === 'owner' || principal.kind === 'device'
+      const drive = principal.kind === 'owner' // E22: a phone token watches, it does not type
       wss.handleUpgrade(req, socket, head, (ws) => {
         if (!termReady(ctx, e.id) && e.seed) termSeed(ctx, e.id, e.seed())
         const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
@@ -92,7 +90,7 @@ export function termUpgrades(ctx: Ctx) {
         const poll = setInterval(() => { if (alive && !e.live()) { alive = false; flush(); send({ t: 'exit' }) } }, 500)
         if (!alive) send({ t: 'exit' })
         ws.on('message', (raw) => {
-          if (!drive || !e.live()) return
+          if (!drive || !e.live() || ctx.settings.get().halted) return // E19: halted drops terminal input
           let j: unknown
           try { j = JSON.parse(String(raw)) } catch { return }
           const p = Msg.safeParse(j)

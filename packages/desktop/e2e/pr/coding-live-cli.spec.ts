@@ -7,6 +7,8 @@ async function openComputer(page: import('@playwright/test').Page, id: string) {
 }
 
 test('Computer opens on Screen by default, and Terminal is one click away', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await openComputer(page, env.throwaway)
   const view = page.getByTestId('computer-view')
   await expect(view.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
@@ -17,6 +19,8 @@ test('Computer opens on Screen by default, and Terminal is one click away', asyn
 })
 
 test('a coding terminal gets a tab; detach hides it and there is no Take control toggle', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page.
   await page.evaluate((agentId) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
@@ -40,6 +44,8 @@ test('a coding terminal gets a tab; detach hides it and there is no Take control
 })
 
 test('typing into a live interactive terminal sends input directly', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.evaluate((agentId) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
     const w = window as unknown as { __sent: string[] }

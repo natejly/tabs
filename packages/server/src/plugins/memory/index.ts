@@ -2,7 +2,7 @@ import { log } from '../../log.js';
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { SlotError, type MemoryStore } from '../../slots.js'
+import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -10,7 +10,7 @@ import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { snippet } from '../../search.js'
 import { rememberLine } from './decide.js'
-import { captureTurn } from './facts.js'
+import { captureTurn, labelledSource, untrustedLabel } from './facts.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
@@ -19,7 +19,7 @@ const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your m
 export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
 
 /** A shared write is trusted only in a clean turn the owner started; anything else must not shape what every Bot believes. The rule is the same for every provider, so it lives here. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 const scopeOf = (v: unknown): MemoryScope | undefined => (v === 'owner' || v === 'bot' ? v : undefined)
 const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner: a lasting fact about the owner themselves, shared with every Bot' }
 const store = (c: ToolCtx) => c.ctx.slots.get('memory', { agent: c.t.agent })
@@ -36,11 +36,11 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
     const shared: string[] = [], own: string[] = []
     for (const h of hits) {
       const l = lines.get(h.ref)
-      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${l.text}`)
+      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${untrustedLabel(l.source)}${l.text}`)
     }
     const n = shared.length + own.length
     if (!n) return undefined
-    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (by meaning and words).`
+    return `${[shared.length && `Shared (owner):\n${shared.join('\n')}`, own.length && (shared.length ? `Yours:\n${own.join('\n')}` : own.join('\n'))].filter(Boolean).join('\n\n')}\n${n} match${n === 1 ? '' : 'es'} (${searchHow(c.ctx)}).`
   } catch (e) {
     if (e instanceof SlotError) return undefined
     throw e
@@ -67,7 +67,8 @@ const tools: ToolDef[] = [
   {
     name: 'memory_recall',
     readOnly: true,
-    description: 'Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    description: 'Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
+    describe: (ctx) => `Search every memory ever recorded (yours and the shared owner memory), ${searchHow(ctx).replace('and words', 'and by words')}. A regular expression is still accepted. Use it when your memory block does not have the detail.`,
     properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],
     parentOnly: true,
@@ -76,15 +77,21 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope)
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
       const query = str(i.query ?? i.regex, 'query')
-      const hybrid = await recallHybrid(c, query, scope)
-      if (hybrid) return hybrid
-      // Nothing by meaning: the query may be a regular expression. A pattern that does not compile, or runs too long, is "no match", never an error.
-      try { return await store(c).recall(c.t.agent.id, query, scope ? { scope } : {}) } catch (e) {
-        const m = errMsg(e)
-        if (/^bad regex/.test(m)) return 'No match.'
-        if (m === 'invalid pattern') return m
-        throw e
+      // Build's rule kept: a regex-looking query is tried as a regex first. A pattern that does not compile ("C++ projects"), or runs too long, falls through to meaning, then "no match", never an error.
+      const regexy = /[\\|()\[\]^$*+?{}]/.test(query)
+      const rx = async () => {
+        try { return await store(c).recall(c.t.agent.id, query, scope ? { scope } : {}) } catch (e) {
+          const m = errMsg(e)
+          if (/^bad regex/.test(m)) return 'No match.'
+          if (m === 'invalid pattern') return m
+          throw e
+        }
       }
+      if (regexy) {
+        const out = await rx()
+        return out === 'No match.' ? (await recallHybrid(c, query, scope)) ?? out : out
+      }
+      return (await recallHybrid(c, query, scope)) ?? await rx()
     },
   },
 ]
@@ -107,7 +114,10 @@ const memory: PluginManifest = {
   hot: ['memory_note', 'memory_recall'],
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   consumes: ['memory'],
+  // A note written on a tainted turn is untrusted content: recalling it taints this turn like reading the source would.
+  risk: { untrustedFrom: { memory_recall: labelledSource } },
   guide: GUIDE,
   // Only for turns that can read memory (never sub-agents). The provider lays the blocks out.
   context: async (ctx, agent, has) => (has('memory_recall') ? await ctx.slots.get('memory', { agent }).wake(agent.id, has, { agent }) : undefined),

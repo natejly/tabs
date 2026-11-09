@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
-import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
+import { FAST, FIREWORKS_FAST, OPENAI_DEFAULT, providerOf } from './providers/models.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, tierModel } from './routing.js'
-import { FAST } from './voiceRoute.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 const A = 'anthropic:claude-opus-5', O = 'openai:gpt-6-astra', F = 'fireworks:accounts/fireworks/models/kimi-k2'
-const FW = 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct'
+const FW = FIREWORKS_FAST
 
 test('fixed job to tier map', () => {
   assert.deepEqual(JOB_TIERS, { lookup: 'low', summarize: 'low', research: 'medium', data: 'medium', writing: 'medium', code: 'high', general: 'high' })
@@ -74,7 +73,7 @@ test('run_in_background: a failed check retries on the medium model and audits b
 
 test('checkOutput: a catastrophic pattern is cut off and reported invalid', () => {
   const t0 = Date.now()
-  const r = checkOutput(`${'a'.repeat(30)}!`, { pattern: '(a+)+$' })
+  const r = checkOutput(`${'a'.repeat(5000)}b`, { pattern: '(a+)+$' })
   assert.deepEqual(r, { ok: false, why: 'invalid pattern' })
-  assert.ok(Date.now() - t0 < 1000)
+  assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0} ms`)
 })

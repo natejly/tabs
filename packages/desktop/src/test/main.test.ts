@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { badgeLabel, clickTarget, daemonBackoffMs, groupNotes, notificationFor, parseApprovals, parseSse, redactToken, shouldNotify, statusLabel } from '../main/logic'
+import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, groupNotes, notificationFor, parseApprovals, parseSse, redactToken, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -163,4 +163,35 @@ test('approval notifications reach the owner', () => {
   assert.equal(badgeLabel(0, false), '')
   assert.deepEqual(parseApprovals([{ approvalId: 'a' }, { approvalId: 'b' }, {}]), ['a', 'b'])
   assert.equal(parseApprovals({ error: 'x' }), null)
+})
+
+test('bestEffort survives a throwing write and warns once per outage', () => {
+  let fail = true
+  const warned: unknown[] = []
+  const w = bestEffort(() => { if (fail) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }) }, (e) => warned.push(e))
+  w(); w(); w()
+  assert.equal(warned.length, 1)
+  fail = false; w()
+  fail = true; w()
+  assert.equal(warned.length, 2)
+})
+
+test('pipeToLog: a failing log neither throws nor stalls the child', async () => {
+  const { pipeToLog } = await import('../main/paths')
+  const { EventEmitter } = await import('node:events')
+  const { PassThrough } = await import('node:stream')
+  const { createWriteStream, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'pipe-'))
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() }) as any
+  const log = createWriteStream(join(dir, 'x.log'))
+  pipeToLog(child, log)
+  log.destroy(Object.assign(new Error('x'), { code: 'ENOSPC' }))
+  await new Promise((r) => setTimeout(r, 20))
+  const line = 'x'.repeat(1023) + '\n'
+  for (let i = 0; i < 1024; i++) if (!child.stdout.write(line)) await new Promise((r) => child.stdout.once('drain', r))
+  child.emit('exit')
+  child.stdout.end()
+  rmSync(dir, { recursive: true, force: true })
 })

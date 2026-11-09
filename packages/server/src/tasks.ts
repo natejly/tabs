@@ -1,7 +1,7 @@
-import { wakeFailed } from './errors.js'
+import { postInstead, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -18,8 +18,15 @@ export interface JobBind {
   /** host: this machine. box: pid is inside the Bot's computer. */
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
+}
+
+/** ps identity check so a recycled pid is never killed (same idea as the claude-code runner). */
+export const recoverEnv = {
+  isCoder: (pid: number): boolean => { try { return /codex|cursor/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
 }
 
 /** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
@@ -153,10 +160,16 @@ export class Tasks {
   recover(): void {
     for (const t of this.coll.list()) {
       if (t.status !== 'running') continue
+      if (/^(codex|cursor):/.test(t.handle ?? '')) { // the run's sink and queue died with the old server: no reattach, so stop the orphan and close the task
+        if (t.pid && t.where !== 'box' && pidAlive(t.pid) && recoverEnv.isCoder(t.pid)) killPid(t.pid)
+        this.finish(t.id, 'failed', 'server restarted', false) // a notice, never a wake: boot must not start a model turn, and the worker's log tail is untrusted
+        try { postInstead(this.ctx, t.agentId, `The ${t.handle!.split(':')[0]} job "${t.title}" was interrupted by a server restart. Ask the Bot to run it again.`, 'A coding job was interrupted by a server restart; the owner was told in this chat.') } catch { /* agents or transcript not ready: the task stays failed */ }
+        continue
+      }
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
-      else this.finish(t.id, 'failed', 'server restarted')
+      else this.finish(t.id, 'failed', 'server restarted', !t.handle?.startsWith('claude-code:')) // a Claude Code session already got its restart notice (recoverSessions); a wake here would start a model turn at boot
     }
   }
 
@@ -238,7 +251,7 @@ export class Tasks {
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (notify && status !== 'cancelled') this.send(task, text)
+    if (notify && status !== 'cancelled') this.send(task, text, result)
   }
 
   private wake(task: Task, status: 'stalled'): void {
@@ -249,11 +262,25 @@ export class Tasks {
     this.send(task, text)
   }
 
-  private send(task: Task, text: string): void {
+  private send(task: Task, text: string, result?: string): void {
     const sub = task.kind === 'subagent'
     const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
     const inheritSources = this.taint.get(task.id)
     this.taint.delete(task.id)
+    // An ephemeral run scope (a routine's `rt:<id>`) is not an agent: nobody can take this turn, and the result is already on the task row. Leave the owner a passive notice (no turn, no outside send, not actionable) under a stable id so a stalled notice is replaced by the finish. No home Bot (deleted, or a pre-upgrade task): drop quietly, not as a loud wake failure.
+    if (!this.ctx.agents.get(task.agentId) && !this.ctx.plugins.threadDriver(task.agentId)) {
+      const home = task.homeAgentId ? this.ctx.agents.get(task.homeAgentId) : undefined
+      if (home) {
+        const summary = `${task.status === 'running' ? 'Stalled after its run ended.' : task.status === 'done' ? `Finished after its run ended. ${result ?? ''}` : `Failed after its run ended. ${result ?? ''}`}`.trim()
+        try {
+          this.ctx.inbox.publish({ id: `late-result:${task.id}`, pluginId: 'core', agentId: home.id, kind: 'info', title: `Late result: ${task.title}`, summary, href: `chat/${home.id}`, actionable: false })
+          this.ctx.audit.log('wake_noticed', task.agentId, { task: task.id, title: task.title })
+          return
+        } catch { /* inbox down: fall through to the quiet drop */ }
+      }
+      this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title })
+      return
+    }
     void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 

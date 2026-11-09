@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { shouldExpand } from '../renderer/src/lib/meetings/expand'
-import { nearestSegment, parseMeetingLink } from '../renderer/src/lib/meetings/text'
+import { shouldExpand } from '../renderer/src/plugins/meetings/lib/expand'
+import { nearestSegment, parseMeetingLink } from '../renderer/src/plugins/meetings/lib/text'
 
 test('parseMeetingLink', () => {
   assert.deepEqual(parseMeetingLink('meeting:abc-1?t=125000'), { id: 'abc-1', t: 125000 })

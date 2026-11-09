@@ -18,6 +18,16 @@ func heard(_ text: String) -> Bool {
   return n.contains("hey boathouse") || n.contains("hey boat house")
 }
 
+// die-with-parent:begin
+// The app holds our stdin open; EOF means it is gone (quit, crash or SIGKILL), so exit instead of orphaning to PID 1 with the mic open.
+Thread.detachNewThread {
+  while true {
+    var b = [UInt8](repeating: 0, count: 64)
+    if read(0, &b, 64) <= 0 { exit(0) }
+  }
+}
+// die-with-parent:end
+
 let mic = DispatchSemaphore(value: 0)
 var micOK = false
 AVCaptureDevice.requestAccess(for: .audio) { ok in micOK = ok; mic.signal() }

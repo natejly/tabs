@@ -8,7 +8,7 @@ import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
-import { liveRec, stepOf } from './runner.js'
+import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
 import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
@@ -25,7 +25,13 @@ const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RA
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
 const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
-const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains/
+const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains|(^|\/)server\.json\b|(^|\/)\.(boathouse|grokbot-clone)(\/|$)/
+const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
+/** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
+  const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
+  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot))
+}
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
@@ -351,6 +357,7 @@ const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse
 export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<Record<string, unknown> | undefined> {
   const rec = liveRec(ctx, id), ev = h.hook_event_name
   if (!rec || (ev !== 'PermissionRequest' && ev !== 'PreToolUse') || typeof h.tool_name !== 'string') return
+  if (ctx.settings.get().halted && ev === 'PreToolUse') return { hookSpecificOutput: { hookEventName: ev, permissionDecision: 'deny', permissionDecisionReason: HALTED } } // F1: Stop all; PermissionRequest denies in ask
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
   if (ev === 'PermissionRequest') {
     if (ANSWERED.has(h.tool_name)) return
@@ -362,7 +369,6 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
     const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
     return v.behavior === 'allow' ? pre('allow', 'Answered in Boathouse', v.updatedInput) : pre('deny', v.message)
   }
-  if (config(ctx).permissions.skipPermissions) return
   const i = policyInput(ctx, rec, h.tool_name, toolInput), c = classify(i)
   if (c.r === 'deny') return pre('deny', `Boathouse blocked this: ${c.why}`)
   if (c.r === 'ask' || dangerous(h.tool_name, toolInput)) return pre('ask', c.why)

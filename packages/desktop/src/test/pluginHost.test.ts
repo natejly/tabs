@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
 import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
-import { codingDesktop, createPluginHost, enabledDesktopIds, meetingsDesktop, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
+import { codingDesktop } from '../renderer/src/plugins/coding'
+import { createPluginHost, enabledDesktopIds, panelsIn } from '../renderer/src/lib/pluginHost'
+import { meetingsDesktop } from '../renderer/src/plugins/meetings'
+import { voiceDesktop } from '../renderer/src/plugins/voice'
+import { dictationDesktop } from '../renderer/src/plugins/dictation'
+import { notchDesktop } from '../renderer/src/plugins/notch'
+import { settingsPage } from '../renderer/src/lib/nav'
+import { voiceThreadOpen, voiceThreadStored } from '../renderer/src/plugins/voice/thread'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 
@@ -143,8 +152,50 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
 
 test('More menu lists a plugin contribution only while it is enabled', () => {
   const rows = [row({ id: 'meetings', name: 'Meetings' })]
-  const voice = { id: 'voice', label: 'Voice', pluginId: 'voice', to: 'settings:general' }
+  const voice = { id: 'voice', label: 'Voice', pluginId: 'voice', to: 'settings:voice' }
   assert.deepEqual(moreEntries(rows, 'e', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
+})
+
+test('a plugin with requires shows its settings only while the required plugin is on', () => {
+  const h = createPluginHost()
+  h.add({ id: 'a', settings: [{ id: 'a', title: 'A', place: 'general' }] })
+  h.add({ id: 'b', requires: ['a'], settings: [{ id: 'b', title: 'B', place: 'general' }] })
+  h.sync(['a', 'b'])
+  assert.deepEqual(h.snapshot().settings.map((x) => x.id), ['a', 'b'])
+  h.sync(['b'])
+  assert.deepEqual(h.snapshot().settings, [])
+})
+
+test('dictation unmounts with voice, so its global shortcut cannot outlive its hidden settings', () => {
+  let shortcut = false
+  const h = createPluginHost()
+  h.add({ id: 'voice' })
+  h.add({ id: 'dictation', settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }], shortcuts: () => { shortcut = true; return () => { shortcut = false } } })
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  h.sync(enabledDesktopIds(h.ids(), ['voice']))
+  assert.equal(shortcut, false)
+  assert.deepEqual(h.snapshot().settings, [])
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  assert.deepEqual(enabledDesktopIds(['voice', 'dictation'], ['dictation']), ['voice'])
+})
+
+test('More links with a target resolve to a real Settings page; voice and dictation open General, the notch opens Appearance', () => {
+  for (const d of [voiceDesktop, dictationDesktop]) assert.equal(settingsPage(d.more!.to!), 'general', d.id)
+  assert.equal(settingsPage(notchDesktop.more!.to!), 'appearance')
+  for (const d of [voiceDesktop, dictationDesktop, notchDesktop, codingDesktop, meetingsDesktop]) {
+    if (d.more?.to) assert.notEqual(settingsPage(d.more.to), null, `${d.id} more.to ${d.more.to}`)
+  }
+})
+
+test('no plugin manifest points More at a Settings page that does not exist', () => {
+  const dir = path.join(import.meta.dirname, '../renderer/src/plugins')
+  for (const d of fs.readdirSync(dir)) {
+    const f = path.join(dir, d, 'index.ts')
+    if (!fs.existsSync(f)) continue
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/more:\s*\{[^}]*to:\s*'([^']+)'/g)) assert.notEqual(settingsPage(m[1]!), null, `${d}: ${m[1]}`)
+  }
 })

@@ -52,6 +52,7 @@ test('webhook auth: correct secret is 202 and runs; every other failure is the s
 
 test('webhook limits: 413 by header and by stream, 429 with Retry-After, global ceiling, window reset', async () => {
   const t = mk(Array.from({ length: 40 }, () => [text('q')]))
+  t.ctx.triggers.admit = (() => Promise.resolve()) as never // this test is about the rate limiter, not a busy routine (that is a 429 too)
   const realNow = hookClock.now
   let now = 1_000_000
   hookClock.now = () => now

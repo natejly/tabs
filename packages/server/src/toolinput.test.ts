@@ -28,7 +28,7 @@ test('a streamInput tool gets throttled tool_input events then done; a plain too
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
     await waitFor(() => seen.some((e) => e.done))
     await ctx.loop.idle(main.id)
-    assert.deepEqual(claude.calls[0]!.streamTools, ['acme_stream'])
+    assert.deepEqual(claude.calls[0]!.streamTools?.filter((n) => n.startsWith('acme_')), ['acme_stream']) // core's own streaming tools (ui_render) are also offered
     assert.ok(seen.every((e) => e.toolUseId === 't1' && e.name === 'acme_stream' && e.agentId === main.id))
     assert.equal(seen.at(-1)!.done, true)
     assert.equal(seen.at(-1)!.input, JSON.stringify({ spec: 'x'.repeat(200) }))
@@ -72,4 +72,18 @@ test('streamed input is scrubbed: secret shapes and vault values never reach the
     for (const e of seen) assert.ok(!e.input.includes('sk-a1') && !e.input.includes('hunter2') && !e.input.includes('sk-'), e.input)
     assert.ok(seen.at(-1)!.input.includes('[secret hidden]') && seen.at(-1)!.done)
   } finally { cleanup() }
+})
+
+test('validateInput coerces numeric and boolean strings in place; junk is still rejected', async () => {
+  const { validateInput } = await import('./tools/validate.js')
+  const def = { name: 't', required: [], properties: { n: { type: 'number' }, i: { type: 'integer' }, b: { type: 'boolean' }, s: { type: 'string' }, u: { type: ['string', 'number'] } } } as never
+  const input: Record<string, unknown> = { n: '600', i: ' 8000 ', b: 'true', s: '12', u: '5' }
+  assert.equal(validateInput(def, input), undefined)
+  assert.deepEqual(input, { n: 600, i: 8000, b: true, s: '12', u: '5' })
+  const f: Record<string, unknown> = { b: 'false' }
+  assert.equal(validateInput(def, f), undefined)
+  assert.equal(f.b, false)
+  assert.match(validateInput(def, { n: 'abc' })!, /'n' must be number/)
+  assert.match(validateInput(def, { i: '1.5' })!, /'i' must be integer/)
+  assert.match(validateInput(def, { b: 'yes' })!, /'b' must be boolean/)
 })

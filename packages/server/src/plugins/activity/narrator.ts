@@ -1,33 +1,21 @@
-import { REVIEWER_MODEL, type ActivitySettings } from '@boathouse/protocol'
+import { REVIEWER_MODEL, scrubSecrets, stepPhrase, type ActivitySettings } from '@boathouse/protocol'
 import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000
+export const CLEAR_MS = 1500
 const MAX_LINE = 100 // chars: a long URL-ish word must not fill the chat
 const MAX_CHARS = 6000 // ~1.5k tokens of summarizer input
 const MAX_TOOLS = 5
 
-/** Deterministic phrase from a tool name only. Never the command, path, or file contents. First match wins. */
+/** Broad suffix patterns the shared table (protocol stepPhrase) does not cover; the table wins. Never the command, path, or file contents. */
 const LABELS: [RegExp, string][] = [
-  [/^(bash|shell)$|_shell$|_session_/, 'Running a command'],
-  [/^computer$/, 'Using the computer'],
-  [/^web_search$/, 'Searching the web'],
-  [/^web_fetch$/, 'Reading a page'],
-  [/^gmail_(search|read|attachment)$|^messages_(threads|read|search)$/, 'Reading email'],
-  [/^gmail_(send|draft|modify)$|^messages_send$/, 'Writing an email'],
-  [/^calendar_/, 'Checking the calendar'],
-  [/^memory_|^conversation_search$|^ctx_search$|^ctxtree_search$/, 'Checking memory'],
-  [/^(grep|glob|search|file_search|drive_search)$|_(grep|glob)$|_list_directory$|^file_list$/, 'Finding files'],
-  [/^(docs|sheets|drive)_read$/, 'Reading a document'],
-  [/^read$|read_file$|^file_read$|^output_read$|^attachment_read$|^document_read$|^canvas_read$/, 'Reading a file'],
-  [/^edit$|^(file_edit|file_move|file_delete)$|_edit$/, 'Editing a file'],
-  [/^write$|write_file$|^file_create$|^write_document$|^(docs_create|docs_append|sheets_write|sheets_create|canvas_create)$/, 'Writing a file'],
-  [/^(ask_bot|spawn_subagent|task|run_in_background)$/, 'Asking a helper'],
-  [/^routine_/, 'Setting up a routine'],
-  [/^vault_/, 'Making a secure request'],
-  [/^todo_/, 'Planning'],
+  [/_(grep|glob)$|_list_directory$/, 'Finding files'],
+  [/read_file$/, 'Reading a file'],
+  [/_edit$/, 'Editing a file'],
+  [/write_file$/, 'Writing a file'],
 ]
-export const fallbackLabel = (tool?: string): string => (tool && LABELS.find(([re]) => re.test(tool))?.[1]) || 'Thinking'
+export const fallbackLabel = (tool?: string): string => (tool && (stepPhrase(tool)?.doing ?? LABELS.find(([re]) => re.test(tool))?.[1])) || 'Thinking'
 
 /** One line, cut at a word boundary <= max, no trailing ellipsis or punctuation. */
 export function clip(s: string, max = 60): string {
@@ -96,16 +84,7 @@ export function describe(name: string, input: unknown): string {
 }
 
 const SENSITIVE_KEY = /pass|secret|token|key|auth|cookie|credential|bearer/i
-const SECRET_TEXT: [RegExp, string][] = [
-  [/\{\{vault:[^}]*\}\}/g, '[secret]'],
-  [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [hidden]'],
-  [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}/g, '[hidden]'],
-  [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '[hidden]'], // long opaque strings
-]
-/** Strip anything secret-looking from text the cheap model will see. */
-export function scrub(s: string): string {
-  return SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s)
-}
+export const scrub = scrubSecrets
 
 /** A tool call's input as the summarizer sees it: sensitive keys hidden, long values cut, secret-looking text scrubbed. */
 export function scrubInput(input: unknown): string {
@@ -141,7 +120,7 @@ export function pickModel(a: ActivitySettings, botModel: string, reviewerModel: 
   return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? OPENAI_CHEAP : undefined
 }
 
-interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout }
+interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout; /** The last line published, the tool's own, and the entry it came from; the hold timer that clears it. */ shown?: string; toolLine?: string; toolEntry?: string; clear?: NodeJS.Timeout }
 
 /**
  * Per-turn narration. A tool call publishes its fallback label at once; a cheap-model summary follows at most once per
@@ -153,6 +132,8 @@ export class Narrator {
     summarize(agentId: string, prompt: string): Promise<string | undefined>
     publish(agentId: string, line: string | null): void
     throttleMs?: number
+    /** How long a finished tool's phrase stays before the line clears; a next tool inside it replaces the phrase with no gap. */
+    clearMs?: number
     now?: () => number
   }) {}
 
@@ -171,8 +152,11 @@ export class Narrator {
   }
 
   private pub(id: string, line: string): void {
-    const l = clip(line)
-    if (l) this.o.publish(id, l)
+    const l = clip(scrub(line))
+    if (!l) return
+    const s = this.s.get(id)
+    if (s) { clearTimeout(s.clear); s.clear = undefined; s.shown = l }
+    this.o.publish(id, l)
   }
 
   /** An approval card is waiting on the owner (or was decided): show that, hold summaries, then bring back the last tool label. */
@@ -188,15 +172,28 @@ export class Narrator {
   }
 
   /** `entryId` is the transcript entry's own id: tool ids like Ultrafast's `u1` repeat across calls in a turn. */
-  tool(agentId: string, entryId: string, name: string, input: unknown): void {
+  tool(agentId: string, entryId: string, name: string, input: unknown, status = 'running'): void {
     const s = this.state(agentId)
-    if (s.seen.has(entryId)) return
+    if (s.seen.has(entryId)) {
+      // The same call finishing: after a short hold drop its phrase (unless a summary or newer tool replaced it), so the line reads Thinking instead of a tool that is over.
+      if (status !== 'running' && s.toolEntry === entryId && s.shown !== undefined && s.shown === s.toolLine) {
+        clearTimeout(s.clear)
+        s.clear = setTimeout(() => {
+          s.clear = undefined
+          if (this.s.get(agentId) !== s || s.pending.size || s.shown !== s.toolLine) return
+          s.shown = undefined
+          this.o.publish(agentId, null)
+        }, this.o.clearMs ?? CLEAR_MS)
+      }
+      return
+    }
     s.seen.add(entryId)
     s.act.tools.push({ name, input })
     s.act.tools.splice(0, s.act.tools.length - MAX_TOOLS)
     s.dirty = true
     s.label = describe(name, input)
-    if (!s.pending.size) this.pub(agentId, s.label)
+    s.toolEntry = entryId
+    if (!s.pending.size) { this.pub(agentId, s.label); s.toolLine = s.shown }
     this.schedule(agentId, s)
   }
 
@@ -204,7 +201,7 @@ export class Narrator {
   end(agentId: string): void {
     const s = this.s.get(agentId)
     if (!s) return
-    clearTimeout(s.timer)
+    clearTimeout(s.timer); clearTimeout(s.clear)
     s.gen++
     this.s.delete(agentId)
     this.o.publish(agentId, null)

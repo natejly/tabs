@@ -135,7 +135,7 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     mem(ctx).append(a, 'Owner is a vegetarian')
     await run(ctx, a, 'm1', 'go')
     const parent = claude.calls[0]!
-    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected)/.test((b as { text: string }).text)) // connection list has its own block
+    parent.system = parent.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test((b as { text: string }).text)) // connection list and serving-model line have their own blocks
     const pn = parent.tools.map((t) => (t as { name: string }).name)
     assert.ok(pn.includes('memory_note') && pn.includes('memory_recall'))
     assert.equal(parent.system.length, 3)
@@ -146,11 +146,11 @@ test('turns: wake is its own system block after the persona; sub-agents get no m
     const child = claude.calls.find((c) => !c.tools.some((t) => /^memory_/.test((t as { name: string }).name)))! // the task runs in the background, so its request order against the parent's follow-up is timing
     assert.ok(!child.tools.some((t) => /^memory_/.test((t as { name: string }).name)))
     assert.doesNotMatch(JSON.stringify(child.system), /vegetarian|Your memory, oldest first/)
-    // a Bot without the plugin has no wake either
+    // memory is part of Core: a narrow stored list keeps the wake
     ctx.agents.update(a, { plugins: ['core'] })
     claude['script'].push([text('plain')])
     await run(ctx, a, 'm2', 'again')
-    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected)/.test((b as { text: string }).text)).length, 2)
+    assert.equal(claude.calls.at(-1)!.system.filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test((b as { text: string }).text)).length, 3)
     assert.equal(out(ctx, a, 'k1')?.status, 'done')
   })
 })
@@ -390,6 +390,19 @@ test('memory_recall: hybrid by meaning, a regex goes to the regex path, no provi
   } finally { cleanup() }
 })
 
+test('memory_recall: the description and the result line name the engine that is active', async () => {
+  for (const [retrieval, plugins, meaning] of [['test', [ragPlugin()], true], ['keyword', undefined, false]] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, plugins as PluginManifest[] | undefined, { retrieval })
+    try {
+      const a = ctx.agents.ensureMain()
+      for (const name of ['memory_recall', 'file_search']) {
+        const desc = buildSnapshot(ctx, a, { all: true }).defs.find((d) => d.name === name)!.description
+        assert.equal(/meaning/.test(desc), meaning, `${retrieval} ${name}: ${desc}`)
+      }
+    } finally { cleanup() }
+  }
+})
+
 test('memory_recall: without a retrieval provider it is the plain word search', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
   const a = ctx.agents.ensureMain().id
@@ -430,7 +443,7 @@ test('A5/A8: a purged note leaves the next prompt; a sourced note is marked whil
     const m = ctx.slots.get('memory', { agent: main })
     await m.note(main.id, 'POISONED-NOTE from webpage', { scope: 'bot', source: 'web:evil' })
     await run(ctx, main.id, 'u1', 'hello there my friend')
-    assert.match(sysOf(claude, 0), /POISONED-NOTE from webpage \(from web\)/)
+    assert.match(sysOf(claude, 0), /\[untrusted: from web:evil\] POISONED-NOTE from webpage/)
     await ctx.plugins.purgeSource('web:evil')
     await run(ctx, main.id, 'u2', 'second message to the bot')
     assert.doesNotMatch(sysOf(claude, 1), /POISONED/)
@@ -472,9 +485,11 @@ test('A7: captured facts replace each other instead of piling up, and small talk
     for (const [i, [say, fact]] of ([['I live in Boston', 'Owner lives in Boston'], ['I live in Boston MA', 'The owner lives in Boston, MA'], ['I moved to Denver', 'Owner moved to Denver']] as const).entries()) {
       facts = [fact]
       await run(ctx, main.id, `u${i + 1}`, say)
+      // turnEnd capture is fire-and-forget: wait for this fact to land (replacing the last) before the next turn
+      const lines = async () => (await ctx.slots.get('memory', { agent: main }).list({ scope: 'owner' })).map((l) => l.text)
+      for (let k = 0; k < 500 && (await lines()).join() !== fact; k++) await new Promise((r) => setTimeout(r, 10))
+      assert.deepEqual(await lines(), [fact])
     }
-    const lines = (await ctx.slots.get('memory', { agent: main }).list({ scope: 'owner' })).map((l) => l.text)
-    assert.deepEqual(lines, ['Owner moved to Denver'])
   } finally { cleanup() }
 })
 

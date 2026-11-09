@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CanvasCard } from '../renderer/src/components/entries/CanvasCard'
+import { CanvasCard } from '../renderer/src/plugins/canvas/CanvasCard'
 import { panelInit, panelReducer, tabKey } from '../renderer/src/lib/panel'
 
 const item = { type: 'canvas' as const, id: 'c1', title: 'Budget', version: 3 }

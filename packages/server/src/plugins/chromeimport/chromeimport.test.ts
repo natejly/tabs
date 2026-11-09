@@ -404,7 +404,7 @@ test('origins: lists what Chrome has (no values) with the Mac name; status says 
     lin.ctx.bridge.hello('l1', { label: 'Linux', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' })
     const st = (await (await lin.get('/api/chromeimport/status')).json()) as { available: boolean; hint: string }
     assert.equal(st.available, false)
-    assert.match(st.hint, /Not available on this platform/)
+    assert.match(st.hint, /no computer of that kind is paired/)
   } finally { lin.cleanup() }
 })
 
@@ -1044,4 +1044,9 @@ test('provision writes a root-owned managed policy blocking file://, devtools://
 
 test('loop: a plan step failure note and the retried error are scrubbed (source guard)', () => {
   assert.match(fs.readFileSync(new URL('../../loop.ts', import.meta.url), 'utf8'), /const why = scrub\(errMsg\(e2\)\)/)
+})
+
+test('halt is a no-op: Stop all never pauses the expiry sweep', () => {
+  assert.equal(typeof chromeimport.halt, 'function')
+  assert.equal(chromeimport.halt!(makeCtx(new FakeClaude([])).ctx), 0)
 })

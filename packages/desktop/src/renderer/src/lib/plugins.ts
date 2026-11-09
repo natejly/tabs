@@ -28,6 +28,13 @@ export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppR
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => dev || r.enabledGlobally)] }
 }
 
+/** The Apps page Plugins group: folded plugins have no card of their own, so a search that matches one shows the Core card instead. `groupPage` stays untouched because the More menu still lists Memory. */
+export function pluginCards(rows: AppRow[], plugins: AppRow[], query = ''): AppRow[] {
+  const keep = plugins.filter((r) => !r.partOfCore)
+  const core = rows.find((r) => r.includes)
+  return core && !keep.includes(core) && query.trim() && rows.some((r) => r.partOfCore && match(r, query)) ? [core, ...keep] : keep
+}
+
 const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }, { id: 'routines', label: 'Routines' }, { id: 'new-routine', label: 'New routine' }] as const
 
 export type MoreRow = { id: string; label: string; pluginId?: string; to?: string }
@@ -40,12 +47,14 @@ export function rowsForMore(rows: AppRow[], registered: readonly string[], enabl
 }
 
 /** More menu rows: installed plugins (same list as Settings > Apps), then a desktop plugin's own row while it is enabled, then New bot and New crew. With no query only Memory, New bot and New crew show. */
-export function moreEntries(rows: AppRow[], query = '', dev = false, extra: MoreRow[] = []): MoreRow[] {
+export function moreEntries(rows: AppRow[], query = '', dev = false, extra: MoreRow[] = [], crews = true): MoreRow[] {
   const q = query.trim().toLowerCase()
-  const plugins = groupPage(rows, query, dev).plugins.filter((r) => q || r.id === 'memory').map((r) => ({ id: r.id, label: r.name, pluginId: r.id }))
+  // A plugin's own `to` (its More contribution) beats opening its app page; Memory's remembered list is its settings page.
+  const to = new Map(extra.flatMap((e) => (e.to ? [[e.id, e.to] as const] : [])))
+  const plugins = groupPage(rows, query, dev).plugins.filter((r) => q || r.id === 'memory').map((r): MoreRow => ({ id: r.id, label: r.name, pluginId: r.id, ...(r.id === 'memory' ? { to: 'settings:memory' } : to.has(r.id) ? { to: to.get(r.id)! } : {}) }))
   const have = new Set(plugins.map((p) => p.id))
   const added = extra.filter((e) => q && !have.has(e.id) && (e.label.toLowerCase().includes(q)))
-  const actions = MORE_ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q)).map((a) => ({ id: a.id, label: a.label }))
+  const actions = MORE_ACTIONS.filter((a) => (crews || a.id !== 'new-crew') && (!q || a.label.toLowerCase().includes(q))).map((a) => ({ id: a.id, label: a.label }))
   return [...plugins, ...added, ...actions]
 }
 

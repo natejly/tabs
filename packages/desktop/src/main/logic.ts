@@ -1,3 +1,4 @@
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
@@ -94,6 +95,9 @@ export function parseApprovals(body: unknown): string[] | null {
 /** Daemon respawn delay: 2 s doubling to 60 s. */
 export const daemonBackoffMs = (attempt: number): number => Math.min(60_000, 2000 * 2 ** Math.max(0, attempt))
 
+/** For writes fired from timers: a throw there reaches uncaughtException and its crash dialog. Warns once per outage. */
+export function bestEffort(write: () => void, warn: (e: unknown) => void): () => void { let failing = false; return () => { try { write(); failing = false } catch (e) { if (!failing) warn(e); failing = true } } }
+
 /** SSE reconnect delay: 1 s doubling to 15 s. */
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
 
@@ -122,4 +126,20 @@ export function redactLines(): Transform {
     },
     flush(cb) { cb(null, rest ? redact(rest) : '') },
   })
+}
+
+/** Rotate `file` -> `.1` -> `.2` once over `max` bytes (same scheme and cap as the server's log.ts, which skips its own append under the desktop). Best effort. */
+export function rotateLog(file: string, max = 5 * 1024 * 1024): void {
+  try {
+    if (!existsSync(file) || statSync(file).size <= max) return
+    rmSync(`${file}.2`, { force: true })
+    if (existsSync(`${file}.1`)) renameSync(`${file}.1`, `${file}.2`)
+    renameSync(file, `${file}.1`)
+  } catch { /* rotation must not block startup */ }
+}
+
+/** Whether to adopt the server already answering on our port: it must serve the data root we expect. An old server (no id) is adopted with a warning. */
+export function attachDecision(expected: string, served: string | undefined): 'attach' | 'refuse' | 'attach-unverified' {
+  if (served === undefined) return 'attach-unverified'
+  return served === expected ? 'attach' : 'refuse'
 }
