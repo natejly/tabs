@@ -51,6 +51,9 @@ const SPECS: Spec[] = [
   // 'editor preview' (Resize preview) is gone: the file editor has no resizable preview pane since a963fa8c, and its split view is a fixed Side by side.
 ]
 
+/** At <=1000 px the Bot panel is a fixed 300 px (styles.css) and its handle is hidden: nothing to drag. */
+const fixedWidth = async (page: Page, s: Spec) => s.pane === '.right-pane' && (await page.evaluate(() => innerWidth)) <= 1000
+
 const size = async (page: Page, s: Spec) => {
   const b = await boxOf(page.locator(s.pane))
   return Math.round(s.axis === 'x' ? b.width : b.height)
@@ -70,9 +73,16 @@ async function drag(page: Page, s: Spec, delta: number) {
 
 for (const s of SPECS) {
   test.describe(`splitter: ${s.name}`, () => {
-    test.beforeEach(async ({ page }) => { await s.open(page); await expect(sep(page, s)).toBeVisible() })
+    test.beforeEach(async ({ page }) => { await s.open(page); if (!(await fixedWidth(page, s))) await expect(sep(page, s)).toBeVisible() })
+
+    test('narrow window: fixed width, no handle', async ({ page }) => {
+      test.skip(!(await fixedWidth(page, s)), 'only below 1000 px')
+      await expect(sep(page, s)).toBeHidden()
+      expect(await size(page, s)).toBeLessThanOrEqual(300)
+    })
 
     test('has separator semantics and a 1px line inside an 8px hit area', async ({ page }) => {
+      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const el = sep(page, s)
       await expect(el).toHaveAttribute('aria-orientation', s.axis === 'x' ? 'vertical' : 'horizontal')
       const [min, max, now] = await Promise.all([num(page, s, 'aria-valuemin'), num(page, s, 'aria-valuemax'), num(page, s, 'aria-valuenow')])
@@ -86,6 +96,7 @@ for (const s of SPECS) {
     })
 
     test('drag +120 / -120 changes the pane within min/max, persists and resets on double-click', async ({ page, boot }) => {
+      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
       expect(await size(page, s), 'pane starts at its default size').toBeCloseTo(def, -1)
       await drag(page, s, 120 * s.grow)
@@ -115,6 +126,7 @@ for (const s of SPECS) {
     })
 
     test('keyboard: arrows step, Home/End jump to min/max', async ({ page }) => {
+      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
       const el = sep(page, s)
       await el.focus()
@@ -136,6 +148,7 @@ for (const s of SPECS) {
 
 test('panes are re-clamped when the window shrinks and stay on screen', async ({ page, env }) => {
   const s = SPECS[3]!
+  test.skip(await fixedWidth(page, s), 'the Bot panel has no handle and a fixed width below 1000 px')
   await s.open(page)
   await sep(page, s).focus()
   await page.keyboard.press('End')
