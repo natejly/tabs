@@ -154,6 +154,7 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
   await openSettingsPage(page, 'Autonomy')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
   await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
   const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()

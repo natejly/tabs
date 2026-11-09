@@ -29,13 +29,16 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
     })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Notifications')
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await openSettingsPage(page, 'Health')
+  await openSettingsPage(page, 'Privacy & Approvals')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
   await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
   await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await openSettingsPage(page, 'Voice')
-  await expect(page.locator('.set-row-label', { hasText: 'Shortcut' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
   await openSettingsPage(page, 'General')
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
@@ -49,7 +52,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
   await page.getByRole('tab', { name: 'Context', exact: true }).click() // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await openSettingsPage(page, 'Voice')
+  await openSettingsPage(page, 'Voice engines')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')

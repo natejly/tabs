@@ -44,7 +44,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
 
 test('settings models keeps long replies', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Models')
+  await openSettingsPage(page, 'Memory') // sits with the memory lists now
   await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
 })
 
