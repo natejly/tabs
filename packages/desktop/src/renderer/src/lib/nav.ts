@@ -37,7 +37,7 @@ export const ALIASES: Record<string, SettingsPage> = {
   apps: 'connections', plugins: 'connections', devices: 'connections',
   models: 'bots', providers: 'bots', usage: 'bots', routines: 'bots', tasks: 'bots',
   voice: 'general',
-  health: 'advanced/server', system: 'advanced/server', server: 'advanced/server',
+  health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
   computer: 'advanced/computer', computers: 'advanced/computer',
   context: 'advanced/context',
   limits: 'advanced/loop', crew: 'advanced/loop',
