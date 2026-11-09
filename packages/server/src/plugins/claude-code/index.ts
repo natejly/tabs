@@ -57,7 +57,7 @@ const plugin: PluginManifest = {
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
-  hot: [],
+  hot: ['claude_code_status'],
   outbound: [],
   defaultEnabled: true,
   collections: ['claude_code_sessions', 'claude_code_merges', 'claude_code_config'],
