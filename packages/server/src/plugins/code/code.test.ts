@@ -7,6 +7,7 @@ import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { useSandbox } from '../computer/sandbox.js'
+import type { PluginManifest } from '../types.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
 import codePlugin, { callable, stubOf, tsType } from './index.js'
@@ -598,5 +599,22 @@ test('a tool hidden by a setting is called: the error names the setting, not "as
     const out = b.kind === 'tool_call' ? (b.output ?? '') : ''
     assert.match(out, /Code mode is turned off in Settings/)
     assert.doesNotMatch(out, /ask the owner to enable/)
+  } finally { cleanup() }
+})
+
+test('code on, computer off: no computer tools leak into the Bot', () => {
+  // Mirrors computer: a plugin that provides the sandbox slot and also owns tools, resolved as the sandbox but not enabled for the Bot.
+  const prov: PluginManifest = {
+    id: 'sbprov', name: 'Sandbox provider', icon: 'terminal', version: '1.0.0', description: 'x', hot: [], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'sb_tool', description: 'x', properties: {}, required: [], summary: () => 'x', async run() { return 'ok' } }],
+    provides: [{ slot: 'sandbox', id: 'sb', label: 'SB', impl: new ScriptBox() as unknown as Sandbox }],
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [prov], { sandbox: 'sb' })
+  try {
+    const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ctx.agents.ensureMain().plugins!.filter((p) => p !== 'sbprov' && p !== 'computer') })
+    assert.ok(a.plugins!.includes('code'))
+    const names = buildSnapshot(ctx, a, { all: true }).defs.map((t) => t.name)
+    assert.ok(names.includes('execute'))
+    assert.ok(!names.includes('sb_tool'), 'provider tools leaked')
   } finally { cleanup() }
 })

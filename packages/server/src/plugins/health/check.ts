@@ -73,7 +73,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
-  for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see Settings › Logs (Dev mode).` })
+  for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see Settings › General.` })
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
