@@ -15,7 +15,7 @@ import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockF
 import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { shownError } from './lib/visibility'
+import { isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -582,6 +582,7 @@ export const api = {
 export function errText(e: unknown): string {
   const raw = redact(e instanceof Error ? e.message : String(e))
   if (devModeOn()) return raw
+  if (isNetworkError(e)) return OFFLINE_ERROR
   const shown = shownError(raw, false)
   if (shown !== raw) console.error(redact(String((e as Error)?.stack ?? e)))
   return shown
