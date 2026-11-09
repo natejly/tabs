@@ -37,6 +37,18 @@ const contrast = (el: Locator) => el.first().evaluate((e) => {
 const bg = (el: Locator) => el.first().evaluate((e) => getComputedStyle(e).backgroundColor)
 const WHITE = 'rgb(255, 255, 255)'
 
+const paperChecks = async (md: Locator, theme: string) => {
+  const checks: Record<string, Locator> = {
+    paragraph: md.locator('> p').first(), heading: md.locator('h1'), link: md.locator('a').first(), inlineCode: md.locator(':not(pre) > code').first(),
+    blockquote: md.locator('blockquote'), th: md.locator('th').first(), td: md.locator('td').first(), keyword: md.locator('.hljs-keyword').first(),
+    string: md.locator('.hljs-string').first(), katex: md.locator('.katex').first(), lang: md.locator('.codeblock-lang').first(),
+  }
+  for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
+  const pre = await md.locator('.codeblock').first().evaluate((e) => getComputedStyle(e).backgroundColor)
+  const [r, g, b] = pre.match(/\d+/g)!.map(Number)
+  expect((r + g + b) / 3, `code block background is light: ${pre}`).toBeGreaterThan(200)
+}
+
 mkdirSync(SHOTS, { recursive: true })
 test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env, theme }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
@@ -62,16 +74,11 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     const md = a.locator('.md').first()
 
-    expect(await bg(md)).toBe(WHITE)
-    const checks: Record<string, Locator> = {
-      paragraph: md.locator('> p').first(), heading: md.locator('h1'), link: md.locator('a').first(), inlineCode: md.locator(':not(pre) > code').first(),
-      blockquote: md.locator('blockquote'), th: md.locator('th').first(), td: md.locator('td').first(), keyword: md.locator('.hljs-keyword').first(),
-      string: md.locator('.hljs-string').first(), katex: md.locator('.katex').first(), lang: md.locator('.codeblock-lang').first(),
-    }
-    for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
-    const pre = await md.locator('.codeblock').first().evaluate((e) => getComputedStyle(e).backgroundColor)
-    const [r, g, b] = pre.match(/\d+/g)!.map(Number)
-    expect((r + g + b) / 3, `code block background is light: ${pre}`).toBeGreaterThan(200)
+    // light: the bubble is the paper. dark: the bubble is a dark surface (the paper checks run on the bubbles-off transcript below)
+    if (theme === 'light') {
+      expect(await bg(a)).toBe(WHITE)
+      await paperChecks(md, theme)
+    } else expect(await bg(a)).not.toBe(WHITE)
 
     // chrome is not paper
     if (theme === 'dark') {
@@ -83,7 +90,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     // CSP blocks fetching the blob: URL, so read the blobs the app created
     const svg = await page.evaluate(async () => (await Promise.all(((window as any).__blobs as Blob[]).map((b) => b.text()))).join('\n'))
     expect(svg).toContain('<svg')
-    expect(svg.toLowerCase()).not.toContain('#ececee')
+    if (theme === 'light') expect(svg.toLowerCase()).not.toContain('#ececee') // dark chat bubbles draw with the dark tokens on purpose; the paper case is checked below
     await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-bubbles.png` })
 
     // bubbles off: plain transcript
@@ -97,18 +104,21 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
       await expect(plain).toBeVisible({ timeout: 30_000 })
       expect(await bg(plain)).toBe(WHITE)
-      expect(await contrast(plain.locator('> p').first())).toBeGreaterThanOrEqual(4.5)
+      await paperChecks(plain, theme)
       await expect(plain.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 }) // shot must not catch 'Drawing diagram…'
+      const paperSvg = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })
+      expect(paperSvg.toLowerCase(), 'bubbles-off paper diagram uses paper colours').not.toContain('#ececee')
       await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
     } finally { await put(cur) }
 
-    // bubbles on: the bubble itself is the paper
+    // bubbles on: the bubble is the paper in light, a dark surface in dark
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 05')
     const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
     await expect(bub).toBeVisible({ timeout: 30_000 })
-    expect(await bg(bub)).toBe(WHITE)
+    if (theme === 'light') expect(await bg(bub)).toBe(WHITE)
+    else expect(await bg(bub)).not.toBe(WHITE)
   } finally {
     writeFileSync(env.fakeScript, raw)
   }
