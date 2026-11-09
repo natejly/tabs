@@ -889,7 +889,7 @@ export interface Presentation {
   warning?: string
 }
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped' | 'stopped'
 export type DecidedBy = 'user' | 'auto-review' | 'auto-mode' | 'mode' | 'stop-all'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'

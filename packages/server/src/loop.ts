@@ -28,7 +28,7 @@ import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { autoVets, describeEdits } from './approvals.js'
+import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -1663,6 +1663,10 @@ export class Loop {
       const down = ctx.plugins.idsFor(t.agent).flatMap((id) => { const m = ctx.plugins.get(id); return m && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name) ? [{ m, st: ctx.plugins.status(m) }] : [] }).find((x) => x.st.state !== 'ready')
       if (down) return finish('error', `${u.name} is unavailable right now: ${down.st.state === 'needs_connection' ? ctx.plugins.connectNote(down.m, down.st.hint) : `${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'})`}. It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
     }
+    if (!def) {
+      const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && d.when?.(ctx, t.agent) === false)
+      if (hidden) return finish('error', `${u.name} is off for you right now: ${hidden.whenNot ?? 'a setting or a missing key turns it off'}. It is not a permission denial; tell the owner if it is needed.`, true)
+    }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     if ((isMacHostTool(def, snap.owner.get(u.name)) || def.ownerMac) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
@@ -1749,7 +1753,7 @@ export class Loop {
             if (!g.ok && g.repeat) return finish('cancelled', g.reason, true, JSON.stringify({ denied: true, reason: 'already asked in this run and nobody answered, so it did not run and no new card was shown. Do not retry it; finish your other steps. The owner can see it was skipped.' }))
             // E23: nobody is there to answer an unattended run's card; the model gets a denial it can read and the run goes on (the third one halts it).
             if (!g.ok && source !== 'user' && !signal.aborted && !g.steered) return finish('denied', g.reason, true, JSON.stringify({ denied: true, reason: 'nobody can approve this; do not retry or work around it' }))
-            if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
+            if (!g.ok) return finish(signal.aborted || g.steered || g.reason === EXPIRED_REASON ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course and an expired one was never answered: neither is a denial toward the stop
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
             if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
