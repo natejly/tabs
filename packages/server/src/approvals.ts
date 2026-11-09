@@ -233,7 +233,7 @@ interface Waiter {
   recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Audit view of an input for this tool (redacted fields become `<key>Chars`). */
   audited: (input: Record<string, unknown>) => Record<string, unknown>
-  settle(r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string, edited?: Record<string, unknown>): void
+  settle(r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', why?: string, edited?: Record<string, unknown>): void
 }
 
 /**
@@ -490,17 +490,17 @@ export class Approvals {
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
-    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean; alwaysByOwner?: boolean }>((resolve) => {
+    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped'; why?: string; edited?: Record<string, unknown>; always?: boolean; alwaysByOwner?: boolean }>((resolve) => {
       const timer = setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl)
       if (!unattended && !touchid) timer.unref?.() // an owner-turn card must not keep the process alive
-      const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string, edited?: Record<string, unknown>) => {
+      const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', why?: string, edited?: Record<string, unknown>) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
         const w = this.waiters.get(approvalId)
         this.waiters.delete(approvalId)
         resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
-      const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
+      const onAbort = () => this.finish(approvalId, 'stopped', 'interrupted', 'mode') // Stop is not the owner saying no
       this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.secret && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
@@ -664,7 +664,7 @@ export class Approvals {
   takeExpired(session: string): string[] { const m = this.expired.get(session); this.expired.delete(session); return m ? [...m.values()] : [] }
 
   /** First resolution wins: false when the approval was already settled. */
-  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[]; hash?: string }): boolean {
+  private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[]; hash?: string }): boolean {
     if (!this.waiters.has(approvalId)) return false
     this.ctx.inbox.retract(`approval:${approvalId}`) // the one sink: chat, inbox, phone, expiry, abort, denyAll and a steer all end here
     const rec = this.coll.get(approvalId)
@@ -702,7 +702,7 @@ export class Approvals {
     for (const e of this.ctx.tx.byStatus('approval', ['pending'])) {
       if (e.body.kind !== 'approval') continue
       const rec = this.coll.get(e.body.approvalId)
-      const st = rec && ['denied', 'expired', 'skipped', 'auto_blocked'].includes(rec.status) ? rec.status : 'denied'
+      const st = rec && ['denied', 'expired', 'skipped', 'stopped', 'auto_blocked'].includes(rec.status) ? rec.status : 'denied'
       this.ctx.tx.update(e.entryId, { status: st, decidedBy: 'mode', reason: 'server restarted' })
       if (rec?.toolEntryId) this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }

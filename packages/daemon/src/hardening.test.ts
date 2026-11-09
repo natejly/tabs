@@ -27,6 +27,13 @@ test('deniedPath: protected locations denied, ordinary files allowed', () => {
   for (const p of [h('proj/.env.example'), h('Documents/notes.txt')]) assert.ok(!deniedPath(p, ctx), p)
 })
 
+test('deniedPath: ~/.boathouse is denied whichever data root is active', () => {
+  for (const dataRoot of [h('.boathouse'), h('.grokbot-clone')]) {
+    assert.ok(deniedPath(h('.boathouse', 'secrets.key'), { home, dataRoot }), `boathouse, root ${dataRoot}`)
+    assert.ok(deniedPath(h('.grokbot-clone', 'secrets.key'), { home, dataRoot }), `grokbot-clone, root ${dataRoot}`)
+  }
+})
+
 test('deniedCommand positives', () => {
   for (const c of [
     'cat ~/.ssh/id_ed25519', 'cat $HOME/.aws/credentials', 'security find-generic-password -s x',

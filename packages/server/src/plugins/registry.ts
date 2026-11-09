@@ -200,7 +200,7 @@ export class Plugins {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))
   }
 
-  /** Settings > Plugins: the owner turned this plugin off for the whole app. */
+  /** Settings › Connections: the owner turned this plugin off for the whole app. */
   isOff(id: string): boolean { return this.offTest()(id) }
 
   /** `isOff` for a loop over many plugins: settings are read (and parsed) once, not once per plugin. */
@@ -217,7 +217,7 @@ export class Plugins {
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
-    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings > Plugins.' }
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings › Connections.' }
     let st: PluginStatus
     try {
       st = this.view(m).status?.(this.ctx) ?? { state: 'ready' }
@@ -233,12 +233,12 @@ export class Plugins {
       const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
       const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
       if (SLOTS[slot].side === 'agent' && s.state === 'needs_connection' && !s.provider) return s // nothing paired: the slot's own hint says what to do; no provider to choose
-      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings > Plugins.` }
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings › Connections.` }
     }
     return st
   }
 
-  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings > Plugins. */
+  /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings › Connections. */
   connectVia(m: PluginManifest): ConnectVia {
     m = this.view(m)
     const own = m.connectVia?.(this.ctx)
@@ -332,7 +332,7 @@ export class Plugins {
   needsConnect(agent: Agent): string[] {
     return this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
-      if (!m || id === CORE_PLUGIN || this.isOff(id) || isHidden(m)) return []
+      if (!m || id === CORE_PLUGIN || this.isOff(id) || (isHidden(m) && !(Array.isArray(m.tools) && m.tools.length))) return [] // a hidden plugin with tools (voice) is still missing them
       const st = this.status(m)
       return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
     })

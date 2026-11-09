@@ -22,6 +22,7 @@ function badgeText(a: Approval, status: Approval['status']): string {
     case 'auto_blocked': return a.decidedBy === 'auto-mode' ? 'Blocked by Auto' : 'Auto-blocked'
     case 'expired': return 'Expired'
     case 'skipped': return 'Skipped. You replied in chat'
+    case 'stopped': return 'Stopped'
   }
 }
 
@@ -51,7 +52,7 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   if (((status === 'auto_approved' || status === 'auto_blocked') && a.intent) || byAuto) return `${badgeText(a, status)}: ${a.intent || label}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
-    case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
+    case 'expired': case 'skipped': case 'stopped': return `${badgeText(a, status)}: ${label}`
     default: return `\u2715 Denied ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
@@ -214,7 +215,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
 
-  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
+  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' || status === 'stopped' ? 'muted' : 'bad'
 
   const resolved = !pending
   return (

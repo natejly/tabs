@@ -121,7 +121,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   const row = (await t.json<AppRow[]>('GET', '/api/apps')).find((x) => x.id === ID)!
   assert.equal(row.enabledGlobally, false)
   assert.equal(row.state, 'needs_connection')
-  assert.equal(row.hint, 'Turned off in Settings > Plugins.')
+  assert.equal(row.hint, 'Turned off in Settings › Connections.')
   // back on, then per-Bot off reverses the fan-out
   await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })
   assert.match(await system(t), /prefer the summarize-papers skill/)

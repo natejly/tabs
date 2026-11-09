@@ -478,6 +478,21 @@ test('H3: three consecutive denials stop an owner run', async () => {
   })
 })
 
+test('H3: unanswered (expired) cards are not denials: three of them do not stop an owner run', async () => {
+  const ask = (i: number) => [toolUse(`e${i}`, 'box_shell', { command: `echo ${i}` })]
+  await withCtx([ask(1), ask(2), ask(3), [text('carried on')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    ctx.approvals.attendedTtlMs = 30
+    const keepAlive = setInterval(() => {}, 50) // an owner card's timer is unref'd
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    clearInterval(keepAlive)
+    assert.equal(claude.calls.length, 4)
+    assert.deepEqual(errors(ctx, main.id), [])
+  })
+})
+
 test('H3: ten total denials stop an owner run even when other calls succeed in between', async () => {
   const script: Script = []
   for (let i = 0; i < 10; i++) {
