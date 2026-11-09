@@ -61,9 +61,16 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: ProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
+/** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
+const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
+/** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
+const F = (i: number, o: number, cached: number): Price => ({ in: i, out: o, cr: cached / i, cw: 1 })
+const FIREWORKS: Record<string, Price> = {
+  'glm-5p3': F(1.4, 4.4, 0.26), 'glm-5p3-fast': F(2.1, 6.6, 0.39), 'glm-5p3-flash': F(0.15, 0.5, 0.03),
+}
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`
-const priceHint = (m: OpenAiModel) => `${money(m.in)} / ${money(m.out)} per 1M`
+const priceHint = (m: { in: number; out: number }) => `${money(m.in)} / ${money(m.out)} per 1M`
 
 /** Non-chat OpenAI calls. Embeddings: per input token. Audio rows are estimates (the ledger has no seconds/chars column): transcribe ~ $0.006/min as tokens; tts `in` is per estimated text token, blended with the audio out (~$0.015/min). */
 const AUX: Record<string, Price> = {
@@ -73,11 +80,12 @@ const AUX: Record<string, Price> = {
 }
 /** Cap accounting only (A10): an unpriced paid model must still count against a daily cap, so assume a frontier-class price. */
 export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
-/** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks has no table: always unpriced. */
+/** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks: only the ids in FIREWORKS; others are unpriced. */
 export function priceOf(model: string): Price | undefined {
   const { provider, id } = splitModel(model)
   if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
   if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
+  if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined
 }
 
@@ -100,9 +108,10 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
   }
   const k = KNOWN.find(([re]) => re.test(id))
   const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
-  const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '') : id
+  const short = provider === 'fireworks' ? fwShort(id) : id
+  const fw = provider === 'fireworks' ? FIREWORKS[short] : undefined
   const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
-  return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}) }
+  return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}), ...(fw ? { price: priceHint(fw) } : {}) }
 }
 
 /**
