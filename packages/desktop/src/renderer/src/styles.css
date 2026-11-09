@@ -769,7 +769,7 @@ button.sysline:hover { color: var(--text-2); }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
-.composer-row { display: flex; gap: var(--s-1); align-items: center; min-width: 0; }
+.composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
 .voice-mic { position: relative; }
 .voice-mic.on { color: var(--st-working); }
 .voice-mic.on svg { fill: currentColor; }
@@ -1231,7 +1231,7 @@ button.sysline:hover { color: var(--text-2); }
 .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 2; justify-self: end; width: 100%; }
 .settings-page > .sec > .field > :is(.hint, .error-text, .row) { grid-column: 1 / -1; }
 .settings-page > .sec > .field > label + :is(.hint, .error-text) { grid-column: 1; grid-row: 2; }
-.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) auto; align-items: center; column-gap: var(--s-6); row-gap: var(--s-2); }
+.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-6); row-gap: var(--s-2); }
 .set-row.block { grid-template-columns: 1fr; }
 .set-row-copy { min-width: 12rem; }
 .set-row-label { display: block; font-size: var(--fs-2); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }

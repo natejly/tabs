@@ -14,7 +14,7 @@ const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
 
 /** Closes the card without answering (no turn; the Bot is told on its next one). */
 const Dismiss = ({ act }: Pick<WidgetProps, 'act'>) => (
-  <button type="button" className="btn sm ghost icon wg-dismiss" aria-label="Dismiss" title="Dismiss" onClick={() => void act('dismiss')}>×</button>
+  <button type="button" className="btn sm ghost wg-dismiss" onClick={() => void act('dismiss')}>Dismiss</button>
 )
 
 const Choice: FC<WidgetProps> = ({ data, state, act }) => {
@@ -22,7 +22,8 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
   const multi = data?.multi === true
   const [picked, setPicked] = useState<string[]>([])
   const [other, setOther] = useState('')
-  const sendOther = () => { if (other.trim()) void act('answer', { other: other.trim() }) }
+  const sendOther = () => { if (other.trim()) void act('answer', multi ? { options: picked.join('\n'), other: other.trim() } : { other: other.trim() }) }
+  const sendMulti = () => { if (picked.length || other.trim()) void act('answer', { options: picked.join('\n'), ...(other.trim() ? { other: other.trim() } : {}) }) }
   return (
     <Card>
       <Head d={data} />
@@ -35,7 +36,6 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
                   <input type="checkbox" checked={picked.includes(o.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} /> {String(o.label)}
                 </label>
               ))}
-              <ActionButton primary label="Send" disabled={!picked.length} onClick={() => void act('answer', { options: picked.join('\n') })} />
             </Actions>
           ) : (
             <Actions>
@@ -49,10 +49,13 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
                 onChange={(e) => setOther(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); sendOther() } }}
               />
-              <ActionButton label="Send" disabled={!other.trim()} onClick={sendOther} />
+              {!multi && <ActionButton label="Send" disabled={!other.trim()} onClick={sendOther} />}
             </Actions>
           )}
-          <Actions><Dismiss act={act} /></Actions>
+          <Actions>
+            {multi && <ActionButton primary label="Send" disabled={!picked.length && !other.trim()} onClick={sendMulti} />}
+            <Dismiss act={act} />
+          </Actions>
         </>
       )}
     </Card>

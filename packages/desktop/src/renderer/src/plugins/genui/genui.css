@@ -66,7 +66,7 @@ h2.gu-heading { font-size: var(--fs-5); } h3.gu-heading { font-size: var(--fs-4)
 .gu-tick { fill: var(--text-3); font-size: 11px; }
 .gu-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--fs-1); color: var(--text-2); }
 .gu-legend i { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-sm); margin-right: var(--s-1); }
-.gu-stat { display: flex; flex-direction: column; gap: 2px; min-width: 100px; }
+.gu-stat { display: flex; flex-direction: column; gap: 2px; }
 .gu-stat-v { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; }
 .gu-stat-v small { font-size: var(--fs-2); font-weight: 400; color: var(--text-2); }
 .gu-stat-v.good { color: var(--ok); } .gu-stat-v.warn { color: var(--warn); } .gu-stat-v.bad { color: var(--bad); } .gu-stat-v.info { color: var(--info); } .gu-stat-v.muted { color: var(--text-3); }
