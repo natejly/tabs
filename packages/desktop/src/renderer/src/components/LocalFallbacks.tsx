@@ -4,6 +4,7 @@ import { api, voiceInfo, errText } from '../api'
 import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
 import { Banner } from '../ui'
+import { NO_KEY_NOTE } from './onboarding/cards'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
 const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '1' } catch { return false } }
@@ -65,7 +66,7 @@ export function LocalFallbackBanner() {
   const dismiss = () => { try { localStorage.setItem(DISMISSED, '1') } catch { /* private mode */ } setGone(true) }
   return (
     <Banner onDismiss={dismiss}>
-      No API key: {list.map((f) => f.title.toLowerCase()).join(', ')} run on this computer or are off, with lower quality.{' '}
+      {NO_KEY_NOTE}{' '}
       <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
     </Banner>
   )
