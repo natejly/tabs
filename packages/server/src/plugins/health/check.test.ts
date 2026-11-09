@@ -154,7 +154,7 @@ test('an account with Calendar off is a health finding naming the account', () =
     accounts(s.ctx).put({ id: 'school', email: 'school@x.co', color: '#000', refresh: sealRefresh(s.ctx, 'r'), connectedAt: 1, perms: { gmail: 'read', calendar: 'off', drive: 'off' } })
     const f = collectHealth(s.ctx, bins).find((x) => x.id === 'calendar:school')
     assert.match(f!.title, /Calendar is off for school@x\.co/)
-    assert.match(f!.summary, /in Apps/)
+    assert.match(f!.summary, /in Settings › Connections/)
   } finally { s.cleanup() }
 })
 

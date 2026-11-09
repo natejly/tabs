@@ -127,7 +127,9 @@ test('always on a grantable card grants the tool to the Bot, not the surface; ab
     const r = await q
     assert.equal(r.ok, false)
     const last = s.approvalEntries()[1].body
-    assert.equal(last.kind === 'approval' && last.status, 'denied')
+    assert.equal(last.kind === 'approval' && last.status, 'stopped') // Stop is not the owner saying no
+    assert.equal(last.kind === 'approval' && last.decidedBy, 'mode')
+    assert.ok(s.ctx.audit.list().some((e) => e.kind === 'approval_decided' && e.data.status === 'stopped' && e.data.decidedBy === 'mode'))
   } finally {
     s.cleanup()
   }

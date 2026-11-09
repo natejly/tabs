@@ -118,6 +118,8 @@ export interface ToolDef {
   readOnly?: boolean
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
+  /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
+  whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */

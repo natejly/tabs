@@ -217,7 +217,7 @@ test('loop: interrupt aborts the run and marks the pending tool cancelled', asyn
     const tool = es.find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(tool.kind === 'tool_call' && tool.status, 'cancelled')
     const appr = es.find((e) => e.body.kind === 'approval')!.body
-    assert.equal(appr.kind === 'approval' && appr.status, 'denied')
+    assert.equal(appr.kind === 'approval' && appr.status, 'stopped')
     assert.equal(ctx.loop.interrupt(main.id), false)
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
   } finally {

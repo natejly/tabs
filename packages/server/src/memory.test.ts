@@ -389,6 +389,19 @@ test('memory_recall: hybrid by meaning, a regex goes to the regex path, no provi
   } finally { cleanup() }
 })
 
+test('memory_recall: the description and the result line name the engine that is active', async () => {
+  for (const [retrieval, plugins, meaning] of [['test', [ragPlugin()], true], ['keyword', undefined, false]] as const) {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, plugins as PluginManifest[] | undefined, { retrieval })
+    try {
+      const a = ctx.agents.ensureMain()
+      for (const name of ['memory_recall', 'file_search']) {
+        const desc = buildSnapshot(ctx, a, { all: true }).defs.find((d) => d.name === name)!.description
+        assert.equal(/meaning/.test(desc), meaning, `${retrieval} ${name}: ${desc}`)
+      }
+    } finally { cleanup() }
+  }
+})
+
 test('memory_recall: without a retrieval provider it is the plain word search', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
   const a = ctx.agents.ensureMain().id
