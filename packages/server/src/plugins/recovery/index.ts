@@ -130,7 +130,6 @@ const recovery: PluginManifest = {
   routes(app, ctx) {
     const st = () => stateOf(ctx)
     app.get('/api/recovery', (c) => c.json(body(ctx)))
-    app.post('/api/recovery/reconcile', async (c) => (await refresh(ctx), c.json(body(ctx))))
     app.get('/api/recovery/settings', (c) => c.json({ autoResume: autoResumeOf(ctx) }))
     app.put('/api/recovery/settings', async (c) => {
       const b = (await c.req.json().catch(() => ({}))) as { autoResume?: unknown }
