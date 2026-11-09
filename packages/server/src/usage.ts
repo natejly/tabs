@@ -20,6 +20,8 @@ export function estimateUsd(model: string, t: Tokens, capped = false): number {
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
 export const isPriced = (model: string): boolean => !!priceOf(model)
+/** A row recorded at $0 with tokens was recorded before its model had a price, whatever `priceOf` says today (history is never rewritten). */
+const rowPriced = (model: string, usd: number, tokens: number): boolean => isPriced(model) && !(usd === 0 && tokens > 0)
 
 /** Read the SDK's `message.usage` (absent on test fakes -> zeros). */
 export function tokensOf(m: Pick<BetaMessage, 'usage'> | undefined): Tokens {
@@ -170,7 +172,7 @@ export class Usage {
         (r): UsageRow => ({
           day: r.day, agentId: r.agent_id, source: r.source, model: r.model, inputTokens: r.input, outputTokens: r.output,
           cacheReadTokens: r.cache_read, cacheWriteTokens: r.cache_write, usd: r.usd,
-          priced: r.billing === 'subscription' ? false : isPriced(r.model),
+          priced: r.billing === 'subscription' ? false : rowPriced(r.model, r.usd, r.input + r.output),
           billing: r.billing === 'subscription' || r.billing === 'local' ? r.billing : 'api_key',
         }),
       ),
@@ -188,7 +190,7 @@ export class Usage {
     const add = (g: UsageGroup, key: string, r: (typeof calls)[number], reason?: PayReason) => {
       const row = out[g].get(key) ?? { key, calls: 0, inputTokens: 0, outputTokens: 0, usd: 0, priced: true, ...(reason ? { reason } : {}) }
       row.calls += r.n; row.inputTokens += r.i; row.outputTokens += r.o; row.usd += r.usd
-      if (r.billing !== 'subscription' && !isPriced(r.model)) row.priced = false
+      if (r.billing !== 'subscription' && !rowPriced(r.model, r.usd, r.i + r.o)) row.priced = false
       out[g].set(key, row)
     }
     for (const r of calls) {
