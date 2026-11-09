@@ -10,7 +10,7 @@ export interface DenyCtx { home?: string; dataRoot?: string }
 
 /** Home-relative locations; `prefix` entries also match siblings that start with the name (e.g. .credentials.json). */
 const HOME_REL: { rel: string; prefix?: boolean }[] = [
-  { rel: '.grokbot' }, { rel: '.grokbot-clone' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
+  { rel: '.grokbot' }, { rel: '.grokbot-clone' }, { rel: '.boathouse' }, { rel: '.ssh' }, { rel: '.gnupg' }, { rel: '.aws' }, { rel: '.config/gcloud' },
   { rel: 'Library/Keychains' },
   { rel: 'Library/Application Support/Google/Chrome' },
   { rel: 'Library/Application Support/BraveSoftware' },

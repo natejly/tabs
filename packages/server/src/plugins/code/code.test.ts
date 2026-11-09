@@ -575,3 +575,13 @@ test('code mode is on for new Bots and granted once to existing ones; loop.codeM
     assert.ok(!snap().defs.some((d) => d.name === 'execute'))
   } finally { s.cleanup() }
 })
+
+test('no ready sandbox: execute is not offered and the Bot is told Code mode needs connecting', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'missing' })
+  try {
+    const a = ctx.agents.ensureMain()
+    assert.equal(ctx.plugins.status(codePlugin).state, 'needs_connection')
+    assert.ok(!buildSnapshot(ctx, a, { all: true }).defs.some((t) => t.name === 'execute'))
+    assert.ok(ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode')))
+  } finally { cleanup() }
+})
