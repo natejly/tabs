@@ -241,3 +241,17 @@ test('A8: an overloaded worker gives the parent readable text, not provider JSON
     assert.doesNotMatch(ctx.tasks.list(agent.id)[0]!.result ?? '', /\{"type":"error"|529/)
   } finally { cleanup() }
 })
+
+test('A8: a quiet non-worker run (heartbeat) that hits the round cap gets no [partial] prefix', async () => {
+  const { ctx, agent, cleanup } = fgTask(new FakeClaude([
+    [toolUse('a', 'memory_note', { text: 'one' })],
+    [toolUse('b', 'memory_note', { text: 'two' })],
+    [txt('Checked in.')],
+  ]), { loop: { maxRounds: 2 } })
+  try {
+    const sid = 'hb:test'
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: 'check in' }] })
+    const out = await ctx.loop.runConversation({ t: { agent, tAgentId: sid, tSessionId: sid, mSessionId: sid }, signal: new AbortController().signal, effort: 'low', quiet: true, source: 'heartbeat', tools: ['memory_note'] })
+    assert.doesNotMatch(out, /partial/)
+  } finally { cleanup() }
+})
