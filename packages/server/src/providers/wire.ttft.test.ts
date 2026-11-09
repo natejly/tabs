@@ -150,8 +150,9 @@ test('every attempt timing out ends with one TtftTimeout after 2 calls, all bodi
   } finally { if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was }
 })
 
-test('retryDelay: TtftTimeout gets one retry, a plain StreamStall keeps the full budget', () => {
+test('retryDelay: TtftTimeout and a plain StreamStall both get one retry', () => {
   assert.ok(retryDelay(new TtftTimeout(180_000), 1) !== null)
   assert.equal(retryDelay(new TtftTimeout(180_000), 2), null)
-  assert.ok(retryDelay(new StreamStall(90_000), 2) !== null)
+  assert.ok(retryDelay(new StreamStall(90_000), 1) !== null)
+  assert.equal(retryDelay(new StreamStall(90_000), 2), null)
 })

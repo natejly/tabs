@@ -50,6 +50,10 @@ export interface StreamHandlers {
   toolInput?(id: string, name: string, delta: string): void
   /** A tool_use block has started (its input is still streaming). */
   tool?(name: string): void
+  /** Token usage known so far (message_start, then message_delta), so a failed or stopped call can still be billed. */
+  usage?(t: Tokens): void
+  /** A silent stall is about to be retried. */
+  retrying?(): void
 }
 export interface ReviewRequest {
   model: string
@@ -192,8 +196,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           { signal: ac.signal },
         )
         const uses = new Map<number, { id: string; name: string }>()
+        let seenUsage: Tokens | undefined
         for await (const ev of s) {
           arm()
+          if (ev.type === 'message_start') { seenUsage = tokensOf(ev.message); h.usage?.(seenUsage) }
+          else if (ev.type === 'message_delta' && seenUsage) { seenUsage = { ...seenUsage, output: ev.usage.output_tokens ?? seenUsage.output }; h.usage?.(seenUsage) }
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (ev.content_block.type === 'tool_use') h.tool?.(ev.content_block.name)
@@ -210,7 +217,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
-        if (stalled && !req.signal?.aborted) throw new Anthropic.APIConnectionTimeoutError({ message: `no data from the model for ${Math.round(stallMs() / 1000)}s` })
+        if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
@@ -328,9 +335,12 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const t0 = Date.now()
       let ttftMs: number | undefined
       const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
+      let words = 0
+      let known: Tokens | undefined
       const handlers = {
         start(k: Parameters<typeof h.start>[0]) { mark(); h.start(k) },
-        delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); h.delta(k, t) },
+        delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); if (k === 'text') words += t.split(/\s+/).filter(Boolean).length; h.delta(k, t) }, // a word split across two deltas counts twice: close enough for copy
+        usage(t: Tokens) { known = t },
         toolInput(id: string, name: string, j: unknown) { mark(); h.toolInput?.(id, name, j as never) },
         tool(name: string) { h.tool?.(name) },
       }
@@ -339,6 +349,12 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         if (attempt > 1) before(req.agentId, source, req.model) // a retry is a new call: budget and halt are checked again
         try { m = await inner.stream(req, handlers); break } catch (e) {
           const d = errorDetails(e, req.model)
+          // The provider bills what it started, so the usage seen so far is recorded the same way a finished call is; a failed attempt's tokens are spent even if the retry succeeds.
+          if (known && known.input + known.output + known.cacheRead + known.cacheWrite > 0) {
+            g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: known, billing: billingOf(req.model, req.paid), sessionId: req.sessionId, ...why(req.paid) })
+            known = undefined
+          }
+          if (e instanceof StreamStall && !(e instanceof TtftTimeout) && ttftMs !== undefined) e.words = words
           log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
           // Retry only before any output reached the caller (a retry after output would double it). Model calls only; tools never come through here.
           const delayMs = req.signal?.aborted || ttftMs !== undefined ? null : retryDelay(e, attempt)
@@ -346,6 +362,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
             if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
             throw e
           }
+          if (e instanceof StreamStall) h.retrying?.()
           g.trace?.({ type: 'model_retry', attempt, provider: d.provider, status: d.status, code: d.code, delayMs, model: req.model, agentId: req.agentId, source })
           await new Promise<void>((ok) => { const t = setTimeout(ok, delayMs); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
           if (req.signal?.aborted) throw e
@@ -438,7 +455,7 @@ function messageWaitMs(msg: string): number | undefined {
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
-  if (e instanceof TtftTimeout && attempt > 1) return null // each attempt is a silent cap-long wait; one retry, not 5x3min
+  if (e instanceof StreamStall && attempt > 1) return null // each attempt is a silent stall-long wait (90s; ttft 3min); one retry, not 5x
   const x = e as any
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs
@@ -490,6 +507,7 @@ const ANTHROPIC_BODY: Record<string, string> = {
 
 /** Human-readable message for the transcript `error` entry. */
 export function describeApiError(e: unknown): { message: string; code?: string } {
+  if (e instanceof StreamStall && !(e instanceof TtftTimeout)) return { message: e.words === undefined ? "The model didn't start responding" : `The model stopped responding${e.words ? ` after ${e.words} word${e.words === 1 ? '' : 's'}` : ' mid-answer'}`, code: 'timeout' }
   if (e instanceof Anthropic.APIConnectionTimeoutError) return { message: "The model didn't start responding in time", code: 'timeout' }
   if (e instanceof Anthropic.APIConnectionError) return { message: LOST(e), code: 'network' }
   if (e instanceof Anthropic.APIError) {
