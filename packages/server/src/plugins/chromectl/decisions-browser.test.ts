@@ -367,7 +367,7 @@ test('a sensitive action still asks after folded approvals, and a denial never r
   assert.deepEqual(getSites(s.ctx), [])
 })
 
-test('unattended: one "needs you" push per run, and none without a run id', async () => {
+test('unattended: one live "needs you" push per run, a new one once the previous cleared, none without a run id', async () => {
   const orig = ntfyNotifier.push
   const pushes: unknown[] = []
   ntfyNotifier.push = (async (_c: unknown, _a: string, m: unknown) => (pushes.push(m), 'sent')) as never
@@ -378,7 +378,8 @@ test('unattended: one "needs you" push per run, and none without a run id', asyn
       pushes.length = 0
       await s.go([[scroll('c1')], [keyp('c2')], [say('done')]], run)
       assert.equal(s.cards().length, 2)
-      assert.equal(pushes.length, run ? 1 : 0, String(run))
+      // c1's card expires before c2's arrives, so the run's push cleared and c2 gets a fresh one (#627)
+      assert.equal(pushes.length, run ? 2 : 0, String(run))
     }
   } finally { ntfyNotifier.push = orig }
 })
