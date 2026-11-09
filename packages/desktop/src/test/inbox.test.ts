@@ -1,7 +1,7 @@
 import type { InboxItem } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, inboxRowTitle, parseHref, needsYouUnread, splitSections, unreadCount } from '../renderer/src/lib/inbox'
+import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, inboxRowSummary, showsFullSummary, inboxRowTitle, parseHref, needsYouUnread, splitSections, unreadCount } from '../renderer/src/lib/inbox'
 
 const item = (id: string, o: Partial<InboxItem> = {}): InboxItem => ({
   id, pluginId: 'p', agentId: 'a1', kind: 'result', title: id, summary: '', createdAt: 1, actionable: false, href: `chat/a1?entry=${id}`, read: false, archived: false, ...o,
@@ -66,4 +66,16 @@ test('inboxRowTitle names the Bot, falling back to "Bot"', () => {
 test('needsYouUnread: an unread info is 0, an unread approval is 1', () => {
   assert.equal(needsYouUnread([item('a', { kind: 'info' })]), 0)
   assert.equal(needsYouUnread([item('a', { kind: 'approval' }), item('b', { kind: 'approval', read: true }), item('c', { kind: 'result' })]), 1)
+})
+
+test('auto-check row: full text, and "Add an OpenAI key" only when the key is the reason', () => {
+  const legacy = item('classifier_unavailable:a1:2026-11-08', { summary: 'Auto mode could not check a command, so it asked you instead. Add an OpenAI key in Settings to turn the check on.' })
+  assert.equal(showsFullSummary(legacy), true)
+  assert.equal(showsFullSummary(item('x')), false)
+  assert.doesNotMatch(inboxRowSummary(legacy), /OpenAI key/)
+  assert.match(inboxRowSummary(legacy), /^Auto mode could not check a command, so it asked you instead\./)
+  const noKey = item('classifier_unavailable:a1:d', { summary: 'The check timed out. Add an OpenAI key in Settings to turn the check on later.' })
+  assert.equal(inboxRowSummary(noKey), noKey.summary)
+  const other = item('y', { summary: 'Add an OpenAI key in Settings to turn the check on.' })
+  assert.equal(inboxRowSummary(other), other.summary)
 })
