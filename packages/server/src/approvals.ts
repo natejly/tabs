@@ -278,8 +278,8 @@ export class Approvals {
   private macChats = new Set<string>()
   /** Routine/heartbeat actions whose card expired unanswered: session -> (rule -> label). A repeat is denied at once (never allowed). Matching uses ruleFor, which ignores `content`, nested values and text past 200 chars, so two actions differing only there count as one; that fails closed (not run, listed as skipped). */
   private expired = new Map<string, Map<string, string>>()
-  /** E23: runs that already sent their one push. */
-  private pushed = new Set<string>()
+  /** E23: runs that already sent their one push, with the approvals still pending for each. The push (id `approvals:<run>`) clears when the last one settles. */
+  private pushed = new Map<string, Set<string>>()
   /** run|chat|coalesce key -> the card entry later requests fold into. */
   private groups = new Map<string, string>()
   /** Chats whose current turn the owner pinned to the Bot's own computer. */
@@ -484,9 +484,13 @@ export class Approvals {
     })
     publish()
     // E23: nothing but "needs you" leaves the machine (ntfy topics are public): no card text, tool name or arguments. One per run.
-    if (unattended && p.run && !this.pushed.has(p.run)) {
-      this.pushed.add(p.run) // id = this approval's inbox id, so its retract (approved, denied, expired, stopped) clears the phone push
-      void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: `approval:${approvalId}` })).catch(() => {})
+    if (unattended && p.run) {
+      const open = this.pushed.get(p.run) ?? new Set<string>()
+      open.add(approvalId)
+      if (!this.pushed.has(p.run)) {
+        this.pushed.set(p.run, open)
+        void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: `approvals:${p.run}` })).catch(() => {})
+      }
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
@@ -667,6 +671,7 @@ export class Approvals {
   private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[]; hash?: string }): boolean {
     if (!this.waiters.has(approvalId)) return false
     this.ctx.inbox.retract(`approval:${approvalId}`) // the one sink: chat, inbox, phone, expiry, abort, denyAll and a steer all end here
+    for (const [run, open] of this.pushed) if (open.delete(approvalId) && !open.size) this.ctx.hub.publish('inbox', { type: 'remove', id: `approvals:${run}` }) // the run's one phone push (notify clears on a remove) goes with its last pending approval
     const rec = this.coll.get(approvalId)
     const edited = edit?.keys.length ? { edited: edit.keys } : {}
     if (rec) {
