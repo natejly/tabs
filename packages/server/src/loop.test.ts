@@ -633,6 +633,30 @@ test('T2/L12: a tool past the deadline fails as a timeout and is not retried ins
   } finally { cleanup() }
 })
 
+test('T2: a tool past the deadline gets its own abort signal and the timeout says it may have partly run', async () => {
+  let landed = false
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_slow'], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'acme_slow', description: 'honours abort', required: [], properties: {}, summary: () => 's', run: (_i: unknown, c: { signal: AbortSignal }) => new Promise<string>((res) => {
+      const tm = setTimeout(() => { landed = true; res('sent') }, 400)
+      c.signal.addEventListener('abort', () => clearTimeout(tm), { once: true })
+    }) }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_slow', {})], [text('it timed out')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    ctx.loop.toolDeadlineMs = 100
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    await new Promise((r) => setTimeout(r, 600)) // past what would have been its finish
+    assert.equal(landed, false, 'the side effect landed after the model was told it timed out')
+    const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === 'acme_slow')
+    assert.ok(call && call.kind === 'tool_call' && /timed out/.test(call.output ?? '') && /partly run; check before retrying/.test(call.output ?? ''), call && call.kind === 'tool_call' ? call.output : 'no call')
+  } finally { cleanup() }
+})
+
 test('A2: Build after submit_plan continues the same plan card with the checkpoint open', async () => {
   const box = new FakeBox()
   let cpAtBuild: ReturnType<typeof loadCheckpoint>
