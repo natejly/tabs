@@ -787,7 +787,7 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes boat-bar { 50% { transform: scaleY(0.4); } }
 .wake-arm { padding: 0 2px 4px; }
 .composer-model { flex: none; min-width: 0; }
-.composer-model select { width: auto; max-width: 11rem; height: 28px; font-size: var(--fs-1); border-color: transparent; background-color: transparent; padding-left: var(--s-2); padding-right: 28px; background-position: calc(100% - 12px) 11px, calc(100% - 7px) 11px; }
+.composer-model select { width: auto; max-width: 11rem; field-sizing: content; height: 28px; font-size: var(--fs-1); border-color: transparent; background-color: transparent; padding-left: var(--s-2); padding-right: 28px; background-position: calc(100% - 12px) 11px, calc(100% - 7px) 11px; }
 .composer-model select:hover:not(:disabled), .composer-model select:focus-visible { border-color: var(--border-strong); background-color: var(--surface); }
 .composer textarea, .composer textarea:hover:not(:disabled) { width: auto; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 4px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
 .composer .btn.icon.send { border-radius: var(--radius-full); flex: none; }
@@ -2129,7 +2129,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
-.mode-label { flex: none; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
+.mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
 .composer.mode-auto .mode-label { color: var(--text-2); }
 .composer.mode-plan .mode-label { color: var(--warn); }
