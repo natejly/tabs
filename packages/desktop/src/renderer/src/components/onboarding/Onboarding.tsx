@@ -77,6 +77,12 @@ export function Onboarding() {
     void api.completeOnboarding().catch(notifyError)
     if (land) navigate('chat')
   }, [navigate])
+  // Next disables itself while saving and the browser drops focus to body; land on the new step's first control.
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = body.current
+    if (mode === 'open' && el && !el.closest('[role="dialog"]')?.contains(document.activeElement)) el.querySelector<HTMLElement>('input,select,textarea,button:not(:disabled)')?.focus()
+  }, [mode, step])
   const pause = () => setMode('closed') // position is already saved server-side
 
   const goto = (to: Step | 'done', sk: Step[] = skipped) => {
@@ -131,7 +137,7 @@ export function Onboarding() {
           <button className="btn primary" onClick={primary[1]} disabled={primary[2]}>{primary[0]}</button>
         </>
       }>
-      <div className="ob" onKeyDown={(e) => { if (e.key === 'Enter' && step === 'welcome' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
+      <div className="ob" ref={body} onKeyDown={(e) => { if (e.key === 'Enter' && step === 'welcome' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
         {step === 'welcome' && <div className="ob-hero"><MarkOnWater size={96} /></div>}
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {step === 'welcome' && (
