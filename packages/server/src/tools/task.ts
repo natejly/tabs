@@ -5,7 +5,7 @@ import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } 
 import { contextLine } from '../prompt.js'
 import { describeApiError } from '../claude.js'
 import { errMsg } from '../util.js'
-import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
+import { checkOutput, JOB_TYPES, routeJob, tierModel, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
@@ -141,7 +141,9 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
   }
-  if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: JOB_TIERS.general, model: ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
+  // A plain worker (not ask_bot, which is another Bot) runs on the Bot provider's low tier: workers were 47% of spend. Same provider always; one without a low entry (claude-cli, local) keeps the Bot's model.
+  const dflt = asked || i.route ? undefined : tierModel('low', ctx.settings.modelFor(persona))
+  if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: asked ? 'high' : 'low', model: dflt ?? ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
   const detach = (p: Promise<string>) => {
@@ -149,13 +151,13 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
       .catch((e) => (done('failed', failText(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', failText(e), true, [...taint], retryOf(e))))
   }
   if (i.background) {
-    detach(i.route ? routed(signal, i.route) : run(signal))
+    detach(i.route ? routed(signal, i.route) : run(signal, dflt))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const sg = AbortSignal.any([c.signal, signal])
-    const p = run(sg)
+    const p = run(sg, dflt)
     // L11: an owner message arrived while the Bot waits here: stop waiting, the worker carries on and its result comes as a message.
     const steered = Symbol('steered')
     const first = c.steerSignal ? await Promise.race([p, new Promise<symbol>((res) => { if (c.steerSignal!.aborted) res(steered); else c.steerSignal!.addEventListener('abort', () => res(steered), { once: true }) })]) : await p
