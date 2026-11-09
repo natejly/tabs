@@ -66,8 +66,6 @@ export interface PersonaExtras {
   /** False when the Bot has no computer plugin (no box prompt text). Undefined counts as true. */
   computer?: boolean
   /** Enabled, hash-verified skills (name + description only). */
-  /** Settings.taskLocation: which machine to try first. */
-  taskLocation?: 'host' | 'box'
   skills?: { name: string; description: string }[]
   /** Names of apps this Bot has not enabled (P3 one-line index). */
   notEnabled?: string[]
@@ -85,16 +83,14 @@ const PREFIX_CAP = 8
 
 export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBlock[] {
   const box = extras.computer !== false
-  const key = JSON.stringify([agent.name, agent.instructions, extras.taskLocation ?? null, box, extras.skills ?? null, extras.guides ?? null])
+  const key = JSON.stringify([agent.name, agent.instructions, box, extras.skills ?? null, extras.guides ?? null])
   let head = prefixCache.get(key)
   if (!head) {
     const persona =
       `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
-      (extras.taskLocation === 'host'
-        ? `\n\nPreferred task location: the owner's Mac. For commands and file work, try the host_* tools first; if no computer is connected, it is offline, the call is refused, or the task can't run there${box ? ', use your own computer (box_*) instead' : ', tell the owner'}.`
-        : extras.taskLocation === 'box' && box
-          ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
-          : '') +
+      (box
+        ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
+        : '') +
       (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
       (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '')
     head = [

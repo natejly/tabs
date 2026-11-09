@@ -41,7 +41,6 @@ const patchSchema = z
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
-    taskLocation: z.enum(['host', 'box']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     autonomy: z.enum(AUTONOMY_LEVELS as unknown as [Autonomy, ...Autonomy[]]),
     autonomyOverride: z.boolean(),
@@ -206,7 +205,8 @@ export class SettingsStore {
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
     // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
-    const { webPages: _gone, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown }
+    // taskLocation (host/box) had no writer and box was the only reachable value; likewise dropped.
+    const { webPages: _gone, taskLocation: _tl, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown; taskLocation?: unknown }
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     const d = s.autonomyOverride === true ? undefined : autonomyPatch(s.autonomy ?? DEFAULT_SETTINGS.autonomy) // the level decides unless overridden
     const out: Settings = {
@@ -257,8 +257,8 @@ export class SettingsStore {
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
-    // webPages was removed (page maps are always on); an older client still sending it is accepted and ignored.
-    const { halted: _halted, webPages: _webPages, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // webPages was removed (page maps are always on); an older client still sending it (or taskLocation) is accepted and ignored.
+    const { halted: _halted, webPages: _webPages, taskLocation: _tl, ...rest } = (patch ?? {}) as Record<string, unknown>
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
