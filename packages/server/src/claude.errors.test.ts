@@ -158,10 +158,11 @@ test('retryDelay honors Retry-After up to 30s, gives up beyond', () => {
     assert.equal(retryDelay(new ProviderError('OpenAI', 503, 'x', { retryAfter: 2 }), 1), 2000)
   } finally { guardTiming.scale = 0.001 }
 })
-test('retryDelay: Anthropic 429 gets one extra retry', () => {
+test('retryDelay: Anthropic 429 gets two guard retries', () => {
   const a = Anthropic.APIError.generate(429, undefined, 'slow', new Headers({ 'retry-after': '2' }))
   assert.ok(retryDelay(a, 1) !== null)
-  assert.equal(retryDelay(a, 2), null)
+  assert.ok(retryDelay(a, 2) !== null)
+  assert.equal(retryDelay(a, 3), null)
   assert.ok(retryDelay(Anthropic.APIError.generate(429, undefined, 'slow', new Headers()), 1)! >= 4) // floor of 4 steps
 })
 const TPM = 'Rate limit reached for gpt-6.1-sol in organization org-test on tokens per min (TPM): Limit 1000000, Used 918766, Requested 100510. Please try again in 1.156s. Visit https://platform.openai.com/account/rate-limits to learn more.'
