@@ -636,30 +636,6 @@
         }
       },
       {
-        "name": "file_search",
-        "description": "Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.",
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "q": {
-              "type": "string",
-              "description": "What to find"
-            },
-            "folder": {
-              "type": "string",
-              "description": "Only search inside this folder"
-            },
-            "exact": {
-              "type": "boolean",
-              "description": "true for a literal match, e.g. an id"
-            }
-          },
-          "required": [
-            "q"
-          ]
-        }
-      },
-      {
         "name": "host_shell",
         "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
         "input_schema": {
@@ -1389,30 +1365,6 @@
             }
           },
           "required": []
-        }
-      },
-      {
-        "name": "file_search",
-        "description": "Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.",
-        "input_schema": {
-          "type": "object",
-          "properties": {
-            "q": {
-              "type": "string",
-              "description": "What to find"
-            },
-            "folder": {
-              "type": "string",
-              "description": "Only search inside this folder"
-            },
-            "exact": {
-              "type": "boolean",
-              "description": "true for a literal match, e.g. an id"
-            }
-          },
-          "required": [
-            "q"
-          ]
         }
       },
       {
