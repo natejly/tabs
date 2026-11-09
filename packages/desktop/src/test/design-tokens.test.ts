@@ -6,7 +6,7 @@ const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url),
 const decls = css.split(/[;{}]/).map((d) => d.trim())
 
 test('gradients only in the functional allow-list', () => {
-  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg)/ // select chevron, skeleton, shimmer text
+  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg|mask-image: linear-gradient\(to right)/ // select chevron, skeleton, shimmer text, scroll-edge fade
   for (const d of decls.filter((d) => /(linear|radial)-gradient/.test(d))) assert.match(d, allowed, d)
 })
 
