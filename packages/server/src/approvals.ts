@@ -485,8 +485,8 @@ export class Approvals {
     publish()
     // E23: nothing but "needs you" leaves the machine (ntfy topics are public): no card text, tool name or arguments. One per run.
     if (unattended && p.run && !this.pushed.has(p.run)) {
-      this.pushed.add(p.run)
-      void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox' })).catch(() => {})
+      this.pushed.add(p.run) // id = this approval's inbox id, so its retract (approved, denied, expired, stopped) clears the phone push
+      void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: `approval:${approvalId}` })).catch(() => {})
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
