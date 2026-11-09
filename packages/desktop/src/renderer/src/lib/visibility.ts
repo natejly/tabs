@@ -47,6 +47,10 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
 }
 
 export const PLAIN_ERROR = 'Something went wrong. Try again.'
+/** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
+export const OFFLINE_ERROR = "Boathouse can't reach its server. Your message is kept; send it again when it reconnects."
+/** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
+export const isNetworkError = (e: unknown): boolean => e instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(e.message)
 
 /** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses, the bare "Something went wrong; try again" of claude.ts. Keep in step with Swift `Visibility.errorText`. */
 export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
