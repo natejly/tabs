@@ -90,8 +90,8 @@
   --col-w: 760px;
   color-scheme: dark;
 }
-/* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own) */
-:root:not([data-theme='light']) :is(.md, .viewer-doc, .bubbles .bub-agent .assistant:has(> .md)), [data-theme='light'] {
+/* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a chat bubble's .md is not paper in dark, it keeps the dark tokens */
+:root:not([data-theme='light']) :is(.md:not(.bubbles .bub-agent .assistant > .md), .viewer-doc), [data-theme='light'] {
   --bg: #ffffff;
   --surface: #f6f7f8;
   --surface-2: #eff0f2;
@@ -740,7 +740,7 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
-:root:not([data-theme='light']) :is(.md, .viewer-doc, .bubbles .bub-agent .assistant:has(> .md)), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #636c76; }
+:root:not([data-theme='light']) :is(.md:not(.bubbles .bub-agent .assistant > .md), .viewer-doc), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #636c76; }
 .md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
@@ -1445,6 +1445,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .pdf-pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-4); background: var(--surface-2); }
 .pdf-page { flex: none }
 .pdf-page, .md, .viewer-doc { background: #fff } /* paper stays white in both themes */
+.bubbles .bub-agent .assistant > .md { background: transparent } /* the bubble is the surface (dark) or the paper (light, below) */
 .md, .viewer-doc { color: var(--text); }
 .pdf-page canvas { display: block; }
 
@@ -1891,7 +1892,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent .assistant { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-bubble); padding: var(--s-2) var(--s-4); line-height: var(--lh-3); width: fit-content; max-width: 100%; }
 .bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: var(--radius-sm); }
 .bubbles .assistant :not(pre) > code { background: var(--surface); }
-.bubbles .bub-agent .assistant:has(> .md) { background: #fff; } /* the bubble is the paper; its .md must not pad twice */
+[data-theme='light'] .bubbles .bub-agent .assistant:has(> .md) { background: #fff; } /* the bubble is the paper; its .md must not pad twice */
 .bubbles .bub-agent .assistant > .md { padding: 0; border-radius: 0; }
 .bubbles .assistant .codeblock { max-width: 100%; }
 /* replies fill the column like the full-width layout (the 75% above is for the owner's bubbles); a block-level reply spans it even when narrow, a one-liner stays a left-hugging chip */
