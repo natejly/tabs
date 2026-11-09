@@ -102,7 +102,7 @@ export interface Browser {
 // ---- memory ----
 export interface MemoryStore {
   /** Returns the model-facing result text. `agentId` is the writer; for `owner` scope it is attribution only. Default scope `bot`. */
-  note(agentId: string, text: string, o?: { scope?: MemoryScope; source?: string; at?: number; /** Retire this line id; the new line replaces it (soft-delete). */ supersedes?: string; /** Background capture: leave this chat's pinned wake (and its cached prefix) alone; the line shows in the next chat. */ keepPin?: boolean }): Promise<string>
+  note(agentId: string, text: string, o?: { scope?: MemoryScope; source?: string; at?: number; /** Retire this line id; the new line replaces it (soft-delete). */ supersedes?: string; /** Background capture: do not re-pin this chat's memory block, so its cached prefix is kept; the line shows in the next chat. */ keepPin?: boolean }): Promise<string>
   /** Throws what `note` would throw for this text, so callers can fail before slow work. */
   check?(text: string): void
   /** Default: both scopes. */
