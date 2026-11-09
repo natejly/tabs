@@ -108,7 +108,7 @@ test('E12: a standing grant applies on an attended clean owner turn only', async
 })
 
 test('E23: an unattended denial or expiry returns a denied result and continues; the third halts; one generic push per run', async () => {
-  const pushes: { title?: string; message: string }[] = []
+  const pushes: { title?: string; message: string; id?: string }[] = []
   const orig = ntfyNotifier.push
   ntfyNotifier.push = (async (_c: unknown, _a: string, m: { title?: string; message: string }) => (pushes.push(m), 'sent')) as never
   const call = (i: number) => [toolUse('h' + i, 'host_shell', { command: 'ls secret-' + i })]
@@ -116,13 +116,17 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
   const two = setup([call(1), call(2), call(3), call(4), [text('never')]], { mac: 'always' })
   try {
     for (const x of [ctx, two.ctx]) x.approvals.ttlMs = 30 // nobody answers: every card expires
+    const removed: string[] = []
+    ctx.hub.subscribe((ch, p) => { if (ch === 'inbox' && (p as { type: string }).type === 'remove') removed.push((p as { id: string }).id) })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go', initiator: 'task' })
     await ctx.loop.idle(main.id)
     const results = JSON.stringify(claude.calls.at(-1)!.messages) // what the model was told
     assert.match(results, /nobody can approve this; do not retry or work around it/)
     assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two denials: the run went on
     assert.equal(pushes.length, 1)
-    assert.deepEqual(pushes[0], { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox' })
+    const firstId = cards(ctx, main.id)[0]!.approvalId
+    assert.deepEqual(pushes[0], { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: `approval:${firstId}` })
+    assert.ok(removed.includes(`approval:${firstId}`), 'settling retracts the inbox item the push id names, which the notify plugin clears')
     await two.ctx.loop.sendPrompt({ agentId: two.main.id, messageId: 'm', text: 'go', initiator: 'task' })
     await two.ctx.loop.idle(two.main.id)
     const calls = two.ctx.tx.page(two.main.id).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'host_shell')
