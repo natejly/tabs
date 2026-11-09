@@ -4,6 +4,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { downloadFile, verifyPinned } from '../../download.js'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
+import { offline } from '../../offline.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
 // Pinned HF commit of ggml-org/embeddinggemma-2-GGUF; sha256 = the LFS oid of the Q8_0 file there.
@@ -26,6 +27,7 @@ export function llamaCandidates(): string[] {
   return [process.env.BOATHOUSE_LLAMA_SERVER, res ? `${res}/bin/llama-server` : undefined, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'].filter((c): c is string => !!c)
 }
 const probeBin = (c: string): string | null => {
+  if (offline()) return null // sealed server: no llama-server runs
   const r = spawnSync(c, ['--version'], { encoding: 'utf8', timeout: 10_000 })
   return r.status === 0 ? `${r.stdout}\n${r.stderr}` : null
 }
@@ -49,6 +51,7 @@ export function llamaInfo(o: { now?: number; probe?: (c: string) => string | nul
 export const llamaPath = (): string | null => llamaInfo()?.path ?? null
 /** Fills the llamaInfo cache without blocking the event loop (`llama-server --version` loads Metal and blocks ~125ms when first probed from a request). */
 export async function warmLlamaInfo(): Promise<void> {
+  if (offline()) return
   for (const c of llamaCandidates()) {
     if (found !== undefined) return
     const out = await new Promise<string | null>((res) => execFile(c, ['--version'], { timeout: 10_000 }, (e, so, se) => res(e ? null : `${so}\n${se}`)))

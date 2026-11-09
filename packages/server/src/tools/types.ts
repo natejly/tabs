@@ -22,6 +22,9 @@ export interface TurnState {
   tainted: boolean
   /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
   sources: Set<string>
+  /** E6: sources read anywhere in this chat (live, shared by its turns); `chatPrior` = it was non-empty when this turn began. Latches outboundWhenTainted tools and owner-memory writes; shell/web gates stay per turn. */
+  chat?: Set<string>
+  chatPrior?: boolean
   /** P5: text of the untrusted content read this turn (last 200k chars); a taint gate compares outbound values against it. */
   seen?: string
   /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
@@ -47,12 +50,16 @@ export interface ToolCtx {
   signal: AbortSignal
   /** Aborted when the owner sends a message into this turn while the call runs: a tool that only waits (a poll, a foreground worker) returns early. Not a cancel; the turn goes on. */
   steerSignal?: AbortSignal
+  /** The turn this call runs in: the id the loop gives the approval gate as `run`, so a tool that asks itself shares that turn's card folding and one away push. */
+  turnId?: string
   toolUseId: string
   /** The transcript entry of this call. */
   toolEntryId: string
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
+  /** Untrusted content was read before this call or by a call beside it. Unlike turn.tainted, which the loop sets before an untrusted tool runs, so it can't tell that tool's own reads from earlier ones. Undefined = unknown: treat as true. */
+  readBefore?: boolean
   /** Who started the run this call belongs to. */
   source: Initiator
   /** Subagent children may not spawn more subagents. */
@@ -77,7 +84,7 @@ export interface ToolCtx {
    * Hand the model images with this call's result (the text `run` returns stays the text). `thumb` is the only thing stored on the
    * transcript entry; the full images live in the message history, which keeps just the latest few (`pruneImages`).
    */
-  attach?(images: { mediaType: 'image/jpeg' | 'image/png'; dataBase64: string }[], thumb?: Thumb): void
+  attach?(images: { mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; dataBase64: string }[], thumb?: Thumb): void
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
@@ -103,16 +110,24 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
+  ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
   readOnly?: boolean
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
+  /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
+  whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
+  /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
+  awaitsOwner?: (output: string) => boolean
+  /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
+  keepImages?: boolean
   /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
   noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
@@ -126,9 +141,13 @@ export interface ToolDef {
   /** With `outboundWhenTainted`: false when this call cannot carry data out (a plain GET), so it never gates. Default: gates. */
   taintGate?(input: Record<string, unknown>, c?: { ctx: Ctx; t: Target; turn: TurnState }): boolean
   /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
+  /** Repeat approvals with the same key in one run share one card (each call is still asked and resolved on its own). */
+  coalesceKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
-  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean }): void
+  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
+  /** Site the owner's "Always" click should trust. The kernel adds it to trustedDomains (owner-only); the tool never writes the list itself. */
+  alwaysSite?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
   outboundIf?(input: Record<string, unknown>): boolean
   /** Cannot be undone (a permanent delete). Default: outbound or destructive. Consulted by the plan gate. */
@@ -146,12 +165,20 @@ export interface ToolDef {
    * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
    */
   prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /** Auto vets this call even when it would run unasked; can only add vetting. */
+  autoVet?: boolean
   /**
    * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
    * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a
    * subagent, or a tool that uses vault secrets. Only built-in plugin code can define it (packages and MCP tools cannot).
    */
   skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
+  /**
+   * Owner-minted waiver scoped to this run (the tool records it in `approved`, keyed by `turn`). Unlike skipApproval it holds in a worker
+   * because the owner clicked that worker's own card. The LOOP enforces the limits: never past taint, a floor, destructive, a danger-list hit,
+   * Ask or a blocked surface, and only on user/task runs (never routines or heartbeats).
+   */
+  taskGrant?(input: Record<string, unknown>): boolean
   /**
    * After a successful call that ran without a human approving it: the call that reverses it, or undefined when it cannot be.
    * The loop keeps it on the tool_call card for 30 minutes (Undo button, `POST /api/undo/:entryId`). Inputs must be ids/labels, never secrets.
@@ -175,7 +202,7 @@ export interface ToolDef {
    * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
    * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
    */
-  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent; /** Approving this card could mint a `taskGrant` that the gate would honour (not Ask, blocked, tainted, floored). */ taskGrantable?: boolean }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 

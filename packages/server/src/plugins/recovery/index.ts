@@ -9,13 +9,16 @@ import { Journal, type JEntry } from './journal.js'
 import { reconcile } from './reconcile.js'
 import { dismissEntry, resumeEntry } from './resume.js'
 import { sync } from './sync.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export type AutoResume = 'ask' | 'auto'
 const TICK_MS = 5000
 const SLEEP_GAP_MS = 2 * 60_000
+/** A14: a turn that keeps dying is auto-resumed this many boots, then held for the owner. */
+export const MAX_AUTO_RESUMES = 2
 
 interface St { j: Journal; last: number; shown: string; live: boolean; busy: boolean }
-const states = new WeakMap<Ctx, St>()
+const states = new CtxWeakMap<St>()
 /** The journal is loaded lazily and never written before boot reconcile has read it (sync only runs from `start`). */
 export function stateOf(ctx: Ctx): St {
   let st = states.get(ctx)
@@ -62,10 +65,11 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
   const id = `turn:${agent.id}`
   const now = Date.now()
   const cur = j.get(id)
-  const auto = mayAuto(ctx)
+  const resumes = cur && cur.status !== 'finished' && cur.status !== 'dismissed' ? Number(cur.data.resumes ?? 0) : 0
+  const auto = mayAuto(ctx) && resumes < MAX_AUTO_RESUMES
   j.upsert({
     id, kind: 'turn', title: `${agent.name} was mid-turn`, agentId: agent.id, chatId: agent.currentSessionId, startedAt: cur?.startedAt ?? now,
-    status: cur?.status === 'dismissed' ? 'dismissed' : auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source },
+    status: cur?.status === 'dismissed' ? 'dismissed' : auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source, resumes: resumes + (auto ? 1 : 0) },
   }, now)
   flush(ctx)
   return !auto
@@ -73,6 +77,8 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
 
 const recovery: PluginManifest = {
   id: 'recovery',
+  capabilities: ['gate'],
+  halt: () => 0, // start() syncs the resume journal; auto-resume checks settings.halted, so Stop all is already respected
   name: 'Crash recovery',
   icon: 'refresh',
   version: '1.0.0',
@@ -89,11 +95,11 @@ const recovery: PluginManifest = {
   migrate: async (ctx) => { await refresh(ctx) },
   booted(ctx) {
     // Auto mode restarts coding sessions/tasks itself. Turns (loop.resume asks holdResume) and routines stay listed: re-running a routine unattended can repeat side effects (sent emails, posts).
-    if (!mayAuto(ctx)) return
+    if (!mayAuto(ctx) || ctx.settings.get().halted) return // E19: a restart while Stopped must not restart coding sessions
     const st = stateOf(ctx)
     void (async () => {
       for (const i of itemsOf(ctx)) {
-        if (i.kind === 'turn' || i.kind === 'routine') continue
+        if (i.kind === 'turn' || i.kind === 'routine' || i.kind === 'task') continue // tasks: tasks.recover already woke the Bot
         try { await resumeEntry(ctx, st.j, i.id) } catch (e) { log.warn('recovery', `[recovery] auto-resume ${i.id}: ${errMsg(e)}`) }
       }
       flush(ctx)
@@ -135,14 +141,14 @@ const recovery: PluginManifest = {
     app.post('/api/recovery/resume-all', async (c) => {
       const results: { id: string; ok: boolean; error?: string }[] = []
       for (const i of itemsOf(ctx)) {
-        try { await resumeEntry(ctx, st().j, i.id); results.push({ id: i.id, ok: true }) } catch (e) { results.push({ id: i.id, ok: false, error: errMsg(e) }) }
+        try { await resumeEntry(ctx, st().j, i.id, { resumedBy: 'owner' }); results.push({ id: i.id, ok: true }) } catch (e) { results.push({ id: i.id, ok: false, error: errMsg(e) }) }
       }
       flush(ctx)
       return c.json({ results })
     })
     app.post('/api/recovery/:id/resume', async (c) => {
       const b = (await c.req.json().catch(() => ({}))) as { confirm?: boolean }
-      const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true }).finally(() => flush(ctx))
+      const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true, resumedBy: 'owner' }).finally(() => flush(ctx))
       return c.json({ ok: true, item: toItem(ctx, e) })
     })
     app.post('/api/recovery/:id/dismiss', (c) => (dismissEntry(st().j, c.req.param('id')), flush(ctx), c.json({ ok: true })))

@@ -13,6 +13,7 @@ const notifyTool: ToolDef = {
   description: "Push a short notification to the owner's phone. Send a headline, not private details (\"Mom emailed\", not the email text).",
   properties: { title: S('Short title (80 chars max)'), message: S('The headline (500 chars max)'), urgent: { type: 'boolean', description: 'High priority' } },
   required: ['message'],
+  gateWhenTainted: true, // an injected page must not buzz the phone; not a send (it is his own phone)
   summary: (i) => `Notify phone: ${String(i.message ?? '').slice(0, 80)}`,
   async run(i, c) {
     const title = typeof i.title === 'string' ? i.title.slice(0, 80) : undefined

@@ -18,15 +18,16 @@ test('fallback labels are short phrases from the tool name, never its input', ()
     grep: 'Finding files', glob: 'Finding files', file_search: 'Finding files', file_list: 'Finding files', box_list_directory: 'Finding files',
     web_search: 'Searching the web', web_fetch: 'Reading a page', computer: 'Using the computer',
     ask_bot: 'Asking a helper', spawn_subagent: 'Asking a helper', task: 'Asking a helper',
-    memory_recall: 'Checking memory', conversation_search: 'Checking memory',
-    gmail_search: 'Reading email', gmail_read: 'Reading email', gmail_send: 'Writing an email',
-    calendar_events: 'Checking the calendar', docs_read: 'Reading a document',
+    memory_recall: 'Checking memory', conversation_search: 'Searching past conversations',
+    gmail_search: 'Reading your email', gmail_read: 'Reading your email', gmail_send: 'Sending an email', gmail_modify: 'Updating your email', x_read_file: 'Reading a file',
+    calendar_events: 'Reading your calendar', calendar_create: 'Updating your calendar', gcal_list_events: 'Reading your calendar', contacts_find: 'Looking up a contact', docs_read: 'Reading your documents',
   }
   for (const [tool, label] of Object.entries(want)) {
     assert.equal(fallbackLabel(tool), label, tool)
     assert.ok(!/[/\\]/.test(label), label)
   }
   assert.equal(fallbackLabel('mystery'), 'Thinking')
+  assert.equal(fallbackLabel('mcp_x_post'), 'Thinking') // unmapped: no raw id
   assert.equal(fallbackLabel(undefined), 'Thinking')
   assert.equal(fallbackLabel('cat /etc/passwd'), 'Thinking')
 })
@@ -205,4 +206,48 @@ test('narrator: dedupes by entry id, so repeated tool-use ids from browse steps 
   n.tool('a', 'entry2', 'browser_navigate', { url: 'https://b.com' })
   assert.deepEqual(lines, ['Opening a.com', 'Opening b.com'])
   n.end('a')
+})
+
+test('a model summary line is scrubbed before it is published', async () => {
+  const { n, lines } = rig(async () => 'Calling with Bearer abc123def456ghi789')
+  n.tool('a', 't1', 'calendar_list', {})
+  assert.equal(lines[0], 'Reading your calendar')
+  await sleep(80)
+  assert.ok(lines.some((l) => l?.includes('Bearer [hidden]')) && !lines.some((l) => l?.includes('abc123')))
+})
+
+test('a finished tool clears its phrase after a short hold, so a slow model reads as Thinking', async () => {
+  const lines: (string | null)[] = []
+  const n = new Narrator({ throttleMs: 10_000, clearMs: 30, publish: (_a, l) => lines.push(l), summarize: async () => undefined })
+  n.tool('a', 'e1', 'calendar_list', {}, 'running')
+  assert.equal(lines.length, 1)
+  n.tool('a', 'e1', 'calendar_list', {}, 'done') // the same entry, updated
+  assert.equal(lines.length, 1) // held, not cleared at once
+  await sleep(60)
+  assert.deepEqual(lines.slice(1), [null])
+  n.stop()
+})
+
+test('fast sequential tools never flicker to the empty line between phrases', async () => {
+  const lines: (string | null)[] = []
+  const n = new Narrator({ throttleMs: 10_000, clearMs: 30, publish: (_a, l) => lines.push(l), summarize: async () => undefined })
+  for (let i = 0; i < 5; i++) {
+    n.tool('a', `e${i}`, i % 2 ? 'file_read' : 'web_search', {}, 'running')
+    n.tool('a', `e${i}`, i % 2 ? 'file_read' : 'web_search', {}, 'done')
+    await sleep(5)
+  }
+  assert.ok(!lines.includes(null), JSON.stringify(lines))
+  n.stop()
+})
+
+test('a later summary or approval line is not cleared by an earlier tool ending', async () => {
+  const lines: (string | null)[] = []
+  const n = new Narrator({ throttleMs: 5, clearMs: 40, publish: (_a, l) => lines.push(l), summarize: async () => 'Checking the invoice totals' })
+  n.tool('a', 'e1', 'web_search', {}, 'running')
+  n.tool('a', 'e1', 'web_search', {}, 'done')
+  await sleep(25) // the summary lands inside the hold
+  await sleep(60)
+  assert.equal(lines.at(-1), 'Checking the invoice totals')
+  assert.ok(!lines.includes(null))
+  n.stop()
 })

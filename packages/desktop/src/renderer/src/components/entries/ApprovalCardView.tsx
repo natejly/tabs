@@ -2,8 +2,10 @@ import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalT
 import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
-import { coordFromDetail, markerPercent } from '../../lib/screen'
-import { approvalOf, fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../lib/vault'
+import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
+import { revealCard } from '../../lib/talk/scroll'
+import { approvalOf } from '../../lib/vault'
+import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
@@ -20,10 +22,10 @@ function badgeText(a: Approval, status: Approval['status']): string {
     case 'auto_blocked': return a.decidedBy === 'auto-mode' ? 'Blocked by Auto' : 'Auto-blocked'
     case 'expired': return 'Expired'
     case 'skipped': return 'Skipped. You replied in chat'
+    case 'stopped': return 'Stopped'
   }
 }
 
-const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
 /** Owner-facing text for a failed resolve: 409 = the card changed, 410 = it expired. */
 export function approvalErr(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) return 'This card is out of date. Reopen it to see what will run.'
@@ -31,27 +33,27 @@ export function approvalErr(e: unknown): string {
   return errText(e)
 }
 
-/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
-export function resolvedLine(a: Approval, status: Approval['status']): string {
+/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
+export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
-  const label = (pres?.title || a.title).replace(/\?+$/, '')
+  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface }, bot).replace(/\?+$/, '')
   const [verb = '', ...rest] = (a.summary || label).split(/\s+/)
   const v = verb.toLowerCase()
-  const past = !/^[a-z]+$/i.test(verb) ? '' : IRREGULAR[v] ?? (v.endsWith('e') ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`)
+  const plain = /^[a-z]+$/i.test(verb)
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.
   const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
   if (when) target = `\u201c${target}\u201d`
-  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
+  const done = plain && target ? `${v[0]!.toUpperCase()}${v.slice(1)} ${target}${when}` : label
   // Auto-review cards read as the decision and why: "Auto-approved: <intent> \u2014 <reason>".
   const byAuto = status === 'auto_blocked' && a.decidedBy === 'auto-mode'
   if (((status === 'auto_approved' || status === 'auto_blocked') && a.intent) || byAuto) return `${badgeText(a, status)}: ${a.intent || label}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
-    case 'approved': case 'auto_approved': return `\u2713 ${done}`
-    case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
-    default: return `\u2715 Declined ${past && target ? `${v} ${target}` : label.toLowerCase()}`
+    case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
+    case 'expired': case 'skipped': case 'stopped': return `${badgeText(a, status)}: ${label}`
+    default: return `\u2715 Denied ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
 
@@ -139,7 +141,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
-  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName }, botName)
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface }, botName)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -156,13 +158,20 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // Display only; the server is authoritative.
   const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
-  // Unattended and Touch ID cards always show the clock; attended ones (1 hour) only in the last 5 minutes.
+  // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
   const canRule = approval.unattended === true && (pending || status === 'expired')
+  const more = useRef<HTMLDetailsElement>(null)
+  const closeMore = () => { if (more.current) more.current.open = false }
+  const edited = Object.keys(edits).length > 0
+  const showRemember = pending && !!remember && !edited
+  const showAlways = pending && canAlways && !edited
+  const showRule = canRule && !rule
+  const hasMore = showRemember || showAlways || showRule
 
   useEffect(() => {
-    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
   }, [approval.status])
 
   const resolve = async (r: ApprovalResolution) => {
@@ -195,12 +204,18 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // An open ⋯ menu owns the keys: Esc only closes it (a stray deny counts toward halting the turn), ⌘↵ does nothing.
+    if (more.current?.open) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMore(); more.current.querySelector('summary')?.focus() }
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.preventDefault()
+      return
+    }
     if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
   }
 
-  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
+  const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' || status === 'stopped' ? 'muted' : 'bad'
 
   const resolved = !pending
   return (
@@ -208,7 +223,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status)}</button>}
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status, botName)}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
@@ -218,6 +233,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </span>
       </div>
       {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+      {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
       {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
       {Review && approval.review ? (
@@ -249,21 +265,25 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
-              {remember && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
-              )}
-              {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={grantHint(approval, botName)}>
-                  {APPROVAL_ALWAYS_LABEL}
-                </button>
-              )}
               {approval.chatScope && !Object.keys(edits).length && (
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
               )}
             </>
           )}
-          {canRule && !rule && (
-            <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={makeRule}>Make this a rule</button>
+          {hasMore && (
+            <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
+              <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
+              <div className="bar-pop menu">
+                {showRemember && <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember}>{remember}</button>}
+                {showAlways && (
+                  <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)}>
+                    {APPROVAL_ALWAYS_LABEL}
+                    <span className="menu-hint">{grantHint(approval, botName)}</span>
+                  </button>
+                )}
+                {showRule && <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={() => { closeMore(); void makeRule() }}>Make this a rule</button>}
+              </div>
+            </details>
           )}
         </div>
       )}

@@ -1,0 +1,162 @@
+import type { AppRow } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { errText, req } from '../../api'
+import { formatRelative } from '../../lib/format'
+import { Banner, Field, Spinner, Switch } from '../../ui'
+import { Sec } from '../../pages/common'
+
+// Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
+export type BackupTarget = 'local' | 'external' | 'cloud'
+export type BackupConfig = {
+  enabled: boolean
+  mode: 'keychain' | 'passphrase'
+  intervalHours: number
+  keep: number
+  targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
+}
+export type BackupPlace = { name: string; path: string }
+export type BackupRun = { at: number; status: 'ok' | 'skipped' | 'error'; message?: string }
+export type BackupState = { config: BackupConfig; volumes: BackupPlace[]; cloudFolders: BackupPlace[]; lastRuns: Partial<Record<BackupTarget, BackupRun>>; running: boolean }
+export type BackupSnapshot = { id: string; at: number; repo: string; current: boolean }
+/** PUT body: the config plus a passphrase only when mode is 'passphrase'. The server never echoes it. */
+export type BackupSave = BackupConfig & { passphrase?: string }
+
+const base = '/api/apps/backup'
+const backupApi = {
+  get: () => req<BackupState>('GET', base),
+  save: (b: BackupSave) => req<BackupState>('PUT', base, b),
+  run: () => req<{ ok: boolean; lastRuns: BackupState['lastRuns'] }>('POST', `${base}/run`, {}),
+  verify: () => req<{ ok: boolean; checked: number; errors: { path: string; error: string }[]; snapshot: string; target: BackupTarget; message: string }>('POST', `${base}/verify`, {}),
+  snapshots: (target: BackupTarget) => req<BackupSnapshot[]>('GET', `${base}/snapshots?target=${target}`),
+  restore: (b: { target: BackupTarget; snapshot: string; repo: string; dest: string; passphrase?: string }) => req<{ dest: string; files: number }>('POST', `${base}/restore`, b),
+}
+
+const INTERVALS = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [168, 'Weekly']] as const
+const KEEPS = [7, 14, 30, 60]
+const TARGETS: [BackupTarget, string][] = [['local', 'This Mac'], ['external', 'External drive'], ['cloud', 'Cloud folder']]
+
+function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; label: string; refreshKey: number; mode: BackupConfig['mode'] }) {
+  const [snaps, setSnaps] = useState<BackupSnapshot[] | null>(null)
+  const [pick, setPick] = useState<string | null>(null)
+  const [dest, setDest] = useState('')
+  const [pp, setPp] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { backupApi.snapshots(target).then(setSnaps).catch(() => setSnaps([])) }, [target, refreshKey])
+  if (!snaps?.length) return null
+  const restore = async (s: BackupSnapshot) => {
+    setBusy(true); setMsg(null)
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Boathouse, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
+    catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
+  }
+  return (
+    <div className="stack">
+      <strong>{label} snapshots</strong>
+      <ul className="stack">{snaps.map((s) => (
+        <li key={`${s.repo}/${s.id}`} className="stack">
+          <span className="row gap"><span>{new Date(s.at).toLocaleString()}</span>{!s.current && <span className="badge">From another install</span>}
+            <button className="btn sm" onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }}>Restore</button></span>
+          {pick === s.id && (
+            <div className="card stack">
+              <Field label="Restore into a new folder (absolute path)">
+                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Boathouse Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
+              </Field>
+              {(mode === 'passphrase' || !s.current) && (
+                <Field label="Passphrase (optional)">{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
+              )}
+              <span className="row gap">
+                <button className="btn sm" onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})}>Choose folder</button>
+                <button className="btn primary sm" disabled={busy || !dest.startsWith('/')} aria-busy={busy} onClick={() => void restore(s)}>Restore here</button>
+              </span>
+              <span className="hint desc">The folder must be new or empty. Your live data is never overwritten.</span>
+            </div>
+          )}
+        </li>
+      ))}</ul>
+      {msg && <span className={`badge ${msg.ok ? 'ok' : 'bad'} pre-wrap`} role="status">{msg.text}</span>}
+    </div>
+  )
+}
+
+/** Settings > Apps > Backup: turn encrypted backups on, pick where they go, run/verify, restore. */
+export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; setting?: string }) {
+  const [st, setSt] = useState<BackupState | null>(null)
+  const [cfg, setCfg] = useState<BackupConfig | null>(null)
+  const [pass, setPass] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+  const load = useCallback(() => backupApi.get().then((s) => { setSt(s); setCfg(s.config); setTick((t) => t + 1) }).catch((e) => setErr(errText(e))), [])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => () => { setPass(''); setConfirm('') }, [])
+  if (!st || !cfg) return <Sec title="Backups" setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
+
+  const pw = cfg.mode === 'passphrase'
+  const passOk = !(pw && cfg.enabled) || (pass.length >= 8 && pass === confirm)
+  const act = async (fn: () => Promise<string | void>) => {
+    setBusy(true); setErr(null); setNote(null)
+    try { const m = await fn(); if (m) setNote(m) } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  const save = () => act(async () => {
+    const s = await backupApi.save({ ...cfg, ...(pw && pass ? { passphrase: pass } : {}) })
+    setPass(''); setConfirm(''); setSt(s); setCfg(s.config)
+    return 'Saved.'
+  })
+  const set = (p: Partial<BackupConfig>) => setCfg({ ...cfg, ...p })
+  const setTargets = (p: Partial<BackupConfig['targets']>) => setCfg({ ...cfg, targets: { ...cfg.targets, ...p } })
+  const ext = cfg.targets.external?.volume ?? ''
+  const cloud = cfg.targets.cloud?.path ?? ''
+
+  return (
+    <Sec title="Backups" setting={setting}>
+      <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <div className="stack">
+        <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />
+        <Field label="Encryption key">
+          {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
+            <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
+        </Field>
+        {!pw && <Banner kind="warn">Keychain-mode backups are encrypted with a key stored in this Mac's keychain, so they cannot be opened if this Mac dies or is lost. Passphrase mode is recommended.</Banner>}
+        {pw && (
+          <>
+            <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
+            <Field label="Confirm passphrase" error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
+            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Boathouse does not store it.</p>
+          </>
+        )}
+        <Field label="How often">
+          {(id) => <select id={id} className="select" value={cfg.intervalHours} onChange={(e) => set({ intervalHours: Number(e.target.value) })}>{INTERVALS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select>}
+        </Field>
+        <Field label="Snapshots to keep">
+          {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
+        </Field>
+        <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
+        <Field label="External drive">
+          {(id) => <select id={id} className="select" value={ext} onChange={(e) => setTargets({ external: e.target.value ? { volume: e.target.value } : undefined })}>
+            <option value="">None</option>{st.volumes.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
+        </Field>
+        <Field label="Cloud folder (iCloud, Dropbox, Drive, OneDrive)">
+          {(id) => <select id={id} className="select" value={cloud} onChange={(e) => setTargets({ cloud: e.target.value ? { path: e.target.value } : undefined })}>
+            <option value="">None</option>{st.cloudFolders.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
+        </Field>
+        <span className="row gap">
+          <button className="btn primary" disabled={busy || !passOk} aria-busy={busy} onClick={() => void save()}>Save</button>
+          <button className="btn" disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</button>
+          <button className="btn" disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</button>
+        </span>
+        {note && <span className="badge ok" role="status">{note}</span>}
+      </div>
+      <div className="stack">
+        <strong>Last run</strong>
+        {TARGETS.map(([t, l]) => { const r = st.lastRuns[t]; return (
+          <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">never</span>}</span>
+        ) })}
+      </div>
+      {TARGETS.map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
+    </Sec>
+  )
+}
+BackupView.showWhenNotReady = true

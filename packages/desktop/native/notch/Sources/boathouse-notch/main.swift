@@ -15,6 +15,8 @@ enum Boot {
   }
 }
 
+struct Run { var agentName: String?; var tool: String?; var step: Int; var startedAt: Double?; var pending: Int; var approvalId: String? }
+
 @MainActor
 final class NotchModel: ObservableObject {
   @Published var voiceActive = false
@@ -23,11 +25,16 @@ final class NotchModel: ObservableObject {
   @Published var recording = false
   @Published var transcribing = false
   @Published var startedAt: Double?
+  @Published var run: Run?
   @Published var hover = false
   @Published var chat = false
   @Published var thread = false
   @Published var draft = ""
   @Published var reply = ""
+  /// A transient line (instant command result). Shows the pill for its duration even when idle.
+  @Published var flash = ""
+  private var flashTimer: Timer?
+  @Published var status = ""
   @Published var lines: [String] = []
   var hideFullscreen = true
   var fallback = false
@@ -40,8 +47,9 @@ final class NotchModel: ObservableObject {
   private var signals: [DispatchSourceSignal] = []
   private var timer: Timer?
   private var keys: Any?
+  private var runChat = false
 
-  var visible: Bool { voiceActive || recording || transcribing }
+  var visible: Bool { voiceActive || recording || transcribing || !flash.isEmpty || !status.isEmpty || run != nil || (chat && runChat) }
 
   func start() {
     let n = DynamicNotch(hoverBehavior: DynamicNotchHoverBehavior(rawValue: 0), style: .notch) {
@@ -73,6 +81,7 @@ final class NotchModel: ObservableObject {
   }
 
   func openChat() {
+    runChat = !(voiceActive || recording || transcribing)
     chat = true
     send(["v": 1, "op": "openQuickChat"])
     apply()
@@ -93,6 +102,11 @@ final class NotchModel: ObservableObject {
   }
 
   func emit(_ op: String) { send(["v": 1, "op": op]) }
+
+  func openCard() {
+    guard let id = run?.approvalId else { emit("open"); return }
+    send(["v": 1, "op": "open", "id": id])
+  }
 
   private func listen() {
     signal(SIGPIPE, SIG_IGN)
@@ -130,6 +144,25 @@ final class NotchModel: ObservableObject {
       guard let t = plain(obj["text"]) else { return }
       reply = t
       lines.append(t)
+    case "flash":
+      guard let ms = (obj["ms"] as? NSNumber).map({ Double(truncating: $0) }), ms.isFinite, ms >= 0 else { return }
+      let raw = obj["text"] as? String ?? ""
+      flashTimer?.invalidate()
+      flashTimer = nil
+      if raw.isEmpty { flash = "" } else {
+        guard let t = plain(raw) else { return }
+        flash = t
+        flashTimer = Timer.scheduledTimer(withTimeInterval: min(ms, 120_000) / 1000, repeats: false) { [weak self] _ in
+          Task { @MainActor in self?.flash = ""; self?.apply() }
+        }
+      }
+      apply()
+    case "status":
+      // Empty clears. Same plain-text rules as reply, but 80 chars.
+      guard let t = obj["text"] as? String, t.count <= 80, t.unicodeScalars.allSatisfy({ $0.value >= 32 }) else { return }
+      status = t.trimmingCharacters(in: .whitespaces)
+      if !visible { chat = false; hover = false }
+      apply()
     case "settings":
       guard let hide = obj["hideFullscreen"] as? Bool, let fall = obj["fallback"] as? Bool, let id = obj["display"] as? String, id.count <= 16, id.allSatisfy(\.isNumber) else { return }
       hideFullscreen = hide
@@ -152,6 +185,12 @@ final class NotchModel: ObservableObject {
         return n
       }()
       if at == -1 { return }
+      var next: Run?
+      if let r = obj["run"], !(r is NSNull) {
+        guard let o = r as? [String: Any], let parsed = parseRun(o) else { return }
+        next = parsed
+      }
+      run = next
       voiceActive = active
       muted = mute
       levels = (0..<5).map { $0 < lv.count ? lv[$0] : 0 }
@@ -162,6 +201,32 @@ final class NotchModel: ObservableObject {
       apply()
     default: break
     }
+  }
+
+  private func parseRun(_ o: [String: Any]) -> Run? {
+    func name(_ v: Any?, _ ok: (String) -> Bool) -> String?? {
+      if v is NSNull { return .some(nil) }
+      guard let s = plain(v), ok(s) else { return nil }
+      return .some(s)
+    }
+    func count(_ v: Any?) -> Int? {
+      guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded(), n.doubleValue >= 0, n.doubleValue <= 1_000_000 else { return nil }
+      return n.intValue
+    }
+    func word(_ s: String, _ max: Int, dot: Bool) -> Bool {
+      s.count <= max && s.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "_-:".unicodeScalars.contains($0) || (dot && $0 == ".")) }
+    }
+    guard let agent = name(o["agentName"], { _ in true }),
+          let tool = name(o["tool"], { word($0, 64, dot: true) }),
+          let card = name(o["approvalId"], { word($0, 128, dot: false) }),
+          let step = count(o["step"]), let pending = count(o["pendingApprovals"]) else { return nil }
+    if card != nil && pending == 0 { return nil }
+    var at: Double?
+    if !(o["startedAt"] is NSNull) && o["startedAt"] != nil {
+      guard let n = (o["startedAt"] as? NSNumber).map({ Double(truncating: $0) }), n.isFinite, n >= 0 else { return nil }
+      at = n
+    }
+    return Run(agentName: agent, tool: tool, step: step, startedAt: at, pending: pending, approvalId: card)
   }
 
   private func plain(_ v: Any?) -> String? {
@@ -203,6 +268,8 @@ final class NotchModel: ObservableObject {
 
   private func allowed(_ s: NSScreen) -> Bool {
     // ponytail: menu-bar height stands in for full-screen. A Mac that always hides the menu bar hides the pill too.
+    // The owner's own dictation: an open mic must be visible, so a status ignores both the full-screen and the no-notch settings.
+    if !status.isEmpty { return true }
     if hideFullscreen && s.frame.maxY - s.visibleFrame.maxY < 1 { return false }
     if !hasNotch(s) && !fallback { return false }
     return true
@@ -256,9 +323,27 @@ private func clock(_ at: Double?) -> String {
 
 private struct Pill: View {
   @ObservedObject var model: NotchModel
+  private var label: String {
+    if !model.flash.isEmpty { return model.flash }
+    if !model.status.isEmpty { return model.status }
+    if let r = model.run, r.pending > 0 { return r.pending == 1 ? "1 approval waiting" : "\(r.pending) approvals waiting" }
+    if model.voiceActive { return "Voice call" }
+    if model.recording || model.transcribing { return "Meeting" }
+    return "\(model.run?.agentName ?? "Bot") working"
+  }
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 1)) { _ in
+    TimelineView(.periodic(from: .now, by: 1)) { ctx in
       HStack(spacing: 4) {
+        if let run = model.run {
+          if run.pending > 0 {
+            Circle().fill(.orange).frame(width: 6, height: 6)
+              .opacity(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Int(ctx.date.timeIntervalSince1970) % 2 == 0 ? 1 : 0.35)
+            Text(run.pending > 99 ? "99+" : "\(run.pending)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.white)
+          } else {
+            Circle().fill(.white).frame(width: 6, height: 6)
+            if run.step > 0 { Text("\(run.step)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.white) }
+          }
+        }
         if model.voiceActive {
           HStack(spacing: 2) {
             ForEach(0..<5, id: \.self) { i in
@@ -271,12 +356,18 @@ private struct Pill: View {
           Circle().fill(.red).frame(width: 6, height: 6)
           Text(clock(model.startedAt)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white)
         }
+        if !model.flash.isEmpty {
+          Text(model.flash).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
+        } else if !model.status.isEmpty {
+          Circle().fill(.red).frame(width: 6, height: 6)
+          Text(model.status).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
+        }
       }
       .padding(.horizontal, 6)
       .onHover { model.setHover($0) }
-      .onTapGesture { model.openChat() }
+      .onTapGesture { if let r = model.run, r.pending > 0 { model.openCard() } else { model.openChat() } }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(model.voiceActive ? "Voice call" : "Meeting")
+      .accessibilityLabel(label)
     }
   }
 }
@@ -304,6 +395,21 @@ private struct Expanded: View {
           }
         }
       } else {
+        if !model.status.isEmpty { Text(model.status).foregroundStyle(.white) }
+        if let run = model.run {
+          if let name = run.agentName {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+              Text([name, run.tool ?? "Thinking", run.step > 0 ? "step \(run.step)" : nil, clock(run.startedAt)].compactMap { $0 }.joined(separator: " · "))
+                .lineLimit(1).foregroundStyle(.white)
+            }
+          }
+          if run.pending > 0 {
+            HStack(spacing: 12) {
+              Text(run.pending == 1 ? "1 approval waiting" : "\(run.pending) approvals waiting").foregroundStyle(.white)
+              Button("Open") { model.openCard() }.buttonStyle(.plain).foregroundStyle(.white)
+            }
+          }
+        }
         if model.voiceActive {
           HStack(spacing: 12) {
             Button(model.muted ? "Unmute" : "Mute") { model.emit("mute") }.buttonStyle(.plain).foregroundStyle(.white)

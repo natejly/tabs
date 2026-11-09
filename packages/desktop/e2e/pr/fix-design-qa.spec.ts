@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, path: string) => {
@@ -9,13 +10,15 @@ const api = async (env: Env, path: string) => {
 }
 const CHORD = process.platform === 'darwin' ? 'Meta+Shift+m' : 'Control+Shift+m'
 
+const confirmSkip = (page: import('@playwright/test').Page) => page.getByRole('dialog', { name: 'Skip permissions?' }).getByRole('button', { name: 'Turn on' }).click()
+
 test.beforeEach(async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
 })
 
 const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01'); return [!!a.planMode, !!a.skipPermissions, !!a.autoMode] }
 
-test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (no confirm) -> Normal -> Auto', async ({ page, env }) => {
+test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (asks first) -> Normal -> Auto', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
   const label = page.locator('.composer .mode-label')
   await box.click()
@@ -26,11 +29,12 @@ test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (no confirm) -> Norm
   await expect(box).toBeFocused()
   expect(await flags(env)).toEqual([true, false, false])
   await box.press('Shift+Tab')
+  await confirmSkip(page)
   await expect(label).toHaveText('Skip permissions')
-  await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
+  await expect(box).toBeFocused()
   expect(await flags(env)).toEqual([false, true, false])
   await box.press('Shift+Tab')
-  await expect(label).toHaveCount(0)
+  await expect(label).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
   await box.press('Shift+Tab')
   await expect(label).toHaveText('Auto')
@@ -58,11 +62,11 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
   expect(await border()).toBe(idle) // plan
   await box.press(CHORD)
+  await confirmSkip(page)
   await expect(page.locator('.composer .mode-label')).toHaveText('Skip permissions')
   expect(await border()).toBe(idle) // skip
-  await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
+  await expect(page.locator('.composer .mode-label')).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
 })
 
@@ -117,8 +121,10 @@ test('approval card: friendly title, no raw tool id, scoped buttons', async ({ p
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText('Write a file')
     await expect(card).not.toContainText('box_write_file')
-    await expect(card.getByRole('button', { name: 'Always allow (all chats)' })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Allow in this chat' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Always allow' })).toBeHidden() // under ⋯ until opened
+    await card.locator('.approval-more > summary').click()
+    await expect(card.getByRole('button', { name: 'Always allow' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
   } finally {
     writeFileSync(env.fakeScript, before)
@@ -146,7 +152,7 @@ test('canvas frames get the app theme: --bh-bg set, background not white in dark
     const bh = () => fr.locator('html').evaluate((e) => getComputedStyle(e).getPropertyValue('--bh-bg').trim())
     const setTheme = async (name: RegExp) => {
       await page.keyboard.press('ControlOrMeta+,') // the open doc covers the Settings button
-      await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+      await openSettingsPage(page, 'Appearance')
       await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name }).click()
       await page.keyboard.press('ControlOrMeta+Shift+e')
       if (!(await page.locator('.resizable-embed iframe').first().isVisible())) {

@@ -1,6 +1,10 @@
 import type { Msg, SystemBlock, ToolParam } from '../claude.js'
 import type { Tokens } from '../usage.js'
 import { fetchWithPolicy, type FetchPolicy } from '../util.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { log, logRoot } from '../log.js'
+import { redact } from '../redact.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
@@ -15,7 +19,47 @@ export class ProviderError extends Error {
 
 /** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
 export class StreamStall extends Error {
+  /** Words of answer text that had streamed when it stalled (set by withGuards); undefined = nothing reached the caller. */
+  words?: number
   constructor(idleMs: number) { super(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`); this.name = 'StreamStall' }
+}
+/** No real event (content/tool/reasoning) within the cap, though keepalives may have flowed. A StreamStall so every retry/failover path treats it the same. */
+export class TtftTimeout extends StreamStall {
+  constructor(public capMs: number) { super(capMs); this.message = `no first token after ${Math.round(capMs / 1000)}s`; this.name = 'TtftTimeout' }
+}
+/** The slowest legit reasoning start seen was 176s, so 180s leaves a thin margin; raise BOATHOUSE_TTFT_MS if real starts get cut. */
+export const ttftCapMs = (): number => Number(process.env.BOATHOUSE_TTFT_MS) || 180_000
+// Handshake/keepalive/rate-limit/heartbeat events that arrive before the model has produced anything.
+const NOT_REAL = /^(ping|keepalive|heartbeat|rate_limits|codex\.rate_limits|response\.(created|queued|in_progress|metadata))$|keep-?alive/i
+/** A chat-completions chunk (kind 'data') whose delta carries nothing but a role: the model has not produced anything yet. Unparseable or choice-less data counts as real. */
+function emptyChatDelta(data: string): boolean {
+  try {
+    const d = JSON.parse(data)?.choices?.[0]?.delta
+    return !!d && typeof d === 'object' && Object.entries(d).every(([k, v]) => k === 'role' || !v || (Array.isArray(v) && !v.length))
+  } catch { return false }
+}
+
+const CAPTURE_RING = 256 * 1024
+const CAPTURE_KEEP = 20
+const CAPTURE_HEADERS = ['content-type', 'x-request-id', 'request-id', 'server', 'cf-ray'] // allowlist: never auth/cookie headers
+/** Debug capture of a stalled/ttft-timed-out stream: raw chunks (keepalives and comments included), redacted as one text so a secret split across chunks is still caught. Returns the file name, or undefined (no data root, or any failure: it must never change the error thrown). */
+function writeCapture(c: { ring: string; truncated: boolean; chunks: { ms: number; bytes: number }[]; res: Response; meta: Record<string, unknown> }): string | undefined {
+  try {
+    const root = logRoot()
+    if (!root) return undefined
+    const dir = path.join(root, 'stream-captures')
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    let raw = c.ring.slice(-CAPTURE_RING)
+    if (c.truncated || raw.length < c.ring.length) raw = raw.slice(raw.indexOf('\n') + 1) // the cut line is partial
+    const headers: Record<string, string> = {}
+    for (const h of CAPTURE_HEADERS) { const v = c.res.headers?.get(h); if (v) headers[h] = v }
+    const name = `${new Date().toISOString().replace(/:/g, '-')}-${String(c.meta.provider).replace(/[^\w.-]/g, '')}.json`
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, JSON.stringify({ ...c.meta, status: c.res.status, headers, chunks: c.chunks, raw: redact(raw) }), { mode: 0o600 })
+    fs.chmodSync(file, 0o600)
+    for (const old of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().slice(0, -CAPTURE_KEEP)) fs.rmSync(path.join(dir, old), { force: true })
+    return name
+  } catch { return undefined }
 }
 
 export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
@@ -35,7 +79,7 @@ export interface Caps {
   documents: boolean
 }
 
-export const IMAGE_NOTE = "(image omitted: this model can't read images)"
+export const IMAGE_NOTE = "(image omitted: this model can't read images. Tell the owner you could not see it, and do not guess what it showed.)"
 export const sysText = (s: SystemBlock[]): string => s.map((b) => b.text).join('\n\n')
 
 /**
@@ -99,10 +143,20 @@ export const usageOf = (input: number, output: number, cached: number, webSearch
   server_tool_use: { web_search_requests: webSearches, web_fetch_requests: 0 },
 })
 
-/** SSE events as {event, data} (data joined, no `[DONE]` filtering). Throws when no chunk arrives for `idleMs`. */
-export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ event: string; data: string }> {
+/** SSE events as {event, data} (data joined, no `[DONE]` filtering). Throws StreamStall when no chunk arrives for `idleMs`, TtftTimeout when no real event arrives within `ttftMs` of the call (`t0`).
+ *  `tag` (provider/model/source) makes it log one line at the end with timing and event-type counts (names only, never content). */
+export async function* sse(res: Response, idleMs = 90_000, tag?: { provider: string; model?: string; source?: string; t0?: number; ttftMs?: number }): AsyncGenerator<{ event: string; data: string }> {
   const dec = new TextDecoder()
   let buf = ''
+  const t0 = tag?.t0 ?? Date.now()
+  const cap = tag?.ttftMs ?? ttftCapMs()
+  let ttft: number | undefined
+  const counts: Record<string, number> = {}
+  // capture buffers only when tagged; the ring is trimmed lazily (at 2x) to stay cheap
+  let ring = ''
+  let truncated = false
+  const chunks: { ms: number; bytes: number }[] = []
+  let capture: string | undefined
   const take = function* (final: boolean) {
     for (;;) {
       const i = buf.search(/\r?\n\r?\n/)
@@ -115,20 +169,47 @@ export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ eve
         if (line.startsWith('event:')) event = line.slice(6).trim()
         else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
       }
-      if (data.length) yield { event, data: data.join('\n') }
+      if (data.length) {
+        const joined = data.join('\n')
+        const kind = event || /"type"\s*:\s*"([\w.-]+)"/.exec(joined.slice(0, 200))?.[1] || 'data'
+        if (kind in counts || Object.keys(counts).length < 24) counts[kind] = (counts[kind] ?? 0) + 1
+        if (ttft === undefined && joined.trim() && !NOT_REAL.test(kind) && !(kind === 'data' && emptyChatDelta(joined))) ttft = Date.now() - t0
+        yield { event, data: joined }
+      }
     }
   }
-  const it = (res.body as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]()
+  const reader = res.body!.getReader() // not the async iterator: its return() queues behind a pending read, so a silent stream would never be cancelled
+  let outcome = 'ok'
+  // one timer for the whole wait for a first real event; keepalives never reset it
+  let ttftT: ReturnType<typeof setTimeout> | undefined
+  const noToken = new Promise<never>((_, rej) => { ttftT = setTimeout(() => rej(new TtftTimeout(cap)), Math.max(0, cap - (Date.now() - t0))) })
+  noToken.catch(() => {})
   try {
     for (;;) {
       let t: ReturnType<typeof setTimeout> | undefined
       const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new StreamStall(idleMs)), idleMs) })
-      const r = await Promise.race([it.next(), stall]).finally(() => clearTimeout(t))
+      const r = await Promise.race(ttft === undefined ? [reader.read(), stall, noToken] : [reader.read(), stall]).finally(() => clearTimeout(t))
       if (r.done) break
-      buf += dec.decode(r.value, { stream: true })
+      const text = dec.decode(r.value, { stream: true })
+      if (tag) {
+        ring += text
+        if (ring.length > 2 * CAPTURE_RING) { ring = ring.slice(-CAPTURE_RING); truncated = true }
+        if (chunks.push({ ms: Date.now() - t0, bytes: r.value.byteLength }) > 4000) chunks.shift()
+      }
+      buf += text
       yield* take(false)
+      if (ttft !== undefined) clearTimeout(ttftT)
     }
-  } catch (e) { void it.return?.(); throw e }
+  } catch (e) {
+    outcome = e instanceof TtftTimeout ? 'ttft_timeout' : e instanceof StreamStall ? 'stall' : (e as Error)?.name === 'AbortError' ? 'aborted' : 'error'
+    if (tag && (outcome === 'stall' || outcome === 'ttft_timeout'))
+      capture = writeCapture({ ring, truncated, chunks, res, meta: { provider: tag.provider, model: tag.model, source: tag.source, outcome, capMs: cap, ttftMs: ttft, totalMs: Date.now() - t0, events: counts } })
+    throw e
+  } finally {
+    clearTimeout(ttftT)
+    void reader.cancel().catch(() => {}) // closes the connection on stall/timeout/early exit; a no-op once drained
+    if (tag) log.info('stream', 'model stream timing', { provider: tag.provider, model: tag.model, source: tag.source, ttftMs: ttft, totalMs: Date.now() - t0, outcome, events: counts, ...(capture ? { capture } : {}) })
+  }
   buf += dec.decode()
   yield* take(true)
 }

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
+import { ensureToken } from './config.js'
 import { kvGet, kvSet } from './db.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
@@ -489,7 +490,7 @@ test('steer: the widget hook closes only the steered turn\'s cards, not older on
     const card = (title: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title, label: 'Yes' }, fallback: 'f', state: 'active' })
     const old = card('From an earlier turn')
     await new Promise((r) => setTimeout(r, 10))
-    await send(ctx, main.id, 'a', 'go')
+    await send(ctx, main.id, 'a', 'go', { queue: true }) // queue: an idle typed send would close `old` too
     await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
     const mine = card('This turn')
     await send(ctx, main.id, 's1', 'nope')
@@ -708,6 +709,32 @@ test('deleting a Bot cancels its workers and codex runs', async () => {
     assert.equal(w.signal.aborted, true)
     assert.equal(cx.signal.aborted, true)
     assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
+  } finally {
+    cleanup()
+  }
+})
+
+test('Stop all on a real run parked on an approval: counted, stop-all decided, tool cancelled, no further model call', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('should never run')]])
+  const { ctx, root, cleanup } = makeCtx(claude)
+  addMac(ctx)
+  try {
+    const token = ensureToken(root)
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'do A')
+    await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
+    const res = await createApp(ctx, token).request('/api/stop-all', { method: 'POST', headers: { authorization: `Bearer ${token}` } })
+    assert.equal(((await res.json()) as { deniedApprovals: number }).deniedApprovals, 1)
+    await ctx.loop.idle(main.id)
+    const bs = bodies(ctx, main.id)
+    const card = bs.find((b) => b.kind === 'approval')!
+    assert.ok(card.kind === 'approval' && card.status === 'denied' && card.decidedBy === 'stop-all')
+    const decided = ctx.audit.list({ limit: 200 }).filter((e) => e.kind === 'approval_decided')
+    assert.equal(decided.length, 1)
+    assert.equal(decided[0]!.data.decidedBy, 'stop-all')
+    const tool = bs.find((b) => b.kind === 'tool_call')!
+    assert.ok(tool.kind === 'tool_call' && tool.status === 'cancelled' && !/ran/.test(String(tool.output ?? '')))
+    assert.equal(claude.calls.length, 1)
   } finally {
     cleanup()
   }

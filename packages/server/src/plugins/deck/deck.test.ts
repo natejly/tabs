@@ -47,16 +47,16 @@ function fakeRuntime(root: string, python: string): void {
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(100, 1)])
 
 // ---- registration ----
-test('deck plugin is built in, on by default, offers four tools and gates nothing as outbound', () => {
+test('deck plugin is built in, off by default, offers four tools and gates nothing as outbound', () => {
   const { ctx, cleanup } = setup()
   try {
-    assert.equal(deck.defaultEnabled, true)
+    assert.equal(deck.defaultEnabled, false)
     assert.deepEqual(deckTools.map((t) => t.name), NAMES)
     assert.deepEqual(deck.outbound, [])
     assert.ok(ctx.plugins.get('deck'))
     const bot = ctx.agents.create({ name: 'School' })
-    assert.ok(ctx.plugins.idsFor(bot).includes('deck'), 'new Bots get it by default')
-    const noBox = ctx.agents.update(bot.id, { plugins: ctx.plugins.idsFor(bot).filter((i) => i !== 'computer') })!
+    assert.ok(!ctx.plugins.idsFor(bot).includes('deck'), 'new Bots do not get it by default')
+    const noBox = ctx.agents.update(bot.id, { plugins: [...ctx.plugins.idsFor(bot), 'deck'].filter((i) => i !== 'computer') })!
     assert.ok(!ctx.plugins.idsFor(noBox).includes('computer'))
     assert.ok(ctx.plugins.idsFor(noBox).includes('deck'))
     assert.deepEqual(ctx.plugins.activeFor(noBox).find((m) => m.id === 'deck')!.tools.map((t) => (t as ToolDef).name), NAMES)

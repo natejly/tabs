@@ -2,6 +2,7 @@
 import type { Agent, Entry } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import { SSE_STALL_MS } from '@boathouse/protocol'
+import { trackStatus, trackTool } from './runs'
 import { parseApprovals, parseSse, sseBackoffMs } from './logic'
 import { resolveApproval } from './notify'
 import { getHalted } from './local-settings'
@@ -37,9 +38,11 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
         } catch { /* keep what SSE gives us */ }
         try { // seed bot names for notification titles
           const r = await fetch(`${serverUrl()}/api/agents`, { headers: { authorization: `Bearer ${serverToken()}` } })
-          for (const a of (await r.json()) as Agent[]) state.agents.set(a.id, { name: a.name, status: a.status })
+          for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status }); trackStatus(state.runs, a.id, a.status, Date.now()) }
           emitState()
         } catch { /* names fall back to "Bot" */ }
+        state.live = true
+        emitState()
         const dec = new TextDecoder()
         let buf = ''
         for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
@@ -52,10 +55,12 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
             if (f.event === 'agent') {
               const a = data as Agent
               state.agents.set(a.id, { name: a.name, status: a.status })
+              trackStatus(state.runs, a.id, a.status, Date.now())
               emitState()
             } else if (f.event === 'entry') {
               const e = data as Entry
               if (applyEntry(e, connectedAt)) emitState()
+              if (e.body.kind === 'tool_call' && trackTool(state.runs, e.authorAgentId ?? e.agentId, e.body.toolUseId, e.body.name, Date.now())) emitState()
               if (e.createdAt >= connectedAt - 30_000) onFreshEntry(e)
             }
           }
@@ -63,7 +68,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
       } catch (e) {
         if (lifecycle.isQuitting) return
         console.error('[desktop] events:', redact(String((e as Error)?.stack ?? e)))
-      } finally { clearInterval(dog) }
+      } finally { clearInterval(dog); state.live = false; state.runs.clear(); emitState() }
       await sleep(sseBackoffMs(attempt++))
     }
   })()

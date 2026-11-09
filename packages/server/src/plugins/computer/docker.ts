@@ -34,6 +34,15 @@ export function boxPath(p: string): string {
   return abs.length > 1 && abs.endsWith('/') ? abs.slice(0, -1) : abs
 }
 
+const READ_MAX = 5 * 1_048_576
+/** Rejects with "Cancelled" when `signal` fires; the underlying promise keeps going (it is shared). */
+const raceAbort = <T>(p: Promise<T>, signal: AbortSignal): Promise<T> => new Promise<T>((res, rej) => {
+  if (signal.aborted) return rej(new Error('Cancelled'))
+  const on = () => rej(new Error('Cancelled'))
+  signal.addEventListener('abort', on, { once: true })
+  p.then(res, rej).finally(() => signal.removeEventListener('abort', on))
+})
+
 export const boxName = (agentId: string): string => `boathouse-box-${agentId}`
 const legacyBoxName = (agentId: string): string => `grokbot-box-${agentId}`
 /** The browser's home (profile, with any imported logins) is its own volume, mounted only for the `chrome` user's 0700 directory. */
@@ -130,8 +139,8 @@ function namedCli(bin: string, missing: string): DockerFn {
   })
 }
 
-export const dockerCli = namedCli('docker', 'Docker is not installed. Open Settings › System to set up Bot computers.')
-export const containerCli = namedCli('container', 'Apple containers are not installed. Open Settings › System to set up Bot computers.')
+export const dockerCli = namedCli('docker', 'Docker is not installed. Open Settings › General › Setup to set up Bot computers.')
+export const containerCli = namedCli('container', 'Apple containers are not installed. Open Settings › General › Setup to set up Bot computers.')
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
@@ -185,6 +194,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   const memGb = (id: string): number => { const g = o.limits?.(id).memoryGb; return g !== undefined && MEMORY_GB.includes(g) ? g : 2 }
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
+  const base = run
+  const START_MS = 120_000
   /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
   const execRun = (agentId: string, args: string[], o?: RunOpts): Promise<RunResult> => run(args, o).then((r) => {
     if (r.code === null) recordError(new Error(r.stderr.trim() || 'container exec ended without a status'), { source: 'exec', scope: 'box', botId: agentId })
@@ -259,7 +270,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
 
   async function state(agentId: string): Promise<BoxState> {
     try {
-      const r = await run(['inspect', '-f', '{{.State.Running}}', boxName(agentId)])
+      const r = await run(['inspect', '-f', '{{.State.Running}}', boxName(agentId)], { killAfterMs: 30_000 })
       if (r.code === 0) return r.stdout.trim() === 'true' ? 'running' : 'stopped'
       return /no such (object|container)/i.test(r.stderr) ? 'absent' : 'unavailable'
     } catch {
@@ -300,6 +311,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   }
 
   async function start0(agentId: string): Promise<void> {
+    const run: DockerFn = (args, ro) => base(args, { killAfterMs: START_MS, ...ro }) // a frozen daemon must not hang the turn forever
     await adopt(agentId)
     const name = boxName(agentId)
     let s = await state(agentId)
@@ -389,25 +401,25 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   async function start(agentId: string): Promise<void> {
     await start0(agentId)
     if (iso.has(agentId)) return
-    const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION])
+    const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION], { killAfterMs: START_MS })
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }
 
   /** Lazy start; concurrent callers share one attempt. */
-  function ensure(agentId: string): Promise<void> {
+  function ensure(agentId: string, signal?: AbortSignal): Promise<void> {
     let p = ensuring.get(agentId)
     if (!p) {
       p = start(agentId).finally(() => ensuring.delete(agentId))
       ensuring.set(agentId, p)
     }
-    return p
+    return signal ? raceAbort(p, signal) : p
   }
 
   const exec = (agentId: string, command: string, o: ExecOpts = {}): Promise<ExecResult> => busy(agentId, () => exec1(agentId, command, o))
 
   async function exec1(agentId: string, command: string, o: ExecOpts): Promise<ExecResult> {
-    await ensure(agentId)
+    await ensure(agentId, o.signal)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
     const r = await execRun(agentId, ['exec', ...(o.input !== undefined ? ['-i'] : []), ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
@@ -421,10 +433,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     return { output: r.combined + notice, exitCode: r.code }
   }
 
-  const mustRun = (agentId: string, args: string[], input?: string): Promise<string> =>
+  const FILE_OP_SEC = 60
+  const mustRun = (agentId: string, args: string[], input?: string, signal?: AbortSignal): Promise<string> =>
     busy(agentId, async () => {
-      await ensure(agentId)
-      const r = await execRun(agentId, ['exec', '-i', ...who(agentId), boxName(agentId), ...args], { input })
+      await ensure(agentId, signal)
+      const r = await execRun(agentId, ['exec', '-i', ...who(agentId), boxName(agentId), 'timeout', '-k', '5', String(FILE_OP_SEC), ...args], { input, signal, killAfterMs: (FILE_OP_SEC + 15) * 1000 })
       if (r.code !== 0) throw new Error(r.stderr.trim() || `exit code ${r.code}`)
       return r.stdout
     })
@@ -486,11 +499,16 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     label: boxName,
     exec,
     spawn: spawnProc,
-    readFile: async (a, p) => mustRun(a, ['cat', '--', deny(a, 'readFile', p)]),
-    writeFile: async (a, p, c) => {
-      await mustRun(a, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', p], c)
+    readFile: async (a, p, ro) => {
+      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', deny(a, 'readFile', p)], undefined, ro?.signal)
+      const buf = Buffer.from(out, 'utf8')
+      return buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : out
     },
-    list: async (a, p) => mustRun(a, ['ls', '-la', '--', deny(a, 'list', p)]),
+    // tmp + mv: a kill mid-write leaves the previous file intact (the trap removes the partial tmp).
+    writeFile: async (a, p, c, ro) => {
+      await mustRun(a, ['sh', '-c', 't="$1.tmp.$$"; trap \'rm -f "$t"\' EXIT; trap \'exit 143\' INT TERM; mkdir -p "$(dirname "$1")" && cat > "$t" && mv -f "$t" "$1"', 'sh', normBox(deny(a, 'writeFile', p))], c, ro?.signal)
+    },
+    list: async (a, p, ro) => mustRun(a, ['ls', '-la', '--', deny(a, 'list', p)], undefined, ro?.signal),
     copyOut: (agentId, p, co = {}) =>
       busy(agentId, async () => {
         let abs: string

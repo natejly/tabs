@@ -1,21 +1,21 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
-import type { ChromeStatus } from './lib/chromeStatus'
+import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
-import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
+import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
-import { MOCK_SETUP } from './lib/meetings/mock'
+import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { shownError } from './lib/visibility'
+import { isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -218,6 +218,8 @@ export const api = {
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
   /** Raw newest text per Bot id (expanded sidebar previews); older servers and mock mode have none. */
   agentPreviews: async () => (isMock() ? {} : req<Record<string, string>>('GET', '/api/agents/previews')),
+  /** Bots whose newest outcome is an error (agent id -> session id); older servers and mock mode have none. */
+  failedChats: async () => (isMock() ? {} : req<Record<string, { sessionId: string; seq: number }>>('GET', '/api/agents/failed')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
@@ -288,6 +290,8 @@ export const api = {
     if (window.desktop.resume) await window.desktop.resume()
     else await req('POST', '/api/resume')
   },
+  /** E29: un-pause exactly the routines Stop all paused (the server tags them). */
+  resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),
@@ -495,6 +499,8 @@ export const api = {
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
+  setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
@@ -576,6 +582,7 @@ export const api = {
 export function errText(e: unknown): string {
   const raw = redact(e instanceof Error ? e.message : String(e))
   if (devModeOn()) return raw
+  if (isNetworkError(e)) return OFFLINE_ERROR
   const shown = shownError(raw, false)
   if (shown !== raw) console.error(redact(String((e as Error)?.stack ?? e)))
   return shown

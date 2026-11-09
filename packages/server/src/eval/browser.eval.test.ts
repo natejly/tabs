@@ -1,6 +1,6 @@
 /**
  * Browser agent eval: the current agent (the `chrome` tool, driven by a scripted model) vs the OpenAI Decisions loop (`browse`, Responses tool loop)
- * vs the Ultrafast engine (/v1/decisions operation+target per step, Responses text helper), on 6 tasks against a fake extension with fake pages.
+ * vs the Ultrafast engine (/v1/decisions operation+target per step, Responses text helper), on 9 tasks against a fake extension with fake pages.
  * Opt in:
  *   BOATHOUSE_EVAL_BROWSER=1 npx tsx --test src/eval/browser.eval.test.ts            # or: pnpm --filter @boathouse/server eval:browser
  * Dry run (the default without OPENAI_API_KEY, or with BOATHOUSE_EVAL_DRY=1) scripts every model, so it proves plumbing, not model quality, and
@@ -81,12 +81,45 @@ const TASKS: Task[] = [
     decisions: [[fc('read_page', { filter: 'all' }, 1)], [fc('click', { target: '2' }, 2)], [msg('Paid.')]],
     ultra: [['CLICK', 2], ['DONE']],
   },
+  {
+    name: 'no tab, URL in task', prompt: 'Go to https://docs.example.com/pricing and tell me the Pro price.',
+    start: '',
+    pages: { 'https://docs.example.com/pricing': { title: 'Pricing', text: 'Pro costs $20.', els: [] } },
+    ok: (w, a) => w.url.endsWith('/pricing') && a.includes('$20'),
+    chrome: [{ action: 'navigate', url: 'https://docs.example.com/pricing' }, { action: 'get_text' }], answer: 'Pro costs $20.',
+    decisions: [[fc('navigate', { url: 'https://docs.example.com/pricing' }, 1)], [fc('get_page_text', {}, 2)], [msg('Pro costs $20.')]],
+    ultra: [['NAVIGATE', undefined, 'https://docs.example.com/pricing'], ['DONE']],
+  },
+  {
+    name: 'wrong tab, site named', prompt: 'Open the pricing page on docs.example.com and tell me the Pro price.',
+    start: 'https://news.example.com/',
+    pages: {
+      'https://news.example.com/': { title: 'News', text: 'Top stories', els: [{ ref: '1', role: 'link', name: 'Sport', go: 'https://news.example.com/sport' }] },
+      'https://docs.example.com/pricing': { title: 'Pricing', text: 'Pro costs $20.', els: [] },
+    },
+    ok: (w, a) => w.url.endsWith('docs.example.com/pricing') && a.includes('$20'),
+    chrome: [{ action: 'read_page' }, { action: 'navigate', url: 'https://docs.example.com/pricing' }, { action: 'get_text' }], answer: 'Pro costs $20.',
+    decisions: [[fc('read_page', { filter: 'all' }, 1)], [fc('navigate', { url: 'https://docs.example.com/pricing' }, 2)], [fc('get_page_text', {}, 3)], [msg('Pro costs $20.')]],
+    ultra: [['NAVIGATE', undefined, 'https://docs.example.com/pricing'], ['DONE']],
+  },
+  {
+    name: '200-link page', prompt: 'Open Widget model 137 and tell me its price.',
+    start: 'https://shop.example.com/catalog',
+    pages: {
+      'https://shop.example.com/catalog': { title: 'Catalog', text: 'All widget models', els: Array.from({ length: 200 }, (_, i) => ({ ref: `l${i + 1}`, role: 'link', name: `Widget model ${i + 1}`, go: `https://shop.example.com/widget-${i + 1}` })) },
+      'https://shop.example.com/widget-137': { title: 'Widget model 137', text: 'Widget model 137 costs $42.', els: [] },
+    },
+    ok: (w, a) => w.url.endsWith('/widget-137') && a.includes('$42'),
+    chrome: [{ action: 'read_page' }, { action: 'click', ref: 'l137' }, { action: 'get_text' }], answer: 'Widget model 137 costs $42.',
+    decisions: [[fc('read_page', { filter: 'all' }, 1)], [fc('click', { target: 'l137' }, 2)], [fc('get_page_text', {}, 3)], [msg('Widget model 137 costs $42.')]],
+    ultra: [['CLICK', 137], ['DONE']],
+  },
 ]
 
 const live = !!process.env.OPENAI_API_KEY && !process.env.BOATHOUSE_EVAL_DRY && !process.argv.includes('--dry-run')
 
-/** Simulated per-call model latency for dry runs (ms). Decisions: median Jev request 178 ms (jev-ultrafast docs/performance.md, TypeSafe not OpenAI, so approximate). Text helper: 346-581 ms for the Mercury helper in the same doc (assumed similar for gpt-6-luna). Responses tool-loop round: 800 ms, assumed (OpenAI publishes no figure; one community report of ~0.8 s). */
-export const SIM_MS = { decisions: 180, text: 450, loop: 800 }
+/** Simulated per-call model latency for dry runs (ms), measured live on 2026-11-04 (docs/research/ultrafast-browser-eval.md). */
+export const SIM_MS = { decisions: 300, text: 700, loop: 1050 }
 
 interface Counts { decisions: number; text: number; loop: number }
 /** Wraps fetch (the scripted one, or the real one in a live run) and counts calls per endpoint; a Responses call with a json_schema format is the text helper. */
@@ -107,7 +140,8 @@ const calls = (n: Counts) => [n.decisions && `${n.decisions}D`, n.text && `${n.t
 async function arena(task: Task) {
   const web = new FakeWeb(task.pages)
   const handle = web.handle
-  web.handle = (cmd, a) => (cmd === 'scroll' && task.pages[`${web.url}#s`] ? ((web.url += '#s'), { text: 'Scrolled.' }) : handle(cmd, a))
+  // like the real extension, nothing but opening a tab works while no Boathouse tab exists
+  web.handle = (cmd, a) => !web.url && !['navigate', 'tab_new', 'tabs_list'].includes(cmd) ? (() => { throw new Error('No Boathouse tab yet. Use navigate or tab_new first.') })() : (cmd === 'scroll' && task.pages[`${web.url}#s`] ? ((web.url += '#s'), { text: 'Scrolled.' }) : handle(cmd, a))
   web.url = task.start
   const c = await mkChrome(web)
   let approvals = 0

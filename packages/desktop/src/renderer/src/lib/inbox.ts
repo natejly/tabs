@@ -10,6 +10,9 @@ export function applyInbox(list: InboxItem[], m: SseChannelMap['inbox']): InboxI
 
 export const unreadCount = (list: InboxItem[]): number => list.filter((i) => !i.archived && !i.read).length
 
+/** The bell's number: unread items that need the owner (approval/question/held), not results or files. */
+export const needsYouUnread = (list: InboxItem[]): number => list.filter((i) => !i.archived && !i.read && NEEDS_YOU.has(i.kind)).length
+
 /** Approvals still waiting on the owner (resolved ones are retracted by the server), read or not. */
 export const pendingApprovals = (list: InboxItem[]): InboxItem[] => list.filter((i) => i.kind === 'approval' && !i.archived && i.actionable)
 
@@ -29,6 +32,21 @@ export const filterInbox = (list: InboxItem[], f: { agentId?: string; crewId?: s
   list.filter((i) => (f.archived || !i.archived) && (!f.agentId || i.agentId === f.agentId) && (!f.crewId || i.crewId === f.crewId))
 
 export const inboxCrews = (list: InboxItem[]): string[] => [...new Set(list.flatMap((i) => (i.crewId ? [i.crewId] : [])))].sort()
+
+/** Row title with the Bot named in text ("Wren: Run a command?"); an unknown Bot reads "Bot". */
+export const inboxRowTitle = (item: Pick<InboxItem, 'agentId' | 'title'>, agents: { id: string; name: string }[]): string =>
+  `${agents.find((a) => a.id === item.agentId)?.name ?? 'Bot'}: ${item.title}`
+
+/** Rows whose fix text must never be clipped: the action is in the summary. */
+export const showsFullSummary = (item: Pick<InboxItem, 'id'>): boolean => item.id.startsWith('classifier_unavailable:')
+
+/**
+ * Summary line. Rows stored before the check reported its cause always said "Add an OpenAI key", whatever failed; that blanket advice
+ * is replaced by a neutral line. A summary that names the cause (including a missing key) is shown as given.
+ */
+export function inboxRowSummary(item: Pick<InboxItem, 'id' | 'summary'>): string {
+  return showsFullSummary(item) ? item.summary.replace(/ ?Add an OpenAI key in Settings to turn the check on\.$/, ' The check itself failed, so nothing was auto-approved.') : item.summary
+}
 
 /** `chat/<agentId>?entry=<entryId>` */
 export function parseHref(href: string): { agentId: string; entryId?: string } | null {

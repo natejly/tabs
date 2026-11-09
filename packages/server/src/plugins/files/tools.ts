@@ -7,6 +7,7 @@ import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { CODE_EXT, extOf, textKindOf } from '../../uploads/detect.js'
 import { uid } from '../../util.js'
+import { searchHow } from '../../slots.js'
 import { changeField, unavailable } from './change.js'
 import { sweep, type Prepared } from './attach.js'
 import { caps, diskFiles, MAX_TEXT, type FileStore } from './disk.js'
@@ -218,7 +219,7 @@ function ownerOf(c: ToolCtx, p: string): { ref: OwnerRef; rel: string } {
   return { ref: { id: s.own, shared: false }, rel: p }
 }
 /** A file by `id` (as before) or by `path`. */
-const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
+export const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   const s = scopeIds(c)
   // Whatever the Bot's shell wrote since the last look is the Bot's, with this turn's taint.
   const by = { author: 'bot' as const, ...([...c.turn.sources][0] ? { source: [...c.turn.sources][0] } : {}) }
@@ -226,7 +227,7 @@ const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   for (const id of s.crews) files(c.ctx).reconcile({ id, shared: true }, by)
   if (i.id !== undefined || i.path === undefined) {
     const f = files(c.ctx).get(str(i.id, 'id'))
-    if (!f || !canTouch(f, scopeIds(c))) throw new Error('No such file')
+    if (!f || !canTouch(f, scopeIds(c))) throw new Error(`No such file with id "${str(i.id, 'id')}". Ids from memory can be stale, or this may be a canvas: try canvas_read, or file_list to find the file.`)
     return f
   }
   const { ref, rel } = ownerOf(c, str(i.path, 'path'))
@@ -234,8 +235,8 @@ const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   if (!f) throw new Error(`No such file "${i.path}"`)
   return f
 }
-const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
-const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
+export const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
+export const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
 
 /** Present-time lookup (no ToolCtx): a file by id or path among this Bot's and its crews' files. */
 function peek(ctx: Ctx, agent: Agent, i: Record<string, unknown>, pathKey = 'path'): BotFile | undefined {
@@ -268,8 +269,8 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_read',
     readOnly: true,
-    description: 'Read a file by path (or id): current version number, then its text. Optional from/to (1-based inclusive lines) or heading read just that part.',
-    properties: { path: S('File path, e.g. notes/plan.md (@crew/... for a shared file)'), id: S('File id (instead of path)'), ...RANGE_PROPS },
+    description: 'Read a file by path or id: version number, then text. from/to (1-based lines) or heading read part.',
+    properties: { path: S('Path, e.g. notes/plan.md (@crew/... if shared)'), id: S('Id (instead of path)'), ...RANGE_PROPS },
     required: [],
     summary: (i) => `Read file ${i.path ?? i.id}`,
     async run(i, c) {
@@ -282,8 +283,8 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_create',
-    description: 'Create a text file (md, txt, csv, json or source code) in this Bot\'s files, or shared with its crew (scope "crew"). The path may include folders ("notes/plan.md"); they are made as needed. Returns its id.',
-    properties: { path: S('File path with extension, e.g. notes/plan.md'), name: S('File name with extension (same as path)'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default), or crew: every member of this crew sees it' } },
+    description: 'Create a text file (md, txt, csv, json, code) in this Bot\'s files, or shared with its crew (scope "crew"). Path may include folders ("notes/plan.md"), made as needed. Returns its id.',
+    properties: { path: S('File path with extension, e.g. notes/plan.md'), name: S('File name with extension (same as path)'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default) or crew (shared with the crew)' } },
     required: ['text'],
     summary: (i) => `Create file "${i.path ?? i.name}"`,
     async present(_ctx, i) {
@@ -302,12 +303,12 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_edit',
-    description: `Edit a file in place with up to ${MAX_OPS} ops, applied all-or-nothing: str_replace {old,new} (old must match exactly once), rename {name}, replace_all {text}. baseVersion is the version you last saw; if it is stale, unique str_replace ops still apply.`,
+    description: `Edit a file, atomic, up to ${MAX_OPS} ops: {"op":"str_replace","old","new"}, {"op":"rename","name"}, {"op":"replace_all","text"}. Stale baseVersion: only unique str_replace.`,
     properties: {
       path: S('File path (@crew/... for a shared file)'),
       id: S('File id (instead of path)'),
-      baseVersion: { type: 'number', description: 'Version you based the edit on' },
-      ops: { type: 'array', description: 'Ops in order', items: { type: 'object' } },
+      baseVersion: { type: 'number' },
+      ops: V.opsParam(),
     },
     required: ['baseVersion', 'ops'],
     summary: (i) => `Edit file ${i.path ?? i.id}`,
@@ -368,8 +369,9 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_search',
     readOnly: true,
-    description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) by meaning and by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches the literal string instead.',
-    properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal string match, e.g. an id or a phone number' } },
+    description: 'Search this Bot\'s files (and the crew\'s, and uploaded PDF/DOCX/XLSX text) by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.',
+    describe: (ctx) => `Search this Bot's files (and the crew's, and uploaded PDF/DOCX/XLSX text) ${searchHow(ctx)}. Returns \`[n] path:line: snippet (id …)\` citations. exact: true matches literally.`,
+    properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal match, e.g. an id' } },
     required: ['q'],
     summary: (i) => `Search files for "${String(i.q ?? '').slice(0, 40)}"`,
     async present(_ctx, i) {

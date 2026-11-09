@@ -12,7 +12,6 @@ function bhCheckMessage(msg, sender, extId, extBase) {
   if (!page) return msg.type === 'stop' ? null : 'not allowed from a web page'; // fail-safe: any context may stop control, nothing else
   switch (msg.type) {
     case 'control:stop': return typeof msg.on === 'boolean' ? null : 'bad message';
-    case 'control:sites': return Array.isArray(msg.sites) && msg.sites.length <= 500 && msg.sites.every((s) => BH_STR(s, 255)) ? null : 'bad message';
     // note cap matches the server capture schema (plugins/capture/index.ts)
     case 'send': return (msg.mode === 'page' || msg.mode === 'selection') && (msg.note === undefined || BH_STR(msg.note, 5000)) ? null : 'bad message';
     case 'approve': return BH_STR(msg.id, 64) && typeof msg.ok === 'boolean' && (msg.allowSite === undefined || typeof msg.allowSite === 'boolean') ? null : 'bad message';
@@ -39,6 +38,8 @@ const BH_ARGS = {
   click: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
   type: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && (a.text === undefined || BH_STR(a.text, 100000)) && (BH_OPT(a.append) || typeof a.append === 'boolean'),
   key: (a) => BH_TAB(a.tabId) && BH_STR(a.keys, 64),
+  handoff: (a) => BH_TAB(a.tabId),
+  detect_gate: (a) => BH_TAB(a.tabId),
   scroll: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate) && (a.direction === undefined || ['up', 'down', 'left', 'right'].includes(a.direction)) && (a.amount === undefined || Number.isFinite(a.amount)),
 };
 

@@ -34,10 +34,16 @@ const IMG = /!\[\[([^\][|\n<>]+)(?:\|[^\][\n]*)?\]\]|!\[([^\]\n]*)\]\(<?([^)>\n]
 export function setImgWidth(block: string, index: number, w: number): string {
   let k = 0
   return outsideCode(block, (s) => s.replace(IMG, (a, wn?: string, alt?: string, src?: string) => {
-    if (wn !== undefined ? kindOfName(wn.trim()) !== 'image' : isEmbedSrc(src!.trim())) return a
+    if (wn !== undefined ? kindOfName(wn.trim()) !== 'image' : isEmbedSrc(src!.trim()) || remoteImg(src!.trim())) return a
     if (k++ !== index) return a
     return wn !== undefined ? `![[${wn.trim()}|${w}]]` : `![${imgSize(alt).alt}|${w}]${a.slice(alt!.length + 3)}`
   }))
+}
+
+/** An image the renderer CSP blocks (http(s), another origin), parsed; null for relative, same-origin, data:, blob:, canvas: and unparseable. Packaged builds load from file://, origin "null", so every http(s) image counts. */
+export function remoteImg(src?: string): URL | null {
+  const page = globalThis.location // not in node unit tests; an absolute url still parses there, a relative one throws
+  try { const u = new URL(src ?? '', page?.href); return /^https?:$/.test(u.protocol) && u.origin !== page?.origin ? u : null } catch { return null }
 }
 
 /** An image src that names a library html file or canvas (not a URL). */

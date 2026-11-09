@@ -11,13 +11,14 @@ import { parseSttLine, sttFrame } from './appleSttWire'
 
 const run = promisify(execFile)
 const SWIFTC = '/usr/bin/swiftc'
-const EXE = 'boathouse-stt.app/Contents/MacOS/boathouse-stt'
 
-export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
-  const bins = createBinaryResolver({
-    shipped: () => (app.isPackaged ? [join(process.resourcesPath ?? '', 'bin', EXE)] : [join(__dirname, '../../resources/native', EXE)]).find(existsSync),
-    out: join(app.getPath('userData'), 'bin', EXE),
-    src: join(__dirname, '../../native/stt/main.swift'),
+/** Resolver for a helper shipped as boathouse-<name>.app (an app bundle, so TCC reads its usage strings). */
+export function bundleBins(name: 'stt' | 'act', missing: string, buildError: string) {
+  const exe = `boathouse-${name}.app/Contents/MacOS/boathouse-${name}`
+  return createBinaryResolver({
+    shipped: () => (app.isPackaged ? [join(process.resourcesPath ?? '', 'bin', exe)] : [join(__dirname, '../../resources/native', exe)]).find(existsSync),
+    out: join(app.getPath('userData'), 'bin', exe),
+    src: join(__dirname, `../../native/${name}/main.swift`),
     exists: existsSync,
     hasSwiftc: async () => { try { await run(SWIFTC, ['--version'], { timeout: 10_000 }); return true } catch { return false } },
     compile: async (from, dest) => {
@@ -26,9 +27,14 @@ export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
     },
     rename: renameSync,
     mkdir: (dir) => mkdirSync(dir, { recursive: true, mode: 0o700 }),
-    missing: 'Apple speech needs the local helper, and swiftc was not found.',
-    buildError: 'Could not build the boathouse-stt helper.',
+    missing,
+    buildError,
   })
+}
+export const sttBins = () => bundleBins('stt', 'Apple speech needs the local helper, and swiftc was not found.', 'Could not build the boathouse-stt helper.')
+
+export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
+  const bins = sttBins()
   let child: ChildProcess | null = null
   const close = () => { const c = child; child = null; if (c) { try { c.stdin?.end() } catch { /* gone */ } } }
   return {
@@ -49,7 +55,7 @@ export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
       c.on('exit', () => { if (child === c) child = null; send({ t: 'exit' }) })
       return true
     },
-    send(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array) { const s = child?.stdin; if (s && s.writable) s.write(sttFrame(kind, payload)) },
+    send(kind: 'S' | 'A' | 'C' | 'D' | 'M', payload?: Uint8Array) { const s = child?.stdin; if (s && s.writable) s.write(sttFrame(kind, payload)) },
     close,
   }
 }

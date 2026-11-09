@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PackageDiff, PackageOrigin, StageResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'
 import { closeSession, forget, manifestFor, servers, type McpServer } from '../mcp/servers.js'
@@ -134,7 +135,7 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
 
 const setOff = (ctx: Ctx, id: string, off: boolean) => {
   const cur = ctx.settings.get().disabledPlugins
-  if (cur.includes(id) !== off) ctx.settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) })
+  if (cur.includes(id) !== off) rawCtx(ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) }) // kernel write; setOff is also reached by the ungated package install route
 }
 export { setOff }
 

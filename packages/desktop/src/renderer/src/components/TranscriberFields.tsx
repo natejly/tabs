@@ -4,7 +4,7 @@ import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../ap
 import { Field } from '../ui'
 
 /** The Transcription engine select and, for local whisper, install / Model size / download progress. Shared by Settings > Voice and Apps > Meetings. */
-export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }: { info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
+export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
   const [err, setErr] = useState<string | null>(null)
   const local = info?.local
   const working = !!(local?.installing || local?.download)
@@ -17,7 +17,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } refresh() }
   return (
     <>
-      {!hideSelect && <Field label="Transcription">
+      {!hideSelect && <Field setting={setting} label="Transcription">
         {(id) => (
           <select id={id} value={info?.transcriber.chosen ?? 'openai'} onChange={(e) => void act(() => api.setCapability('transcriber', e.target.value))}>
             <option value="local" disabled={!local?.ready && info?.transcriber.chosen !== 'local'}>Local (whisper.cpp){local?.ready ? '' : ' - not set up'}</option>
@@ -26,7 +26,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }
         )}
       </Field>}
       {local && !local.binary && (
-        <div className="field">
+        <div className="field" data-setting={setting}>
           {local.brew
             ? <div className="row gap"><button className="btn sm" disabled={local.installing} aria-busy={local.installing} onClick={() => void act(installWhisper)}>{local.installing ? 'Installing…' : 'Install with Homebrew'}</button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
             : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
@@ -34,7 +34,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }
         </div>
       )}
       {local?.binary && (
-        <Field label="Model size" error={local.error}>
+        <Field setting={setting} label="Model size" error={local.error}>
           {(id) => (
             <>
               <select id={id} value={local.model} disabled={!!local.download} onChange={(e) => void act(() => setWhisperModel(e.target.value))}>

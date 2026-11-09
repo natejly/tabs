@@ -9,7 +9,7 @@ import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { classifyControl } from './password.js'
+import { classifyControl, gestureOf, kindOf, type Facts } from './password.js'
 import { rememberElements } from './pagemap.js'
 import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
@@ -330,4 +330,201 @@ test('feedback: repeating an action that changes nothing is flagged as a stall, 
   await tool.run(a, s.c)
   assert.match(await tool.run(a, s.c) as string, /Retry limit reached/)
   assert.doesNotMatch(await tool.run({ action: 'key', text: 'ctrl+l' }, s.c) as string, /STALLED/)
+})
+
+// ---- box tool bounds (audit T2/T10/T11) ----
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createDockerBox, type DockerFn, type RunOpts } from './docker.js'
+
+function bounded(onExec: (args: string[], o?: RunOpts) => Promise<{ stdout: string; stderr: string; combined: string; code: number | null }>) {
+  const calls: { args: string[]; o?: RunOpts }[] = []
+  const docker: DockerFn = async (args, o) => {
+    calls.push({ args, o })
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect') return { ...ok, stdout: 'true' }
+    if (args[0] === 'exec' && args.includes('sh') && args.includes('-c') && args.some((a) => a.includes('box-provision'))) return { ...ok, stdout: 'isolated' }
+    if (args[0] === 'exec') return onExec(args, o)
+    return ok
+  }
+  return { calls, box: createDockerBox('img', { docker }) }
+}
+const hang = (_a: string[], o?: RunOpts) => new Promise<never>((_, no) => o?.signal?.addEventListener('abort', () => no(new Error('killed'))))
+
+test('box exec: a backend that never answers is bounded (killAfterMs) and Stop aborts it at once', async () => {
+  const b = bounded(hang)
+  const ac = new AbortController()
+  const p = b.box.exec('a1', 'sleep 1', { timeoutSec: 5, signal: ac.signal })
+  await waitFor(() => b.calls.some((c) => c.args.includes('bash')))
+  const call = b.calls.find((c) => c.args.includes('bash'))!
+  assert.equal(call.o?.killAfterMs, 20_000)
+  assert.ok(b.calls.some((c) => c.args[2] === '{{.State.Running}}' && c.o?.killAfterMs === 30_000), 'state is bounded')
+  ac.abort()
+  await assert.rejects(p, /killed/)
+})
+
+test('box file ops: bounded with timeout + killAfterMs, cancel on the signal', async () => {
+  const b = bounded(hang)
+  const ac = new AbortController()
+  const p = b.box.readFile('a1', '/home/box/x', { signal: ac.signal })
+  await waitFor(() => b.calls.some((c) => c.args.includes('head')))
+  const call = b.calls.find((c) => c.args.includes('head'))!
+  assert.deepEqual(call.args.slice(call.args.indexOf('timeout'), call.args.indexOf('timeout') + 4), ['timeout', '-k', '5', '60'])
+  assert.equal(call.o?.killAfterMs, 75_000)
+  ac.abort()
+  await assert.rejects(p, /killed/)
+  const pre = new AbortController(); pre.abort()
+  await assert.rejects(b.box.list('a1', '/home/box', { signal: pre.signal }), /Cancelled|killed/)
+})
+
+test('box_read_file: 10 MB comes back as 5 MB plus a truncation note', async () => {
+  const b = bounded(async () => ({ stdout: 'a'.repeat(5 * 1_048_576 + 1), stderr: '', combined: '', code: 0 })) // what head -c 5MB+1 yields from a 10 MB file
+  const out = await b.box.readFile('a1', 'big.txt')
+  const call = b.calls.find((c) => c.args.includes('head'))!
+  assert.ok(call.args.includes(String(5 * 1_048_576 + 1)))
+  assert.match(out, /\[truncated: only the first 5 MB/)
+  assert.equal(out.indexOf('\n[truncated'), 5 * 1_048_576)
+  const small = bounded(async () => ({ stdout: 'hi', stderr: '', combined: '', code: 0 }))
+  assert.equal(await small.box.readFile('a1', 'x'), 'hi')
+})
+
+test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then moved; a kill leaves the old file', async () => {
+  const b = bounded(async () => ({ stdout: '', stderr: '', combined: '', code: 0 }))
+  await b.box.writeFile('a1', '~/x.md', 'new')
+  const args = b.calls.find((c) => c.args.includes('mkdir') || c.args.some((a) => a.includes('mkdir')))!.args
+  const i = args.indexOf('sh', args.indexOf('timeout'))
+  assert.equal(args.at(-1), '/home/box/x.md')
+  const script = args[i + 2]!
+  assert.match(script, /cat > "\$t" && mv -f "\$t" "\$1"/)
+  // Run the same script locally against a temp dir: success replaces the file, a kill mid-write keeps the old one and removes the tmp.
+  const dir = mkdtempSync(join(tmpdir(), 'bw-')), target = join(dir, 'f.txt')
+  writeFileSync(target, 'old')
+  assert.equal(spawnSync('sh', ['-c', script, 'sh', target], { input: 'new' }).status, 0)
+  assert.equal(readFileSync(target, 'utf8'), 'new')
+  const kid = spawn('sh', ['-c', script, 'sh', target], { stdio: ['pipe', 'ignore', 'ignore'] })
+  kid.stdin.write('partial')
+  await new Promise((r) => setTimeout(r, 200))
+  kid.kill('SIGTERM')
+  kid.stdin.end() // the shell handles TERM once cat returns (in the box, docker exec closing stdin does this)
+  await new Promise((r) => kid.on('close', r))
+  assert.equal(readFileSync(target, 'utf8'), 'new')
+  assert.deepEqual(readdirSync(dir), ['f.txt'])
+})
+
+test('box_shell description: browsing sentences only where the computer tool is offered', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const desc = (p: 'anthropic' | 'openai') => buildSnapshot(ctx, main, { provider: p }).defs.find((d) => d.name === 'box_shell')!.description
+    assert.match(desc('anthropic'), /`computer` tool/)
+    assert.doesNotMatch(desc('openai'), /`computer` tool|Chromium|browse/i)
+    assert.match(desc('openai'), /background=true/)
+  } finally { cleanup() }
+})
+
+test('E14: the box computer tool flags the same send verbs as chromectl', () => {
+  for (const t of ['Publish', 'Confirm', 'Place order', 'Book']) assert.ok(classifyControl(t), t)
+  assert.equal(classifyControl('Cancel'), undefined)
+})
+
+const F = (o: Partial<Facts> = {}): Facts => ({ tag: 'DIV', type: '', role: '', iframe: false, inForm: false, composerNear: false, pointer: false, entry: false, named: true, text: '', ...o })
+
+test('kindOf: a button is judged by where it sits, not its label', () => {
+  const btn = (o: Partial<Facts> = {}) => F({ tag: 'BUTTON', text: 'Done', ...o })
+  assert.equal(kindOf(btn({ inForm: true }), 'click'), 'send') // mislabelled "Done" in a form
+  assert.equal(kindOf(btn({ inForm: true, type: 'button' }), 'click'), 'send')
+  assert.equal(kindOf(F({ tag: 'INPUT', type: 'submit', text: 'submit Done' }), 'click'), 'send')
+  assert.equal(kindOf(btn({ type: 'submit' }), 'click'), 'send')
+  assert.equal(kindOf(F({ role: 'button', text: 'Done', composerNear: true }), 'click'), 'send')
+  assert.equal(kindOf(btn({ named: false, text: '' }), 'click'), 'send') // icon button
+  assert.equal(kindOf(F({ tag: 'DIV', pointer: true, composerNear: true, text: 'Done' }), 'click'), 'send') // div as send button
+  assert.equal(kindOf(F({ iframe: true, tag: 'IFRAME' }), 'click'), 'send')
+  assert.equal(kindOf(btn({ text: 'Send' }), 'click'), 'send')
+  assert.equal(kindOf(btn(), 'click'), undefined) // plain button, no form, no composer
+  assert.equal(kindOf(F({ tag: 'A', pointer: true, text: 'Learn more' }), 'click'), undefined)
+  assert.equal(kindOf(F({ tag: 'DIV', pointer: true, text: 'Done' }), 'click'), undefined)
+  assert.equal(kindOf(F({ tag: 'TEXTAREA', entry: true, composerNear: true }), 'click'), undefined) // a merely clicked text input
+  assert.equal(kindOf(btn({ inForm: true, text: 'Sign in' }), 'click'), 'login') // login and payment beat everything
+  assert.equal(kindOf(btn({ inForm: true, text: 'Pay now' }), 'click'), 'payment')
+  assert.equal(kindOf(F({ iframe: true, text: 'Pay now' }), 'click'), 'payment')
+})
+
+test('kindOf: Enter and Space', () => {
+  const ta = F({ tag: 'TEXTAREA', entry: true })
+  assert.equal(kindOf(ta, 'enter'), 'send')
+  assert.equal(kindOf(F({ tag: 'INPUT', type: 'text', entry: true, inForm: true }), 'enter'), 'send')
+  assert.equal(kindOf(ta, 'space'), undefined)
+  assert.equal(kindOf(F({ tag: 'BUTTON', inForm: true, text: 'Done' }), 'space'), 'send')
+  assert.equal(kindOf(F({ tag: 'BUTTON', inForm: true, text: 'Done' }), 'enter'), 'send')
+  assert.equal(kindOf(F({ tag: 'BODY' }), 'enter'), undefined)
+  assert.equal(kindOf(F({ tag: 'A', pointer: true, composerNear: true }), 'enter'), undefined)
+  assert.equal(kindOf(F({ tag: 'INPUT', type: 'password', entry: true, text: 'password' }), 'enter'), 'login')
+  assert.equal(kindOf(F({ tag: 'INPUT', type: 'password', entry: true, text: 'password' }), 'space'), undefined)
+})
+
+test('gestureOf: Enter tokens in key combos and sequences, newline in typed text, Space', () => {
+  for (const t of ['Return', 'enter', 'KP_Enter', 'ctrl+Return', 'Tab Return', 'shift+KP_Enter']) assert.equal(gestureOf('key', t), 'enter', t)
+  for (const t of ['space', 'Space']) assert.equal(gestureOf('key', t), 'space', t)
+  for (const t of ['ctrl+l', 'Tab', 'returned', 'ctrl+shift+t']) assert.equal(gestureOf('key', t), undefined, t)
+  assert.equal(gestureOf('type', 'a\nb'), 'enter')
+  assert.equal(gestureOf('type_element', 'a\r'), 'enter')
+  assert.equal(gestureOf('type', 'hello world'), undefined)
+  assert.equal(gestureOf('left_click', 'Return'), undefined)
+})
+
+test('loop: a send-like click under Skip with every mode always-allow still asks; an unflagged one runs', async () => {
+  const orig = probes.targetKind
+  try {
+    for (const kind of ['send', undefined] as const) {
+      probes.targetKind = async () => kind
+      const f = fake()
+      const claude = new FakeClaude([[toolUse('t1', 'computer', { action: 'left_click', coordinate: [5, 5] })], [text('done')]])
+      const { ctx, cleanup } = makeCtx(claude)
+      try {
+        useSandbox(ctx, f.sb)
+        const main = ctx.agents.ensureMain()
+        const modes = { computer: 'always-allow', host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' } as never
+        ctx.agents.update(main.id, { skipPermissions: true, approvalModes: modes })
+        ctx.settings.put({ approvalModes: modes, assistant: { decide: true } } as never)
+        await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+        const pending = () => ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval' && b.status === 'pending')
+        if (kind) {
+          const end = Date.now() + 3000
+          while (!pending() && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+          const ap = pending()!
+          assert.ok(ap && ap.kind === 'approval' && /Click \(5, 5\)/.test(ap.summary))
+          assert.equal(f.inputs.length, 0, 'the click ran before the owner answered')
+          ctx.approvals.resolve(ap.kind === 'approval' ? ap.approvalId : '', 'deny')
+        }
+        await ctx.loop.idle(main.id)
+        assert.equal(pending(), undefined)
+        assert.equal(f.inputs.length, kind ? 0 : 1)
+      } finally { cleanup() }
+    }
+  } finally { probes.targetKind = orig }
+})
+
+test('prepare: Enter and Space gestures consult the focus probe; the stricter of click and enter wins', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  const o = { t: probes.targetKind, f: probes.focusKind }
+  const seen: string[] = []
+  probes.targetKind = async () => undefined
+  probes.focusKind = async (_c, _id, g) => (seen.push(g), 'send')
+  const prep = (i: Record<string, unknown>) => tool.prepare!(i, { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal })
+  try {
+    assert.equal((await prep({ action: 'key', text: 'Return' }))._sensitive, 'send')
+    assert.equal((await prep({ action: 'key', text: 'space' }))._sensitive, 'send')
+    assert.equal((await prep({ action: 'type', text: 'a\n' }))._sensitive, 'send')
+    assert.deepEqual(seen, ['enter', 'space', 'enter'])
+    assert.equal((await prep({ action: 'key', text: 'ctrl+l' }))._sensitive, undefined)
+    assert.equal((await prep({ action: 'type', text: 'hello' }))._sensitive, undefined)
+    // type_element's newline is judged on the clicked element (Enter gesture there), not on the old focus
+    seen.length = 0
+    probes.targetKind = async () => 'payment'
+    assert.equal((await prep({ action: 'type_element', coordinate: [1, 1], text: 'a\n' }))._sensitive, 'payment')
+    assert.deepEqual(seen, [])
+  } finally { probes.targetKind = o.t; probes.focusKind = o.f; s.cleanup() }
 })

@@ -112,8 +112,8 @@ test('routine_report notify: push on, chat card stays when push fails; held repo
     const r = t.ctx.scheduler.create(t.main.id, { name: 'W', prompt: 'p', trigger: { kind: 'webhook' } })
     await t.ctx.triggers.fireRoutine(r.id)
     assert.equal(calls.length, 1)
-    assert.equal((calls[0]!.init.headers as Record<string, string>).Title, 'W')
-    assert.equal(calls[0]!.init.body, 'Package arrived')
+    assert.equal((calls[0]!.init.headers as Record<string, string>).Title, t.main.name)
+    assert.equal(calls[0]!.init.body, 'Report from W') // E25: headline only, the text stays in the app
     assert.equal(t.ctx.scheduler.get(r.id)!.lastResult?.text, 'Package arrived')
     reply = () => new Response('x', { status: 503 })
     await t.ctx.triggers.fireRoutine(r.id)
@@ -177,4 +177,12 @@ test('post redacts secrets and home paths from title and message', async () => {
   assert.ok(!h.Title!.includes('sk-abcdefgh'))
   const body = String(calls[0]!.init.body)
   assert.ok(!body.includes('sk-abcdefgh') && !body.includes('/Users/alice'))
+})
+
+test('E13: notify is gated on tainted turns but is not a send', async () => {
+  const { default: notify } = await import('./plugins/notify/index.js')
+  const { skipFloor } = await import('./feel.js')
+  assert.equal(notify.tools[0].gateWhenTainted, true)
+  assert.equal(notify.outbound?.length, 0)
+  assert.equal(skipFloor('notify', { message: 'Mom emailed' }), undefined)
 })

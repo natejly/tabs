@@ -8,7 +8,7 @@ import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 /** system + tools + memory of a Bot with every plugin on and a full-size memory must stay under this (chars/4). */
-const BUDGET = 15_000
+const BUDGET = 15_200 // was 15_000; +100 for memory_nap, which is in the list while a compression is due (the worst case below is one); +100 for the voice not-connected note (voice has no key or whisper here)
 const est = (s: string) => Math.ceil(s.length / 4)
 
 for (const provider of ['anthropic', 'openai'] as ProviderId[])

@@ -4,7 +4,7 @@ import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
-import { forceOrReset } from '../../feel.js'
+import { forceOrReset } from '../../gateapi.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import { cap } from '../../util.js'
@@ -37,11 +37,20 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'Write': return `${p}\n+ ${excerpt(i.content)}`
     case 'MultiEdit': return `${p}\n${Array.isArray(i.edits) ? i.edits.length : 0} edits`
     case 'NotebookEdit': return `${p}\n+ ${excerpt(i.new_source)}`
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return str(i.file_path) || str(i.path) || JSON.stringify(i) // the exact path, also when outside the folder
     case 'WebFetch': return str(i.url)
     case 'WebSearch': return str(i.query)
     case 'ExitPlanMode': return cap(str(i.plan), 4096)
     default: return cap(JSON.stringify(i) ?? '', 4096)
   }
+}
+
+/** What the owner reads on a card: the exact command (each `;`/`&&`/pipe step on its own line when there are several) and where it runs. Display only, no policy. */
+export function cardDetail(cwd: string, toolName: string, i: Record<string, unknown>): string {
+  const d = detailOf(toolName, i)
+  if (toolName !== 'Bash') return d
+  const segs = segments(d)
+  return `In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']

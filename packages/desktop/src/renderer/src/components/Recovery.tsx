@@ -35,7 +35,7 @@ export function RecoveryBanner() {
 }
 
 /** The Routines page section: one row per interrupted item. */
-export function RecoveryPanel() {
+export function RecoveryPanel({ setting }: { setting?: string }) {
   const { items } = useRecovery()
   const { select } = useApp()
   const now = useNow(30_000)
@@ -56,7 +56,7 @@ export function RecoveryPanel() {
     } catch (e) { setErrs({ '*': errText(e) }) } finally { setBusy(null) }
   }
   return (
-    <section className="sec recovery-panel" aria-label="Interrupted work">
+    <section className="sec recovery-panel" aria-label="Interrupted work" data-setting={setting}>
       <div className="sec-head row" style={{ justifyContent: 'space-between' }}>
         <h2 className="sec-title">Interrupted work</h2>
         {rows.length > 1 && <button type="button" className="btn sm primary" disabled={busy !== null} onClick={() => void all()}>Resume all</button>}

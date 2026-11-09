@@ -7,6 +7,8 @@ const flags = async (env: Env) => {
   return [!!a.planMode, !!a.skipPermissions, !!a.autoMode]
 }
 
+const confirmSkip = (page: import('@playwright/test').Page) => page.getByRole('dialog', { name: 'Skip permissions?' }).getByRole('button', { name: 'Turn on' }).click()
+
 test.beforeEach(async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
 })
@@ -23,9 +25,9 @@ test('/auto turns Auto on; Shift+Tab cycles Auto -> Plan -> Skip -> Normal -> Au
   await box.click()
   await box.press('Shift+Tab'); await expect(label).toHaveText('Plan')
   expect(await flags(env)).toEqual([true, false, false])
-  await box.press('Shift+Tab'); await expect(label).toHaveText('Skip permissions')
+  await box.press('Shift+Tab'); await confirmSkip(page); await expect(label).toHaveText('Skip permissions')
   expect(await flags(env)).toEqual([false, true, false])
-  await box.press('Shift+Tab'); await expect(label).toHaveCount(0)
+  await box.press('Shift+Tab'); await expect(label).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
   await box.press('Shift+Tab'); await expect(label).toHaveText('Auto')
   expect(await flags(env)).toEqual([false, false, true])

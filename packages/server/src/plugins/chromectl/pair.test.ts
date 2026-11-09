@@ -65,7 +65,7 @@ test('pair: capture token (Mac Quick Actions) survives pairing; re-pair replaces
   assert.equal(verifyCaptureToken(ctx, mac) || verifyCaptureToken(ctx, second), false)
 })
 
-test('pair: turns Your Chrome on globally and for every Bot', async () => {
+test('pair: enables every Bot on first pairing but never undoes a global off', async () => {
   const { ctx, pair } = mk()
   const main = ctx.agents.ensureMain()
   const other = ctx.agents.create({ name: 'Other' })
@@ -74,7 +74,7 @@ test('pair: turns Your Chrome on globally and for every Bot', async () => {
   ctx.settings.put({ disabledPlugins: ['chromectl'] })
   assert.equal(ctx.plugins.isOff('chromectl'), true)
   await pair()
-  assert.equal(ctx.plugins.isOff('chromectl'), false)
+  assert.equal(ctx.plugins.isOff('chromectl'), true)
   assert.ok(ctx.plugins.idsFor(ctx.agents.get(main.id)!).includes('chromectl'))
   assert.ok(ctx.plugins.idsFor(ctx.agents.get(other.id)!).includes('chromectl'))
 })

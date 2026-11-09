@@ -40,3 +40,25 @@ test('cancel kills', async () => {
   assert.equal(res.signal, 'SIGKILL')
   assert.equal(res.timedOut, false)
 })
+
+test('returns when the shell exits even if a backgrounded child holds the pipes', async () => {
+  const r = run('sleep 8 & echo started; echo "pid=$!"')
+  const t0 = Date.now()
+  const res = await r.done
+  assert.ok(Date.now() - t0 < 3000)
+  assert.equal(res.exitCode, 0)
+  assert.equal(res.timedOut, false)
+  const out = r.chunks.map(([, c]) => c).join('')
+  assert.match(out, /^started\n/)
+  const pid = Number(/pid=(\d+)/.exec(out)?.[1])
+  process.kill(pid, 0) // still alive (throws if not)
+  process.kill(pid, 'SIGKILL')
+})
+
+test('timeout still kills a foreground sleep 100 group', async () => {
+  const t0 = Date.now()
+  const res = await run('sleep 100', 1).done
+  assert.ok(res.timedOut)
+  assert.equal(res.signal, 'SIGKILL')
+  assert.ok(Date.now() - t0 < 4000)
+})

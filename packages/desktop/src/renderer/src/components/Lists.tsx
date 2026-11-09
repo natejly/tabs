@@ -5,10 +5,10 @@ import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { subagentRows } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
-import { splitRoutines } from '../lib/routineSplit'
+import { splitRoutines } from '../plugins/routines/routineSplit'
 import { Icon } from './icons'
 import { maskUrl, webhookUrl } from '../lib/routines'
-import { RoutineCard } from './RoutineCard'
+import { RoutineCard } from '../plugins/routines/RoutineCard'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -30,7 +30,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
       {open && (
         <div className="task-body">
           <div className="hint">
-            {{ shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }[t.kind]}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}{t.pid ? ` · pid ${t.pid}` : ''}
+            {{ shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }[t.kind]}{agent ? ` · ${agent}` : ''} · started {formatRelative(t.startedAt, now)}{t.pid ? ` · pid ${t.pid}` : ''}
           </div>
           {t.result && <div className="task-result"><Markdown text={t.result} /></div>}
         </div>
@@ -132,6 +132,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
             onRun={() => run(api.runRoutine(r.id))} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}
           >
+            {r.pausedBy === 'halt' && <div className="hint">Paused by Stop all</div>}
             {!pane && r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
           </RoutineCard>
         ))}

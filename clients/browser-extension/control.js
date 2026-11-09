@@ -5,6 +5,9 @@ const STOP_ERROR = 'The owner stopped Chrome control.';
 let ws = null;
 let backoff = 1000;
 let stopped = false;
+// Chrome can list debugger as granted in the profile while the API is absent (inactive), so contains() alone can say true while every click fails.
+const hasControl = async () => !!chrome.debugger && (await chrome.permissions.contains(BH_CTL_PERMS));
+let granted = null; // last known debugger/all-sites grant; null until checked, never assumed true
 let current = null; // the group tab commands default to
 let reqId = 0;
 let lastCmd = 0; // when the server last sent a command (the popup shows "Controlling a tab" for a few seconds after)
@@ -39,19 +42,23 @@ async function connect() {
   try {
     const { serverUrl = 'http://localhost:4000', token = '', stopped: was = false } = await store(['serverUrl', 'token', 'stopped']);
     stopped = was;
-    if (ws || !(await isEnabled())) return;
+    const on = await isEnabled();
+    if (!on) chrome.alarms?.clear('bh-reconnect');
+    if (ws || !on) return;
+    chrome.alarms?.create('bh-reconnect', { periodInMinutes: 0.5 }); // wakes a suspended service worker to reconnect (timers die with it)
     if (!token) {
       // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
       if (!isLocal(serverUrl)) return;
       try { await pair(); later(0); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } later(e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); }
       return; // pair() stored the token
     }
+    granted = await hasControl(); // before the socket: onopen must reach hello synchronously
     const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
     let ping;
     sock.onopen = () => {
       if (ws !== sock) return sock.close();
       backoff = 1000;
-      send(sock, { type: 'hello', token });
+      send(sock, { type: 'hello', token, granted });
       send(sock, { type: 'state', stopped });
       ping = setInterval(() => send(sock, { type: 'ping' }), 20000); // keeps the service worker alive
       chrome.storage.local.remove('lastClose');
@@ -75,6 +82,9 @@ async function connect() {
         return;
       }
       repaired = false;
+      // 4002: another browser holds the connection. No immediate retry here; the alarm retries once lastClose is older than 45 s, and
+      // explicit triggers (enable/token/server change, startup, permission change) reconnect sooner. Legacy 4000 'replaced' is an ordinary reconnect.
+      if (e.code === 4002) return;
       later(backoff);
       backoff = Math.min(backoff * 2, 30000);
     };
@@ -170,7 +180,7 @@ async function open(url, tabId) {
   if (url && !/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened.');
   let t;
   if (tabId === 'new') {
-    t = await chrome.tabs.create({ url: url || 'about:blank', active: true });
+    t = await chrome.tabs.create({ url: url || 'about:blank', active: false }); // never steal the owner's focus; handoff is the one deliberate exception
     await addToGroup(t.id);
   } else t = await chrome.tabs.update(tabId, { url });
   setCurrent(t.id);
@@ -289,7 +299,7 @@ function pageScript(op, a) {
   };
   const deepActive = () => { let d = document, el = d.activeElement; for (let i = 0; i < 10 && el; i++) { const n = el.shadowRoot ? el.shadowRoot.activeElement : frameDoc(el) ? frameDoc(el).activeElement : null; if (!n) break; el = n; } return el; };
   const find = (ref) => { const el = R.byRef.get(String(ref)); return el && el.isConnected ? el : null; };
-  const describe = (t) => ({ text: one([t.type, t.getAttribute('aria-label'), t.innerText, t.title, t.placeholder, ['button', 'submit'].includes(t.type) ? t.value : ''].join(' '), 120), type: t.type || t.tagName.toLowerCase(), isPassword: t.type === 'password' || crossFrame(t) });
+  const describe = (t) => ({ text: one([t.type, t.getAttribute('aria-label'), t.innerText, t.title, t.placeholder, ['button', 'submit'].includes(t.type) ? t.value : ''].join(' '), 120), type: t.type || t.tagName.toLowerCase(), isPassword: t.type === 'password' || crossFrame(t), inForm: t.tagName === 'INPUT' && !!t.form && !['button', 'submit', 'checkbox', 'radio'].includes(t.type), sensitiveForm: !!t.form && !!t.form.querySelector('input[type=password], input[autocomplete^=cc-], input[name*=card i], input[id*=card i], input[name*=cvv i], input[id*=cvv i], input[name*=expiry i], input[id*=expiry i], input[name*=iban i], input[id*=iban i]'), composer: t.tagName === 'TEXTAREA' || t.isContentEditable === true || t.getAttribute('contenteditable') === '' || t.getAttribute('contenteditable') === 'true' || t.getAttribute('role') === 'textbox' });
   const center = (el) => { const p = pos(el); return { x: Math.round(p.x + p.w / 2), y: Math.round(p.y + p.h / 2) }; };
   const short = (el) => one(el.getAttribute('aria-label') || el.innerText || el.title || el.alt || el.tagName.toLowerCase(), 40);
 
@@ -350,6 +360,16 @@ function pageScript(op, a) {
     const target = describe(t); // what a click would actually press
     if (el && el !== hit && el.type === 'password') target.isPassword = true; // typing goes to the ref'd element, not the one on top
     return { url: location.href, target };
+  }
+
+  if (op === 'gate') { // cheap visible-only heuristics: what is blocking the agent here?
+    const els = all(document).filter((el) => visible(el));
+    const text = (el) => `${el.getAttribute('src') || ''} ${el.getAttribute('class') || ''} ${el.id || ''} ${el.getAttribute('title') || ''}`;
+    const body = one(document.body && document.body.innerText, 5000).toLowerCase();
+    if (els.some((el) => el.tagName === 'IFRAME' && /recaptcha|hcaptcha|turnstile|captcha/i.test(text(el))) || els.some((el) => /g-recaptcha|h-captcha|cf-turnstile/.test(el.getAttribute('class') || '')) || /verify you are human|are you a robot|i'm not a robot/.test(body)) return { kind: 'captcha' };
+    if (els.some((el) => el.tagName === 'INPUT' && (/one-time-code/i.test(el.getAttribute('autocomplete') || '') || /otp|verification.?code|2fa|mfa/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label') || ''}`))) || /verification code|two-factor|2-step verification/.test(body)) return { kind: '2fa' };
+    if (els.some((el) => el.tagName === 'INPUT' && el.type === 'password')) return { kind: 'login' };
+    return { kind: null };
   }
 
   if (op === 'focus') {
@@ -484,6 +504,12 @@ async function run(cmd, a) {
   const t = await tabFor(a.tabId);
   await mark(t.id, true);
   switch (cmd) {
+    case 'handoff': { // the one place focus is deliberately taken: the owner must act in this tab (login, captcha, 2FA). Never closes tabs (SSO redirects).
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      return page(t.id);
+    }
+    case 'detect_gate': return inPage(t.id, pageScript, ['gate', {}]);
     case 'info': return inPage(t.id, pageScript, ['info', { ref: a.ref ?? null, coordinate: a.coordinate ?? null }]); // undefined args are unserializable
     case 'read_page': {
       if (await isPdf(t)) return { text: PDF_TEXT };
@@ -598,22 +624,33 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
       await restoreCurrent();
       const { lastClose = null } = await store('lastClose');
-      return { enabled: controlEnabled, connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
     if (msg.type === 'control:pair') { repaired = false; return pair(); }
     if (msg.type === 'control:pair-panel') return pair(true);
     if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
     if (msg.type === 'control:disable') { await disable(); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
-    if (msg.type === 'control:sites') return ask('sites:set', { sites: msg.sites });
     throw new Error('unknown control message');
   })();
 }
 
-chrome.storage.onChanged.addListener((c) => { if (c.controlEnabled || c.token || c.serverUrl) { if (ws) ws.close(); else connect(); } });
+chrome.storage.onChanged.addListener(async (c) => {
+  if (!(c.controlEnabled || c.token || c.serverUrl)) return;
+  const { lastClose } = await store('lastClose');
+  if (lastClose?.code === 4002) await chrome.storage.local.remove('lastClose'); // an explicit change lifts the refusal
+  if (ws) ws.close(); else connect();
+});
+chrome.alarms?.onAlarm.addListener(async (al) => {
+  if (al.name !== 'bh-reconnect' || ws || connecting) return;
+  const { lastClose } = await store('lastClose');
+  // 4002 is usually our own dead socket that the server reaps within ~30 s (ping 20 s + pong 10 s), e.g. after a service-worker restart.
+  // Retry once it is old enough; a genuine second browser is just refused again.
+  if (lastClose?.code !== 4002 || Date.now() - (lastClose.at || 0) > 45000) connect();
+});
 chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
 chrome.tabs.onCreated.addListener(adopt);
 chrome.runtime.onStartup.addListener(connect);
-chrome.permissions.onAdded.addListener(() => { watchDetach(); connect(); });
-chrome.permissions.onRemoved.addListener(() => { if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
+chrome.permissions.onAdded.addListener(async () => { watchDetach(); granted = await hasControl(); send(ws, { type: 'state', stopped, granted }); connect(); });
+chrome.permissions.onRemoved.addListener(async () => { granted = await hasControl(); if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
 connect();

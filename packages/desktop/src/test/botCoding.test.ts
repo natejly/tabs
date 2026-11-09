@@ -4,11 +4,11 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeEvent, CodeSession, Task } from '@boathouse/protocol'
 import { SubagentList } from '../renderer/src/components/Lists'
-import { paneTabs, shownPaneTab } from '../renderer/src/lib/paneTabs'
-import { ActivityStream } from '../renderer/src/components/code/ActivityStream'
-import { CodingSessionList } from '../renderer/src/components/code/BotCoding'
-import { SessionChrome, SessionInput } from '../renderer/src/components/code/CodeSessionPage'
-import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
+import { codingActive, paneTabs, shownPaneTab } from '../renderer/src/lib/paneTabs'
+import { ActivityStream } from '../renderer/src/plugins/coding/ActivityStream'
+import { CodingSessionList } from '../renderer/src/plugins/coding/BotCoding'
+import { SessionChrome, SessionInput } from '../renderer/src/plugins/coding/CodeSessionPage'
+import { codingRows, confirmedStatus } from '../renderer/src/plugins/coding/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
 test('pane tabs: meetings, subagents, and coding only while that work is active', () => {
@@ -70,6 +70,11 @@ test('session header toggles Summary and Terminal and can close', () => {
   assert.match(summary, /aria-checked="true">\s*Summary/)
   assert.match(summary, /aria-label="Close"/)
   assert.doesNotMatch(summary, /Steer|Stop|Interrupt|Resume|Queue merge/)
+  const live = renderToStaticMarkup(createElement(SessionChrome, { title: 'Add greeting', badge: 'Running', view: 'summary', onView() {}, onStop() {} }))
+  assert.match(live, />Stop</) // a live session can be stopped; the button is not in the Dev-only fold
+  const ended = renderToStaticMarkup(createElement(SessionChrome, { title: 'Add greeting', badge: 'Idle', view: 'summary', onView() {}, onResume() {} }))
+  assert.match(ended, />Resume</)
+  assert.doesNotMatch(ended, />Stop</)
   const term = renderToStaticMarkup(createElement(SessionChrome, { title: 'Add greeting', badge: 'Running', view: 'terminal', onView() {}, onClose() {} }))
   assert.match(term, /aria-checked="true">\s*Terminal/)
 })
@@ -84,6 +89,9 @@ test('coding rows: supervisor status, worktree, activity, commit; no status with
   assert.equal(confirmedStatus(undefined, 'running'), null)
   assert.equal(confirmedStatus('running', 'waiting'), 'Waiting')
   assert.equal(confirmedStatus('running', 'running'), 'Running')
+  assert.equal(confirmedStatus('running', 'running', 'stalled'), 'Stalled')
+  assert.equal(confirmedStatus('running', 'running', 'idle'), 'Idle')
+  assert.equal(confirmedStatus('running', 'running', 'needs you'), 'Waiting')
   assert.equal(confirmedStatus('done'), 'Done')
   assert.equal(confirmedStatus('failed'), 'Failed')
   assert.equal(confirmedStatus('cancelled'), 'Failed')
@@ -121,6 +129,25 @@ test('subagents: the panel lists who is running; a finished row is gone', () => 
   assert.doesNotMatch(html, /aria-expanded|result Long|Add /)
   assert.equal(opened, '')
   assert.equal(renderToStaticMarkup(createElement(SubagentList, { tasks: [t('Long report', 'done', 1_000)], now: 1, onOpen: () => {} })), '')
+})
+
+test('coding rows: "at" is the last activity (latest spawn or end), not the creation time; a session cut by a restart is marked interrupted', () => {
+  const DAY = 86_400_000
+  const now = 100 * DAY
+  const repos = [{ id: 'r', label: 'Repo', path: '/repo' }]
+  const old = session({ id: 'old', live: false, state: 'stopped', createdAt: now - 8 * DAY, endedAt: now - 8 * DAY + 1, sdkSessionId: 'x' })
+  assert.equal(codingRows([old], [], repos, 'a')[0].at, now - 8 * DAY + 1)
+  assert.equal(codingActive(codingRows([old], [], repos, 'a'), now), false, 'all old and ended: unchanged')
+  const resumedToday = codingRows([old], [job({ handle: 'claude-code:old', startedAt: now - 3_600_000, status: 'done' })], repos, 'a')
+  assert.equal(resumedToday[0].at, now - 3_600_000, 'a session that ran an hour ago is not 8 days old')
+  assert.equal(codingActive(resumedToday, now), true)
+  const cut = session({ id: 'cut', live: false, state: 'idle', createdAt: now - 20 * DAY, sdkSessionId: 'x' }) // recoverSessions: idle, no endedAt
+  const cutRows = codingRows([cut], [], repos, 'a')
+  assert.equal(cutRows[0].interrupted, true)
+  assert.equal(codingActive(cutRows, now), true, 'the restart notice says Resume in the Coding tab, so the tab is there while it is resumable')
+  const closed = codingRows([{ ...cut, endedAt: now - 20 * DAY }], [], repos, 'a')
+  assert.equal(closed[0].interrupted, false)
+  assert.equal(codingActive(closed, now), false)
 })
 
 test('Coding list shows the row and opens a Claude Code session on click', () => {

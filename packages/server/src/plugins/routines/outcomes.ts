@@ -26,11 +26,12 @@ export const outcomeTools: ToolDef[] = [
     properties: { goal: S('The outcome to keep true'), check: S('How to verify it right now (a command, query or inspection)'), cron: S('Cron expression (default every morning, 0 8 * * *)') },
     required: ['goal', 'check'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     summary: (i) => `Own outcome "${i.goal}"`,
     detail: (i) => `${i.goal}\ncheck: ${i.check}\ncron: ${i.cron ?? '0 8 * * *'}`,
     async run(i, c) {
       const o: Outcome = { id: '', agentId: c.t.tAgentId, goal: str(i.goal, 'goal').trim().slice(0, 300), check: str(i.check, 'check').trim().slice(0, 1000) }
-      const r = c.ctx.scheduler.create(o.agentId, { name: name(o.goal), prompt: '-', cron: typeof i.cron === 'string' && i.cron.trim() ? i.cron : '0 8 * * *' })
+      const r = c.ctx.scheduler.create(o.agentId, { name: name(o.goal), prompt: '-', isolated: true, cron: typeof i.cron === 'string' && i.cron.trim() ? i.cron : '0 8 * * *' })
       o.id = r.id
       c.ctx.scheduler.update(r.id, { prompt: promptOf(o) })
       outcomes(c.ctx).put(o)
@@ -43,6 +44,7 @@ export const outcomeTools: ToolDef[] = [
     properties: { id: S('Outcome id'), goal: S('New goal'), check: S('New check') },
     required: ['id'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     summary: (i) => `Update outcome ${i.id}`,
     async run(i, c) {
       const o = liveOutcomes(c.ctx, c.t.tAgentId).find((x) => x.id === str(i.id, 'id'))

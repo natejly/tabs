@@ -72,6 +72,27 @@ export function revertChange(prev: string, ver: string, cur: string): string | n
   return lines.join('\n')
 }
 
+/** Whole-line match of `old` ignoring leading/trailing whitespace per line. Unique hit: `body` with `repl` swapped in (re-indented, CRLF kept). No hit: `line` of old's first line, if it occurs. */
+function looseMatch(body: string, old: string, repl: string): { body?: string; line?: number } {
+  const lines = body.split('\n')
+  const ol = old.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const at: number[] = []
+  for (let i = 0; i + ol.length <= lines.length; i++) if (ol.every((l, k) => l.trim() === lines[i + k]!.trim())) at.push(i)
+  if (at.length !== 1) {
+    const first = ol[0]!.trim()
+    const j = first ? lines.findIndex((l) => l.trim() === first) : -1
+    return at.length ? {} : { line: j < 0 ? undefined : j + 1 }
+  }
+  const i = at[0]!
+  const lead = (l: string) => /^[ \t]*/.exec(l)![0]
+  const want = lead(lines[i]!), had = lead(ol[0]!)
+  const cr = lines[i]!.endsWith('\r') ? '\r' : ''
+  const nl = repl.replace(/\r\n/g, '\n').replace(old.endsWith('\n') ? /\n$/ : /$^/, '').split('\n')
+    .map((l) => (l.trim() && l.startsWith(had) ? want + l.slice(had.length) : l) + cr)
+  lines.splice(i, ol.length, ...nl)
+  return { body: lines.join('\n') }
+}
+
 /** Shared by canvas and files: versions, restore, atomic str_replace ops, stale-base handling, title cap. Both publish on the 'canvas' SSE channel (panel tabs match by id). */
 export function versioned<T extends VItem>(s: VSpec) {
   type Row = { id: string; agentId: string; version: number; createdAt: number; author: 'agent' | 'owner'; [k: string]: unknown }
@@ -90,20 +111,49 @@ export function versioned<T extends VItem>(s: VSpec) {
     return b
   }
 
+  const validOps = ['str_replace', s.titleOp, 'replace_all']
+  /** The `ops` tool param: a real item schema so the model sees the shape (no `required` beyond `op`, extra fields per tool). */
+  // Open string-valued extras (old/new/title/body vary per tool) keep the tool non-strict; the model still sees `op` + its enum.
+  const opsParam = () => ({
+    type: 'array',
+    items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'], additionalProperties: { type: 'string' } },
+  })
+  /** Common wrong shapes made right: `type` for `op`, nested {str_replace:{old,new}} / {replace_all:{text}|"text"}, and op inferred from the keys. */
+  const normOp = (o: Op): Op => {
+    if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.op === 'string') return o
+    if (typeof o.type === 'string') { const { type, ...r } = o; return { ...r, op: type } }
+    for (const k of validOps) {
+      const v = o[k]
+      if (v && typeof v === 'object' && !Array.isArray(v)) return { ...(v as object), op: k }
+      if (typeof v === 'string' && k === 'replace_all') return { op: k, [s.body]: v }
+    }
+    const text = o.text ?? o.content
+    if (o.old !== undefined && o.new !== undefined) return { ...o, op: 'str_replace' }
+    if (o[s.body] !== undefined || text !== undefined) return { ...o, op: 'replace_all', [s.body]: o[s.body] ?? text }
+    if (o[s.title] !== undefined) return { ...o, op: s.titleOp }
+    return o
+  }
+
   /** Atomic: returns the new state or throws, never a partial edit. */
   function applyOps(body: string, title: string, ops: Op[]): { body: string; title: string } {
     if (!Array.isArray(ops) || !ops.length) throw new Error('"ops" must be a non-empty array')
     if (ops.length > MAX_OPS) throw new Error(`At most ${MAX_OPS} ops per call (got ${ops.length})`)
+    ops = ops.map(normOp)
     ops.forEach((o, i) => {
       if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error(`Op ${i + 1}: must be an object like {"op":"str_replace","old":"..","new":".."}`)
       if (o.op === 'str_replace') {
         const old = str(o.old, 'old')
         const n = old ? body.split(old).length - 1 : 0
+        if (n === 0 && old) { // models drop indentation / CRLF: accept a line-trimmed match only when it is unique
+          const hit = looseMatch(body, old, str(o.new, 'new'))
+          if (hit.body !== undefined) { body = hit.body; return }
+          if (hit.line) throw new Error(`Op ${i + 1}: "old" not found; its first line appears at line ${hit.line} but the lines after it differ. Re-read the ${s.noun}.`)
+        }
         if (n !== 1) throw new Error(`Op ${i + 1}: "old" ${n ? `matches ${n} times` : 'not found'}; it must match exactly once. Add surrounding context or re-read the ${s.noun}.`)
         body = body.replace(old, () => str(o.new, 'new'))
       } else if (o.op === s.titleOp) title = title200(o[s.title])
       else if (o.op === 'replace_all') body = str(o[s.body], s.body)
-      else throw new Error(`Op ${i + 1}: unknown op "${o.op}"`)
+      else throw new Error(`Op ${i + 1}: ${o.op === undefined ? 'missing "op"' : `unknown op "${o.op}"`}. Valid ops: ${validOps.join(', ')}. Shape: {"op":"str_replace","old":"..","new":".."}, {"op":"${s.titleOp}","${s.title}":".."}, {"op":"replace_all","${s.body}":".."}`)
     })
     return { body: big(body), title }
   }
@@ -147,6 +197,7 @@ export function versioned<T extends VItem>(s: VSpec) {
     const r = rec(cur)
     if (typeof base !== 'number' || !Number.isInteger(base) || base < 1) throw new Error(`"baseVersion" must be a positive integer (the version from ${s.readTool})`)
     if (!Array.isArray(ops) || !ops.length) throw new Error('"ops" must be a non-empty array')
+    ops = ops.map(normOp)
     const stale = `${N} is at version ${cur.version} (you sent ${base}). Call ${s.readTool} for the current ${s.body}, then retry.`
     if (base !== cur.version && !ops.every((o) => o?.op === 'str_replace')) throw new Error(stale)
     try {
@@ -206,5 +257,5 @@ export function versioned<T extends VItem>(s: VSpec) {
     })
   }
 
-  return { items, versions, applyOps, write, restore, remove, edit, routes }
+  return { items, versions, opsParam, applyOps, write, restore, remove, edit, routes }
 }

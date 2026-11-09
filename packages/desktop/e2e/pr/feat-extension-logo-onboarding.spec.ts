@@ -1,8 +1,9 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('Apps > Your Chrome: shows connection status and the extension install steps until connected', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /Your Chrome/ }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Your Chrome' })).toBeVisible()
 

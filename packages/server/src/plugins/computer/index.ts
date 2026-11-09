@@ -14,9 +14,10 @@ import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
+import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { boxTools } from './tools.js'
+import { boxTools, shellWithoutComputer } from './tools.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { computerWidgets, plainName } from './widgets.js'
 
@@ -37,7 +38,7 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
-const SETUP = 'Open Settings › System to set up Bot computers.'
+const SETUP = 'Open Settings › General › Setup to set up Bot computers.'
 const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
@@ -49,17 +50,18 @@ const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join
 
 const computer: PluginManifest = {
   id: 'computer',
+  capabilities: ['box', 'host_shell'], // host_shell: agent_desktop is a host_* surface (per-chat Mac card, Skip re-ask); the box tools' surfaces are not
   name: "Bot's computer",
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, computerTool, handoffTool],
+  tools: [...base, computerTool, handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
-  outbound: [],
+  outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
-  untrusted: ['computer'],
+  untrusted: ['computer', 'agent_desktop'],
   defaultEnabled: true,
   requires: 'box',
   collections: ['computer_boxes'],
@@ -83,6 +85,10 @@ const computer: PluginManifest = {
     t.unref()
     return () => clearTimeout(t)
   },
+  settings: { fields: [{ key: 'agentDesktop', kind: 'toggle', label: 'Native Mac control (prototype)', desc: 'Lets a Bot read and operate apps on your Mac through agent-desktop, under your normal Mac approvals. Sends always ask.', default: false }] },
+  halt: () => haltDesktop(), // start() only schedules first-run runtime setup and the image build, which is not agent work; Stop all kills in-flight agent_desktop calls
+  haltAgent: (_ctx, id) => haltDesktopAgent(id),
+  client: { ios: 'bespoke' }, // iOS draws the handoff card itself (EntryRow HandoffCard) and builds newfiles/delivered via WidgetCards.custom: no `cards` here
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
   // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.

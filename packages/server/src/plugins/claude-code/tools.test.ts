@@ -11,12 +11,13 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { create, liveRec, stop } from './runner.js'
-import { addEvent, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
+import { codeTools } from './tools.js'
+import { addEvent, config, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -31,7 +32,7 @@ const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encodin
 
 interface X {
   ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
-  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean }): Promise<string>
+  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean; turn?: { tainted: boolean; sources: Set<string> } }): Promise<string>
   http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
 function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (x: X) => Promise<void>): void {
@@ -51,7 +52,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     try {
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
-        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
+        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: o?.turn ?? { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
         http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
@@ -89,6 +90,19 @@ t('claude_code_start with worktree new creates the worktree and branch, starts t
   assert.ok(s.cardId && x.ctx.tx.get(s.cardId))
   assert.equal(x.fakes[0]!.options.cwd, wt)
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
+})
+
+t('claude_code_start: an unapproved absolute git repo path is accepted; missing path and non-git dir are rejected', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    const s = sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: other, prompt: 'p', worktree: 'none' })))!
+    assert.equal(s.cwd, other)
+    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: path.join(other, 'nope-missing'), prompt: 'p' }), /git repo/)
+    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: plain, prompt: 'p' }), /git repo/)
+  } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
 })
 
 t('claude_code_start: none runs in the repo, an existing worktree path works, bad input is refused', hold, async (x) => {
@@ -145,6 +159,22 @@ t('claude_code_merge enqueues for an own session', () => [[init(), done()]], asy
   await idle(x.ctx)
 })
 
+t('E20: claude_code_merge with a worktree-derived QA command raises a card with the exact command first; Skip waives it', () => [[init(), done()]], async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
+  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
+  fs.writeFileSync(path.join(x.repo, 'package.json'), JSON.stringify({ scripts: { test: 'echo hi' } }))
+  const p = x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
+  await waitFor(() => x.ctx.approvals.pending().length === 1)
+  const card = x.ctx.approvals.pending()[0]!
+  assert.match(JSON.stringify(card), /pnpm test/)
+  assert.equal(sessions(x.ctx).get(id)!.merge, undefined) // nothing queued before the owner says yes
+  await x.ctx.approvals.resolve(card.approvalId, 'deny')
+  assert.match(await p, /Not queued.*pnpm test/)
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  assert.match(await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' }), /Queued QA job/)
+  await idle(x.ctx)
+})
+
 // ---- routes ----
 t('routes: config validation rejects a path that is not a git work tree', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
@@ -174,16 +204,23 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
   assert.equal((await x.http('/repos/nope/worktrees')).status, 404)
 })
 
-t('start below 20% free memory asks the Bot to ask the owner; confirm yes starts it', hold, async (x) => {
+t('E21: start below 20% free memory is refused with no confirm path; the tool no longer takes confirm', hold, async (x) => {
   mem.level = () => 15
-  for (const extra of [{}, { confirm: 'no' }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*Ask the owner.*confirm: 'yes'/)
+  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*cannot be overridden/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
-  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', confirm: 'yes' }), /Started session/)
-  assert.equal(x.fakes.length, 1)
+  for (const n of ['claude_code_start', 'claude_code_resume']) assert.ok(!('confirm' in (codeTools.find((d) => d.name === n)!.properties ?? {})), n)
   mem.level = () => 20
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'y', branch: 'at-20' }), /Started session/)
-  assert.equal(x.fakes.length, 2)
+  assert.equal(x.fakes.length, 1)
+})
+
+t('E21: a fourth concurrent start is refused naming the cap; maxSessions in the config changes it', hold, async (x) => {
+  for (const n of [1, 2, 3]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'cap-4' }), /limit of 3 concurrent sessions/)
+  assert.equal(x.fakes.length, 3)
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 4 })
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'cap-4' }), /Started session/)
 })
 
 t('there is no HTTP route to start a session', hold, async (x) => {
@@ -191,15 +228,17 @@ t('there is no HTTP route to start a session', hold, async (x) => {
   assert.equal(x.fakes.length, 0)
 })
 
-t('claude_code_resume resumes an own stopped session, asks first when memory is low', hold, async (x) => {
+t('claude_code_resume resumes an own stopped session, refuses when memory is low', hold, async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', worktree: 'none' }))
   await assert.rejects(x.call(x.agentId, 'claude_code_resume', { id: 'nope' }), /No such session/)
   await assert.rejects(x.call(x.other, 'claude_code_resume', { id }), /No such session/)
   await stop(x.ctx, id)
   mem.level = () => 15
-  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /free memory is 15%.*confirm: 'yes'/)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /free memory is 15%.*cannot be overridden/)
   assert.equal(x.fakes.length, 1)
-  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on', confirm: 'yes' }), /Resumed/)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on' }), /free memory is 15%/)
+  mem.level = () => 20
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on' }), /Resumed/)
   await waitFor(() => x.fakes[1]!.pushed.length === 1)
   assert.equal(x.fakes[1]!.pushed[0]!.message.content, 'go on')
 })
@@ -410,7 +449,7 @@ t('status: ready with zero repos; apiKey without a key needs a key (connectVia k
 
 const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.pick_repo')
 
-for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope'], ['a path outside the list', '/tmp']] as const) {
+for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope']] as const) {
   t(`claude_code_start with ${name} posts a pick_repo card and starts nothing`, hold, async (x) => {
     const out = await x.call(x.agentId, 'claude_code_start', { ...(repo ? { repo } : {}), prompt: 'Do it', title: 'T', worktree: 'none' })
     assert.match(out, /Waiting for the owner to choose which repo folder/)
@@ -547,4 +586,34 @@ t('wait ends at once when the signal aborts mid-wait or is already aborted', () 
   ac.abort()
   assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal }), /^timed out/)
   assert.ok(Date.now() - t1 < 100)
+})
+
+t('wait returns at once on an ended session (closed after its turn, failed or stopped) instead of sleeping to the cap', () => [[init(), say('all done'), done()], [init(), { wait: new Gate().promise }]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  await waitFor(() => !sessions(x.ctx).get(a)!.live)
+  const t0 = Date.now()
+  const out = await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 20_000 })
+  assert.match(out, new RegExp(`^News: ${a}`))
+  assert.ok(Date.now() - t0 < 1000)
+  const b = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' }))
+  await waitFor(() => !!liveRec(x.ctx, b))
+  liveRec(x.ctx, b)!.state = 'failed'
+  const t1 = Date.now()
+  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
+  assert.ok(Date.now() - t1 < 1000)
+})
+
+t('status of an ended session returns the whole final text (to 16 KB) and a git evidence line; a tainted session taints the turn', () => [[init(), say('z'.repeat(9000)), done()]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  await waitFor(() => !sessions(x.ctx).get(a)!.live)
+  const turn = { tainted: false, sources: new Set<string>() }
+  const out = await x.call(x.agentId, 'claude_code_status', { id: a }, { turn })
+  assert.match(out, /Last message: z{9000}\n/)
+  assert.match(out, /Git: (no commits|1 commit) since it started.*working tree clean\./)
+  assert.match(out, /A check not shown in its output was not run\./)
+  assert.equal(turn.tainted, false)
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true })
+  const t2 = { tainted: false, sources: new Set<string>() }
+  assert.match(await x.call(x.agentId, 'claude_code_status', { id: a }, { turn: t2 }), /Last message: z{9000}\n/)
+  assert.deepEqual([t2.tainted, [...t2.sources]], [true, ['claude-code']])
 })

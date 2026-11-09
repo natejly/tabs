@@ -20,8 +20,18 @@ test('deniedPath: protected locations denied, ordinary files allowed', () => {
     join(data, 'settings.json'), data, h('.grokbot', 'x'), h('.grokbot-clone', 'settings.json'), h('.ssh/id_ed25519'), h('.aws/credentials'),
     h('Library/Keychains/x'), h('Library/Application Support/Google/Chrome/Default/Cookies'),
     h('Library/Messages/chat.db'), h('Library/Messages/Attachments/x.jpg'), h('Library/Application Support/AddressBook/AddressBook-v22.abcddb'), h('.claude/.credentials.json'), h('proj/.env'), h('proj/.env.local'),
+    // S14
+    h('.npmrc'), h('.netrc'), h('.git-credentials'), h('.config/gh/hosts.yml'), h('.docker/config.json'), h('.kube/config'), h('.pypirc'), h('.cargo/credentials.toml'), h('.config/op/config'), h('.claude.json'),
+    h('Library/Mail/V10/x.emlx'), h('Library/Application Support/Arc/User Data/Default/Login Data'), h('Library/Application Support/Microsoft Edge/Default/Login Data'), h('Library/Application Support/Slack/Cookies'), h('Library/Application Support/1Password/x'),
   ]) assert.ok(deniedPath(p, ctx), p)
   for (const p of [h('proj/.env.example'), h('Documents/notes.txt')]) assert.ok(!deniedPath(p, ctx), p)
+})
+
+test('deniedPath: ~/.boathouse is denied whichever data root is active', () => {
+  for (const dataRoot of [h('.boathouse'), h('.grokbot-clone')]) {
+    assert.ok(deniedPath(h('.boathouse', 'secrets.key'), { home, dataRoot }), `boathouse, root ${dataRoot}`)
+    assert.ok(deniedPath(h('.grokbot-clone', 'secrets.key'), { home, dataRoot }), `grokbot-clone, root ${dataRoot}`)
+  }
 })
 
 test('deniedCommand positives', () => {

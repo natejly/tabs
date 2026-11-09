@@ -3,10 +3,13 @@ import type { Ctx } from '../../ctx.js'
 import type { ThreadDriver } from '../types.js'
 import { Floor } from './floor.js'
 import { crews } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { cancelAllTyped } from '../agents/cancelall.js'
+import { stopAllWorkers } from '../../tools/task.js'
 
 /** Longest wait for a stopped floor to wind down before a new one opens. */
 const UNWIND_MS = 10_000
-const floors = new WeakMap<Ctx, Map<string, Floor>>()
+const floors = new CtxWeakMap<Map<string, Floor>>()
 const of = (ctx: Ctx) => floors.get(ctx) ?? (floors.set(ctx, new Map()), floors.get(ctx)!)
 
 /** The open floor of a crew thread, if one is running. */
@@ -35,6 +38,8 @@ export const crewThreads: ThreadDriver = {
       { kind: 'user_message', text: req.text, initiator, ...(owner && chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
       undefined, req.messageId,
     )
+    // "cancel all" in a crew thread never reaches a member's sendPrompt, so stop the workers here (the floor's own halt covers their turns). Floor turns own their tasks under the crew id, so stop that and each member's.
+    if (owner && cancelAllTyped(req)) for (const id of [crew.id, ...crew.memberIds]) stopAllWorkers(ctx, id)
     const map = of(ctx)
     const open = map.get(crew.id)
     const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]

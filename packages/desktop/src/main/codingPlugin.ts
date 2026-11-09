@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
-import { codingDesktop, type DesktopPlugin } from '../renderer/src/lib/pluginHost'
+import { codingDesktop } from '../renderer/src/plugins/coding'
+import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 
 /** Channels this plugin registers. Empty: the terminal lives on the server, not in this process. */
 const CHANNELS: string[] = []

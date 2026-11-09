@@ -8,7 +8,7 @@ const link = (
 )
 
 /** One line and one action. `step` and `card` can leave; `row` stays for Settings. */
-export function PhoneAccess({ kind, onSkip, onNext }: { kind: 'step' | 'row' | 'card'; onSkip?: () => void; onNext?: () => void }) {
+export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 'row' | 'card'; onSkip?: () => void; onNext?: () => void; setting?: string }) {
   const [ready, setReady] = useState(false)
   const [installed, setInstalled] = useState(false)
   const [ip, setIp] = useState<string | undefined>()
@@ -93,7 +93,7 @@ export function PhoneAccess({ kind, onSkip, onNext }: { kind: 'step' | 'row' | '
     : null
   if (kind === 'row') {
     return (
-      <div className="field">
+      <div className="field" data-setting={setting}>
         <div className="row gap-3">
           <div className="grow stack">
             <span className="item-title">Phone access (Tailscale)</span>

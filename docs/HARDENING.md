@@ -96,7 +96,7 @@ a control. Every limit below is enforced in code, outside the model.
   result, not a crash). A machine is `online` only if its watch stream is open or it polled in the last 30 s;
   host tools fail fast when no machine is online. `Machine` gains `online: boolean`.
 - **H9 Box hardening.** `docker run` adds `--security-opt no-new-privileges --pids-limit 512 --cap-drop
-  NET_RAW --cap-drop SYS_ADMIN` (keep apt working), no host mounts, no env passthrough, label
+  NET_RAW --cap-drop SYS_ADMIN` (keep apt working), one host mount (the Bot's files folder, read-write; nothing else), no env passthrough, label
   `boathouse.clone=1`. Idle sleep: stop the container after 15 min with no box tool use (`docker stop`, state
   `stopped`; next tool call starts it). Box state shows "asleep".
 - **H10 Untrusted payload wrapping.** Routine prompts are delivered as

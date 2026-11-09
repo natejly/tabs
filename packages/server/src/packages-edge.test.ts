@@ -259,9 +259,10 @@ test('migration: an existing data dir whose settings predate the plugin manager 
   const s = t.ctx.settings.get()
   assert.deepEqual(s.disabledPlugins, [])
   assert.equal(s.pluginCatalog, '')
-  assert.equal(t.ctx.plugins.isOff('web'), false)
-  t.ctx.settings.put({ disabledPlugins: ['web'] })
-  assert.equal(t.ctx.plugins.isOff('web'), true)
+  assert.equal(t.ctx.plugins.isOff('mac'), false)
+  t.ctx.settings.put({ disabledPlugins: ['mac', 'web'] })
+  assert.equal(t.ctx.plugins.isOff('mac'), true)
+  assert.equal(t.ctx.plugins.isOff('web'), false) // web is part of Core: put() strips it
   assert.throws(() => t.ctx.settings.put({ disabledPlugins: 'web' as never }))
   // core can never be off, even if a stale settings file says so
   t.ctx.settings.put({ disabledPlugins: ['core'] })

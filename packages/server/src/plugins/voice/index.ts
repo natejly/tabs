@@ -2,7 +2,8 @@ import { bodyLimit } from 'hono/body-limit'
 import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import { log } from '../../log.js'
 import { SlotError, type Transcriber } from '../../slots.js'
 import { VoiceError } from './errors.js'
@@ -14,6 +15,7 @@ import { clearPreface, clearVoiceThread, noteVoiceSummary, prewarmVoice, pushVoi
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { liveUpgrades } from './live.js'
+import { voiceTurnRoute } from './route.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
 
@@ -97,6 +99,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     version: '1.0.0',
     description: 'Dictation and voice calls',
     tools: [speakTool, handbackTool],
+    settings: { fields: [{ key: 'voiceAckMs', kind: 'number', label: 'Spoken acknowledgement delay (ms)', min: 0, max: 5000, default: 1200, legacy: 'voiceAckMs' }] },
     guide: GUIDE,
     hot: [],
     outbound: [],
@@ -107,14 +110,15 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     upgrades: (ctx) => liveUpgrades(ctx),
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models, or set up local dictation in Settings > General > Voice.' }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models, or set up local dictation in Settings > Voice.' }) },
     ],
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
         const s = ctx.slots.status('transcriber')
-        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
+        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > Voice.' }
       }
     },
+    turnRoute: voiceTurnRoute,
     turnDone: (ctx, e) => {
       const n = noteVoiceSummary(ctx, e.messageId, e.text)
       if (n) { ctx.hub.publish('voice', { type: 'summary', agentId: n.agentId, text: n.summary }); return }
@@ -168,6 +172,18 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const text = typeof b.text === 'string' ? b.text.slice(0, 500) : ''
         const end = await shouldEndCall(text, (q, input) => triage(ctx, q, input, { source: 'voice-end' }))
         return c.json({ end })
+      })
+
+      // The desktop records an instant command it already ran (kind and a fixed target). This only records: it can act on nothing.
+      app.use('/api/voice/command-audit', bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: 'too_large', message: 'Too large.' }, 413) }))
+      app.post('/api/voice/command-audit', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const b = (await c.req.json().catch(() => ({}))) as { kind?: unknown; target?: unknown }
+        if (typeof b.kind !== 'string' || !(INSTANT_COMMAND_KINDS as readonly string[]).includes(b.kind)) return c.json({ error: 'bad_kind', message: 'Unknown command kind.' }, 400)
+        // Exact match per kind, checked after the kind itself, so nothing free-form reaches the audit row.
+        if (typeof b.target !== 'string' || !INSTANT_COMMAND_TARGETS[b.kind as keyof typeof INSTANT_COMMAND_TARGETS].includes(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
+        ctx.audit.log('instant_command', undefined, { kind: b.kind, target: b.target })
+        return c.json({ ok: true })
       })
 
       app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))

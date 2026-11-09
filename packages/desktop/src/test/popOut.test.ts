@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PopOutButton } from '../renderer/src/components/PopOutButton'
-import { DocCard } from '../renderer/src/components/entries/DocCard'
+import { DocCard } from '../renderer/src/plugins/docs/DocCard'
 import { canPopOut, parsePopHash, parsePopItem, popHash, popKey, popOut, popRefetch } from '../renderer/src/lib/popout'
 import { clampBounds, POP_MIN, savedBounds, withBounds } from '../main/popoutLogic'
 
@@ -24,7 +24,7 @@ test('doc card actions row carries a plain Pop out button', () => {
 
 test('every surface wires Pop out: cards, library menu and tiles, side panel, library and files fullscreen bars', () => {
   const r = (p: string) => src(`renderer/src/${p}`)
-  for (const f of ['components/entries/EntryView.tsx', 'components/entries/CanvasCard.tsx', 'components/RightPane.tsx', 'pages/Library.tsx', 'pages/FilesBrowse.tsx', 'components/BotFiles.tsx']) assert.match(r(f), /<PopOutButton /, f)
+  for (const f of ['components/entries/EntryView.tsx', 'plugins/canvas/CanvasCard.tsx', 'components/RightPane.tsx', 'pages/Library.tsx', 'pages/FilesBrowse.tsx', 'components/BotFiles.tsx']) assert.match(r(f), /<PopOutButton /, f)
   assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
@@ -134,7 +134,7 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {
   const { readdirSync } = await import('node:fs')
   const R = 'renderer/src/'
-  const files = [...readdirSync(new URL(`../${R}components/viewers`, import.meta.url)).map((f) => `${R}components/viewers/${f}`),
+  const files = [...['plugins/docs', 'plugins/deck', 'plugins/genui'].flatMap((d) => readdirSync(new URL(`../${R}${d}`, import.meta.url)).map((f) => `${R}${d}/${f}`)),
     ...['components/Viewer.tsx', 'components/FileMenu.tsx', 'components/Markdown.tsx', 'components/MdEmbed.tsx', 'lib/exportMd.tsx', 'lib/delivered.ts'].map((f) => R + f)]
   const used = new Set<string>()
   for (const f of files) for (const m of src(f).matchAll(/window\.desktop\??\.(\w+)/g)) used.add(m[1])

@@ -5,7 +5,7 @@ import { crews } from './store.js'
 
 /** What a Bot can do, in a few words: its enabled plugins that do something for the owner. */
 export const capabilities = (ctx: Ctx, a: Agent): string =>
-  ctx.plugins.activeFor(a).filter((p) => p.id !== 'core' && !p.hidden && p.suggestable !== false && p.tools.length).map((p) => p.name).slice(0, 6).join(', ')
+  ctx.plugins.activeFor(a).filter((p) => p.id !== 'core' && !p.partOfCore /* every Bot has these, so they say nothing about this one */ && !p.hidden && p.suggestable !== false && p.tools.length).map((p) => p.name).slice(0, 6).join(', ')
 
 /**
  * The main Bot is the front door: a directory of who does what (role line + capabilities) and the routing rules.

@@ -7,8 +7,8 @@ import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
 import './widgets/widgets.css'
-import './components/genui/genui.css'
-import './components/genui/register'
+import './plugins/genui/genui.css'
+import './plugins/genui/register'
 
 const ApprovalGallery = lazy(() => import('./components/ApprovalGallery').then((m) => ({ default: m.ApprovalGallery })))
 const CalendarGallery = lazy(() => import('./components/CalendarGallery').then((m) => ({ default: m.CalendarGallery })))

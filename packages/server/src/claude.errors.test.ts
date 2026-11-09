@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClaude, describeApiError, errorDetails, STRICT_REJECTED, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
+import { createFireworks } from './providers/fireworks.js'
 import { createOpenAI } from './providers/openai.js'
-import { ProviderError, StreamStall, failure } from './providers/wire.js'
+import { ProviderError, StreamStall, TtftTimeout, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
 
 guardTiming.retryMs = 1
@@ -65,8 +66,8 @@ test('no retry once output streamed', async () => {
   await assert.rejects(withGuards(c, guards()).stream(R(), H))
   assert.equal(calls(), 1)
 })
-test('no retry on 400/401/429 (non-Anthropic), usage limit, or abort', async () => {
-  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 429, 'slow'), new ProviderError('OpenAI', 500, 'You hit your usage limit', { code: 'usage_limit_reached' })]) {
+test('no retry on 400/401, usage limit, or abort', async () => {
+  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 500, 'You hit your usage limit', { code: 'usage_limit_reached' })]) {
     const { c, calls } = clientFailing([e])
     await assert.rejects(withGuards(c, guards()).stream(R(), H))
     assert.equal(calls(), 1)
@@ -157,12 +158,49 @@ test('retryDelay honors Retry-After up to 30s, gives up beyond', () => {
     assert.equal(retryDelay(new ProviderError('OpenAI', 503, 'x', { retryAfter: 2 }), 1), 2000)
   } finally { guardTiming.scale = 0.001 }
 })
-test('retryDelay: Anthropic 429 gets one extra retry, other 429s none', () => {
+test('retryDelay: Anthropic 429 gets one extra retry', () => {
   const a = Anthropic.APIError.generate(429, undefined, 'slow', new Headers({ 'retry-after': '2' }))
   assert.ok(retryDelay(a, 1) !== null)
   assert.equal(retryDelay(a, 2), null)
   assert.ok(retryDelay(Anthropic.APIError.generate(429, undefined, 'slow', new Headers()), 1)! >= 4) // floor of 4 steps
-  assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow'), 1), null)
+})
+const TPM = 'Rate limit reached for gpt-6.1-sol in organization org-test on tokens per min (TPM): Limit 1000000, Used 918766, Requested 100510. Please try again in 1.156s. Visit https://platform.openai.com/account/rate-limits to learn more.'
+const inStream = (message = TPM, o: ConstructorParameters<typeof ProviderError>[3] = { code: 'rate_limit_exceeded' }) => new ProviderError('OpenAI', undefined, message, o)
+test('retryDelay: in-stream TPM limit (no status) retries twice, waiting the hint but at least 4 steps', () => {
+  guardTiming.scale = 1
+  try {
+    const w = retryDelay(inStream(), 1)!
+    assert.ok(w >= 1156 && w < 1200)
+    assert.ok(retryDelay(inStream(), 2)! >= 1156)
+    assert.equal(retryDelay(inStream(), 3), null)
+    assert.equal(retryDelay(inStream('Please try again in 20ms.'), 1), 20)
+    assert.equal(retryDelay(inStream('Please try again in 2ms.'), 1), 4) // floor: 4 steps of 1ms
+    assert.equal(retryDelay(inStream('try again in 1m3s'), 1), null) // 63s is over the 30s cap
+    assert.ok(retryDelay(inStream('rate limited'), 1)! >= 4) // no hint: backoff, same floor
+    assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow', { retryAfter: 2 }), 1), 2000)
+    assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow', { retryAfter: 120 }), 1), null)
+    assert.equal(retryDelay(inStream('Please try again in 6m0s.'), 1), null)
+  } finally { guardTiming.scale = 0.001 }
+})
+test('retryDelay: rate-limit codes that are really quota or plan limits are not retried', () => {
+  for (const e of [inStream('x', { code: 'insufficient_quota' }), inStream('You exceeded your current quota', { code: 'rate_limit_exceeded' }), inStream('You hit your usage limit'), new ProviderError('OpenAI', 429, 'slow', { resetsInSeconds: 60 }), new ProviderError('OpenAI', 429, 'slow', { resetsAt: 1 }), new ProviderError('OpenAI', 429, 'You have hit your usage limit')]) assert.equal(retryDelay(e, 1), null)
+  assert.equal(retryDelay(Object.assign(new Error('a'), { name: 'AbortError' }), 1), null)
+})
+test('describeApiError: in-stream rate limit is friendly and leaks no org id', () => {
+  const d = describeApiError(inStream())
+  assert.equal(d.code, 'rate_limited')
+  assert.doesNotMatch(d.message, /org-/)
+})
+test('withGuards: an in-stream rate limit is retried, with the budget re-checked', async () => {
+  const { c, calls } = clientFailing([inStream()])
+  let checks = 0
+  const g = { ...guards(), usage: { check: () => { checks++; return undefined }, record() {}, pause() {} } as any }
+  assert.equal(await withGuards(c, g).stream(R(), H), msg)
+  assert.equal(calls(), 2)
+  assert.equal(checks, 2)
+  const t = clientFailing([inStream(), inStream(), inStream()])
+  await assert.rejects(withGuards(t.c, guards()).stream(R(), H))
+  assert.equal(t.calls(), 3)
 })
 test('retryDelay: terminal errors', () => {
   for (const e of [Anthropic.APIError.generate(400, undefined, 'bad', new Headers()), Anthropic.APIError.generate(401, undefined, 'no', new Headers()), new ProviderError('OpenAI', 403, 'no'), new ProviderError('OpenAI', 400, 'ctx', { code: 'context_length_exceeded' }), Object.assign(new Error('a'), { name: 'AbortError' })]) assert.equal(retryDelay(e, 1), null)
@@ -177,6 +215,43 @@ test('sse idle watchdog throws the typed StreamStall', async () => {
   const { sse } = await import('./providers/wire.js')
   const res = new Response(new ReadableStream({ start() {} }))
   await assert.rejects(async () => { for await (const _ of sse(res, 20)) void _ }, (e) => e instanceof StreamStall && /stalled/.test((e as Error).message))
+})
+
+const sseRes = (chunks: { at: number; text: string }[], open = true) => new Response(new ReadableStream({
+  start(c) { const e = new TextEncoder(); for (const k of chunks) setTimeout(() => c.enqueue(e.encode(k.text)), k.at); if (!open) setTimeout(() => c.close(), Math.max(...chunks.map((k) => k.at)) + 5) },
+}))
+async function logged<T>(fn: () => Promise<T>): Promise<{ r: PromiseSettledResult<T>; lines: any[] }> {
+  const orig = process.stderr.write.bind(process.stderr)
+  const lines: any[] = []
+  process.stderr.write = ((x: any) => { try { lines.push(JSON.parse(String(x))) } catch { /* not ours */ } return true }) as any
+  const r = await fn().then((value) => ({ status: 'fulfilled', value }) as const, (reason) => ({ status: 'rejected', reason }) as const)
+  process.stderr.write = orig as any
+  return { r, lines: lines.filter((l) => l.msg === 'model stream timing') }
+}
+test('TTFT cap: keepalives alone do not count as a first token', async () => {
+  const { sse } = await import('./providers/wire.js')
+  const res = sseRes([{ at: 5, text: ': ping\n\n' }, { at: 15, text: 'event: ping\ndata: {}\n\n' }, { at: 30, text: 'data: {"type":"response.created"}\n\n' }, { at: 45, text: 'data: {"type":"response.in_progress"}\n\n' }])
+  const { r, lines } = await logged(async () => { for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', source: 'user', ttftMs: 80 })) void _ })
+  assert.equal(r.status, 'rejected')
+  const e = (r as PromiseRejectedResult).reason
+  assert.ok(e instanceof TtftTimeout && e instanceof StreamStall && /no first token after/.test(e.message))
+  assert.ok(isTransient(e))
+  assert.match(describeApiError(new TtftTimeout(180_000)).message, /didn't start answering within 3 minutes/)
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].fields.outcome, 'ttft_timeout')
+  assert.equal(lines[0].fields.ttftMs, undefined)
+  assert.deepEqual(lines[0].fields.events, { ping: 1, 'response.created': 1, 'response.in_progress': 1 })
+})
+test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content', async () => {
+  const { sse } = await import('./providers/wire.js')
+  const res = sseRes([{ at: 5, text: 'data: {"type":"response.created"}\n\n' }, { at: 30, text: 'data: {"type":"response.output_text.delta","delta":"SECRET"}\n\n' }, { at: 400, text: 'data: [DONE]\n\n' }], false)
+  const { r, lines } = await logged(async () => { let n = 0; for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', ttftMs: 150 })) n++; return n })
+  assert.equal(r.status, 'fulfilled')
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].fields.outcome, 'ok')
+  assert.ok(lines[0].fields.ttftMs >= 25 && lines[0].fields.ttftMs < 150)
+  assert.ok(lines[0].fields.totalMs >= 400)
+  assert.doesNotMatch(JSON.stringify(lines[0]), /SECRET/)
 })
 
 test('budget and halted refusals show their real text', async () => {
@@ -202,4 +277,39 @@ test('strict fallback regex: a bare tools.N 400 does not disable strict', () => 
   assert.ok(!STRICT_REJECTED.test('tools.3.custom.input_schema: invalid'))
   assert.ok(STRICT_REJECTED.test('strict tool use is not supported'))
   assert.ok(STRICT_REJECTED.test('tools.0: additionalproperties must be false'))
+  assert.ok(STRICT_REJECTED.test('Schemas contains too many optional parameters (45), which would make grammar compilation inefficient. Reduce the number of optional parameters in your tool schemas (limit: 24).'.toLowerCase()))
+})
+
+test('review: the caller signal aborts the Anthropic call; withGuards forwards it', async () => {
+  const real = globalThis.fetch
+  let seen: AbortSignal | undefined
+  globalThis.fetch = ((_u: unknown, init: any) => new Promise((_, no) => { seen = init.signal; init.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))) })) as typeof fetch
+  try {
+    const c = createClaude('sk-test')
+    const ac = new AbortController()
+    const p = withGuards(c, guards()).review({ model: 'claude-haiku-5-5', system: 's', user: 'u', schema: {}, signal: ac.signal })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.ok(seen && !seen.aborted)
+    ac.abort()
+    await assert.rejects(p)
+    assert.equal(seen!.aborted, true)
+    const pre = new AbortController(); pre.abort()
+    await assert.rejects(withGuards(c, guards()).review({ model: 'claude-haiku-5-5', system: 's', user: 'u', schema: {}, signal: pre.signal })) // already aborted: never completes
+  } finally { globalThis.fetch = real }
+})
+
+test('review: the caller signal aborts OpenAI and Fireworks calls', async () => {
+  for (const make of [
+    (f: typeof fetch) => createOpenAI({ key: () => 'k', fetch: f }),
+    (f: typeof fetch) => createFireworks({ key: () => 'k', fetch: f }),
+  ]) {
+    let seen: AbortSignal | undefined
+    const f = ((_u: unknown, init: any) => new Promise((_, no) => { seen = init.signal; init.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))) })) as typeof fetch
+    const ac = new AbortController()
+    const p = make(f).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {}, signal: ac.signal })
+    await new Promise((r) => setTimeout(r, 10))
+    ac.abort()
+    await assert.rejects(p)
+    assert.equal(seen!.aborted, true)
+  }
 })

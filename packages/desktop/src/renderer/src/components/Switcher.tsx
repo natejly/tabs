@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isWidgetUrl, type Agent, type AppRow, type Crew, type SearchHit } from '@boathouse/protocol'
 import { api, req } from '../api'
-import { useApp } from '../context'
-import { emit } from '../lib/bus'
+import { notifyError, useApp } from '../context'
+import { emit, requestPane } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { desktopPlugins } from '../lib/pluginHost'
-import { HIT_GROUPS, hitTarget, layout, paletteCmds, settingsEntries } from '../lib/palette'
+import { HIT_GROUPS, hitTarget, killCommand, layout, paletteCmds, settingsEntries } from '../lib/palette'
 import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
@@ -15,7 +15,8 @@ import { Avatar, CrewAvatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
-const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
+const COMMANDS: { id: string; label: string; icon: IconName; run: string; keywords?: string }[] = [
+  { id: 'go-files', label: 'Go to Files', icon: 'library', keywords: 'library', run: 'library' },
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
@@ -45,7 +46,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume, tasks, view, selectedId } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -77,11 +78,13 @@ export function Switcher() {
       run: `routine-toggle:${r.id}`,
     }))
     const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
-    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
+    // One click, no confirm: Stop all is the safe direction, but only a deliberate prefix may offer it (killCommand).
+    const kill = killCommand(query, halted, { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }, { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' })
+    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...(kill ? [kill] : []), ...toggles]
     return paletteCmds(all, query, voiceOn)
-  }, [query, selected, resumeSetup, voiceOn, pluginRows])
+  }, [query, selected, resumeSetup, voiceOn, pluginRows, halted])
   const shown = q ? hits.hits : []
-  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
+  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more, devMode), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q && !hits.hits.length
   const settings = useMemo(() => settingsEntries(query, devMode), [query, devMode])
   const rows = useMemo(() => layout<Item>([
@@ -132,9 +135,13 @@ export function Switcher() {
   const close = () => setSwitcherOpen(false)
   const openHit = (h: SearchHit) => {
     close()
-    const t = hitTarget(h)
+    const t = hitTarget(h, tasks)
     if (!t) return
-    if (t.to === 'chat') { select(t.agentId); if (t.entryId) reveal(`entry-${t.entryId}`) }
+    if (t.to === 'chat') {
+      if (t.pane) requestPane(t.pane, t.focus, view === 'chat' && selectedId === t.agentId) // same pattern as the sidebar's Details click
+      select(t.agentId)
+      if (t.entryId) reveal(`entry-${t.entryId}`)
+    }
     else if (t.to === 'panel') openBeside(t.item, t.agentId)
     else if (t.to === 'external') { if (isWidgetUrl(t.url)) void window.desktop.openWidgetUrl(t.url).catch(() => {}) }
     else { if (t.agentId) select(t.agentId); navigate(t.page); if (t.reveal) reveal(t.reveal) }
@@ -164,6 +171,8 @@ export function Switcher() {
     }
     const c = it.c
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'stop-all') void stopAll().catch(notifyError)
+    else if (c.run === 'resume-all') void resume().catch(notifyError)
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id

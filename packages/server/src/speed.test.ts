@@ -82,3 +82,14 @@ test('loop jsonl records ttft, cache hit, tokens, latency, cost and tool duratio
     assert.equal(typeof tool?.durationMs, 'number')
   } finally { cleanup() }
 })
+
+test('listing a slot\'s providers reads Settings once, not once per plugin', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let reads = 0
+    const get = ctx.settings.get.bind(ctx.settings)
+    ctx.settings.get = () => { reads++; return get() }
+    ctx.slots.providers(Object.keys(ctx.slots.defaults)[0] as Parameters<typeof ctx.slots.providers>[0])
+    assert.ok(ctx.plugins.list().length > 10 && reads <= 1, `${reads} Settings reads for ${ctx.plugins.list().length} plugins`) // 7,000 reads in one send cost ~150 ms of the first reply (2026-11-07)
+  } finally { cleanup() }
+})

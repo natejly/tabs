@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import { recover } from '../ctx.js'
@@ -13,6 +15,9 @@ import { hooks } from '../plugins/cursor/run.js'
 import { hostTools } from '../plugins/mac/tools.js'
 import type { ToolCtx } from '../tools/types.js'
 
+// the plugin requires a real git work tree (a .git entry)
+const REPO = fs.mkdtempSync(path.join(os.tmpdir(), 'coding-eval-'))
+fs.mkdirSync(path.join(REPO, '.git'))
 const tool = cursorPlugin.tools.find((t) => t.name === 'cursor_run')!
 
 test('coding request: ack, headless worktree, supervisor row, git report', async () => {
@@ -38,8 +43,8 @@ test('coding request: ack, headless worktree, supervisor row, git report', async
   try {
     await recover(ctx)
     const main = ctx.agents.ensureMain()
-    const c = { ctx, t: { agent: main }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
-    const ack = String(await tool.run({ repo: '/repo', prompt: 'Fix the login bug', title: 'Fix login' }, c))
+    const c = { ctx, t: { agent: main }, turn: { tainted: false }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
+    const ack = String(await tool.run({ repo: REPO, prompt: 'Fix the login bug', title: 'Fix login' }, c))
     assert.match(ack, /^Started cursor-agent /)
     assert.match(ack, /worktree/)
     assert.equal(calls[0]!.cwd, '/tmp/wt-fix')
@@ -75,13 +80,13 @@ test('coding runs wait at 30% free and pause the newest under 15%', async () => 
   try {
     await recover(ctx)
     const main = ctx.agents.ensureMain()
-    const c = { ctx, t: { agent: main }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
+    const c = { ctx, t: { agent: main }, turn: { tainted: false }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
     mem.level = () => 50
-    await tool.run({ repo: '/repo', prompt: 'one', title: 'One' }, c)
+    await tool.run({ repo: REPO, prompt: 'one', title: 'One' }, c)
     mem.level = () => 20
-    await assert.rejects(tool.run({ repo: '/repo', prompt: 'two', title: 'Two' }, c), /30%/)
+    await assert.rejects(tool.run({ repo: REPO, prompt: 'two', title: 'Two' }, c), /30%/)
     mem.level = () => 10
-    await assert.rejects(tool.run({ repo: '/repo', prompt: 'three', title: 'Three' }, c), /Paused/)
+    await assert.rejects(tool.run({ repo: REPO, prompt: 'three', title: 'Three' }, c), /Paused/)
     assert.equal(stopped, 'SIGSTOP')
   } finally {
     Object.assign(hooks, saved)

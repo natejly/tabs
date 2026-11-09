@@ -6,7 +6,7 @@ Terms used below:
 
 - **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `anthropic:claude-sonnet-5-5`.
 - **lowModel**: `settings.lowModel(agent?)` in `settings.ts:255`. It is the owner's `reviewerModel` if it was changed from `anthropic:claude-haiku-5-5`. Otherwise it is the low tier of the Bot's provider (haiku-5-5, gpt-6-luna, or Fireworks llama-3.1-8b). A local Bot stays on its own model. **Local fallback:** when that provider has no key (for OpenAI: no key and no ChatGPT sign-in) and a local runtime is running (`localChatReady`: any local runtime running, not necessarily with a chat model loaded), it returns `local:default` instead (`SettingsStore.lowFallback`, set by the `local` plugin's `start` hook in `plugins/local/index.ts`). The Bot's own model is never changed.
-- **FAST**: `voiceRoute.ts:5`. Anthropic `claude-haiku-5-5`, OpenAI `gpt-6-luna`, Fireworks `llama-v3p1-8b-instruct`. Local has no entry.
+- **FAST**: `voiceRoute.ts:5`. Anthropic `claude-haiku-5-5`, OpenAI `gpt-6-luna`, Fireworks `routers/glm-5p3-fast`. Local has no entry.
 - **payFor**: `plugins/chatgpt/pay.ts`. It decides whether an OpenAI Responses call is billed to the ChatGPT plan or to the API key (see [Billing](#billing-chatgpt-plan-vs-api-key)).
 - **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts:279`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
 
@@ -112,7 +112,7 @@ Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 |---|---|---|
 | anthropic | claude-sonnet-5-5 | claude-haiku-5-5 |
 | openai | gpt-6.1-sol | gpt-6-luna |
-| fireworks | llama-v3p3-70b-instruct | llama-v3p1-8b-instruct |
+| fireworks | glm-5p3 | routers/glm-5p3-fast |
 | local | local:default | local:default |
 
 - `settings.globalModel()` swaps the untouched Anthropic default for `gpt-6.1-sol` when only OpenAI has a key.

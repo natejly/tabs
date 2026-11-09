@@ -1,7 +1,8 @@
+import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell } from 'electron'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -17,8 +18,11 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
 import { voiceMainPlugin } from './voicePlugin'
+import { commandsMainPlugin } from './commandsPlugin'
 import { runScreenshots } from './screenshot'
+import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
@@ -195,12 +199,17 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
-    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
+    desktopPlugins.add(commands)
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
     desktopPlugins.setEnabled('notch', true)
+    desktopPlugins.setEnabled('commands', true)
+    desktopPlugins.setEnabled('dictation', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()
@@ -213,6 +222,12 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (menu && view) {
       view.append(new MenuItem({ type: 'separator' }))
       view.append(new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))
+      Menu.setApplicationMenu(menu)
+    }
+    // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
+    const help = menu?.items.find((i) => i.role === 'help')?.submenu
+    if (menu && help) {
+      help.append(new MenuItem({ label: 'Reveal logs', click: () => shell.showItemInFolder(logsDir()) }))
       Menu.setApplicationMenu(menu)
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
@@ -246,6 +261,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
     quitTimer.unref()
   })
+  // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
   app.on('will-quit', () => {
     clearTimeout(quitTimer)
     desktopPlugins.release()

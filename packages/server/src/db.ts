@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { errMsg } from './util.js'
 import { log } from './log.js'
+import { freeBytes } from './uploads/blobs.js'
+import { DISK_BACKUP_MIN_FREE } from './uploads/limits.js'
 
 export type DB = Database.Database
 
@@ -117,7 +119,10 @@ export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_0
     try {
       const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => auto.test(n)).sort() : []
       const last = names.length ? fs.statSync(path.join(dir, names[names.length - 1]!)).mtimeMs : 0
-      if (Date.now() - last >= everyMs) backupDb(db, dataRoot, 'auto')
+      if (Date.now() - last >= everyMs) {
+        if (freeBytes(dataRoot) < DISK_BACKUP_MIN_FREE) log.warn('backup', '[backup] automatic database backup skipped: under 2 GB free') // prunes below still free space
+        else backupDb(db, dataRoot, 'auto')
+      }
       pruneBackups(dir, keep, auto)
       pruneBackups(dir, 3, pre)
     } catch (e) { log.error('backup', '[backup] failed:', { extra: errMsg(e) }) }

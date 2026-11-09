@@ -30,3 +30,16 @@ test('installed apps default on for every Bot; an explicit disable survives; fir
   assert.ok(!ctx.plugins.idsFor(bot()).includes('mcp:new'))
   cleanup()
 })
+
+// Boot safety declarations (checkSafety): strict in production.
+import { checkDeclarations } from './registry.js'
+const bare = (id: string, tools: PluginManifest['tools'], extra: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'x', version: '1', description: 'd', hot: [], outbound: [], defaultEnabled: false, tools, ...extra })
+const tool = (extra: Record<string, unknown>) => ({ name: 't', description: 'd', properties: {}, required: [], summary: () => 't', run: async () => '', ...extra }) as PluginManifest['tools'][number]
+
+test('checkDeclarations: skipApproval on a non-allowlisted plugin fails at boot', () => {
+  assert.throws(() => checkDeclarations([bare('rogue', [tool({ skipApproval: () => true })])]), /skipApproval/)
+})
+test('checkDeclarations: a static host_* surface needs the host_shell capability', () => {
+  assert.throws(() => checkDeclarations([bare('rogue', [tool({ surface: 'host_shell' })])]), /host_shell/)
+  assert.doesNotThrow(() => checkDeclarations([bare('ok', [tool({ surface: 'host_shell' })], { capabilities: ['host_shell'] })]))
+})

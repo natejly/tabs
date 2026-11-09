@@ -9,9 +9,10 @@ import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
-import { chromeimportDesktop, codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
+import { desktopPlugins } from './lib/pluginHost'
+import { pluginDesktops } from './plugins/registry'
 import { clearHelp, useHelpLine } from './lib/helpme'
-import { Avatar, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
+import { Avatar, Banner, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -29,19 +30,11 @@ const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ def
 const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
-desktopPlugins.add(voiceDesktop)
-desktopPlugins.add(meetingsDesktop)
-desktopPlugins.add(notchDesktop)
-desktopPlugins.add(chromeimportDesktop)
-desktopPlugins.add(codingDesktop)
-desktopPlugins.setEnabled('voice', true)
-desktopPlugins.setEnabled('meetings', true)
-desktopPlugins.setEnabled('notch', true)
-desktopPlugins.setEnabled('chromeimport', true)
-desktopPlugins.setEnabled('coding', true)
+for (const d of pluginDesktops) desktopPlugins.add(d)
+for (const d of pluginDesktops) desktopPlugins.setEnabled(d.id, true)
 
 function Shell() {
-  const { view, selected, selectedCrew, editor, setEditor } = useApp()
+  const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -51,10 +44,11 @@ function Shell() {
     return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
   }, [])
   return (
-    <div className="app">
+    <div className="app" data-offline={offline || undefined}>
       <Sidebar />
       <main className="main">
         <div className="main-drag" />
+        {offline && <Banner kind="warn">Reconnecting…</Banner>}
         <HaltedBanner />
         <RecoveryBanner />
         <HelpNote />

@@ -58,7 +58,7 @@ const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSession
 export const canvasTools: ToolDef[] = [
   {
     name: 'canvas_create',
-    description: 'Create a live React canvas the owner can open beside the chat. Returns its id; change it later with canvas_edit.',
+    description: 'Create a live React canvas beside the chat. Returns its id; change it with canvas_edit.',
     properties: { title: S('Canvas title'), tsx: S('One TSX module with a default-exported Canvas component') },
     required: ['title', 'tsx'],
     summary: (i) => `Create canvas "${i.title}"`,
@@ -77,11 +77,11 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_edit',
-    description: `Edit a canvas in place with up to ${MAX_OPS} ops, applied all-or-nothing: str_replace {old,new} (old must match exactly once), set_title {title}, replace_all {tsx}. baseVersion is the version you last saw; if it is stale, unique str_replace ops still apply.`,
+    description: `Edit a canvas, atomic, max ${MAX_OPS} ops: {"op":"str_replace","old","new"}, {"op":"set_title","title"}, {"op":"replace_all","tsx"}. Stale baseVersion: only unique str_replace.`,
     properties: {
       id: S('Canvas id'),
-      baseVersion: { type: 'number', description: 'Version you based the edit on' },
-      ops: { type: 'array', description: 'Ops in order', items: { type: 'object' } },
+      baseVersion: { type: 'number' },
+      ops: V.opsParam(),
     },
     required: ['id', 'baseVersion', 'ops'],
     summary: (i) => `Edit canvas ${i.id}`,
@@ -111,7 +111,7 @@ export const canvasTools: ToolDef[] = [
   {
     name: 'canvas_read',
     readOnly: true,
-    description: 'Read the current version and source of a canvas. Optional from/to (1-based inclusive lines) or heading read just that part.',
+    description: 'Read the current version and source of a canvas. Optional from/to (1-based lines) or heading reads just that part.',
     properties: { id: S('Canvas id'), ...RANGE_PROPS },
     required: ['id'],
     summary: (i) => `Read canvas ${i.id}`,
@@ -124,7 +124,7 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_style',
-    description: "The owner's dashboard style guide and review checklist. Call before writing or substantially redesigning a canvas.",
+    description: "Owner's dashboard style guide and checklist. Call before writing or redesigning a canvas.",
     properties: {},
     required: [],
     summary: () => 'Read dashboard style',

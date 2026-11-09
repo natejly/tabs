@@ -16,7 +16,7 @@ const tools: ToolDef[] = [
       summary: S('What that span decided, named, or left unfinished'),
     },
     required: ['ranges', 'summary'],
-    when: (ctx) => enabled(ctx),
+    when: (ctx, agent) => enabled(ctx, agent),
     summary: (i) => `Fold ${Array.isArray(i.ranges) ? i.ranges.join(' ') : i.ranges}`,
     async run(i, c) {
       return compress(c.ctx, c.t.mSessionId, asRanges(i.ranges), str(i.summary, 'summary'))
@@ -27,7 +27,7 @@ const tools: ToolDef[] = [
     description: 'Open a summary block back into what it folded. The messages were never deleted.',
     properties: { blockId: S('Block id, like b3') },
     required: ['blockId'],
-    when: (ctx) => enabled(ctx),
+    when: (ctx, agent) => enabled(ctx, agent),
     summary: (i) => `Open ${i.blockId}`,
     async run(i, c) {
       return expand(c.ctx, c.t.mSessionId, str(i.blockId, 'blockId'))
@@ -39,7 +39,7 @@ const tools: ToolDef[] = [
     description: 'Search summary blocks and the full transcript, including messages that are folded away.',
     properties: { query: S('Words to find') },
     required: ['query'],
-    when: (ctx) => enabled(ctx),
+    when: (ctx, agent) => enabled(ctx, agent),
     summary: (i) => `Search context: ${i.query}`,
     async run(i, c) {
       return search(c.ctx, c.t.mSessionId, str(i.query, 'query'))
@@ -70,17 +70,17 @@ const ctxtree: PluginManifest = {
       return c.json(b)
     })
   },
-  contextSources(ctx, _agent, sessionId) {
-    return panelSources(ctx, sessionId)
+  contextSources(ctx, agent, sessionId) {
+    return panelSources(ctx, agent, sessionId)
   },
   schema: [
     `CREATE TABLE IF NOT EXISTS ctx_blocks(id TEXT NOT NULL, session TEXT NOT NULL, tier INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, children TEXT NOT NULL, summary TEXT NOT NULL, tokens INTEGER NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(id, session))`,
   ],
-  viewMessages(ctx, _agent, sessionId, messages) {
-    return enabled(ctx) ? fold(ctx, sessionId, messages) : undefined
+  viewMessages(ctx, agent, sessionId, messages) {
+    return enabled(ctx, agent) ? fold(ctx, sessionId, messages) : undefined
   },
-  serverCompaction(ctx, _agent, sessionId, o) {
-    if (!enabled(ctx)) return undefined
+  serverCompaction(ctx, agent, sessionId, o) {
+    if (!enabled(ctx, agent)) return undefined
     return openTokens(ctx, sessionId) >= EMERGENCY_AT && o.setting
   },
   onAgentDelete(ctx, id) {

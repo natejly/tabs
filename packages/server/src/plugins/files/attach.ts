@@ -3,12 +3,13 @@ import path from 'node:path'
 import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { BOX_FILES, filesDir } from './paths.js'
+import { assertUnder, BOX_FILES, filesDir } from './paths.js'
 import { HttpError, uid } from '../../util.js'
 import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { type Detected } from '../../uploads/detect.js'
 import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { readStaged } from '../../uploads/read.js'
+import { imageSize, MAX_IMAGE_BYTES, MAX_IMAGE_PX } from '../../image.js'
 import type { ContentBlock } from '../types.js'
 
 /** A composer upload waiting for (or already sent with) a prompt. Binary kinds keep the original in the blob store. */
@@ -33,12 +34,22 @@ export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_
 /** Copy of the original in the Bot's files folder (hidden), so its computer can open it. A copy, not a link: the box can write there and must not touch the blob. Best effort; returns the file or undefined. */
 export function materialize(ctx: Ctx, a: Attachment): string | undefined {
   try {
-    const dir = path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false })
+    const dir = path.join(root, ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    // The box writes this folder: a link planted for .attachments, <id> or the file would make the host write outside it. Remove the link itself, never its target (as disk.ts hidden()).
+    let cur = root
+    for (const seg of [ATT_DIR, a.id, path.basename(a.name)]) {
+      cur = path.join(cur, seg)
+      const st = fs.lstatSync(cur, { throwIfNoEntry: false })
+      if (!st) break
+      if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { fs.rmSync(cur, { force: true }); break }
+    }
     if (fs.existsSync(dst)) return dst
     const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
     if (!src && !a.text) return undefined
     fs.mkdirSync(dir, { recursive: true })
-    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE); else fs.writeFileSync(dst, a.text)
+    assertUnder(root, dir)
+    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(dst, a.text, { flag: 'wx' })
     return dst
   } catch { return undefined }
 }
@@ -87,11 +98,17 @@ export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, 
   return { name: r.name, d: r.d, size: st.size, ...(blobId ? { blobId } : {}), text: r.text, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}) }
 }
 
-export function addAttachment(ctx: Ctx, agentId: string, p: Prepared): AttachmentRef {
-  if (p.d.kind === 'image') throw new HttpError(400, 'Attach images directly; this is for documents')
+/** `extra`: a stored file that is not a composer upload (Gmail): its source taints reads, and it counts as already sent so attachment_read is offered. */
+export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId'>> = {}): AttachmentRef {
+  if (p.d.kind === 'image') { // same limits as a pasted image: the API refuses bigger ones
+    const big = `"${p.name}" is too large; images can be up to ${MAX_IMAGE_BYTES / MB} MB and ${MAX_IMAGE_PX} px on a side`
+    if (p.size > MAX_IMAGE_BYTES) throw new HttpError(400, big)
+    const f = p.blobId ? blobPath(ctx.cfg.dataRoot, p.blobId) : undefined, s = f ? imageSize(readRange(f, 0, 65536)) : undefined
+    if (s && Math.max(s.w, s.h) > MAX_IMAGE_PX) throw new HttpError(400, big)
+  }
   const a: Attachment = {
     id: uid(), agentId, name: p.name, kind: p.d.kind, size: p.size, mediaType: p.d.mediaType, text: p.text, createdAt: Date.now(),
-    ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
+    ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}), ...extra,
   }
   return refOf(attachments(ctx).put(a))
 }
@@ -138,6 +155,14 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
     if (!a) {
       const t: ContentBlock = { type: 'text', text: `Attached file "${r.name}" is no longer available.` }
       native.push(t); history.push(t)
+      continue
+    }
+    if (a.kind === 'image') { // a vision model sees it this turn only (non-vision providers swap it for a note); history keeps a line
+      const src = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
+      const t: ContentBlock = { type: 'text', text: `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]` }
+      history.push(t)
+      native.push(t)
+      if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
       continue
     }
     const bytes = a.kind === 'pdf' && caps.documents && (a.pages ?? 0) <= NATIVE_PDF_PAGES && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined

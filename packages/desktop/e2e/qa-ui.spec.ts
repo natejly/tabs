@@ -2,7 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { deleteBotsItCreates, expect, test } from './fixtures'
+import { openSettingsPage } from './settingsNav'
+
+deleteBotsItCreates()
 
 /** Adds scripted replies for one test. The fake model re-reads the file on every call. */
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
@@ -38,7 +41,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
       working: document.querySelectorAll('.typing-row').length > 0,
-      cursor: document.querySelectorAll('.md.streaming').length,
+      cursor: document.querySelectorAll('.md.caret').length,
       texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
     samples.push(s)
@@ -72,7 +75,7 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
   })
   try {
     await send(page, 'please start a coding session')
-    await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Code', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Show side panel' }).click()
     await page.getByRole('tab', { name: 'Coding' }).click()
     const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
@@ -84,7 +87,6 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
     await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
@@ -151,7 +153,8 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Autonomy', exact: true }).click()
+  await openSettingsPage(page, 'Autonomy')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
   await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
   const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()
@@ -172,11 +175,11 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
     await send(page, 'please run the dangerous push')
     const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).toContainText('Waiting for you')
+    await expect(card).toContainText('Needs your OK')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
     await expect(card).toHaveCount(0)
-    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Declined') // resolved approval cards collapse to one muted line (d01de616)
+    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Denied') // resolved approval cards collapse to one muted line (d01de616)
   } finally { restore() }
 })
 

@@ -2,7 +2,7 @@ import { cleanAvatar, type AgentStatus, type AvatarExpression, type AvatarShape,
 import { useEffect, useId, useRef, useState } from 'react'
 import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'
-import { avatarAnim, blinkTiming, glanceTiming, prefersReducedMotion, useTalkLevel } from '../lib/avatarMotion'
+import { avatarAnim, blinkTiming, glanceTiming, prefersReducedMotion, useTalkLevel, type AvatarMood } from '../lib/avatarMotion'
 import { watchOffscreen } from '../lib/avatarVisibility'
 import { AvatarBack, AvatarFront, backgroundG, badgeG, BG_SCALE, hatBackG } from './AvatarParts'
 
@@ -66,10 +66,32 @@ export function face(st: AgentStatus, expr: AvatarExpression, l: Look, happy: bo
   }
 }
 
+const XEYE = (cx: number, l: Look) => <path key={cx} d={`M${cx - 3.8},${EY - 3.8} L${cx + 3.8},${EY + 3.8} M${cx + 3.8},${EY - 3.8} L${cx - 3.8},${EY + 3.8}`} fill="none" stroke={l.ink} strokeWidth={2.6} strokeLinecap="round" />
+const UP = (cx: number, l: Look, k: number) => <g key={cx} transform="translate(0 -2.4)">{OPEN(cx, l, k)}</g>
+/** Face for an avatar mood (the presence avatar). Each reads without motion: the shape of the eyes and mouth carries it. Wrapped in `.fc` so CSS can shift the face against the body. */
+function moodFace(mood: AvatarMood, l: Look, detail: boolean) {
+  const L = 50 - ED, R = 50 + ED, m = (k: Mouth) => detail && mouth(k, l)
+  const brow = (a: number, b: number) => <path d={`M${L - 5},${EY - a} L${L + 3.6},${EY - b} M${R + 5},${EY - a} L${R - 3.6},${EY - b}`} stroke={l.ink} strokeWidth={2.4} strokeLinecap="round" fill="none" />
+  const st = { fill: 'none', stroke: l.ink, strokeWidth: 2.2, strokeLinecap: 'round' } as const
+  let f
+  switch (mood) {
+    case 'listening': f = <><g className="eyes">{OPEN(L, l, 1.1)}{OPEN(R, l, 1.1)}</g>{m('tiny')}</>; break
+    case 'speaking': f = <><g className="eyes">{OPEN(L, l)}{OPEN(R, l)}</g>{detail && <><g className="mo-a">{mouth('smile', l)}</g><g className="mo-b"><ellipse cx="50" cy="59" rx="3.8" ry="3.2" fill={l.ink} /></g></>}</>; break
+    case 'error': f = <>{XEYE(L, l)}{XEYE(R, l)}{detail && <path d="M43.5,59.4 Q45.6,56.4 47.7,59.4 T51.9,59.4 T56.1,59.4" {...st} />}</>; break
+    case 'celebrating': f = <><g className="eyes">{[L, R].map((cx) => <polygon key={cx} transform={`translate(${cx} ${EY})`} points={STAR_EYE} fill="#f6c945" stroke={l.ink} strokeWidth={1.4} strokeLinejoin="round" />)}</g>{m('grin')}</>; break
+    case 'surprised': f = <>{brow(11, 13.4)}<g className="eyes">{OPEN(L, l, 1.35)}{OPEN(R, l, 1.35)}</g>{m('o')}</>; break
+    case 'sad': f = <>{brow(6, 10.4)}<g className="eyes">{OPEN(L, l, 0.9)}{OPEN(R, l, 0.9)}</g>{detail && <path d="M45.6,61.8 Q50,57 54.4,61.8" {...st} />}<path className="tear" d={`M${L - 2},${EY + 7} q-2.6,3.6 0,5.4 q2.6,-1.8 0,-5.4 z`} fill="#8fd3ff" stroke={l.ink} strokeWidth={1} /></>; break
+    case 'sleeping': f = <><g className="eyes">{ARC_DOWN(L, l)}{ARC_DOWN(R, l)}</g>{m('tiny')}</>; break
+    case 'approval': f = <><g className="eyes">{UP(L, l, 1.25)}{UP(R, l, 1.25)}</g>{m('flat')}</>; break
+    default: return null
+  }
+  return <g className="fc">{f}</g>
+}
+
 const RING: Record<AgentStatus, string> = { idle: 'none', thinking: 'var(--accent)', working: 'var(--accent)', waiting: 'var(--warn)' }
 
 /** The pebble's 100-unit drawing, for nesting in any SVG: blade-painted body, edge, outfit and face, hat, prop. A photo replaces the drawn character. */
-export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false, happy = false, detail = true, onDone }: { agent: Who; status: AgentStatus; edge?: string; edgeWidth?: number; motion?: boolean; happy?: boolean; /** false drops glyph, accessory, outfit, prop, badge, mouth and blush (tiny sizes) */ detail?: boolean; onDone?: () => void }) {
+export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false, happy = false, detail = true, mood, onDone }: { agent: Who; status: AgentStatus; edge?: string; edgeWidth?: number; motion?: boolean; happy?: boolean; /** Presence-avatar mood: replaces the face (thinking and working keep theirs; idle keeps the Bot's expression) */ mood?: AvatarMood; /** false drops glyph, accessory, outfit, prop, badge, mouth and blush (tiny sizes) */ detail?: boolean; onDone?: () => void }) {
   const k = `pb${useId()}`
   const b = bladeFor(agent)
   const base = COLORS[b.base], ink = inkFor(base), av = cleanAvatar(agent.avatar) ?? DEFAULT
@@ -105,7 +127,7 @@ export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false
           <path d={shape} fill="none" stroke={edgeStroke} strokeWidth={edgeWidth} />
           {detail && <AvatarBack avatar={av} ink={ink} outfitClip={`${k}c`} />}
           {detail && av.blush && <g className="av-blush" fill={BLUSH} opacity=".5"><ellipse cx="30.5" cy="56" rx="5.6" ry="3.4" /><ellipse cx="69.5" cy="56" rx="5.6" ry="3.4" /></g>}
-          {face(status, av.expression, look, happy, detail)}
+          {(mood && moodFace(mood, look, detail)) || face(status, av.expression, look, happy, detail)}
           <AvatarFront avatar={av} ink={ink} detail={detail} />
         </>
       )}

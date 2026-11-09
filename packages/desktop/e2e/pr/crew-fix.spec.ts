@@ -1,6 +1,15 @@
 import { expect, test } from '../fixtures'
 
+// The crew moves Bot 01 into a folder; left behind it hides Bot 01 from the rail for every later spec in the worker.
+test.afterEach(async ({ env }) => {
+  const h = { authorization: `Bearer ${env.token}` }
+  const { crews } = await (await fetch(`${env.url}/api/crews`, { headers: h })).json() as { crews: { id: string; name: string }[] }
+  for (const c of crews.filter((x) => x.name === 'Rowers')) await fetch(`${env.url}/api/crews/${c.id}`, { method: 'DELETE', headers: h })
+})
+
 test('New crew dialog creates a crew and ⌘I shows its members', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
   const dlg = page.getByRole('dialog', { name: 'New crew' })

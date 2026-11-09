@@ -9,9 +9,10 @@ import { HttpError } from '../../util.js'
 import { newRec, setup } from '../claude-code/fakesdk.js'
 import { assertSafeArgs, claudeArgs } from '../claude-code/interactive.js'
 import { sessions } from '../claude-code/store.js'
-import recovery, { autoResumeOf, itemsOf, stateOf } from './index.js'
+import recovery, { autoResumeOf, itemsOf, MAX_AUTO_RESUMES, stateOf } from './index.js'
 import type { JEntry } from './journal.js'
 import { env as renv, reconcile } from './reconcile.js'
+import { sync } from './sync.js'
 import { env as senv, resumeEntry } from './resume.js'
 
 const UUID = '11111111-2222-3333-4444-555555555555'
@@ -209,4 +210,86 @@ t('routes: GET shape, settings validation, 404 and dismiss', async ({ ctx, root,
   assert.equal((await app.request('/api/recovery/nope/dismiss', { method: 'POST' })).status, 404)
   assert.equal((await app.request(`/api/recovery/${encodeURIComponent(e.id)}/dismiss`, { method: 'POST' })).status, 200)
   assert.equal(itemsOf(ctx).length, 0)
+})
+
+t('A14: a turn that crashes on every boot is auto-resumed twice, then held for the owner', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+  ctx.settings.put({ autonomy: 'high' })
+  const agent = ctx.agents.get(agentId)!
+  const j = stateOf(ctx).j
+  const held: boolean[] = []
+  for (let boot = 0; boot < MAX_AUTO_RESUMES + 1; boot++) {
+    held.push(recovery.holdResume!(ctx, agent, { source: 'user', kind: 'turn' }))
+    // the resumed turn runs (sync sees it) and dies again: reconcile marks it interrupted
+    kvSet(ctx.db, `inflight:${agentId}`, JSON.stringify({ session: agent.currentSessionId, source: 'user' }))
+    ctx.loop.hasActiveRun = () => true
+    sync(ctx, j)
+    delete (ctx.loop as { hasActiveRun?: unknown }).hasActiveRun
+    j.setStatus(`turn:${agentId}`, 'interrupted', 9)
+  }
+  assert.deepEqual(held, [false, false, true])
+  assert.equal(j.get(`turn:${agentId}`)?.status, 'interrupted')
+  assert.equal(itemsOf(ctx).filter((i) => i.kind === 'turn').length, 1)
+})
+
+t('A14: a finished turn starts the count over', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+  ctx.settings.put({ autonomy: 'high' })
+  const agent = ctx.agents.get(agentId)!
+  const j = stateOf(ctx).j
+  recovery.holdResume!(ctx, agent, { source: 'user', kind: 'turn' })
+  recovery.holdResume!(ctx, agent, { source: 'user', kind: 'turn' })
+  j.setStatus(`turn:${agentId}`, 'finished', 9)
+  assert.equal(recovery.holdResume!(ctx, agent, { source: 'user', kind: 'turn' }), false)
+})
+
+t('A16: auto-resume on boot leaves task entries alone (tasks.recover already woke the Bot)', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+  ctx.settings.put({ autonomy: 'high' })
+  const e: JEntry = { id: 'task:t1', kind: 'task', title: 'build it', status: 'interrupted', agentId, startedAt: 1, updatedAt: 1, interruptedAt: 2, data: { taskId: 't1' } }
+  stateOf(ctx).j.entries.set(e.id, e)
+  recovery.booted?.(ctx)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(stateOf(ctx).j.get(e.id)?.status, 'interrupted')
+  assert.equal(ctx.msgs.last(ctx.agents.get(agentId)!.currentSessionId), undefined) // no second wake queued
+})
+
+t('E19: auto mode on boot does not resume claude-code while halted; after Resume it behaves as before', async ({ ctx, root, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+  ctx.settings.put({ autonomy: 'high' })
+  const e = cc(ctx, agentId, root)
+  Object.assign(renv, never)
+  stateOf(ctx).j.setStatus(e.id, 'interrupted', 5)
+  const seen: string[] = []
+  senv.resumeSession = (async (_c: unknown, id: string) => { seen.push(id); return undefined }) as typeof senv.resumeSession
+  ctx.settings.setHalted(true)
+  recovery.booted?.(ctx)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(seen.length, 0)
+  assert.equal(stateOf(ctx).j.get(e.id)?.status, 'interrupted')
+  ctx.settings.setHalted(false)
+  recovery.booted?.(ctx)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(seen.length, 1)
+})
+
+test('task resume on a model that refuses background turns: no prompt, no "Resumed", an honest note', async () => {
+  const claude = Object.assign(new FakeClaude([]), { runsUnattended: () => false })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agentId = ctx.agents.ensureMain().id
+    ctx.agents.update(agentId, { model: 'claude-cli:claude-sonnet-5-5' })
+    const sent: unknown[] = []
+    ctx.loop.sendPrompt = (async (r: unknown) => void sent.push(r)) as never
+    const e: JEntry = { id: 'task:t1', kind: 'task', title: 'build it', status: 'interrupted', agentId, startedAt: 1, updatedAt: 1, interruptedAt: 2, data: { taskId: 't1' } }
+    stateOf(ctx).j.entries.set(e.id, e)
+    const r = await resumeEntry(ctx, stateOf(ctx).j, e.id)
+    assert.equal(sent.length, 0)
+    const texts = ctx.tx.page(agentId).flatMap((x) => (x.body.kind === 'assistant_text' ? [x.body.text] : []))
+    assert.equal(texts.length, 1)
+    assert.match(texts[0]!, /"build it" was interrupted by a restart and was not re-run/)
+    assert.match(texts[0]!, /only runs chats the owner starts/)
+    assert.doesNotMatch(texts[0]!, /Resumed/)
+    assert.equal(r.status, 'resumed')
+  } finally { cleanup() }
 })

@@ -38,7 +38,8 @@ function makeDoc(frameElement = null) {
 }
 
 // ---- load the real scripts into a vm with a fake chrome ----
-function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, tabs = [] } = {}) {
+function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, tabs = [], perm = true, dbg = false } = {}) {
+  let has = perm;
   const store = { ...init };
   const socks = []; const sent = []; const fetches = []; const timers = [];
   class WS {
@@ -57,7 +58,8 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
       session: { get: async () => ({}), set: async () => {} },
       onChanged: ev(),
     },
-    permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
+    permissions: { contains: async () => has, onAdded: { addListener(f) { chrome.permissions.added = f; } }, onRemoved: ev() },
+    ...(dbg ? { debugger: { onDetach: ev(), onEvent: ev(), getTargets: async () => [], attach: async () => {}, detach: async () => {}, sendCommand: async () => ({}) } } : {}),
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     runtime: { onStartup: ev() },
     tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
@@ -65,7 +67,10 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
       onUpdated: ev(), onCreated: ev(), query: async () => tabs,
       get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
       update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
+      group: async () => 1, create: async (o) => { chrome.tabs.createdWith = o; return { id: 77 }; },
     },
+    alarms: { created: [], create(n, o) { this.created.push([n, o]); }, clear() {}, onAlarm: { addListener(f) { chrome.alarms.fire = f; } } },
+    windows: { update: async (id, p) => { chrome.windows.updated = [id, p]; } },
     scripting: { executeScript: async () => [{ result: undefined }] },
   };
   const sb = {
@@ -78,7 +83,7 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
   sb.window = sb;
   vm.createContext(sb);
   for (const f of ['redact.js', 'control-state.js', 'msg-guard.js', 'control.js']) vm.runInContext(read(f), sb, { filename: f });
-  return { sb, store, socks, sent, fetches, timers, chrome, ev: (code) => vm.runInContext(code, sb) };
+  return { setPerm: (v) => { has = v; }, sb, store, socks, sent, fetches, timers, chrome, ev: (code) => vm.runInContext(code, sb) };
 }
 const open = (s) => { s.readyState = 1; s.onopen(); };
 
@@ -238,4 +243,102 @@ test('type replaces by default and echoes the value, masked for sensitive fields
   assert.deepEqual({ ...p.sb.pageScript('value', {}) }, { has: true, value: 'old' });
   p.doc.activeElement = pw;
   assert.equal(p.sb.pageScript('value', {}).value, '[hidden]');
+});
+
+test('a fresh 4002 stores lastClose and does not reconnect (timer or alarm); an explicit enable lifts it; 4000 still reconnects', async () => {
+  const b = boot();
+  await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.alarms.created[0])), ['bh-reconnect', { periodInMinutes: 0.5 }]);
+  b.socks[0].onclose({ code: 4002, reason: 'Another browser is connected' });
+  await tick(30);
+  assert.equal(b.store.lastClose.code, 4002);
+  assert.equal(b.ev('retry'), null);
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1); // alarm skipped
+  b.sb.connect(); // an explicit trigger (startup, permission change) does connect
+  await tick(30);
+  assert.equal(b.socks.length, 2);
+  b.socks[1].onclose({ code: 4000, reason: 'replaced' });
+  await tick(30);
+  assert.notEqual(b.ev('retry'), null);
+});
+
+test('the alarm retries a 4002 only once it is older than 45 s', async () => {
+  const b = boot();
+  await tick();
+  b.socks[0].onclose({ code: 4002, reason: 'Another browser is connected' });
+  await tick(30);
+  b.store.lastClose.at = Date.now() - 30000;
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1);
+  b.store.lastClose.at = Date.now() - 46000;
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 2);
+});
+
+test('the alarm reconnects when there is no socket, and not while connected', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1);
+  b.socks[0].onclose({ code: 1006, reason: '' });
+  await tick(30);
+  clearTimeout(b.ev('retry'));
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 2);
+});
+
+test('tab_new opens inactive; handoff activates the tab and focuses its window; detect_gate and composer flag', async () => {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: 'https://a.test/', title: 'A' }];
+  const b = boot({ tabs });
+  await b.sb.run('tab_new', { url: 'https://b.test/' });
+  assert.equal(b.chrome.tabs.createdWith.active, false);
+  const r = await b.sb.run('handoff', { tabId: 10 });
+  assert.equal(r.tabId, 10);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.tabs.updated)), [10, { active: true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.windows.updated)), [5, { focused: true }]);
+  const gate = (build) => { const p = page(build); p.doc.body = { innerText: p.doc.bodyText || '' }; return p.sb.pageScript('gate', {}).kind; };
+  assert.equal(gate((d) => d.el('input', { type: 'password' })), 'login');
+  assert.equal(gate((d) => d.el('input', { autocomplete: 'one-time-code' })), '2fa');
+  assert.equal(gate((d) => d.el('iframe', { src: 'https://www.google.com/recaptcha/api2/anchor' })), 'captcha');
+  assert.equal(gate((d) => d.el('p', { text: 'hi' })), null);
+  const p = page((d) => { d.el('textarea'); d.el('button', { text: 'x' }); });
+  p.read();
+  const [ta, btn] = p.doc.root.children;
+  p.doc.hit = ta;
+  assert.equal(p.sb.pageScript('info', { ref: '1' }).target.composer, true);
+  p.doc.hit = btn;
+  assert.equal(p.sb.pageScript('info', { ref: '2' }).target.composer, false);
+});
+
+test('hello carries granted (the debugger/all-sites grant), and a later grant sends a state frame on the open socket', async () => {
+  const c = boot({ perm: true, dbg: true });
+  await tick();
+  open(c.socks[0]);
+  assert.deepEqual(c.sent.filter(([, m]) => m.type === 'hello').map(([, m]) => m.granted), [true]);
+  assert.equal(c.sent[1][1].type, 'state'); // the state frame still follows hello
+  c.setPerm(false);
+  await c.chrome.permissions.added();
+  assert.deepEqual(JSON.parse(JSON.stringify(c.sent.at(-1)[1])), { type: 'state', stopped: false, granted: false });
+});
+
+test('R3 state: permissions.contains says true but chrome.debugger is absent -> hello granted false', async () => {
+  const b = boot({ perm: true, dbg: false });
+  await tick();
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
+});
+
+test('a socket opened while the grant is off says granted false in hello', async () => {
+  const b = boot({ store: { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, perm: false });
+  await tick();
+  assert.equal(b.socks.length, 1); // an explicit controlEnabled wins over the missing grant
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
 });

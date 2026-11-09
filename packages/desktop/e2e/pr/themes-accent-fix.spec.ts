@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { ACCENTS, THEMES } from '@boathouse/protocol'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openSettingsPage } from '../settingsNav'
 
 const SHOTS = process.env.SHOTS
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`
@@ -9,7 +10,7 @@ const accentVar = (page: Page) => page.evaluate(() => document.documentElement.s
 
 const settingsAppearance = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Appearance', exact: true }).click()
+  await openSettingsPage(page, 'Appearance')
 }
 const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')

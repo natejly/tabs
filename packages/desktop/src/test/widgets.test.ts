@@ -5,10 +5,10 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { isWidgetUrl } from '@boathouse/protocol'
-import { renderers as botintro, saveInput } from '../renderer/src/widgets/botintro'
-import { renderers as core } from '../renderer/src/widgets/core'
-import { renderers as google } from '../renderer/src/widgets/google'
-import { renderers as imessage } from '../renderer/src/widgets/imessage'
+import { renderers as botintro, saveInput } from '../renderer/src/plugins/botintro/widgets'
+import { renderers as core } from '../renderer/src/plugins/core/widgets'
+import { renderers as google } from '../renderer/src/plugins/google/widgets'
+import { renderers as imessage } from '../renderer/src/plugins/imessage/widgets'
 import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
 import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
 
@@ -139,34 +139,35 @@ test('widgets use theme tokens only: no hard-coded hex colours', () => {
   const root = path.join(import.meta.dirname, '../renderer/src/widgets')
   const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]))
   const files = walk(root)
-  assert.ok(files.length > 5)
+  assert.ok(files.length >= 5)
   for (const f of files) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /#[0-9a-fA-F]{3,8}\b/, f)
 })
 
-test('registry glob loads every widgets/<plugin>/index file, tsx included (core renders JSX)', () => {
-  const root = path.join(import.meta.dirname, '../renderer/src/widgets')
-  const glob = /import\.meta\.glob<[^>]*>\('\.\/\*\/index\.\{([^}]*)\}'/.exec(fs.readFileSync(path.join(root, 'registry.ts'), 'utf8'))
-  assert.ok(glob, 'registry uses a ./*/index.{...} glob')
+test('registry glob loads every plugins/<id>/widgets file, tsx included (core renders JSX)', () => {
+  const R = path.join(import.meta.dirname, '../renderer/src')
+  const glob = /import\.meta\.glob<[^>]*>\('\.\.\/plugins\/\*\/widgets\.\{([^}]*)\}'/.exec(fs.readFileSync(path.join(R, 'widgets/registry.ts'), 'utf8'))
+  assert.ok(glob, 'registry uses a ../plugins/*/widgets.{...} glob')
   const exts = glob![1]!.split(',')
-  for (const d of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())) {
-    const idx = fs.readdirSync(path.join(root, d.name)).filter((f) => /^index\./.test(f))
-    assert.equal(idx.length, 1, d.name)
-    assert.ok(exts.includes(idx[0]!.split('.')[1]!), `${d.name}/${idx[0]} is picked up by the glob`)
+  assert.ok(!fs.existsSync(path.join(R, 'widgets/core')), 'old widgets/<id>/index shims are gone')
+  for (const d of fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true }).filter((e) => e.isDirectory())) {
+    const w = fs.readdirSync(path.join(R, 'plugins', d.name)).filter((f) => /^widgets\./.test(f))
+    assert.ok(w.length <= 1, d.name)
+    if (w[0]) assert.ok(exts.includes(w[0].split('.')[1]!), `${d.name}/${w[0]} is picked up by the glob`)
   }
 })
 
 test('tasks rows opt out of the global stacked-label rule (check class)', () => {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/widgets/google/cal.tsx'), 'utf8')
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/plugins/google/cal.tsx'), 'utf8')
   assert.match(src, /className=\{`check wg-task/)
 })
 
 // ---- calendar grid and the editable event preview ----
-import { reviews } from '../renderer/src/widgets/google'
+import { reviews } from '../renderer/src/plugins/google/widgets'
 const NY = 'America/New_York'
 const ge = (id: string, title: string, start: string, end: string, o: object = {}) => ({ id, title, start, end, allDay: false, ...o })
 const day = [ge('a', 'Standup', '2026-10-21T10:00:00-04:00', '2026-10-21T10:30:00-04:00', { color: '#fa573c', calendar: 'Work' }), ge('b', 'Holiday', '2026-10-21', '2026-10-22', { allDay: true })]
-import { EventEditor } from '../renderer/src/widgets/google/review'
-import { eventLine, shortList } from '../renderer/src/widgets/google/calgrid'
+import { EventEditor } from '../renderer/src/plugins/google/review'
+import { eventLine, shortList } from '../renderer/src/plugins/google/calgrid'
 const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(EventEditor, {
   pending, onEdits() {},
   data: { mode, tz: NY, date: '2026-10-21', proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary', meet: false }, events: day, calendars: [{ id: 'primary', name: 'Me' }, { id: 'w', name: 'Work' }], locked: {} },

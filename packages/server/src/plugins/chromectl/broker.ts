@@ -1,13 +1,14 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
-import { ZodError } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { verifyCaptureToken } from '../capture/index.js'
 import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
-import { getSites, setSites, sitesSchema } from './policy.js'
+import { clearGrants, getSites } from './policy.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { log } from '../../log.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
 export interface Sock {
@@ -21,10 +22,15 @@ export interface Sock {
 export class ChromeError extends Error {
   constructor(public code: 'not_connected' | 'stopped' | 'timeout' | 'failed', message: string) { super(message) }
 }
-export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its side panel and turn on "Let Boathouse use Chrome".'
+export const NOT_CONNECTED = 'Chrome isn\'t connected. To fix it, install the Boathouse extension (Apps > Your Chrome), open its side panel and turn on "Let Boathouse use Chrome".'
 /** The extension has been paired or seen on this server: it is installed, just not connected right now. */
-export const NOT_CONNECTED_PAIRED = 'Your Chrome is installed but not connected right now. Ask the owner to open Chrome (or its Boathouse side panel) so the extension reconnects, then try again.'
+export const NOT_CONNECTED_PAIRED = 'Chrome isn\'t connected right now. To fix it, open Chrome and its Boathouse side panel so the extension reconnects.'
 export const ACTIVE_MS = 15_000
+/** The extension is connected but the debugger permission is missing or inactive (Chrome can drop it): only these actions fail, so say so and what still works. All three strings stay under 160 chars: the owner's footer hides longer text (technicalError). */
+export const NEEDS_PERMISSION = 'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.'
+export const DISCONNECT_NOTICE = 'chromectl-disconnected'
+/** How long a sitting socket gets to answer a ping before a newcomer replaces it as half-open. */
+export const PROBE_MS = 1_500
 export const STOPPED = "The owner stopped Chrome control. Stop and wait; don't retry until they resume."
 export const HELLO_MS = 5_000
 /** ws ping every 20 s; no pong within 10 s means a half-open socket (sleep, dead network): terminate it. */
@@ -32,14 +38,23 @@ export const BEAT = { pingMs: 20_000, pongMs: 10_000 }
 
 interface Pending { sock: Sock; resolve(v: any): void; reject(e: Error): void; timer: NodeJS.Timeout; off?(): void }
 
-/** The one connected extension. A newer connection replaces the older one. */
+/** The one connected extension. A second connection is refused (4002) while the first is open. */
 export class Broker {
   private sock?: Sock
   private pending = new Map<string, Pending>()
   stopped = false
   lastCommandAt = 0
   private seen = false
-  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT) {}
+  /** Whether Chrome granted the extension its permissions; null = never said (an older extension). Never guessed true. */
+  granted: boolean | null = null
+  // ponytail: these live in memory only; a server restart forgets them.
+  /** How the live socket last closed (numeric code only: the reason is client-controlled). */
+  lastClose: { lastCloseCode: number | null; at: number } | null = null
+  /** Last real traffic from the live socket (message or pong), not bumped at close. */
+  lastSeenAt: number | null = null
+  private probing = false
+  private settleProbe?: (alive: boolean) => void
+  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT, private probeMs = PROBE_MS) {}
   /** Why a command can't go out: install steps only while the extension was never paired or seen. */
   notConnected(): string { return this.seen || extensionPaired(this.ctx) ? NOT_CONNECTED_PAIRED : NOT_CONNECTED }
   private failPending(ws: Sock): void {
@@ -51,24 +66,30 @@ export class Broker {
 
   /** Take over a freshly opened socket: it must say hello with the capture token first. */
   attach(ws: Sock): void {
-    let ready = false
+    let ready = false, gone = false
+    let held: any[] | undefined // frames from a newcomer being probed: its `state` follows hello at once and must not meet the hello check (4401 wipes its token)
     const hello = setTimeout(() => ws.close(4401, 'hello timeout'), this.helloMs)
     hello.unref()
     let beat: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
     const stopBeat = () => { clearInterval(beat); clearTimeout(deadline) }
-    ws.on('pong', () => clearTimeout(deadline))
-    ws.on('message', (raw: unknown) => {
-      let m: any
-      try { m = JSON.parse(String(raw)) } catch { return }
-      if (!m || typeof m !== 'object') return
-      if (!ready) {
-        clearTimeout(hello)
-        if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
+    ws.on('pong', () => {
+      clearTimeout(deadline)
+      if (this.sock === ws) { this.lastSeenAt = Date.now(); this.settleProbe?.(true) }
+    })
+    const handle = (m: any) => {
+      if (ready) { if (this.sock === ws) this.lastSeenAt = Date.now(); return this.onMessage(ws, m) }
+      if (held) return void held.push(m)
+      clearTimeout(hello)
+      if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
+      const adopt = () => {
         ready = true
-        if (this.sock && this.sock !== ws) { const old = this.sock; old.close(4000, 'replaced'); this.failPending(old) }
         this.sock = ws
         this.seen = true
         this.stopped = false
+        this.granted = typeof m.granted === 'boolean' ? m.granted : null
+        this.lastSeenAt = Date.now()
+        log.info('chromectl', 'chrome extension connected')
+        try { this.ctx.inbox.retract(DISCONNECT_NOTICE) } catch { /* inbox down */ }
         if (ws.ping) {
           beat = setInterval(() => {
             ws.ping!()
@@ -78,29 +99,64 @@ export class Broker {
           }, this.beat.pingMs)
           beat.unref()
         }
-        return
       }
-      this.onMessage(ws, m)
+      // One browser at a time: a newcomer is refused while the sitting socket answers; a silent one (half-open) is replaced.
+      const old = this.sock
+      if (!old || old === ws) return adopt()
+      if (!old.ping || this.probing) return ws.close(4002, 'Another browser is connected')
+      held = []
+      this.probing = true
+      void new Promise<boolean>((res) => {
+        const t = setTimeout(() => settle(false), this.probeMs)
+        const settle = (alive: boolean) => { clearTimeout(t); this.settleProbe = undefined; res(alive) }
+        this.settleProbe = settle
+        try { old.ping!() } catch { settle(false) }
+      }).then((alive) => {
+        this.probing = false
+        const frames = held!
+        held = undefined
+        if (alive && this.sock === old) return gone ? undefined : ws.close(4002, 'Another browser is connected')
+        if (this.sock === old) {
+          this.lastClose = { lastCloseCode: 1006, at: Date.now() }
+          this.sock = undefined
+          this.granted = null
+          log.info('chromectl', 'chrome extension replaced: no answer to ping', { code: 1006 })
+          ;(old.terminate ?? old.close).call(old)
+        }
+        if (gone) return
+        if (this.sock) return ws.close(4002, 'Another browser is connected')
+        adopt()
+        for (const f of frames) handle(f) // same tick, in order, through the normal path
+      })
+    }
+    ws.on('message', (raw: unknown) => {
+      let m: any
+      try { m = JSON.parse(String(raw)) } catch { return }
+      if (!m || typeof m !== 'object') return
+      handle(m)
     })
-    ws.on('close', () => {
+    ws.on('close', (code?: number) => {
+      log.info('chromectl', 'chrome extension closed', { code, active: this.sock === ws }) // numeric code only: the reason is client-controlled
+      gone = true
       clearTimeout(hello)
       stopBeat()
       this.failPending(ws)
       if (this.sock !== ws) return
+      this.lastClose = { lastCloseCode: typeof code === 'number' ? code : null, at: Date.now() }
       this.sock = undefined
       this.stopped = false
+      this.granted = null
+      this.settleProbe?.(false)
     })
     ws.on('error', () => {})
   }
 
   private onMessage(ws: Sock, m: any): void {
-    if (m.type === 'state') { this.stopped = !!m.stopped; return }
-    // The extension popup manages the allowlist through the socket.
-    if (m.type === 'sites:get' || m.type === 'sites:set') {
-      try {
-        const sites = m.type === 'sites:set' ? setSites(this.ctx, sitesSchema.parse(m.sites)) : getSites(this.ctx) // parse throws before anything is applied
-        ws.send(JSON.stringify({ id: m.id, ok: true, result: sites }))
-      } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: e instanceof ZodError ? 'Invalid site list' : errMsg(e) })) }
+    if (m.type === 'state') { this.stopped = !!m.stopped; if (typeof m.granted === 'boolean') this.granted = m.granted; if (this.stopped) clearGrants(); return } // the extension's own Stop ends task grants too
+    // The extension popup only reads the allowlist; the owner PUT route is the sole writer.
+    if (m.type === 'sites:set') { ws.send(JSON.stringify({ id: m.id, ok: false, error: 'Change allowed sites in the Boathouse app (Apps > Your Chrome)' })); return }
+    if (m.type === 'sites:get') {
+      try { ws.send(JSON.stringify({ id: m.id, ok: true, result: getSites(this.ctx) })) } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: errMsg(e) })) }
       return
     }
     const p = typeof m.id === 'string' ? this.pending.get(m.id) : undefined
@@ -131,7 +187,7 @@ export class Broker {
   }
 }
 
-const brokers = new WeakMap<Ctx, Broker>()
+const brokers = new CtxWeakMap<Broker>()
 export const brokerFor = (ctx: Ctx): Broker => brokers.get(ctx) ?? brokers.set(ctx, new Broker(ctx)).get(ctx)!
 
 /** `GET /ext/chrome`: the extension's websocket. The hello token (the capture token) is the credential; browser pages can't open it. */

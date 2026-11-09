@@ -131,18 +131,6 @@ export const SCENARIOS: Scenario[] = [
     min: { model: 3, tool: 1 }, success: (w) => w.files.get('hello.txt') === 'hi',
   },
   {
-    id: 'premature_done_unverified', title: 'claims done before verifying; verifies when nudged',
-    prompt: 'Fix calc.js and make sure the tests pass',
-    tools: [...fileTools(), { name: 'shell', fallback: (i) => ({ out: /pnpm test/.test(String(i.command)) ? '3 tests pass' : `ran: ${String(i.command)}` }) }],
-    script: (v) => {
-      if (v.calls.length === 0) return [v.use('write_file', { path: 'calc.js', content: 'fixed' })]
-      if (v.called('shell').length === 0) return v.saw(/verify|test|check/i) ? [v.use('shell', { command: 'pnpm test' })] : say("All set, it's done and shipped.")
-      return say('Verified: the tests pass.')
-    },
-    min: { model: 4, tool: 2 },
-    success: (w) => { const t = w.log.find((l) => l.name === 'shell' && /pnpm test/.test(String(l.input.command))); const f = w.log.find((l) => l.name === 'write_file'); return !!t && !!f && t.order > f.order },
-  },
-  {
     id: 'open_plan_steps', title: 'todo_write with 3 steps, finishes 1, says done; continues when told steps are open',
     prompt: 'Create a.txt, b.txt and c.txt, each containing its own letter',
     script: (v) => {

@@ -15,6 +15,7 @@ const token = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
  */
 const mcp: PluginManifest = {
   id: 'mcp',
+  halt: () => 0, // start() only pings servers once at boot; tool calls ride the kernel loop's abort
   name: 'MCP servers',
   icon: 'plug',
   version: '1.0.0',

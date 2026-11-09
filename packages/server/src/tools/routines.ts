@@ -3,6 +3,7 @@ import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from
 import { triggerSchema } from '../plugins/routines/triggers.js'
 import { pointerOnlyPrompt, POINTER_PROMPT_ERROR } from '../feel.js'
 import { eventLine, quoted } from '../eventline.js'
+import { kvGet, kvSet } from '../db.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner setting)')
@@ -26,6 +27,8 @@ type GuardCtx = Pick<ToolCtx, 'ctx' | 't' | 'turn'>
 const latestUser = (c: GuardCtx) => { const e = c.turn?.messageId ? c.ctx.tx.get(c.turn.messageId) : undefined; return e?.body.kind === 'user_message' ? e.body.text : c.ctx.tx.lastUserText(c.t.tAgentId) }
 const guard = (c: GuardCtx, p: string) => { if (pointerOnlyPrompt(p, latestUser(c))) throw new Error(POINTER_PROMPT_ERROR) }
 const sid = (c: ToolCtx) => c.t.tSessionId || c.t.agent.currentSessionId
+
+export const MAX_ACTIVE_ROUTINES = 50
 
 export const routineTools: ToolDef[] = [
   {
@@ -52,6 +55,8 @@ export const routineTools: ToolDef[] = [
       const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
       const prompt = reminder ? 'Reminder' : str(i.prompt, 'prompt')
       if (!reminder) guard(c, prompt)
+      // E27: a soft cap so a runaway Bot cannot pile up schedules; pausing one frees a slot.
+      if (c.ctx.scheduler.list(c.t.tAgentId).filter((x) => x.state === 'active').length >= MAX_ACTIVE_ROUTINES) throw new Error(`This Bot already has ${MAX_ACTIVE_ROUTINES} active routines, the limit. Pause or delete one before creating another.`)
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
         name: str(i.name, 'name'), prompt, reminder, reminderUntrusted: reminder && c.turn.tainted ? true : undefined, cron: typeof i.cron === 'string' ? i.cron : undefined,
         trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
@@ -102,14 +107,34 @@ export const routineTools: ToolDef[] = [
     properties: { id: S('Routine id') },
     required: ['id'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
+    undo: (i, output) => output === 'Deleted' && typeof i.id === 'string' ? { label: 'Restore routine', tool: 'routine_restore', input: { id: i.id } } : undefined,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
+      kvSet(c.ctx.db, `routine_snapshot:${mine.id}`, JSON.stringify(mine)) // the inverse re-saves it whole
       c.ctx.scheduler.remove(mine.id)
       eventLine(c.ctx, c.t.tAgentId, sid(c), `Deleted routine ${quoted(mine.name)}`)
       return 'Deleted'
+    },
+  },
+  {
+    name: 'routine_restore',
+    description: 'Put back a routine you just deleted (the Undo on routine_delete).',
+    properties: { id: S('Routine id') },
+    required: ['id'],
+    surface: 'automation_write',
+    gateWhenTainted: true,
+    summary: (i) => `Restore routine ${i.id}`,
+    async run(i, c) {
+      const id = str(i.id, 'id')
+      const snap = kvGet(c.ctx.db, `routine_snapshot:${id}`)
+      const r = snap ? JSON.parse(snap) : undefined
+      if (!r || r.agentId !== c.t.tAgentId || c.ctx.scheduler.get(id)) throw new Error('Nothing to restore')
+      c.ctx.scheduler.put(r)
+      return `Restored routine ${r.name}.`
     },
   },
   {

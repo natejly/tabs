@@ -101,11 +101,14 @@ async function main() {
     ac.abort()
     setTimeout(() => process.exit(0), 300).unref()
   }
+  let lastTick = Date.now()
   setInterval(() => {
+    const now = Date.now()
     const why = exitReason({
       ownPid: process.pid, daemon: readDaemonState(root), supervised, supervisor: readSupervisor(root),
-      startedAt: me.startedAt, inflight: executor.inflight, now: Date.now(),
+      startedAt: me.startedAt, inflight: executor.inflight, now, lastTick,
     })
+    lastTick = now
     if (why) quit(why)
   }, STATE_CHECK_MS).unref()
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => quit(sig))

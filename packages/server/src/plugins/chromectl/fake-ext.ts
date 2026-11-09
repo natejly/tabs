@@ -23,17 +23,19 @@ export class FakeExt extends EventEmitter implements Sock {
   ping() { this.pings++; if (this.pong) queueMicrotask(() => this.emit('pong')) }
   terminate() { this.close(1006) }
   /** Like a real socket, 'close' arrives a tick later, so ordering bugs show in tests. */
-  close(code?: number) { if (this.closed !== undefined) return; this.closed = code ?? 1005; setImmediate(() => this.emit('close')) }
+  close(code?: number) { if (this.closed !== undefined) return; this.closed = code ?? 1005; setImmediate(() => this.emit('close', this.closed)) }
   say(m: unknown) { this.emit('message', JSON.stringify(m)) }
 }
 
-export interface FakeEl { ref: string; role: string; name: string; go?: string; password?: boolean; /** appended to the read_page line, e.g. ' (checked)' */ extra?: string }
+export interface FakeEl { ref: string; role: string; name: string; go?: string; password?: boolean; composer?: boolean; /** appended to the read_page line, e.g. ' (checked)' */ extra?: string }
 export interface FakePage { title: string; text: string; els: FakeEl[] }
 
 /** A tiny web behind FakeExt: pages with refs, clicks that navigate, and a log of what was typed and clicked. */
 export class FakeWeb {
   url = ''
   log: string[] = []
+  /** What detect_gate reports (login | captcha | 2fa); unset = no wall. */
+  gate?: string
   typed: Record<string, string> = {}
   constructor(public pages: Record<string, FakePage>) {}
   private get page(): FakePage { return this.pages[this.url] ?? { title: 'Not found', text: 'Not found', els: [] } }
@@ -42,12 +44,14 @@ export class FakeWeb {
     const el = a.ref ? this.page.els.find((e) => e.ref === a.ref) : undefined
     switch (cmd) {
       case 'navigate': case 'tab_new': return this.go(a.url)
-      case 'info': return { url: this.url, ...(el ? { target: { text: el.name, type: el.role, isPassword: !!el.password } } : {}) }
+      case 'info': return { url: this.url, ...(el ? { target: { text: el.name, type: el.role, isPassword: !!el.password, composer: !!el.composer } } : {}) }
       case 'read_page': return { text: [this.page.title, this.url, ...this.page.els.map((e) => `[${e.ref}] ${e.role} "${e.name}"${this.typed[e.ref] ? ` value "${this.typed[e.ref]}"` : ''}${e.extra ?? ''}`)].join('\n') }
       case 'get_text': return { text: this.page.text }
       case 'click': { if (!el) throw new Error(`No element [${a.ref}]. Run read_page again.`); this.log.push(`click ${el.name}`); return el.go ? { ...this.go(el.go), text: 'Clicked.' } : { text: 'Clicked.', url: this.url, tabId: 1 } }
       case 'type': this.typed[a.ref ?? 'focus'] = a.text; this.log.push(`type ${a.ref ?? 'focus'}`); return { text: 'Typed.' }
       case 'key': this.log.push(`key ${a.keys}`); return { text: `Pressed ${a.keys}.` }
+      case 'handoff': this.log.push('handoff'); return { text: 'Focused.', url: this.url, title: this.page.title, tabId: 1 }
+      case 'detect_gate': return { kind: this.gate ?? null }
       case 'screenshot': return { text: 'Screenshot attached (10x10).', jpegBase64: 'QUJD' }
       case 'tabs_list': return { text: `[1] "${this.page.title}" ${this.url} (current)` }
       default: return { text: 'ok' }

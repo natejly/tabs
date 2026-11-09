@@ -3,6 +3,7 @@ import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { contextLine } from '../prompt.js'
+import { describeApiError } from '../claude.js'
 import { errMsg, regexTest } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
@@ -23,6 +24,9 @@ export function parseTools(v: unknown): string[] | undefined {
 /** A worker made no usable tool call because its tools were misconfigured: not a result, and the owner may Retry. */
 class ConfigError extends Error {}
 const CONFIG_REJECT = /^Unknown tool "|is not available to background workers/
+
+/** A worker's failure as the same readable text the main loop shows; plain errors keep their own message. */
+const failText = (e: unknown): string => { const d = describeApiError(e); return d.code === 'internal' ? errMsg(e) : d.message }
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -74,7 +78,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (late) throw new Error(`ask_bot failed because ${late}`)
   }
   if (asked) ctx.agents.touch(persona.id)
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId })
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -106,6 +110,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
+      if (sig.aborted) return '' // cancelled while queued behind the worker's earlier run: never start
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
       const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
@@ -141,7 +146,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
   const detach = (p: Promise<string>) => {
     p.then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
-      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint], retryOf(e))))
+      .catch((e) => (done('failed', failText(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', failText(e), true, [...taint], retryOf(e))))
   }
   if (i.background) {
     detach(i.route ? routed(signal, i.route) : run(signal))
@@ -166,11 +171,35 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
-    done('failed', errMsg(e))
+    done('failed', failText(e))
     finishTrace(c.signal.aborted || signal.aborted ? 'cancelled' : 'failed')
-    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false, undefined, retryOf(e))
-    throw new Error(`task failed because ${errMsg(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
+    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', failText(e), false, undefined, retryOf(e))
+    throw new Error(`task failed because ${failText(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
   }
+}
+
+/** Follow-ups queue behind a worker's current run (chains), so "cancel" sent as a prompt waits; this aborts its running tasks now. */
+function stopWorker(c: ToolCtx, worker: string): string {
+  const { ctx, t } = c
+  const subs = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent')
+  if (!subs.some((x) => x.id === worker || x.worker === worker)) throw new Error(`task failed because there is no worker "${worker}".`)
+  const running = subs.filter((x) => x.status === 'running' && (x.worker ?? x.id) === worker)
+  let n = 0
+  for (const x of running) if (ctx.tasks.cancel(x.id)) n++
+  chains.delete(worker)
+  return n ? `Stopped worker ${worker} (${n} run(s) cancelled).` : `Worker ${worker} is not running; nothing to stop.`
+}
+
+/** Stops every running worker of a Bot at once: aborts the runs (which denies their pending approval cards) and drops queued follow-ups. Returns the worker ids stopped. */
+export function stopAllWorkers(ctx: ToolCtx['ctx'], agentId: string): string[] {
+  const stopped = new Set<string>()
+  for (const x of ctx.tasks.list(agentId)) {
+    if (x.kind !== 'subagent' || x.status !== 'running') continue
+    const w = x.worker ?? x.id
+    if (ctx.tasks.cancel(x.id)) stopped.add(w)
+    chains.delete(w)
+  }
+  return [...stopped]
 }
 
 export const taskTools: ToolDef[] = [
@@ -194,23 +223,32 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
+      stop: { type: 'boolean', description: 'Stop instead of follow-up (no description/prompt needed)' },
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
     },
-    required: ['description', 'prompt'],
+    required: [],
     surface: 'subagent',
     parentOnly: true,
     present: presentTask,
-    summary: (i) => `Start subagent: ${i.description}`,
-    detail: (i) => String(i.prompt),
-    run: (i, c) =>
-      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } }),
+    summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
+    detail: (i) => String(i.prompt ?? ''),
+    run: async (i, c) => {
+      if (i.stop === true) {
+        if (typeof i.worker !== 'string' || !i.worker) {
+          const ids = stopAllWorkers(c.ctx, c.t.tAgentId)
+          return ids.length ? `Stopped ${ids.length} worker(s): ${ids.join(', ')}.` : 'No workers are running; nothing to stop.'
+        }
+        return stopWorker(c, i.worker)
+      }
+      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
+    },
   },
   {
     // Legacy name, kept so existing Bots/prompts keep working: always background.

@@ -19,4 +19,7 @@ test('options page, service worker and manifest all use the shared state', () =>
   assert.match(read('control.js'), /effectiveControlEnabled\(/);
   assert.match(read('options.html'), /control-state\.js/);
   assert.match(read('background.js'), /control-state\.js/);
+  assert.match(read('control.js'), /granted: await chrome\.permissions\.contains\(BH_CTL_PERMS\)/);
+  assert.match(read('sidepanel.js'), /st\.enabled && st\.granted/);
+  assert.match(read('options.js'), /&& granted/);
 });

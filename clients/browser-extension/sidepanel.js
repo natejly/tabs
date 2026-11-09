@@ -1,10 +1,11 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
+const skipOk = new Set(); // chat sessions where the owner already confirmed Skip
 const $ = (id) => document.getElementById(id);
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
@@ -322,14 +323,20 @@ async function send() {
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
 $('text').onkeydown = (e) => {
-  if (isModeKey(e) && bot()) { e.preventDefault(); call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(nextMode(agentMode(bot())))).then(refresh).catch(fail); return; }
+  if (isModeKey(e) && bot()) {
+    e.preventDefault();
+    const next = nextMode(agentMode(bot())), sid = bot().currentSessionId || '';
+    if (skipNeedsConfirm(next, skipOk, sid)) { if (!confirm('Skip permissions?\n\nThe Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.')) return; skipOk.add(sid); }
+    call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(next)).then(refresh).catch(fail);
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 };
 $('send').onclick = send;
 $('halt').onclick = () => call('POST', '/api/interrupt', { agentId: S.botId }).catch(fail);
 
 // ---- Chrome sheet: what the popup used to do, plus the Boathouse tab group ----
-const inSite = (host, sites) => sites.some((s) => host === s || host.endsWith('.' + s));
+const inSite = (host, sites) => sites.includes(host);
 const say = (t) => ($('msg').textContent = t);
 const OPTIONS_HINT = 'Open options to paste a token for this server.';
 
@@ -375,9 +382,10 @@ async function drawChrome() {
   document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
   document.querySelectorAll('.chromeLabel').forEach((l) => { l.textContent = 'Chrome · ' + label; l.title = label; });
   if (!S.sheet) return;
-  $('on').checked = st.enabled;
-  $('cc').hidden = !st.enabled;
-  if (!st.enabled) return;
+  const on = st.enabled && st.granted;
+  $('on').checked = on;
+  $('cc').hidden = !on;
+  if (!on) return;
   if (!st.connected && st.lastClose) say(label); // the full reason; the pill truncates
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };
@@ -394,9 +402,8 @@ async function drawChrome() {
   $('allow').parentElement.hidden = !host || !st.connected || !host.includes('.') || /^[\d.]+$/.test(host); // localhost and IPs can't be trusted
   $('host').textContent = host;
   $('allow').checked = inSite(host, st.sites);
-  const save = async (sites) => { await ctl({ type: 'control:sites', sites }); drawChrome(); };
-  $('allow').onchange = () => save($('allow').checked ? [...st.sites, host] : st.sites.filter((s) => !(host === s || host.endsWith('.' + s))));
-  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s, h('button', { textContent: '×', title: 'Remove ' + s, ariaLabel: 'Remove ' + s, onclick: () => save(st.sites.filter((v) => v !== s)) }))));
+  $('allow').disabled = true; // read-only: only the owner changes sites, in the Boathouse app
+  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s)), h('p', { className: 'muted', textContent: 'Change allowed sites in the Boathouse app.' }));
 }
 api.tabs.onUpdated.addListener(() => S.sheet && drawChrome());
 api.tabs.onRemoved.addListener(() => S.sheet && drawChrome());

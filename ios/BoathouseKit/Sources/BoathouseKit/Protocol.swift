@@ -205,7 +205,7 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var model: Suggestion?
     /// Plain-English "what and why" for the command; nil on older servers.
     public var intent: String?
-    /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
+    /// What "Allow for this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
     public var chatScope: String?
     /// A plugin's muted info line (e.g. accounts the Bot is signed in to); nil when none.
     public var note: String?
@@ -256,6 +256,8 @@ public struct OutboxBody: Codable, Equatable, Hashable, Sendable {
 public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
     public var pluginId: String?; public var type: String; public var data: JSONValue?
     public var fallback: String; public var state: String?; public var note: String?; public var toolUseId: String?
+    /// Server-built card (CardModel); raw JSON so a malformed one can never fail the entry decode. See WidgetCardModel(card:).
+    public var card: JSONValue?
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
@@ -667,6 +669,8 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 public struct InboxAction: Codable, Equatable, Hashable, Sendable {
     public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
+    /// Home device only: the server refuses a paired device's click, so iOS hides it.
+    public var ownerOnly: Bool?
     /// https link the client opens outside the app instead of calling the action.
     public var url: String?
     /// In-app `connect:` link (desktop-only); iOS hides the action.

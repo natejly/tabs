@@ -1,6 +1,7 @@
-import type { ContextBlock, ContextSource } from '@boathouse/protocol'
+import type { Agent, ContextBlock, ContextSource } from '@boathouse/protocol'
 import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
+import { providerOf } from '../../providers/models.js'
 import { chunk } from '../retrieval/chunk.js'
 
 /** Nudge once uncovered text is in this band. Emergency server compaction is much later. */
@@ -9,7 +10,8 @@ export const NUDGE_MAX = 50_000
 export const EMERGENCY_AT = 120_000
 const SUMMARY_MAX = 20_000
 
-export const enabled = (ctx: Ctx): boolean => ctx.settings.get().loop.ctxtree === true
+/** An explicit setting wins; unset means on for providers without server-side compaction (everything but Anthropic). */
+export const enabled = (ctx: Ctx, agent: Agent): boolean => ctx.settings.get().loop.ctxtree ?? providerOf(ctx.settings.modelFor(agent)) !== 'anthropic'
 
 const est = (s: string) => Math.ceil(s.length / 4)
 export const refOf = (i: number) => `m${String(i).padStart(5, '0')}` // ponytail: 5 digits; wider ids if a session passes 99999 messages
@@ -235,8 +237,8 @@ function spanSources(msgs: Msg[], lo: number, hi: number): Raw[] {
 }
 
 /** Active summary tiles, plus the sources from just before the newest compaction. Undefined when the tree is off or empty. */
-export function panelSources(ctx: Ctx, session: string): { sources: Raw[]; cover(index: number): boolean; compaction: { turns: number; before: number; after: number; sources: Raw[] } } | undefined {
-  if (!enabled(ctx)) return undefined
+export function panelSources(ctx: Ctx, agent: Agent, session: string): { sources: Raw[]; cover(index: number): boolean; compaction: { turns: number; before: number; after: number; sources: Raw[] } } | undefined {
+  if (!enabled(ctx, agent)) return undefined
   const blocks = rows(ctx, session)
   const live = active(blocks)
   if (!live.length) return undefined

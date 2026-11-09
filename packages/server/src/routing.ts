@@ -1,7 +1,6 @@
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import { regexTest } from './util.js'
-import { FAST } from './voiceRoute.js'
-import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
+import { FAST, OPENAI_DEFAULT, providerOf } from './providers/models.js'
 
 export type Tier = 'low' | 'medium' | 'high'
 /** Fixed by job type: the Bot's prompt text never picks a tier. */

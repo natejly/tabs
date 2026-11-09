@@ -160,3 +160,110 @@ test('Retry sends one owner prompt through the Bot, once, and only for a retryab
     assert.equal(sent.length, 1)
   } finally { cleanup() }
 })
+
+test('task {worker, stop:true} cancels a running worker; an idle or unknown one is reported', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+    loop.takeSources = () => []
+    loop.sendPrompt = async () => ({})
+    loop.runConversation = (a: { signal: AbortSignal }) => new Promise<string>((res) => a.signal.addEventListener('abort', () => res('aborted'), { once: true }))
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'browse', prompt: 'p', background: true }, c())
+    const w = ctx.tasks.list(agent.id)[0]!
+    assert.equal(w.status, 'running')
+    assert.match(String(await task.run({ worker: w.id, stop: true }, c())), /Stopped worker .* \(1 run\(s\) cancelled\)/)
+    assert.equal(ctx.tasks.list(agent.id)[0]!.status, 'cancelled')
+    assert.match(String(await task.run({ worker: w.id, stop: true }, c())), /not running; nothing to stop/)
+    await assert.rejects(task.run({ worker: 'nope', stop: true }, c()), /no worker "nope"/)
+    assert.match(String(await task.run({ stop: true }, c())), /No workers are running/)
+  } finally { cleanup() }
+})
+
+test('task {stop:true} without worker stops every running worker and drops queued follow-ups', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+    loop.takeSources = () => []
+    loop.sendPrompt = async () => ({})
+    let started = 0
+    loop.runConversation = (a: { signal: AbortSignal }) => { started++; return new Promise<string>((res) => a.signal.addEventListener('abort', () => res('aborted'), { once: true })) }
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'a', prompt: 'p', background: true }, c())
+    await task.run({ description: 'b', prompt: 'p', background: true }, c())
+    const [a] = ctx.tasks.list(agent.id)
+    await task.run({ worker: a!.worker ?? a!.id, description: 'cancel all', prompt: 'cancel all work', background: true }, c()) // queued behind a
+    assert.equal(started, 2)
+    assert.match(String(await task.run({ stop: true }, c())), /Stopped 2 worker\(s\)/)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(started, 2) // the queued follow-up never started
+    assert.ok(ctx.tasks.list(agent.id).every((x) => x.status === 'cancelled'))
+  } finally { cleanup() }
+})
+
+import Anthropic from '@anthropic-ai/sdk'
+import { text as txt, toolUse } from '../testutil.js'
+import { guardTiming } from '../claude.js'
+
+function fgTask(claude: FakeClaude, settings?: Record<string, unknown>) {
+  const { ctx, cleanup } = makeCtx(claude)
+  const agent = ctx.agents.ensureMain()
+  if (settings) ctx.settings.put(settings as never)
+  const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
+  const run = () => taskTools.find((t) => t.name === 'task')!.run({ description: 'dig', prompt: 'do it', background: false }, c)
+  return { ctx, agent, run, cleanup }
+}
+
+test('A8: a worker that stops at its round limit hands back a [partial ...] result, not a clean one', async () => {
+  const { ctx, agent, run, cleanup } = fgTask(new FakeClaude([
+    [toolUse('a', 'memory_note', { text: 'one' })],
+    [toolUse('b', 'memory_note', { text: 'two' })],
+    [txt('I got this far.')],
+  ]), { loop: { subagentMaxRounds: 2 } })
+  try {
+    const out = await run()
+    assert.match(String(out), /^\[partial: stopped at 2 rounds\]/)
+    assert.match(ctx.tasks.list(agent.id)[0]!.result ?? '', /^\[partial: stopped at 2 rounds\]/)
+  } finally { cleanup() }
+})
+
+test('A8: an overloaded worker gives the parent readable text, not provider JSON', async () => {
+  const claude = new FakeClaude([])
+  guardTiming.retryMs = 1; guardTiming.scale = 0.001
+  claude.stream = async () => { throw Anthropic.APIError.generate(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 'Overloaded', new Headers()) }
+  const { ctx, agent, run, cleanup } = fgTask(claude)
+  try {
+    await assert.rejects(run(), (e: Error) => /overloaded/i.test(e.message) && !/\{"type":"error"|529/.test(e.message))
+    assert.doesNotMatch(ctx.tasks.list(agent.id)[0]!.result ?? '', /\{"type":"error"|529/)
+  } finally { cleanup() }
+})
+
+test('A8: a quiet non-worker run (heartbeat) that hits the round cap gets no [partial] prefix', async () => {
+  const { ctx, agent, cleanup } = fgTask(new FakeClaude([
+    [toolUse('a', 'memory_note', { text: 'one' })],
+    [toolUse('b', 'memory_note', { text: 'two' })],
+    [txt('Checked in.')],
+  ]), { loop: { maxRounds: 2 } })
+  try {
+    const sid = 'hb:test'
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: 'check in' }] })
+    const out = await ctx.loop.runConversation({ t: { agent, tAgentId: sid, tSessionId: sid, mSessionId: sid }, signal: new AbortController().signal, effort: 'low', quiet: true, source: 'heartbeat', tools: ['memory_note'] })
+    assert.doesNotMatch(out, /partial/)
+  } finally { cleanup() }
+})
+
+test('run_in_background: an over-long or non-compiling check.pattern is refused up front, quickly', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
+    const run = taskTools.find((t) => t.name === 'run_in_background')!
+    const t0 = Date.now()
+    for (const pattern of ['a'.repeat(300), '(']) assert.throws(() => run.run({ title: 't', instructions: 'i', check: { pattern } }, c), /not a valid regex/)
+    assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0} ms`)
+  } finally { cleanup() }
+})

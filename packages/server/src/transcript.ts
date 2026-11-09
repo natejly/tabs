@@ -1,8 +1,9 @@
-import { isNoReply, type Entry, type EntryBody } from '@boathouse/protocol'
+import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
-import { uid } from './util.js'
+import { errMsg, uid } from './util.js'
+import { log } from './log.js'
 
 const row = (r: unknown): Entry => JSON.parse((r as { data: string }).data) as Entry
 
@@ -16,7 +17,20 @@ export class Transcript {
     this.upd = (db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0
   }
 
+  /** Set by createCtx: the owning plugin's CardSpec for a widget. Kept out of core's knowledge of any plugin. */
+  cardOf?: (pluginId: string, type: string, data: unknown, state: string) => CardModel | undefined
+
+  /** Widget bodies carry a server-built `card` that follows data/state; a throwing spec just leaves it off. */
+  private withCard(body: EntryBody): EntryBody {
+    if (body.kind !== 'widget') return body
+    const { card: _old, ...rest } = body
+    let card: CardModel | undefined
+    try { card = this.cardOf?.(body.pluginId, body.type, body.data, body.state) } catch (e) { log.error('plugin', `[plugin ${body.pluginId}] card ${body.type} failed: ${errMsg(e)}`) }
+    return card ? { ...rest, card } : rest
+  }
+
   add(agentId: string, sessionId: string, body: EntryBody, authorAgentId?: string, entryId = uid()): Entry {
+    body = this.withCard(body)
     const seq = (this.db.prepare('SELECT COALESCE(MAX(seq),0)+1 AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
     const entry: Entry = { seq, updatedSeq: ++this.upd, entryId, agentId, sessionId, body, createdAt: Date.now() }
     if (authorAgentId) entry.authorAgentId = authorAgentId
@@ -31,7 +45,7 @@ export class Transcript {
   update(entryId: string, patch: Partial<EntryBody>): Entry | undefined {
     const old = this.get(entryId)
     if (!old) return undefined
-    const entry: Entry = { ...old, updatedSeq: ++this.upd, body: { ...old.body, ...patch } as EntryBody }
+    const entry: Entry = { ...old, updatedSeq: ++this.upd, body: this.withCard({ ...old.body, ...patch } as EntryBody) }
     this.db.prepare('UPDATE entries SET updated_seq=?, data=? WHERE entry_id=?').run(entry.updatedSeq, JSON.stringify(entry), entryId)
     this.hub.publish('entry', entry)
     return entry
@@ -55,8 +69,9 @@ export class Transcript {
   }
 
   /** Widget entries of one plugin still waiting on the owner (boot reconcile). */
-  activeWidgets(pluginId: string): Entry[] {
-    return this.db.prepare("SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?").all(pluginId).map(row)
+  activeWidgets(pluginId: string, agentId?: string, sessionId?: string): Entry[] {
+    // Scoped to an agent/session it uses the agent_id index; page() caps at 500, which would miss old cards in a long session.
+    return this.db.prepare(`SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?${agentId ? ' AND agent_id=?' : ''}${sessionId ? ' AND session_id=?' : ''}`).all(pluginId, ...(agentId ? [agentId] : []), ...(sessionId ? [sessionId] : [])).map(row)
   }
 
   /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */
@@ -96,6 +111,13 @@ export class Transcript {
     // bare column + MAX(seq): SQLite takes t from the max row, one pass
     const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
     return Object.fromEntries(rows.map((r) => [r.id, r.t]))
+  }
+
+  /** Bots whose chat ends on an error: agent id -> session id and seq of the newest outcome entry (noise kinds skipped), listed only when that entry is an `error`. */
+  lastFailed(): Record<string, { sessionId: string; seq: number }> {
+    const noise = [...OUTCOME_NOISE].map((k) => `'${k}'`).join(',')
+    const rows = this.db.prepare(`SELECT agent_id AS id, session_id AS s, kind, MAX(seq) AS seq FROM entries WHERE kind NOT IN (${noise}) GROUP BY agent_id`).all() as { id: string; s: string; kind: string; seq: number }[]
+    return Object.fromEntries(rows.filter((r) => r.kind === 'error').map((r) => [r.id, { sessionId: r.s, seq: r.seq }]))
   }
 
   /** The tool_call entry for a Claude tool_use id (restart recovery). */
@@ -176,21 +198,40 @@ export const IMAGE_STUB = '[image removed: it was too large or unreadable for th
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export const SCREENSHOT_STUB = '[screenshot omitted]'
+export const PAGE_STUB = '[page image omitted: read it again if you still need it]'
+export const PAGE_KEEP = 12
 /**
  * Images a tool handed the model (`ToolCtx.attach`) are big and go stale at once: keep only the latest `keep`, turn the older
- * ones into a short text. Pure; messages with nothing to change are returned as they are. User-attached images are never touched.
+ * ones into a short text. Images of a document tool (`isDocTool`, `ToolDef.keepImages`) are read across rounds: those from the
+ * current turn keep the latest `PAGE_KEEP` instead, and earlier turns fall back to `keep`. Pure; messages with nothing to change
+ * are returned as they are. User-attached images are never touched.
  */
-export function pruneImages(msgs: Msg[], keep = 2): Msg[] {
+export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string) => boolean): Msg[] {
   const isImg = (b: unknown) => (b as { type?: string })?.type === 'image'
-  const results = (m: Msg) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_result') : [])
-  let n = msgs.reduce((a, m) => a + results(m).reduce((x, r) => x + (Array.isArray(r.content) ? r.content.filter(isImg).length : 0), 0), 0)
-  if (n <= keep) return msgs
-  let drop = n - keep
-  return msgs.map((m) => {
-    if (drop <= 0 || !results(m).some((r) => Array.isArray(r.content) && r.content.some(isImg))) return m
-    const content = (m.content as Exclude<Msg['content'], string>).map((b) =>
+  const names = new Map<string, string>()
+  for (const m of msgs) if (m.role === 'assistant' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use') names.set(b.id, b.name)
+  let turn = 0 // the newest user message with anything but tool results starts the current turn
+  msgs.forEach((m, i) => { if (m.role === 'user' && (typeof m.content === 'string' || m.content.some((b) => b.type !== 'tool_result'))) turn = i })
+  const slots: { m: number; b: number; x: number; doc: boolean; cur: boolean }[] = []
+  msgs.forEach((m, mi) => {
+    if (m.role !== 'user' || !Array.isArray(m.content)) return
+    m.content.forEach((b, bi) => {
+      if (b.type !== 'tool_result' || !Array.isArray(b.content)) return
+      const doc = !!isDocTool?.(names.get(b.tool_use_id) ?? '')
+      b.content.forEach((x, xi) => { if (isImg(x)) slots.push({ m: mi, b: bi, x: xi, doc, cur: doc && mi >= turn }) })
+    })
+  })
+  const drop = new Set<string>()
+  const mark = (list: typeof slots, n: number) => list.slice(0, Math.max(0, list.length - n)).forEach((s) => drop.add(`${s.m}.${s.b}.${s.x}`))
+  mark(slots.filter((s) => s.cur), PAGE_KEEP)
+  mark(slots.filter((s) => !s.cur), keep)
+  if (!drop.size) return msgs
+  const doc = new Map(slots.map((s) => [`${s.m}.${s.b}.${s.x}`, s.doc]))
+  return msgs.map((m, mi) => {
+    if (!slots.some((s) => s.m === mi && drop.has(`${mi}.${s.b}.${s.x}`))) return m
+    const content = (m.content as Exclude<Msg['content'], string>).map((b, bi) =>
       b.type === 'tool_result' && Array.isArray(b.content)
-        ? { ...b, content: b.content.map((x) => (isImg(x) && drop > 0 ? (drop--, { type: 'text' as const, text: SCREENSHOT_STUB }) : x)) }
+        ? { ...b, content: b.content.map((x, xi) => { const k = `${mi}.${bi}.${xi}`; return drop.has(k) ? { type: 'text' as const, text: doc.get(k) ? PAGE_STUB : SCREENSHOT_STUB } : x }) }
         : b,
     )
     return { ...m, content } as Msg
@@ -263,11 +304,11 @@ export class Messages {
     return changed
   }
   /** `pruneImages` on the stored history, so at most `keep` tool images persist. */
-  pruneToolImages(sessionId: string, keep = 2): void {
+  pruneToolImages(sessionId: string, keep = 2, isDocTool?: (toolName: string) => boolean): void {
     const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
     if (!rows.some((r) => r.data.includes('"image"'))) return
     const before = rows.map((r) => JSON.parse(r.data) as Msg)
-    const after = pruneImages(before, keep)
+    const after = pruneImages(before, keep, isDocTool)
     const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
     after.forEach((m, i) => { if (m !== before[i]) upd.run(JSON.stringify(m), rows[i].id) })
   }

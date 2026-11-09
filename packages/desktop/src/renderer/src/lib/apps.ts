@@ -16,6 +16,9 @@ export function pillOf(r: AppRow): { label: string; tone: Tone } {
   return r.usedBy.length || r.alwaysOn ? { label: '', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 
+/** Whether a new Bot gets this app; null for always-on rows (they have no choice to show). */
+export const defaultBadge = (r: AppRow): 'Default on' | 'Off by default' | null => (r.alwaysOn || r.defaultOn === undefined ? null : r.defaultOn ? 'Default on' : 'Off by default')
+
 /** https is required except for localhost; null = fine. */
 export function mcpUrlError(raw: string): string | null {
   let u: URL
