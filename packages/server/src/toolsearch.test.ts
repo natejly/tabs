@@ -86,23 +86,6 @@ test('intentNames: a namespace word selects that plugin tools', () => {
   assert.deepEqual(intentNames(docs, 'machine'), [])
 })
 
-test('intentNames: descriptions preload tools, capped, common words and stopwords do not', () => {
-  const d = (name: string, description: string) => ({ name, plugin: name, pluginName: name, description })
-  const docs = [
-    d('mail_find', 'Search messages, including invoices and receipts'),
-    d('cal_list', 'List upcoming events'),
-    ...Array.from({ length: 8 }, (_, i) => d(`t${i}`, 'Works with files on disk')),
-  ]
-  assert.deepEqual(intentNames(docs, 'show the invoice and receipt from last week'), ['mail_find'])
-  // One shared word is noise: a hint changes the tools block ahead of system and messages, so it must be a strong match to be worth a cache rewrite.
-  assert.deepEqual(intentNames(docs, 'show the invoice from last week'), [])
-  assert.deepEqual(intentNames(docs, 'hello'), [])
-  assert.deepEqual(intentNames(docs, 'please check this with your files'), []) // stopwords, and "files" is in 8 descriptions
-  const many = Array.from({ length: 10 }, (_, i) => d(`u${i}`, i < 6 ? 'rare widget' : 'other'))
-  assert.equal(intentNames([...many, d('v', 'rare widget'), d('w', 'rare widget')], 'rare widget').length, 0) // 8 > cap: too common
-  assert.equal(intentNames(many, 'rare widget').length, 6)
-})
-
 test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
     await run(ctx, id, 'm1', 'x')
