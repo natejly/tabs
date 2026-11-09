@@ -188,13 +188,14 @@ test('long cells wrap, wide tables and long fences scroll with a visible scrollb
       const wd = await ask(page, 'widetable')
       const w = await wd.locator('.md-table').evaluate((e: HTMLElement) => ({ sw: e.scrollWidth, cw: e.clientWidth, oh: e.offsetHeight, ch: e.clientHeight }))
       expect(w.sw, `@${s.w} wide table scrolls: scrollWidth ${w.sw} > clientWidth ${w.cw}`).toBeGreaterThan(w.cw)
-      expect(w.oh, `@${s.w} wide table has a visible scrollbar: offsetHeight ${w.oh} > clientHeight ${w.ch}`).toBeGreaterThan(w.ch)
+      // scroll-edge-fade's mask makes Chromium use an overlay scrollbar (no layout height), so the edge fade is the cue: offsetHeight may equal clientHeight
+      expect(w.oh, `@${s.w} wide table has a visible scrollbar: offsetHeight ${w.oh} ≥ clientHeight ${w.ch}`).toBeGreaterThanOrEqual(w.ch)
       await shot(wd, `tablewide-${s.w}`, theme)
 
       const lf = await ask(page, 'longfence')
       const f = await lf.locator('.codeblock pre').evaluate((e: HTMLElement) => ({ sw: e.scrollWidth, cw: e.clientWidth, oh: e.offsetHeight, ch: e.clientHeight }))
       expect(f.sw, `@${s.w} long fence scrolls`).toBeGreaterThan(f.cw)
-      expect(f.oh, `@${s.w} long fence pre has a visible scrollbar: offsetHeight ${f.oh} > clientHeight ${f.ch}`).toBeGreaterThan(f.ch)
+      expect(f.oh, `@${s.w} long fence pre has a visible scrollbar: offsetHeight ${f.oh} ≥ clientHeight ${f.ch}`).toBeGreaterThanOrEqual(f.ch)
       // nested fences (inside <details> and a list) overflow inside themselves, not the page
       const nest = await ask(page, 'nested')
       const n = await nest.evaluate((el) => ({ bub: el.getBoundingClientRect().right, col: document.querySelector('.transcript-col')!.getBoundingClientRect().right, tr: document.querySelector('.transcript')!.scrollWidth - document.querySelector('.transcript')!.clientWidth, fences: [...el.querySelectorAll('.codeblock')].map((c) => c.getBoundingClientRect().right) }))

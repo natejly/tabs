@@ -1953,6 +1953,18 @@ button.reaction-pill { cursor: pointer; }
 .md th, .md td { overflow-wrap: break-word; min-width: 8ch; }
 /* M1: a cue that more is off to the right (scrollbars are hidden app-wide). */
 .codeblock pre, .md-table { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* B11: fade the edge that has more content (right until scrolled, left once scrolled). Scroll-driven, so no JS; an inactive timeline (nothing overflows) leaves both at 0px = no fade. */
+@property --fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes fade-l { to { --fade-l: 16px; } }
+@keyframes fade-r { from { --fade-r: 16px; } to { --fade-r: 0px; } }
+.codeblock pre, .md-table {
+  animation: fade-l linear both, fade-r linear both;
+  animation-timeline: scroll(self inline), scroll(self inline);
+  animation-range: 0 16px, calc(100% - 16px) 100%;
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+}
+.subagent-log .codeblock pre { animation: none; mask-image: none; }
 .settings-page .page { padding: 0; overflow: visible; }
 .settings-page .page > * { max-width: none; }
 
