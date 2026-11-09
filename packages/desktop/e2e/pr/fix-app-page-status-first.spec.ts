@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
+import { openSettingsPage } from '../settingsNav'
 
 // Never click Connect/Add account/Start/Build/Turn on access here: status is mocked, nothing real is touched.
 const out = shotPath('fix-app-page-status-first')
@@ -97,7 +98,7 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await page.getByRole('tab', { name: 'General', exact: true }).click(); await page.getByRole('tab', { name: 'Health', exact: true }).click() }
+    const reopen = async () => { await openSettingsPage(page, 'General'); await openSettingsPage(page, 'Health') }
     await setTs(ts); await setBox(status())
     await openSettings(page, 'Health') // the System page became Health in 99ad83d8
     const idle = await reference('idle'), bad = await reference('bad')

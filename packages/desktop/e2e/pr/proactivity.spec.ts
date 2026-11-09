@@ -1,8 +1,9 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Routines', exact: true }).click()
+  await openSettingsPage(page, 'Routines')
 }
 
 test('Settings shows Proactive check-ins and Check every; Run a check now is plain', async ({ page }) => {

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { boxOf, expect, test, type Box } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -128,7 +129,7 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
   test('Autonomy shows the count and a link, no Approve/Deny; Open Inbox lands on Inbox', async ({ page, env }) => {
     await waitingCard(page, env, 'Bot 12')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('tab', { name: 'Autonomy' }).click()
+    await openSettingsPage(page, 'Autonomy')
     const sec = page.getByRole('region', { name: 'Needs your OK' })
     await expect(sec).toContainText('waiting in Inbox')
     await expect(sec.getByRole('button', { name: /^(Approve|Deny)/ })).toHaveCount(0)

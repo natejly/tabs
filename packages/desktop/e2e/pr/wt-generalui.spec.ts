@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 /** Visual QA for every Settings tab. SHOTS=before|after picks the folder. */
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
@@ -50,16 +51,16 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Routines', exact: true }).click()
+  await openSettingsPage(page, 'Routines')
   await expect(page.getByLabel('Morning note')).toBeVisible()
   const box = await page.locator('.set-row-label', { hasText: 'Morning note' }).boundingBox()
   expect(box && box.height < 40 && box.width > 80).toBe(true)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Voice')
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await setDev(page, true)
   await openSettings(page)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Voice')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
 })

@@ -1,10 +1,11 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Generative UI', 'Files']
 
 const openApps = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
   await page.locator('.app-card').first().waitFor({ timeout: 30_000 }) // cold start: the plugin list loads after the tab opens
 }
 const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title}$`) }) })

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, method: string, path: string, body?: unknown) => {
@@ -41,7 +42,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
 
 test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Routines', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click()
   await page.reload()

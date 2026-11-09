@@ -1,9 +1,10 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 // Main-process voice input is disabled under BOATHOUSE_E2E, so this covers the Settings UI only.
 test('Instant commands are off by default, and the search select names where words go', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+  await openSettingsPage(page, 'Voice')
   const voice = page.getByRole('region', { name: 'Voice', exact: true })
   const sw = voice.getByRole('switch', { name: 'Instant commands' })
   await expect(sw).toHaveAttribute('aria-checked', 'false')

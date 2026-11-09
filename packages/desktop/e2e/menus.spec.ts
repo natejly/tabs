@@ -1,11 +1,12 @@
 import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
+import { openSettingsPage } from './settingsNav'
 
 /** Settings, Routines and Activity are sidebar pages. Everything else is a palette command. */
 async function go(page: Page, label: string) {
   if (label === 'Settings' || label === 'Routines' || label === 'Activity') {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    if (label !== 'Settings') await page.locator('.set-nav').getByRole('tab', { name: label, exact: true }).click()
+    if (label !== 'Settings') await openSettingsPage(page, label)
     return
   }
   await page.keyboard.press('ControlOrMeta+k')
@@ -167,7 +168,7 @@ test.describe('select-like controls', () => {
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
-    await page.locator('.set-nav [role=tab]', { hasText: 'Models' }).click().catch(() => {})
+    await openSettingsPage(page, 'Models')
     const model = page.locator('.settings-body').getByLabel('Default model', { exact: true }) // not .first() of the optgroup selects: Quick check model renders before the provider list loads and has 4 options
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)

@@ -1,11 +1,12 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('Session terminal defaults to Live in Settings', async ({ page }) => {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), true)
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'Apps' }).click()
+  await openSettingsPage(page, 'Apps')
   await page.getByRole('button', { name: /Claude Code/ }).click()
   const sel = page.getByRole('combobox', { name: 'Session terminal' })
   await expect(sel).toBeVisible()

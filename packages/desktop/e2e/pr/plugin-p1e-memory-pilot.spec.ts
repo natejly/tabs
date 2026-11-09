@@ -1,14 +1,15 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const H = (env: { token: string }) => ({ authorization: `Bearer ${env.token}` })
 
 // Retrieval declares `rerank` in its manifest; Context renders it from the schema and the server mirrors the flat key.
 test('Context rerank switch (schema-rendered) toggles and persists to plugins.retrieval and the flat key', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Context', exact: true }).click()
+  await openSettingsPage(page, 'Context')
   const sw = page.getByRole('switch', { name: 'Rerank search results' })
   await expect(sw).toHaveAttribute('aria-checked', 'false')
   await sw.click()

@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string }
 const call = async (env: Env, method: string, path: string, body?: unknown, retry = true): Promise<any> => {
@@ -13,7 +14,7 @@ async function openMemory(page: any, env: Env, text: string) {
   await call(env, 'POST', '/api/memories', { agentId: agents.find((a) => a.name === 'Bot 01')!.id, text })
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true }).click()
+  await openSettingsPage(page, 'Memory')
   await page.locator('.settings-page').getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 01' })
   await expect(page.getByText(text)).toBeVisible()
 }
@@ -44,7 +45,7 @@ test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', as
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.locator('.set-nav').getByRole('tab', { name: 'Usage', exact: true }).click()
+  await openSettingsPage(page, 'Usage')
   const s = page.locator('.settings-page')
   await expect(s.getByRole('heading', { name: 'Limits' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
