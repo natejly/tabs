@@ -28,7 +28,7 @@ test('every retired page id aliases to its new home, as a settings: link and as 
     apps: 'connections', plugins: 'connections', devices: 'connections',
     models: 'bots', providers: 'bots', usage: 'bots', routines: 'bots', tasks: 'bots',
     voice: 'general',
-    health: 'advanced/server', system: 'advanced/server', server: 'advanced/server',
+    health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
     computer: 'advanced/computer', computers: 'advanced/computer',
     context: 'advanced/context',
     limits: 'advanced/loop', crew: 'advanced/loop',
@@ -107,4 +107,31 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())
   const asDesktop: Record<string, string> = { autonomy: 'privacy' } // the phone's Permissions page is the desktop's Privacy & Approvals
   for (const c of phone) assert.ok(arr('desktopPages').includes(asDesktop[c] ?? c) || c === 'logins' || c === 'plugins', `phone page "${c}" is neither a desktop page nor phone-only (logins, plugins): ${fix}`)
+})
+
+test('every settings: target a plugin, server string or screen emits opens the page that holds it', () => {
+  // grep'd from packages/server (health digest, registry), renderer navigate() calls and palette/ctxpanel targets
+  const EMITTED: Record<string, { dev: string; plain: string }> = {
+    'settings:health': { dev: 'advanced/logs', plain: 'general' }, // findings render on Logs; plain mode keeps the Setup checklist on General
+    'settings:plugins': { dev: 'connections', plain: 'connections' },
+    'settings:apps': { dev: 'connections', plain: 'connections' },
+    'settings:devices': { dev: 'connections', plain: 'connections' },
+    'settings:models': { dev: 'bots', plain: 'bots' },
+    'settings:routines': { dev: 'bots', plain: 'bots' },
+    'settings:voice': { dev: 'general', plain: 'general' },
+    'settings:context': { dev: 'advanced/context', plain: 'general' },
+    'settings:crew': { dev: 'advanced/loop', plain: 'general' },
+    'settings:computer': { dev: 'advanced/computer', plain: 'general' },
+    'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
+    'settings:memory': { dev: 'memory', plain: 'memory' },
+    'settings:bots': { dev: 'bots', plain: 'bots' },
+    'settings:general': { dev: 'general', plain: 'general' },
+    'settings:appearance': { dev: 'appearance', plain: 'appearance' },
+    'settings:connections': { dev: 'connections', plain: 'connections' },
+  }
+  for (const [t, want] of Object.entries(EMITTED)) {
+    const p = settingsPage(t)!
+    assert.equal(currentSettingsPage(p, visibleSettingsPages(true)), want.dev, `${t} (Dev)`)
+    assert.equal(currentSettingsPage(p, visibleSettingsPages(false)), want.plain, `${t} (plain)`)
+  }
 })
