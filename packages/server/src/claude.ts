@@ -152,7 +152,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
     const fail = () => Promise.reject(new ConfigError(NO_KEY_MESSAGE))
     return { stream: fail, review: fail, prewarm: fail }
   }
-  const client = new Anthropic({ apiKey, maxRetries: 3 })
+  const client = new Anthropic({ apiKey, maxRetries: 0 }) // withGuards owns retries: SDK x guard was ~20 requests per overloaded turn
   // Optional betas: if the API rejects one with a 400 we log once and stop sending it.
   let fallbackOn = true
   let compactOn = true
@@ -449,7 +449,7 @@ function messageWaitMs(msg: string): number | undefined {
 
 /**
  * Wait before retry number `attempt` (1 = the first retry) of a model call that failed before streaming, or null when the failure is terminal.
- * Transient set only (see isTransient) plus one cautious extra retry of an Anthropic 429 (the SDK already retried it 3x). Backoff 500ms·2^(n-1) ±20%, cap 8s;
+ * Transient set only (see isTransient) plus two retries of an Anthropic 429 (the SDK no longer retries). Backoff 500ms·2^(n-1) ±20%, cap 8s;
  * a provider Retry-After wins when it is at most 30s, a longer one gives up. A ProviderError rate limit (429, or the in-stream `rate_limit_exceeded` that has no status) gets 2 retries
  * waiting the provider hint (retryAfter, else "try again in 1.2s" from the message) but at least 4 steps; plan usage limits (resetsInSeconds/resetsAt) never. Quota/usage-limit, auth, invalid-request and context errors are never retried.
  */
@@ -469,17 +469,17 @@ export function retryDelay(e: unknown, attempt: number): number | null {
   const ra = retryAfterMs(e)
   if (ra !== undefined && ra > MAX_RETRY_AFTER_MS) return null
   const wait = ra !== undefined ? ra * guardTiming.scale : backoff
-  if (e instanceof Anthropic.APIError && e.status === 429) return attempt > 1 ? null : Math.round(ra !== undefined ? wait : Math.max(backoff, step * 4))
+  if (e instanceof Anthropic.APIError && e.status === 429) return attempt > 2 ? null : Math.round(ra !== undefined ? wait : Math.max(backoff, step * 4))
   return isTransient(e) ? Math.round(wait) : null
 }
 
-/** A failure a second attempt can plausibly fix: dropped connection, overload, 5xx, a stalled stream. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
+/** A failure a second attempt can plausibly fix: dropped connection, overload, 408/409, 5xx, a stalled stream. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
 export function isTransient(e: unknown): boolean {
   if (e instanceof StreamStall) return true
   if (e instanceof PlanStop || (e as Error)?.name === 'AbortError') return false
   if (e instanceof Anthropic.APIUserAbortError) return false
   if (e instanceof Anthropic.APIConnectionError) return true
-  if (e instanceof Anthropic.APIError) return [500, 502, 503, 504, 529].includes(e.status as number) || (e.status === undefined && ['overloaded_error', 'api_error'].includes(bodyType(e) ?? ''))
+  if (e instanceof Anthropic.APIError) return [408, 409, 500, 502, 503, 504, 529].includes(e.status as number) || (e.status === undefined && ['overloaded_error', 'api_error'].includes(bodyType(e) ?? ''))
   if (e instanceof ProviderError) return e.status !== undefined ? e.status >= 500 : !e.code || /server_error|overloaded|internal_error/i.test(e.code)
   return isNodeNet(e)
 }
