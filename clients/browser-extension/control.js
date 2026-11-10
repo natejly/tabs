@@ -246,8 +246,8 @@ const mark = (tabId, on) => inPage(tabId, pillScript, [on]).catch(() => {});
 // Refs live in the extension's isolated world (a Map), not in page-visible attributes, so a page cannot forge one.
 // ops: read {offset, viewportOnly, query} | point {ref, coordinate, check} | info {ref, coordinate} | focus {ref, append} | value {}
 function pageScript(op, a) {
-  const SEL = 'a[href],button,input,select,textarea,[role],[contenteditable=""],[contenteditable="true"],[onclick]';
-  const ROLE = { a: 'link', button: 'button', select: 'select', textarea: 'textbox' };
+  const SEL = 'a[href],button,input,select,textarea,[role],[contenteditable=""],[contenteditable="true"],[onclick],label,summary,[tabindex]:not([tabindex="-1"])'; // [role] already covers role=menuitem/option/tab/switch/checkbox/radio/link/button
+  const ROLE = { a: 'link', button: 'button', select: 'select', textarea: 'textbox', summary: 'button', label: 'label' };
   const SENSITIVE_AC = /\b(cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year|cc-name|one-time-code|current-password|new-password)\b/i;
   const SENSITIVE_NAME = /card|cvv|cvc|iban|ssn/i;
   const one = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -349,7 +349,7 @@ function pageScript(op, a) {
       const c = center(el);
       hit = deepHit(c.x, c.y) || el;
       if (op === 'point') {
-        if (a.check && !related(el, hit)) return { error: `covered by ${short(hit)}` }; // the click would land on something else
+        if (a.check && !related(el, hit)) return { error: `That element is covered by ${short(hit)}. Scroll it into view, close the overlay or popup, or call read_page again for a fresh ref.` }; // the click would land on something else
         return c;
       }
     } else if (a.coordinate) {
@@ -376,12 +376,34 @@ function pageScript(op, a) {
     let el = a.ref ? find(a.ref) : deepActive();
     if (!el) return { ok: false };
     if (a.ref) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); el.focus(); }
+    else if (!(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return { ok: false }; // nothing editable focused: typing would go nowhere
+    if (el.tagName === 'SELECT') return { ok: true, select: true };
     try {
       const edit = el.isContentEditable;
       const sel = el.ownerDocument.getSelection();
       if (edit && sel) { sel.selectAllChildren(el); if (a.append) sel.collapseToEnd(); }
       else if (el.select) { if (a.append) el.setSelectionRange(el.value.length, el.value.length); else el.select(); }
     } catch { /* types without a selection (number, email): select() above still ran or typing appends */ }
+    return { ok: true };
+  }
+
+  if (op === 'select') { // a native <select> takes no typed text: pick the option by value or label
+    const el = a.ref ? find(a.ref) : deepActive();
+    if (!el || el.tagName !== 'SELECT') return { error: 'Not a dropdown.' };
+    const want = String(a.text).trim().toLowerCase();
+    const opts = [...el.options];
+    const o = opts.find((x) => x.value.toLowerCase() === want) || opts.find((x) => one(x.text, 80).toLowerCase() === want);
+    if (!o) return { error: `No option "${one(a.text, 40)}". Options: ${opts.slice(0, 40).map((x) => one(x.text, 40)).join(' | ')}` };
+    el.value = o.value;
+    for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true }));
+    return { label: one(o.text, 80) };
+  }
+
+  if (op === 'click') { // fallback when the debugger cannot attach: a plain DOM click (not a trusted event)
+    const el = find(a.ref);
+    if (!el) return { ok: false };
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    el.click();
     return { ok: true };
   }
 
@@ -396,7 +418,7 @@ function pageScript(op, a) {
 }
 
 function getTextScript() {
-  const el = document.querySelector('main, article, [role="main"]') || document.body;
+  const el = document.querySelector('main, [role="main"]') || document.body;
   return `${document.title}\n${location.href}\n${(el.innerText || '').trim().slice(0, 50000)}`; // innerText leaves out hidden elements
 }
 const viewScript = () => ({ w: innerWidth, h: innerHeight });
@@ -415,16 +437,21 @@ function detachAll() {
   for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
   attached.clear();
 }
+// `noDebugger` marks the failures where click and scroll may fall back to a page script.
+const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
   if (!chrome.debugger) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   if (!attached.has(tabId)) {
-    try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw e; }
+    try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw noDebugger(e); }
     attached.add(tabId);
     await chrome.debugger.sendCommand({ tabId }, 'Page.enable').catch(() => {}); // for javascriptDialogOpening
   }
   clearTimeout(idleTimer);
   idleTimer = setTimeout(detachAll, 10000); // the "debugging" infobar goes away when we are idle
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  try { return await chrome.debugger.sendCommand({ tabId }, method, params); } catch (e) {
+    if (/not attached|detached/i.test(e.message)) { attached.delete(tabId); throw noDebugger(e); }
+    throw e;
+  }
 }
 // debugger is an optional permission: register once it exists (at load if already granted, else from permissions.onAdded).
 let detachWatched = false;
@@ -447,7 +474,9 @@ function watchDetach() {
 }
 watchDetach();
 
+const ALIAS = { return: 'Enter', esc: 'Escape', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', pgup: 'PageUp', pgdn: 'PageDown', del: 'Delete', spacebar: 'Space', ' ': 'Space' };
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Home: [36], End: [35], PageUp: [33], PageDown: [34], Space: [32, ' '] };
+for (let i = 1; i <= 12; i++) KEYS['F' + i] = [111 + i];
 const COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut' };
 
 async function pressKey(tabId, spec) {
@@ -455,11 +484,19 @@ async function pressKey(tabId, spec) {
   const name = parts.pop();
   const mods = parts.map((p) => p.toLowerCase());
   const modifiers = (mods.includes('alt') ? 1 : 0) | (mods.includes('ctrl') || mods.includes('control') ? 2 : 0) | (mods.includes('meta') || mods.includes('cmd') ? 4 : 0) | (mods.includes('shift') ? 8 : 0);
-  const k = Object.keys(KEYS).find((x) => x.toLowerCase() === name.toLowerCase());
+  const k = Object.keys(KEYS).find((x) => x.toLowerCase() === (ALIAS[name.toLowerCase()] || name).toLowerCase());
+  if (!k && name.length > 1) throw new Error(`Unknown key "${oneLine(name, 40)}". Use one of: ${Object.keys(KEYS).join(', ')}, or a single character, optionally with ctrl+, alt+, shift+ or cmd+.`); // never type a mistyped name into the page
   const base = k ? { key: k === 'Space' ? ' ' : k, code: k, windowsVirtualKeyCode: KEYS[k][0], text: KEYS[k][1] } : { key: name, code: /^[a-z]$/i.test(name) ? 'Key' + name.toUpperCase() : name, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0), text: modifiers & 6 ? undefined : name };
   const commands = modifiers & 6 && COMMANDS[name.toLowerCase()] ? [COMMANDS[name.toLowerCase()]] : undefined;
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: base.text ? 'keyDown' : 'rawKeyDown', modifiers, ...base, commands });
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', modifiers, key: base.key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode });
+}
+
+// After a click or key: if the page is navigating, wait for it, then say whether the URL moved.
+async function settle(tabId, before) {
+  if ((await chrome.tabs.get(tabId)).status === 'loading') await loaded(tabId);
+  const now = await chrome.tabs.get(tabId);
+  return now.url !== before ? ` URL changed to ${now.url}.` : ' Same page.';
 }
 
 async function pointAt(tabId, a, check = false) {
@@ -523,7 +560,13 @@ async function run(cmd, a) {
     }
     case 'click': {
       const { x, y } = await pointAt(t.id, a, true);
-      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp(t.id, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+      let how = 'Clicked.';
+      try {
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp(t.id, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+      } catch (e) {
+        if (!e.noDebugger || !a.ref || !(await inPage(t.id, pageScript, ['click', { ref: a.ref }])).ok) throw e;
+        how = "Clicked (the debugger is not attached, so this used a plain page click as a fallback; some pages ignore it).";
+      }
       await sleep(400);
       await adopting;
       const fresh = adopted.splice(0).at(-1); // a click that opened a tab in the group: report that tab, so the server checks its site
@@ -532,12 +575,19 @@ async function run(cmd, a) {
         const p = await page(fresh);
         return { ...p, text: `Clicked. A new tab opened (now current). ` + p.text };
       }
+      const after = await settle(t.id, t.url);
       const p = await page(t.id);
-      return { ...p, text: 'Clicked. ' + p.text };
+      return { ...p, text: `${how} ${p.text}${after}` };
     }
     case 'type': {
       const f = await inPage(t.id, pageScript, ['focus', { ref: a.ref ?? null, append: !!a.append }]);
       if (a.ref && !f.ok) throw new Error(`No element [${a.ref}]. Run read_page again.`);
+      if (!f.ok) throw new Error('No text field is focused. Click the field first (or pass its ref), then type.');
+      if (f.select) {
+        const s = await inPage(t.id, pageScript, ['select', { ref: a.ref ?? null, text: String(a.text ?? '') }]);
+        if (s.error) throw new Error(bhRedact(s.error));
+        return { text: `Selected "${s.label}".` };
+      }
       await cdp(t.id, 'Input.insertText', { text: String(a.text ?? '') });
       const v = await inPage(t.id, pageScript, ['value', {}]).catch(() => ({ has: false }));
       return { text: v.has ? `Typed. The field now contains: ${JSON.stringify(v.value)}` : 'Typed.' };
@@ -545,15 +595,22 @@ async function run(cmd, a) {
     case 'key': {
       await pressKey(t.id, String(a.keys || ''));
       await sleep(200);
-      return { ...(await page(t.id)), text: 'Pressed ' + a.keys + '.' };
+      const after = await settle(t.id, t.url);
+      return { ...(await page(t.id)), text: 'Pressed ' + a.keys + '.' + after };
     }
     case 'scroll': {
       const v = await inPage(t.id, viewScript);
       const at = a.ref || a.coordinate ? await pointAt(t.id, a) : { x: v.w / 2, y: v.h / 2 };
       const d = (a.direction || 'down'), n = (Number(a.amount) || 1) * 0.8;
-      await cdp(t.id, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: d === 'left' ? -n * v.w : d === 'right' ? n * v.w : 0, deltaY: d === 'up' ? -n * v.h : d === 'down' ? n * v.h : 0 });
+      const deltaX = d === 'left' ? -n * v.w : d === 'right' ? n * v.w : 0, deltaY = d === 'up' ? -n * v.h : d === 'down' ? n * v.h : 0;
+      let how = '';
+      try { await cdp(t.id, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX, deltaY }); } catch (e) {
+        if (!e.noDebugger) throw e;
+        await inPage(t.id, (dx, dy) => window.scrollBy(dx, dy), [deltaX, deltaY]); // the page itself, not an inner scroller under (x, y)
+        how = ' (the debugger is not attached, so this used a page scroll as a fallback)';
+      }
       await sleep(300);
-      return { text: 'Scrolled ' + d + '.' };
+      return { text: 'Scrolled ' + d + '.' + how };
     }
     default: throw new Error('Unknown command ' + cmd);
   }
