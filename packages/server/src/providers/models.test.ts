@@ -8,7 +8,7 @@ const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTool
 test('model ids: bare is anthropic, prefix splits once', () => {
   assert.deepEqual(splitModel('claude-sonnet-5-5'), { provider: 'anthropic', id: 'claude-sonnet-5-5' })
   assert.deepEqual(splitModel('fireworks:accounts/fireworks/models/x:y'), { provider: 'fireworks', id: 'accounts/fireworks/models/x:y' })
-  assert.deepEqual(splitModel('weird:thing'), { provider: 'anthropic', id: 'weird:thing' })
+  assert.deepEqual(splitModel('weird:thing'), { provider: 'weird', id: 'thing' }) // unknown prefix: the router refuses it by name
   assert.equal(normModel('claude-haiku-5-5'), 'anthropic:claude-haiku-5-5')
   assert.equal(normModel('openai:gpt-5'), 'openai:gpt-5')
 })

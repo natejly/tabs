@@ -1,5 +1,5 @@
 import { log } from './log.js';
-import type { Agent, ProviderId } from '@boathouse/protocol'
+import type { Agent, AnyProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'
@@ -72,7 +72,7 @@ export interface SnapshotOpts {
   /** Restrict to these tool names (heartbeat). */
   only?: string[]
   /** The turn's model provider. Anything but Anthropic: no tool search, no strict. Plugins may swap in `forProvider` tools for any provider. */
-  provider?: ProviderId
+  provider?: AnyProviderId
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
   /** Tools added to this one run only (the routine_report tool of a triggered run). */

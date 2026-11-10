@@ -181,6 +181,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.plan-fallback', 'Plan fallback', 'bots', { key: 'planFallback', kw: ['api key', 'chatgpt'] }),
   e('models.plan-only', 'ChatGPT plan only', 'bots', { key: 'planOnly', kw: ['billing'] }),
   e('models.claude-plan', 'Claude plan (CLI)', 'bots', { cond: true, kw: ['claude code', 'subscription'] }),
+  e('models.custom-providers', 'Add provider', 'bots', { cond: true, kw: ['openai compatible', 'openrouter', 'groq', 'together', 'base url', 'custom endpoint', 'lm studio', 'ollama'] }),
   e('models.providers', 'Providers', 'bots', { kw: ['api key', 'anthropic', 'openai', 'fireworks'], was: ['Providers'] }),
   e('models.local-backend', 'Local backend', 'bots', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible'] }),
 

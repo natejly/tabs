@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -45,7 +45,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Anthropic server-side tools (e.g. web_search). Never deferred. */
   serverTools?: ToolParam[]
   /** Tools to use instead of `tools`/`serverTools` for this turn's model provider (Anthropic included). */
-  forProvider?(provider: ProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
+  forProvider?(provider: AnyProviderId, ctx: Ctx, agent: Agent): { tools?: ToolDef[]; serverTools?: ToolParam[] }
   /** Tool names whose results are untrusted content: reading one taints the turn (P5). Server tool names allowed. */
   untrusted?: string[]
   /**

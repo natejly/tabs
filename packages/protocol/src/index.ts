@@ -55,16 +55,50 @@ export interface OnboardingStatus {
 }
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** A built-in provider or an owner-defined one (`CustomProvider.id`). Records keyed by a built-in id stay `ProviderId`. */
+export type AnyProviderId = ProviderId | (string & {})
+/** Owner-defined OpenAI-compatible endpoint (Chat Completions). Model ids are '<id>:<model>'. The key is sealed server-side under `keyRef` and never returned. */
+export interface CustomProvider {
+  /** Slug, unique, never a built-in id. */
+  id: string
+  name: string
+  /** http(s) base such as https://api.groq.com/openai/v1 (no trailing /chat/completions). */
+  baseUrl: string
+  /** Name of the sealed key record: always `custom:<id>`. */
+  keyRef: string
+  /** Model ids the owner added by hand (used when the endpoint's /models list fails or omits one). */
+  models?: string[]
+}
+/** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
+export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number }
+export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+/** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+export interface ModelCapsInfo {
+  model: string
+  contextWindow: number
+  vision: boolean
+  documents: boolean
+  tools: boolean
+  parallelTools: boolean
+  reasoning: boolean
+  promptCache: boolean
+  priceIn?: number
+  priceOut?: number
+  from: { contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none' }
+}
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
-  id: ProviderId
+  id: AnyProviderId
   name: string
+  /** Owner-defined provider (Settings › Models › Add provider). */
+  custom?: boolean
+  baseUrl?: string
   connected: boolean
   source: 'env' | 'settings' | null
   last4?: string
@@ -146,6 +180,12 @@ export interface Settings {
   rerank: boolean
   /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
   healthDigest: HealthDigestSettings
+  /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
+  customProviders: CustomProvider[]
+  /** Per-model corrections (context window, vision, reasoning, prices). Dev mode › Models › Model details. */
+  modelOverrides: Record<string, ModelOverride>
+  /** Model to retry once on when the chosen one is unavailable (network, 5xx, overloaded, rate limit). '' = none. */
+  fallbackModel: string
   /** Plugin-owned settings by plugin id (see SettingsSchema). Additive; legacy flat keys stay mirrored for older builds. */
   plugins?: Record<string, Record<string, unknown>>
 }
@@ -375,6 +415,9 @@ export const DEFAULT_SETTINGS: Settings = {
   planOnly: false,
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
+  customProviders: [],
+  modelOverrides: {},
+  fallbackModel: '',
 }
 
 // ---- 1.1 Agents ----
@@ -1230,7 +1273,7 @@ export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
+  today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }

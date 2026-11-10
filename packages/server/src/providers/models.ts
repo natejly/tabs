@@ -1,17 +1,23 @@
-import { DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type ModelInfo, type ProviderId } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type AnyProviderId, type ModelInfo, type ProviderId } from '@boathouse/protocol'
+import { customProvider, listedModel, overrideOf } from './registry.js'
 
-/** '<provider>:<id>'; a bare id is anthropic's. */
-export function splitModel(m: string): { provider: ProviderId; id: string } {
+/** True for a built-in provider id. */
+export const isBuiltin = (p: string): p is ProviderId => (PROVIDER_IDS as string[]).includes(p)
+/**
+ * '<provider>:<id>'; a bare id is anthropic's (back-compat). A slug-shaped prefix that is neither built-in nor a configured
+ * custom provider is returned as-is, so the router can refuse it by name instead of silently calling Anthropic.
+ */
+export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   const i = m.indexOf(':')
   const p = i > 0 ? m.slice(0, i) : ''
-  return (PROVIDER_IDS as string[]).includes(p) ? { provider: p as ProviderId, id: m.slice(i + 1) } : { provider: 'anthropic', id: m }
+  return isBuiltin(p) || customProvider(p) || CUSTOM_ID_RE.test(p) ? { provider: p, id: m.slice(i + 1) } : { provider: 'anthropic', id: m }
 }
 /** Read-time migration: bare ids become anthropic:<id>. */
 export const normModel = (m: string): string => {
   const s = splitModel(m)
   return `${s.provider}:${s.id}`
 }
-export const providerOf = (m: string): ProviderId => splitModel(m).provider
+export const providerOf = (m: string): AnyProviderId => splitModel(m).provider
 
 /** USD per million tokens; `cr`/`cw` = cache read / write as a fraction of `in`. */
 export interface Price { in: number; out: number; cr: number; cw: number }
@@ -59,8 +65,9 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   'claude-cli': { medium: 'claude-cli:claude-sonnet-5-5', low: 'claude-cli:claude-haiku-5-5' },
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
-export const warmable = (p: ProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
-export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
+export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
+/** A custom provider has no known tiers: its own models stay on themselves (no cheaper sibling to guess). */
+export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider][tier] : own)
 /** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
 const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
 /** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
@@ -82,6 +89,14 @@ const AUX: Record<string, Price> = {
 export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks: only the ids in FIREWORKS; others are unpriced. */
 export function priceOf(model: string): Price | undefined {
+  const base = tablePrice(model)
+  const o = overrideOf(model)
+  const l = isBuiltin(splitModel(model).provider) ? undefined : listedModel(model) // custom endpoints may publish prices in their model list
+  const [i, out] = [o?.priceIn ?? l?.priceIn, o?.priceOut ?? l?.priceOut]
+  if (i === undefined && out === undefined) return base
+  return { in: i ?? base?.in ?? 0, out: out ?? base?.out ?? 0, cr: base?.cr ?? 1, cw: base?.cw ?? 1 }
+}
+const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
   if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
   if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
