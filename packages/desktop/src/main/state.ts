@@ -8,7 +8,7 @@ export const state = {
   halted: false,
   /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
   notify: true,
-  agents: new Map<string, { name: string; status: AgentStatus }>(),
+  agents: new Map<string, { name: string; status: AgentStatus; color?: string; blade?: string }>(),
   approvals: new Set<string>(), // pending approvalIds
   /** agentId → the turn in progress (tool name and step only). */
   runs: new Map<string, RunTrack>(),
