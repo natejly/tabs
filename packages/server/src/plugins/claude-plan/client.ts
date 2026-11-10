@@ -392,7 +392,14 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         const b = e.content_block
         if (!s.msg || !b) return
         if (b.type === 'tool_use') {
-          if (typeof b.name !== 'string' || !b.name.startsWith(PREFIX)) return fail(s, new ConfigError('The Claude CLI tried to use a tool that is not a Boathouse tool.'))
+          if (typeof b.name !== 'string' || !b.name.startsWith(PREFIX)) {
+            // The CLI has no such tool, so it never runs it: it answers "No such tool available" itself and the model carries on in the same stream (checked on 2.1.306).
+            // So the block is only skipped; the turn is not failed. Nothing but a `mcp__boathouse__` call ever reaches the loop or an MCP handler.
+            const seen = typeof b.name === 'string' ? b.name.slice(0, 80) : '(no name)'
+            log.warn('claude-plan', 'ignored a tool the Claude CLI does not have', { name: seen, type: b.type })
+            s.msg.blocks.set(e.index, { type: 'foreign' })
+            return
+          }
           const name = b.name.slice(PREFIX.length)
           s.msg.blocks.set(e.index, { type: 'tool_use', id: String(b.id), name, json: '' })
           h?.tool?.(name)
@@ -434,6 +441,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         s.msg = undefined
         const stop = m.stop ?? 'end_turn'
         const content: any[] = []
+        // Only unknown tools in this message: the CLI answered them itself and is already on its next message. ponytail: text before the call is shown but not kept.
+        if ([...m.blocks.values()].some((b) => b.type === 'foreign') && ![...m.blocks.values()].some((b) => b.type === 'tool_use')) return
         for (const [, b] of [...m.blocks].sort((x, y) => x[0] - y[0])) {
           if (b.type === 'text' && b.text) content.push({ type: 'text', text: b.text, citations: null })
           else if (b.type === 'tool_use' && stop === 'tool_use') { content.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input ?? {} }); s.emitted.get(b.id!)!.returned = true }
