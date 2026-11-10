@@ -1,5 +1,6 @@
 import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
+import { capsOf } from './caps.js'
 import { describeModel, splitModel } from './models.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
@@ -12,8 +13,7 @@ export const fireworksCaps = (model: string): Caps => ({
 })
 
 /** OpenAI-compatible Chat Completions request (function tools only; same drop list as OpenAI). */
-export function toChatRequest(req: TurnRequest, model: string): Record<string, unknown> {
-  const images = fireworksCaps(model).images
+export function toChatRequest(req: TurnRequest, model: string, images = fireworksCaps(model).images): Record<string, unknown> {
   const messages: any[] = [{ role: 'system', content: sysText(req.system) }]
   for (const m of req.messages) {
     let pend: any[] = []
@@ -76,7 +76,8 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
   const key = () => o.key() ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
     async stream(req, h) {
-      const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true }, ...(req.effort && name === 'Fireworks' ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
+      const caps = capsOf(req.model)
+      const body = { ...toChatRequest(req, splitModel(req.model).id, caps.vision), stream: true, stream_options: { include_usage: true }, ...(req.effort && caps.reasoning ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
       const t0 = Date.now()
       const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal, GUARDED)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
