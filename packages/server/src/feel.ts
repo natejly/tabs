@@ -64,7 +64,7 @@ export function isNarration(text: string): boolean {
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 
-const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'host_write_file', 'docs_create', 'docs_append'])
+export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'host_write_file', 'docs_create', 'docs_append'])
 const READERS = new Set(['file_read', 'box_read_file', 'host_read_file'])
 const pathOf = (i: Record<string, unknown>): string => (typeof i.path === 'string' ? i.path : typeof i.name === 'string' ? i.name : '').trim()
 const BUILD = /\b(pnpm|npm run|yarn)( -r| --filter \S+)? (build|lint|typecheck)\b|\b(tsc|eslint|cargo (build|check)|go (build|vet))\b/
