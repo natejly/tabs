@@ -640,6 +640,12 @@ export class Approvals {
     } catch { return undefined } finally { clearTimeout(timer) }
   }
 
+  /** True while a card from this model session waits on the owner (the loop's tool deadline does not count that time). */
+  waiting(session: string): boolean {
+    for (const w of this.waiters.values()) if (w.session === session) return true
+    return false
+  }
+
   /** Everything waiting on the owner, newest first: the one list to review or clear. */
   pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
     return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
