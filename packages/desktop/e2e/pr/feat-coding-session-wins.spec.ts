@@ -48,6 +48,7 @@ async function load(page: Page, env: { throwaway: string; url: string; token: st
         if (s && m[2] === 'events') return json([])
         if (s && m[2] === 'term') return json({ text: '', next: 0, reset: false, source: 'log' })
         if (s && !m[2]) return json(s)
+        if (s) return json({ ok: true }) // viewport/steer pings from the page
       }
       if (path === '/api/claude-code/sessions') return json(sess)
       if (path === '/api/claude-code/config') return json(config)
