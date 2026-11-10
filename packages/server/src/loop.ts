@@ -65,14 +65,16 @@ const RERUN_NOTE = 'The owner interrupted the background result above before you
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
-function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: () => void): Promise<T> {
+function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: () => void, hold?: () => boolean): Promise<T> {
   return new Promise<T>((res, rej) => {
     let tm: NodeJS.Timeout | undefined
     const end = () => { clearTimeout(tm); signal.removeEventListener('abort', ab) }
     const ab = () => { end(); rej(new Error('Cancelled')) }
     if (signal.aborted) return ab()
     signal.addEventListener('abort', ab, { once: true })
-    if (Number.isFinite(ms)) tm = setTimeout(() => { end(); onTimeout?.(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min and was told to stop. It may have partly run; check before retrying`)) }, ms)
+    // Time spent waiting on an owner card is not the tool's: re-arm while one is pending.
+    const arm = () => { tm = setTimeout(() => { if (hold?.()) return arm(); end(); onTimeout?.(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min and was told to stop. It may have partly run; check before retrying`)) }, ms) }
+    if (Number.isFinite(ms)) arm()
     p.then((v) => { end(); res(v) }, (e) => { end(); rej(e) })
   })
 }
@@ -1834,7 +1836,7 @@ export class Loop {
           lastTail = Date.now()
           ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
-        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort()).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
+        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort(), () => ctx.approvals.waiting(t.mSessionId)).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
       }
       let out: string
       try {

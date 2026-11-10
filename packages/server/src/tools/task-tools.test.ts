@@ -315,3 +315,10 @@ test('todo_write from a worker never replaces the parent chat plan checkpoint', 
     assert.deepEqual(loadCheckpoint(ctx.db, agent.id), parent)
   } finally { cleanup() }
 })
+
+test('foreground task and ask_bot are exempt from the loop tool deadline; spawn_subagent is not', () => {
+  const nd = (n: string) => taskTools.find((d) => d.name === n)!.noDeadline
+  assert.equal(nd('task'), true)
+  assert.equal(nd('ask_bot'), true)
+  assert.equal(nd('spawn_subagent'), undefined)
+})

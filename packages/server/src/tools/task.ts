@@ -223,6 +223,7 @@ export const taskTools: ToolDef[] = [
     required: ['bot', 'question'],
     surface: 'subagent',
     parentOnly: true,
+    noDeadline: true, // bounded by the worker's own round limit and per-call deadlines, Stop, and an owner message (which detaches it)
     present: presentAsk,
     summary: (i) => `Ask ${i.bot}: ${String(i.question).slice(0, 80)}`,
     detail: (i) => String(i.question),
@@ -245,6 +246,7 @@ export const taskTools: ToolDef[] = [
     required: [],
     surface: 'subagent',
     parentOnly: true,
+    noDeadline: true, // foreground wait: same bounds as ask_bot
     present: presentTask,
     summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
     detail: (i) => String(i.prompt ?? ''),

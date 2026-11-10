@@ -677,6 +677,31 @@ test('T2: a tool past the deadline gets its own abort signal and the timeout say
   } finally { cleanup() }
 })
 
+test('T2: a tool waiting on an owner card past the deadline is not aborted', async () => {
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_ask'], outbound: [], defaultEnabled: false, capabilities: ['gate'],
+    tools: [{ name: 'acme_ask', description: 'asks inside run', required: [], properties: {}, summary: () => 's', run: async (_i: unknown, c: { ctx: any; t: unknown; signal: AbortSignal; toolUseId: string; toolEntryId: string; source: string }) => {
+      const g = await c.ctx.gate.ask({ t: c.t, surface: 'outbound', toolName: 'acme_ask', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { a: 1 }, summary: 's', detail: 'd', signal: c.signal, source: c.source, strict: true })
+      return g.ok ? 'approved' : `declined: ${g.reason}`
+    } }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_ask', {})], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    ctx.loop.toolDeadlineMs = 100
+    await send(ctx, main.id, 'm', 'go')
+    await waitFor(() => ctx.approvals.pending().length === 1)
+    await new Promise((r) => setTimeout(r, 350)) // several deadlines while the owner is away
+    assert.equal(ctx.approvals.pending().length, 1, 'the card was torn down at the deadline')
+    ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'allow-once')
+    await ctx.loop.idle(main.id)
+    const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === 'acme_ask')
+    assert.ok(call && call.kind === 'tool_call' && call.status !== 'error' && /approved/.test(call.output ?? ''), call && call.kind === 'tool_call' ? call.output : 'no call')
+  } finally { cleanup() }
+})
+
 test('A2: Build after submit_plan continues the same plan card with the checkpoint open', async () => {
   const box = new FakeBox()
   let cpAtBuild: ReturnType<typeof loadCheckpoint>
