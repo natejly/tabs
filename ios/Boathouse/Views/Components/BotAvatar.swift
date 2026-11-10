@@ -366,6 +366,9 @@ struct AvatarStack: View {
 
 /// Presence avatar: the Pebble posed by `AvatarMood`, with volume shading, a slow head turn and a symbol mark for moods that
 /// have no face of their own. Still under Reduce Motion. Display only.
+/// The animated-avatar preference: on unless the owner turned it off on this phone.
+enum PresencePref { static let key = "avatar.presence"; static let on = true }
+
 struct MoodAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32

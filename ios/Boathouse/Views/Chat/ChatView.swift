@@ -19,7 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @AppStorage("ipad-inspector") private var inspector = false
-    @AppStorage("avatar.presence") private var presence = false
+    @AppStorage(PresencePref.key) private var presence = PresencePref.on
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -165,7 +165,12 @@ struct ChatView: View {
         let rowAgent = state.agent(who)
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
-            else { StatusShimmer(text: text) }
+            else if presence {
+                HStack(spacing: 8) {
+                    MoodAvatar(agent: rowAgent, size: 24, entries: state.entries[who] ?? [], needsApproval: state.approvalBotIds.contains(who))
+                    StatusShimmer(text: text)
+                }
+            } else { StatusShimmer(text: text) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
