@@ -1,5 +1,5 @@
 import { redactSecrets } from '../../redact.js'
-import type { CodeSandbox } from './sandbox.js'
+import type { CodeSandbox, SandboxProc } from './sandbox.js'
 
 export const LIMITS = { timeoutMs: 60_000, hardMs: 600_000, maxCalls: 50, maxOutput: 100_000, maxParallel: 8 }
 export type Limits = typeof LIMITS
@@ -40,6 +40,31 @@ export function ensureDeno(sb: CodeSandbox, agentId: string): Promise<void> {
     installing.set(agentId, p)
   }
   return p
+}
+
+export interface RunHandlers { onStdout(s: string): void; onStderr(s: string): void }
+/** Where one run executes: the Bot's box or this Mac. The runner below only knows these four steps. */
+export interface RunTarget {
+  /** Get the runtime ready (verified), put the program in place and start it. */
+  start(runId: string, source: string, hardMs: number, h: RunHandlers): Promise<SandboxProc>
+  /** Kill anything the run left behind after `proc.kill()` (a `docker exec` client dying does not stop its process). */
+  stop(runId: string): void
+  /** Remove the program and everything it wrote. */
+  cleanup(runId: string): void
+}
+
+/** The Bot's computer (Docker / Apple container), through the sandbox slot. */
+export function boxTarget(sb: CodeSandbox, agentId: string): RunTarget {
+  const file = (runId: string) => `/tmp/codemode-${runId}.ts`
+  return {
+    async start(runId, source, hardMs, h) {
+      await ensureDeno(sb, agentId)
+      await sb.writeFile(agentId, file(runId), source)
+      return sb.spawn(agentId, ['timeout', '-k', '2', String(Math.ceil(hardMs / 1000) + 5), DENO_BIN, 'run', ...DENO_FLAGS, file(runId), runId], h)
+    },
+    stop: (runId) => void sb.exec(agentId, `pkill -9 -f '[/]tmp/codemode-${runId}'`, { timeoutSec: 10 }).catch(() => {}),
+    cleanup: (runId) => void sb.exec(agentId, `rm -f ${file(runId)}`, { timeoutSec: 10 }).catch(() => {}),
+  }
 }
 
 /**
@@ -102,7 +127,9 @@ export interface Bridge {
   meta(name: 'list' | 'search', q: string | undefined): string
 }
 export interface RunOpts {
-  sandbox: CodeSandbox
+  /** Where it runs. `sandbox` (with `agentId`) is shorthand for the Bot's box. */
+  target?: RunTarget
+  sandbox?: CodeSandbox
   agentId: string
   code: string
   bridge: Bridge
@@ -124,10 +151,8 @@ export async function runCode(o: RunOpts): Promise<string> {
   const acquire = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise<void>((r) => waiters.push(r)))
   const release = () => { const w = waiters.shift(); if (w) w(); else slots++ }
   if (!RUN_ID.test(o.runId)) throw new Error('Bad run id') // it ends up in a shell pattern (pkill) and a file name
-  const { sandbox: sb, agentId } = o
-  await ensureDeno(sb, agentId)
-  const file = `/tmp/codemode-${o.runId}.ts`
-  await sb.writeFile(agentId, file, WRAPPER + o.code + WRAPPER_END)
+  const target = o.target ?? (o.sandbox ? boxTarget(o.sandbox, o.agentId) : undefined)
+  if (!target) throw new Error('No place to run code')
   const logs: string[] = []
   let logBytes = 0, calls = 0, pending = 0
   let truncated = false, timedOut = false, hardTimedOut = false, aborted = false, killed = false
@@ -144,8 +169,7 @@ export async function runCode(o: RunOpts): Promise<string> {
     if (killed) return
     killed = true
     proc?.kill()
-    // `docker exec` does not stop the process when its client is killed: find the run by its id.
-    void sb.exec(agentId, `pkill -9 -f '[/]tmp/codemode-${o.runId}'`, { timeoutSec: 10 }).catch(() => {})
+    target.stop(o.runId)
   }
   const arm = () => { armed = true; since = Date.now(); timer = setTimeout(() => { timedOut = true; kill() }, Math.max(0, limits.timeoutMs - spent)) }
   const pause = () => { if (!armed) return; armed = false; clearTimeout(timer); spent += Date.now() - since }
@@ -192,7 +216,7 @@ export async function runCode(o: RunOpts): Promise<string> {
   o.signal?.addEventListener('abort', onAbort, { once: true })
   try {
     if (o.signal?.aborted) throw new Error('Cancelled')
-    proc = await sb.spawn(agentId, ['timeout', '-k', '2', String(Math.ceil(limits.hardMs / 1000) + 5), DENO_BIN, 'run', ...DENO_FLAGS, file, o.runId], {
+    proc = await target.start(o.runId, WRAPPER + o.code + WRAPPER_END, limits.hardMs, {
       onStdout(chunk) {
         for (const l of lines.push(chunk)) onLine(l)
         if (lines.pending > MAX_FRAME) { truncated = true; kill() }
@@ -224,6 +248,6 @@ export async function runCode(o: RunOpts): Promise<string> {
     clearTimeout(timer)
     clearTimeout(hardTimer)
     o.signal?.removeEventListener('abort', onAbort)
-    void sb.exec(agentId, `rm -f ${file}`, { timeoutSec: 10 }).catch(() => {})
+    target.cleanup(o.runId)
   }
 }
