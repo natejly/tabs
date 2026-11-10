@@ -45,7 +45,7 @@ test.describe.serial('side panel working UI (headless Chromium, throwaway server
     const ext = join(tmp, 'ext')
     cpSync(SRC, ext, { recursive: true })
     for (const f of readdirSync(ext).filter((n) => n.endsWith('.js'))) writeFileSync(join(ext, f), readFileSync(join(ext, f), 'utf8').replaceAll('http://localhost:4000', url)) // the extension's default server
-    const cached = process.env.PW_CHROMIUM // a cached build when the installed Playwright wants another revision
+    const cached = process.env.BH_CHROMIUM ?? process.env.PW_CHROMIUM // a cached build when the installed Playwright wants another revision
     try {
       ctx = await chromium.launchPersistentContext(join(tmp, 'profile'), { headless: false, ...(cached ? { executablePath: cached } : { channel: 'chromium' }), args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-first-run'], ignoreDefaultArgs: ['--disable-extensions'], viewport: { width: 360, height: 720 } })
     } catch (e) { test.skip(true, 'Chromium with extension support is not available here: ' + String(e).split('\n')[0]) }
