@@ -1,8 +1,8 @@
 /* Bot avatar: passive CSS motion plus a pointer orbit (see useAvatarOrbit). Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
-.ava { position: relative; width: 84px; height: 84px; flex: none; pointer-events: none; color: var(--text); --ry: 7deg; --rx: 2deg; --t: 7s; }
+.ava { position: relative; width: 84px; height: 84px; flex: none; pointer-events: none; color: var(--text); --ry: 7deg; --rx: 2deg; --t: 7s; transform-origin: 50% 85%; }
 .ava svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.ava-persp { position: absolute; inset: 0; perspective: 260px; }
-.ava-orbit { position: absolute; inset: 0; transform-origin: 50% 75%; transform-style: preserve-3d; } /* preserve-3d keeps .ava-persp's perspective reaching .ava-body */
+.ava-persp { position: absolute; inset: 0; perspective: 260px; transform-origin: 50% 90%; }
+.ava-orbit { position: absolute; inset: 0; transform-origin: 50% 82%; transform-style: preserve-3d; } /* preserve-3d keeps .ava-persp's perspective reaching .ava-body */
 /* The untransformed .ava box is the hit target so tilting never moves it from under the pointer. */
 .ava[data-orbit] { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
 .ava[data-orbit] > * { pointer-events: none; }
@@ -43,6 +43,36 @@
 .ava[data-mood="approval"] .ava-persp { animation: ava-hop-soft 1.8s ease-in-out infinite; }
 .ava[data-mood="approval"] .ava-shadow { animation-duration: 1.8s; }
 
+/* Livelier layer. Every loop runs on its own compositor property so they stack without fighting the head turn or the pointer orbit: .ava `scale` = mood-change pop (one shot), .ava-orbit `scale` = breath and squash-stretch, .ava-persp `translate`/`rotate` = bob, sway and wiggle. --bd/--bp/--gd/--gp are per-Bot random phases, so a list never moves in lockstep. */
+.ava[data-pop="1"] { animation: ava-pop-a .5s cubic-bezier(.3, 1.4, .5, 1); }
+.ava[data-pop="2"] { animation: ava-pop-b .5s cubic-bezier(.3, 1.4, .5, 1); }
+.ava .ava-orbit { animation: ava-breath calc(var(--bp, 4.6s) * .8) var(--bd, 0s) ease-in-out infinite; }
+.ava .ava-persp { animation: ava-float calc(var(--bp, 4.6s) * 1.3) var(--bd, 0s) ease-in-out infinite; }
+.ava:is([data-mood="idle"], [data-mood="listening"]) .ava-persp { animation: ava-float calc(var(--bp, 4.6s) * 1.3) var(--bd, 0s) ease-in-out infinite, ava-wiggle var(--gp, 9s) var(--gd, 0s) ease-in-out infinite; }
+.ava[data-mood="thinking"] .ava-orbit { animation: ava-breath 3.2s var(--bd, 0s) ease-in-out infinite; }
+.ava[data-mood="thinking"] .ava-persp { animation: ava-bob 2.4s ease-in-out infinite, ava-sway 3.6s var(--bd, 0s) ease-in-out infinite; }
+.ava[data-mood="working"] .ava-orbit { animation: ava-stroke 1.2s ease-in-out infinite; }
+.ava[data-mood="approval"] .ava-orbit { animation: ava-hold 1.8s ease-in-out infinite; }
+.ava[data-mood="celebrating"] .ava-orbit { animation: ava-land .6s ease-out infinite; }
+.ava[data-mood="speaking"] .ava-orbit { animation: ava-talk .5s ease-in-out infinite; }
+.ava[data-mood="surprised"] .ava-orbit { animation: ava-startle .5s ease-out 1 both; }
+.ava[data-mood="error"] .ava-orbit { animation: none; }
+.ava[data-mood="sad"] .ava-orbit { animation: ava-breath 5.5s var(--bd, 0s) ease-in-out infinite; --sq: .6; }
+.ava[data-mood="sleeping"] .ava-orbit { animation: ava-breath 4s var(--bd, 0s) ease-in-out infinite; --sq: 1.5; }
+.ava[data-mood="sad"] .ava-persp { animation: none; } /* sad stays almost still; sleeping keeps its slow swell */
+.ava[data-drag] .ava-orbit { animation-play-state: paused !important; }
+@keyframes ava-pop-a { 0% { scale: .86 1.14; } 35% { scale: 1.1 .9; } 65% { scale: .97 1.04; } 100% { scale: 1; } }
+@keyframes ava-pop-b { 0% { scale: .86 1.14; } 35% { scale: 1.1 .9; } 65% { scale: .97 1.04; } 100% { scale: 1; } }
+@keyframes ava-breath { 0%, 100% { scale: calc(1 + .02 * var(--sq, 1)) calc(1 - .025 * var(--sq, 1)); } 50% { scale: calc(1 - .015 * var(--sq, 1)) calc(1 + .03 * var(--sq, 1)); } }
+@keyframes ava-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -1.5px; } }
+@keyframes ava-wiggle { 0%, 80%, 100% { rotate: 0deg; } 84% { rotate: -4deg; } 88% { rotate: 3.5deg; } 92% { rotate: -2deg; } 96% { rotate: 0deg; } }
+@keyframes ava-sway { 0%, 100% { rotate: -3deg; } 50% { rotate: 3deg; } }
+@keyframes ava-stroke { 0%, 100% { scale: 1 1; } 25% { scale: 1.07 .92; } 55% { scale: .96 1.05; } 80% { scale: 1 1; } }
+@keyframes ava-hold { 0%, 50%, 100% { scale: 1 1; } 58% { scale: 1.07 .9; } 72% { scale: .95 1.07; } 86% { scale: 1.04 .96; } }
+@keyframes ava-land { 0%, 100% { scale: 1.08 .9; } 45% { scale: .94 1.08; } 75% { scale: 1 1; } }
+@keyframes ava-talk { 0%, 100% { scale: 1 1; } 50% { scale: 1.03 .98; } }
+@keyframes ava-startle { 0% { scale: 1 1; } 30% { scale: .92 1.1; } 60% { scale: 1.06 .94; } 100% { scale: 1 1; } }
+
 /* Speaking: the mouth alternates smile/open. Rest pose is open. */
 .ava .mo-a { opacity: 0; } .ava .mo-b { opacity: 1; transform-box: fill-box; transform-origin: center; }
 .ava[data-mood="speaking"] .mo-a { animation: ava-mo-a .5s steps(1) infinite; }
@@ -78,7 +108,7 @@
 
 /* Status-row mini (slot chat-status): ~24px, HTML layers only. Marks animate SVG opacity (repaints) and are illegible here, so they are hidden and no SVG element may animate. */
 .ava-mini { position: relative; flex: none; width: 24px; height: 24px; }
-.ava-mini .ava { width: 24px; height: 24px; }
+.ava-mini .ava { width: 24px; height: 24px; --sq: 1.5; } /* small sizes: only breath/stroke and the pop, a bit stronger so it reads */
 .ava-mini .mk { display: none; }
 .ava-mini svg, .ava-mini svg * { animation: none !important; }
 .ava-mini .ava-persp { perspective: 80px; }
@@ -89,13 +119,14 @@
 
 /* Sidebar (slot rail-avatar): 38px, a still 3D pose per chat; only a working chat moves. Transform on the HTML layers only, so it stays on the compositor; the SVG never animates. */
 .ava-rail { position: relative; display: block; flex: none; width: 38px; height: 38px; }
-.ava-rail .ava { width: 38px; height: 38px; }
+.ava-rail .ava { width: 38px; height: 38px; --sq: 1.4; }
 .ava-rail .ava-persp { perspective: 120px; }
 .ava-rail .ava-body { transform: rotateY(-14deg) rotateX(4deg); }
 .ava-rail svg, .ava-rail svg * { animation: none !important; }
 .ava-rail .ava[data-mood] :is(.ava-persp, .ava-body, .ava-shadow) { animation: none; }
 .ava-rail .ava[data-mood="working"] .ava-persp { animation: ava-row 1.2s ease-in-out infinite; }
 .ava-rail .ava[data-mood="working"] .ava-body { animation: ava-turn var(--t) ease-in-out infinite; }
+.ava-rail .ava[data-mood="idle"] .ava-orbit { animation: none; } /* 26 idle sidebar Bots breathing cost ~1.3% of a core: idle rows stay still, busy ones move */
 .ava-rail .ava-shadow { left: 18%; right: 18%; bottom: 2px; height: 4px; }
 /* Marks and the approval ring are illegible at this size and would be frozen mid-frame; the error mark stays so error never reads by colour alone. */
 .ava-rail .mk:not(.err), .ava-rail .ring { display: none; }
