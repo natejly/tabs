@@ -167,6 +167,11 @@ const optmem: PluginManifest = {
   guide: GUIDE,
   migrate: migrateMemory,
   provides: [{ slot: 'memory', id: 'optmem', label: 'OptMem (local)', description: 'Append-only log with summaries, stored on this computer', impl: store }],
+  performSuggestion: (ctx, { payload: p, bot }) => {
+    if (p.kind !== 'profile') return undefined // retired kind: an old open card lands in the shared owner memory
+    mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
+    return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
+  },
   // Its own data goes even while another provider is chosen (idempotent with the consumer's call).
   onAgentDelete: (ctx, id) => store(ctx).onAgentDelete(id),
   purgeSource: (ctx, src) => store(ctx).purgeSource(src),

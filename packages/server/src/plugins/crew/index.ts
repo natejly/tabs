@@ -24,6 +24,11 @@ const ids = z.array(z.string().max(64)).max(500)
 const plugin: PluginManifest = {
   id: 'crew',
   capabilities: ['gate'],
+  performSuggestion: (ctx, { payload: p, memberIds }) => {
+    if (p.kind !== 'crew' && p.kind !== 'group_chat') return undefined
+    const crew = createCrew(ctx, { name: p.name, memberIds })
+    return { result: { crewId: crew.id, memberIds }, detail: `Created crew "${crew.name}" (id ${crew.id}).` }
+  },
   halt: () => 0, // threads.interruptAll (called by the kernel on Stop all) already stops every floor; crew has no other in-flight work
   name: 'Crews',
   icon: 'folder',
