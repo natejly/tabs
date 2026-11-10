@@ -86,7 +86,7 @@ export function pick(cals: Cal[], filter: unknown): Cal[] {
 }
 
 /** Events in [timeMin, timeMax) from each calendar, merged by start and tagged with the calendar's name and colour. One calendar failing does not hide the rest. */
-export async function rangeEvents(ctx: Ctx, accountId: string, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string): Promise<GEv[]> {
+export async function rangeEvents(ctx: Ctx, accountId: string, timeMin: string, timeMax: string, tz: string, cals: Cal[], max = DAY_CAP, skip?: string, note?: { failed: string[]; more: boolean }): Promise<GEv[]> {
   const use = [...cals.filter((c) => c.primary), ...cals.filter((c) => !c.primary)].slice(0, MAX_CALS) // primary first: it wins a duplicate
   const email = accounts(ctx).get(accountId)?.email
   const one = async (c: Cal): Promise<GEv[]> => {
@@ -96,10 +96,12 @@ export async function rangeEvents(ctx: Ctx, accountId: string, timeMin: string, 
       return ((fb[c.id]?.busy ?? []) as { start: string; end: string }[]).map((b, i): GEv => ({ id: `${c.id}-busy${i}`, summary: 'Busy', start: { dateTime: b.start }, end: { dateTime: b.end }, ...tag }))
     }
     const r = await g(ctx, `${CAL}/calendars/${enc(c.id)}/events`, { query: { timeMin, timeMax, singleEvents: true, orderBy: 'startTime', maxResults: max, timeZone: tz } }, accountId)
+    if (r.nextPageToken && note) note.more = true
     return ((r.items ?? []) as GEv[]).filter((e) => e.status !== 'cancelled' && e.id !== skip && e.attendees?.find((a) => a.self)?.responseStatus !== 'declined').map((e): GEv => ({ ...e, ...tag }))
   }
   const results: PromiseSettledResult<GEv[]>[] = []
   for (let i = 0; i < use.length; i += CHUNK) results.push(...await Promise.allSettled(use.slice(i, i + CHUNK).map(one)))
+  if (note) results.forEach((r, i) => { if (r.status === 'rejected') note.failed.push(use[i]!.name) })
   const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
   if (bad && results.every((r) => r.status === 'rejected')) throw bad.reason
   const key = (e: GEv) => e.start?.dateTime ?? `${e.start?.date}T00:00:00`
