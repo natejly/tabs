@@ -159,7 +159,8 @@ const gmailTools: GTool[] = [
         return { row: { id, threadId: m.threadId, from: header(p, 'from'), subject: header(p, 'subject'), date: header(p, 'date'), snippet: m.snippet }, m }
       }))
       for (const { row, m } of found.slice(0, 5)) card(c, 'google.email', emailCard(m, row.from, row.subject, tz(c.ctx)))
-      return out(found.map((f) => f.row))
+      const rows = found.map((f) => f.row)
+      return out(list.nextPageToken ? { messages: rows, truncated: `Showing ${rows.length}; more messages match than are shown. Narrow the query or raise max (at most ${LIST_CAP}).` } : rows)
     },
   },
   {
@@ -292,13 +293,17 @@ const calendarTools: GTool[] = [
     async run(i, c) {
       const z = tz(c.ctx)
       const cals = pickCal(await calendars(c.ctx, c.a.id), opt(i.calendarId) ? [i.calendarId] : i.calendars)
-      const items = (await rangeEvents(c.ctx, c.a.id, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP)).slice(0, LIST_CAP)
+      const note = { failed: [] as string[], more: false }
+      const found = await rangeEvents(c.ctx, c.a.id, withZone(str(i.from, 'from'), z), withZone(str(i.to, 'to'), z), z, cals, LIST_CAP, undefined, note)
+      const items = found.slice(0, LIST_CAP)
       const from = str(i.from, 'from').slice(0, 10)
       const toMs = Date.parse(withZone(str(i.to, 'to'), z))
       const days = [from]
       while (days.length < 7 && Date.parse(withZone(`${nextDay(days.at(-1)!)}T00:00`, z)) < toMs) days.push(nextDay(days.at(-1)!)) // more than one day: a week card
       card(c, 'google.agenda', agendaCard(items, from, z, { days, ...(opt(i.calendarId) ? { calendarId: opt(i.calendarId) } : {}) }))
-      return out(items.map(evOut))
+      // Never let a silent cut or an unread calendar pass for free time.
+      const more = note.more || found.length > LIST_CAP
+      return out(more || note.failed.length ? { events: items.map(evOut), ...(more ? { truncated: `Showing the first ${items.length} events; more events exist in this range. Ask for a shorter range to see the rest.` } : {}), ...(note.failed.length ? { unreadable: note.failed } : {}) } : items.map(evOut))
     },
   },
   {
@@ -427,7 +432,8 @@ const taskTools: GTool[] = [
       const r = await c.g(`${TASKS}/lists/${tl(i)}/tasks`, { query: { showCompleted: true, showHidden: true, maxResults: LIST_CAP } })
       const all = ((r.items ?? []) as Task[]).slice(0, LIST_CAP)
       card(c, 'google.tasks', tasksCard(all, opt(i.list) ?? '@default'))
-      return out(all.filter((t) => t.status !== 'completed').map(taskOut)) // the model sees open tasks only
+      const open = all.filter((t) => t.status !== 'completed').map(taskOut) // the model sees open tasks only
+      return out(r.nextPageToken ? { tasks: open, truncated: `Showing the first ${LIST_CAP} tasks; more tasks exist that are not shown.` } : open)
     },
   },
   {
