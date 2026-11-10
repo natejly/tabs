@@ -435,7 +435,7 @@ test('heartbeat with a fake socket: ping goes out, a missing pong terminates it'
   const ext = new FakeExt()
   ext.pong = false
   b.attach(ext); ext.say({ type: 'hello', token })
-  await new Promise((r) => setTimeout(r, 120))
+  for (let n = 0; n < 100 && !ext.closed; n++) await new Promise((r) => setTimeout(r, 30)) // wait for the terminate, not a fixed 120 ms
   assert.ok(ext.pings >= 1)
   assert.equal(ext.closed, 1006)
   await new Promise((r) => setImmediate(r))
