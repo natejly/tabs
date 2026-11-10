@@ -1,5 +1,6 @@
 import type { Agent, MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { SlotError } from '../../slots.js'
 import { errMsg } from '../../util.js'
@@ -101,6 +102,7 @@ export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; sc
     return { op, id, text: op === 'UPDATE' && merged ? merged : text }
   } catch (e) {
     log.error('plugin', `[plugin memory] decide failed: ${errMsg(e)}`)
+    recordError(e, { source: 'memory', scope: 'memory', botId: o.agent.id })
     return add(text)
   }
 }

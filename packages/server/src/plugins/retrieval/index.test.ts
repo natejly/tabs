@@ -171,3 +171,16 @@ test('Stop all: indexing pauses while halted (queue paused, sweep inert), resume
     assert.ok(embeds >= 2)
   } finally { globalThis.fetch = real; cleanup() }
 })
+
+test('the hourly sweep re-queues docs an embedding outage parked as failed', async () => {
+  const m = setup()
+  try {
+    const f = createFile(m.ctx, m.main.id, 'a.md', 'The zeppelin launch moves to spring.', 'owner')
+    await sweep(m.ctx); await m.rag().idle()
+    m.ctx.db.prepare("UPDATE rag_docs SET state = 'failed', fails = 3 WHERE id = ?").run(`file:${f.id}`)
+    assert.equal(m.rag().stats().failed, 1)
+    await sweep(m.ctx); await m.rag().idle()
+    assert.equal(m.rag().stats().failed, 0)
+    assert.equal((m.ctx.db.prepare('SELECT fails FROM rag_docs WHERE id = ?').get(`file:${f.id}`) as { fails: number }).fails, 0)
+  } finally { m.stop(); m.cleanup() }
+})
