@@ -43,7 +43,8 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
     if (!near) return
     let task: { cancel(): void; promise: Promise<unknown> } | undefined
     let dead = false
-    doc.getPage(n).then((page) => {
+    // Via then(): a destroyed document throws synchronously from getPage (sendWithPromise of null); that must land in the catch below.
+    Promise.resolve().then(() => doc.getPage(n)).then((page) => {
       if (dead || !canvas.current) return
       const vp = page.getViewport({ scale })
       const dpr = window.devicePixelRatio || 1
@@ -83,10 +84,12 @@ export default function PdfView({ load, text }: { load(): Promise<ArrayBuffer>; 
       d = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise
       if (dead) return void d.destroy()
       const vp = (await d.getPage(1)).getViewport({ scale: 1 })
+      if (dead) return void d.destroy() // a switch or unmount during getPage: never publish a document the cleanup already destroyed
       setBase({ w: vp.width, h: vp.height })
       setDoc(d)
     }).catch((e) => !dead && setErr(/password/i.test(String(e?.name ?? e)) ? 'This PDF is password-protected.' : errText(e)))
-    return () => { dead = true; void d?.destroy() }
+    // Drop the destroyed document from state too, or Pages keep calling getPage on it until the next load lands.
+    return () => { dead = true; setDoc(null); void d?.destroy() }
   }, [load])
   useEffect(() => {
     const el = root.current

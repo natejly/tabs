@@ -44,6 +44,10 @@ export interface TransportOpts {
   /** Called on HTTP 401 (single-flight). Return a fresh credential to continue, or never return (e.g. exit). */
   onUnauthorized?: () => Promise<string>
   log?: (m: string) => void
+  /** Quiet channel for the self-inflicted stall-abort that reconnects at once (noise while the app idles); unset drops it. */
+  debug?: (m: string) => void
+  /** How long a stall-abort waits for its reconnect before being reported through `log` after all. */
+  stallQuietMs?: number
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -134,6 +138,7 @@ export function createTransport(o: TransportOpts) {
       } while (again && !o.signal.aborted)
     } finally { polling = false }
   }
+  let stalled = false // the last watchOnce ended because OUR watchdog fired, not because the server or network failed
   const triggerPoll = () => poll().catch((e) => log(`poll failed: ${(e as Error).message}`))
 
   async function watchOnce(onConnected: () => void) {
@@ -141,7 +146,8 @@ export function createTransport(o: TransportOpts) {
     const abort = () => ac.abort()
     o.signal.addEventListener('abort', abort, { once: true })
     let stall: ReturnType<typeof setTimeout> | undefined
-    const arm = () => { clearTimeout(stall); stall = setTimeout(abort, o.watchStallMs ?? 45_000) }
+    stalled = false
+    const arm = () => { clearTimeout(stall); stall = setTimeout(() => { stalled = true; abort() }, o.watchStallMs ?? 45_000) }
     const safety = setInterval(triggerPoll, o.safetyPollMs ?? UC_SAFETY_POLL_MS)
     try {
       await post('/uc/hello', o.hello())
@@ -177,10 +183,15 @@ export function createTransport(o: TransportOpts) {
     const min = o.minBackoffMs ?? 1000
     const max = o.maxBackoffMs ?? 30_000
     let backoff = min
+    let held: string | undefined // a stall-abort line, quiet only if the reconnect lands promptly
+    let flush: ReturnType<typeof setTimeout> | undefined
+    const report = () => { clearTimeout(flush); if (held) log(held); held = undefined }
     while (!o.signal.aborted) {
-      try { await watchOnce(() => { backoff = min; log('connected') }) } catch (e) {
+      try { await watchOnce(() => { backoff = min; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected') }) } catch (e) {
         if (o.signal.aborted) break
-        log(`disconnected: ${(e as Error).message}; retry in ${backoff} ms`)
+        report() // an earlier stall that never reconnected keeps its normal line
+        const m = `disconnected: ${(e as Error).message}; retry in ${backoff} ms`
+        if (stalled) { held = m; flush = setTimeout(report, o.stallQuietMs ?? 5000); flush.unref?.() } else log(m)
       }
       await sleep(backoff, o.signal)
       backoff = Math.min(backoff * 2, max)

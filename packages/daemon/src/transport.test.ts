@@ -128,6 +128,27 @@ test('reconnects with backoff after the watch stream drops', async () => {
   })
 })
 
+test('a stall-abort that reconnects at once is quiet; a stall that does not reconnect is still logged', async () => {
+  const s = stubServer([])
+  await new Promise<void>((r) => s.srv.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  const loud: string[] = [], quiet: string[] = []
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${(s.srv.address() as AddressInfo).port}`, credential: 'cred', machineId: 'm1', signal: ac.signal,
+    watchStallMs: 100, minBackoffMs: 20, maxBackoffMs: 20, stallQuietMs: 100,
+    hello: () => ({ label: 't', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }),
+    log: (m) => loud.push(m), debug: (m) => quiet.push(m),
+  })
+  const running = t.run(async () => {})
+  try {
+    await until(() => quiet.length >= 1)
+    assert.ok(/disconnected/.test(quiet[0]!) && !loud.some((m) => m.startsWith('disconnected')), JSON.stringify({ loud, quiet }))
+    // Now the server goes away: the next stall-abort cannot reconnect, so it must reach log.
+    s.srv.closeAllConnections(); s.srv.close()
+    await until(() => loud.some((m) => m.startsWith('disconnected')))
+  } finally { ac.abort(); await running; s.watchers.forEach((w) => w.destroy()); s.srv.closeAllConnections() }
+})
+
 test('SseParser: CRLF, comments, split chunks, multi-line data', () => {
   const p = new SseParser()
   assert.deepEqual(p.feed(': hi\r\nevent: notify\r\nda'), [])

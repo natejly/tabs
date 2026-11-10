@@ -92,7 +92,7 @@ async function main() {
     log('server rejected credential (401); exiting')
     process.exit(3)
   }
-  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log, onUnauthorized })
+  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log, debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) }, onUnauthorized })
   const executor = createExecutor({ getSettings: () => loadSettings(root), send: transport.send, audit: createAudit(root) })
 
   const quit = (why: string) => {
