@@ -1392,6 +1392,7 @@ export class Loop {
       ;(seen.streams ??= []).push(streams)
       let msg: BetaMessage
       let paid: TurnRequest['paid']
+      let answeredBy: string | undefined
       try {
         let overflow: unknown // the context-length error, set for the one retry after it
         const call = () => {
@@ -1413,7 +1414,7 @@ export class Loop {
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
           }
           if (!quiet && !o.child) notifyRequest(ctx, { agentId: t.agent.id, sessionId: t.tSessionId, request })
-          return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; return msg })
+          return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; answeredBy = request.answeredBy; return msg })
         }
         // Context too long: clear old tool results harder in the request view and retry once; a second failure ends with the usual error card.
         const attempt = () => call().catch((e) => {
@@ -1448,7 +1449,7 @@ export class Loop {
       if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
-        const model = o.model ?? ctx.settings.modelFor(t.agent)
+        const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent) // the fallback model when it answered: its price, its billing
         const billing = paid?.billing ?? (model.startsWith('local:') ? 'local' as const : 'api_key' as const)
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
         const usd = billing === 'subscription' ? 0 : estimateUsd(model, used)

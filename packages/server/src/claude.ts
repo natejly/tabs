@@ -43,6 +43,8 @@ export interface TurnRequest {
   streamTools?: string[]
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
   paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
+  /** Set by withGuards when the fallback model answered instead of `model`: what the call really ran on, for cost. */
+  answeredBy?: string
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -394,6 +396,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
                 before(req.agentId, source, fb)
                 m = await inner.stream(fbReq, handlers)
                 sent = fbReq
+                req.answeredBy = fb
                 if (fbReq.paid) req.paid = fbReq.paid // the loop reads billing from the request it sent
                 log.warn('claude', 'model unavailable, answered by the fallback model', { from: req.model, to: fb, source, agentId: req.agentId, ...d })
                 g.trace?.({ type: 'model_fallback', from: req.model, to: fb, provider: d.provider, status: d.status, code: d.code, agentId: req.agentId, source })

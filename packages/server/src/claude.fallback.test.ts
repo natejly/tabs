@@ -139,5 +139,8 @@ test('fallback through a real ctx: the chat gets one notice per turn, naming bot
     const rows = ctx.db.prepare("SELECT model FROM usage WHERE source='user'").all() as { model: string }[]
     assert.ok(rows.length > 0 && rows.every((r) => r.model === 'anthropic:claude-haiku-5-5'), JSON.stringify(rows))
     assert.ok(n >= 1)
+    // the per-turn cost the owner sees uses the model that answered, not the one that failed
+    const turn = page.flatMap((e) => ((e.body as { turn?: { model: string; usd: number; priced: boolean } }).turn ? [(e.body as { turn: { model: string; usd: number; priced: boolean } }).turn] : []))
+    assert.ok(turn.length > 0 && turn.every((t) => t.model === 'anthropic:claude-haiku-5-5' && t.priced && t.usd === (7 * 0.1 + 3 * 0.5) / 1e6), JSON.stringify(turn))
   } finally { cleanup() }
 })
