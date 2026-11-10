@@ -8,7 +8,7 @@ const openApps = async (page: import('@playwright/test').Page) => {
   await openSettingsPage(page, 'Apps')
   await page.locator('.app-card').first().waitFor({ timeout: 30_000 }) // cold start: the plugin list loads after the tab opens
 }
-const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title}$`) }) })
+const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
 
 test('Apps: folded plugins live under Core; default badges on the rest', async ({ page, env }) => {
   const get = async (path: string) => (await fetch(env.url + path, { headers: { authorization: `Bearer ${env.token}` } })).json() as Promise<any>
@@ -21,7 +21,8 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   await expect(core).not.toContainText('Generative UI') // #597 took genui out of Core: it is an ordinary app, off by default
   await expect(card(page, 'Generative UI')).toBeVisible()
   await expect(card(page, 'Generative UI').locator('.badge', { hasText: 'Off by default' })).toBeVisible()
-  for (const n of ['Your computer', "Bot's computer", 'Code mode']) await expect(card(page, n).locator('.badge', { hasText: 'Default on' })).toBeVisible()
+  for (const n of ['Your computer', 'Code mode']) await expect(card(page, n).locator('.badge', { hasText: 'Default on' })).toBeVisible()
+  await expect(card(page, 'Bot computers (containers)').locator('.badge', { hasText: 'Off by default' })).toBeVisible() // #637: renamed, and off until the owner turns it on
   const off = ((await get('/api/plugins/manage')) as { id: string; name: string; kind: string; app?: boolean; defaultOn?: boolean }[]).find((r) => r.defaultOn === false && r.kind === 'builtin' && !r.app && !r.id.startsWith('pkg:'))!
   await expect(card(page, off.name).locator('.badge', { hasText: 'Off by default' })).toBeVisible()
 })
