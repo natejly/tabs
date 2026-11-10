@@ -151,7 +151,7 @@ struct ScreenView: View {
         catch {
             let message = error.localizedDescription
             if PasswordType.blocked(message) { password = true; typed = text }
-            err = message
+            err = Visibility.errorText(message)
         }
     }
 }
