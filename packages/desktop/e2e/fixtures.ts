@@ -46,9 +46,15 @@ async function seed(url: string, token: string, theme: string) {
   }
   await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme })
   await call('POST', '/api/onboarding/complete')
+  // Bot computers are off by default since #637 (Code mode is on again since #640), and most specs script box_* tools to raise an approval card: seed every Bot with them on, as an owner would from Settings > Connections. The server here is offline (fake provider), so no runtime or image build starts.
+  const mk = async (name: string): Promise<string> => {
+    const a = await call('POST', '/api/agents', { name })
+    await call('PATCH', `/api/agents/${a.id}`, { plugins: [...new Set([...(a.plugins ?? []), 'computer'])] })
+    return a.id
+  }
   const ids: string[] = []
-  for (let i = 1; i <= 24; i++) ids.push((await call('POST', '/api/agents', { name: i === 3 ? LONG : i === 4 ? 'Ünïcödé 机器人 Bot' : `Bot ${String(i).padStart(2, '0')}` })).id)
-  const throwaway = (await call('POST', '/api/agents', { name: 'Throwaway' })).id
+  for (let i = 1; i <= 24; i++) ids.push(await mk(i === 3 ? LONG : i === 4 ? 'Ünïcödé 机器人 Bot' : `Bot ${String(i).padStart(2, '0')}`))
+  const throwaway = await mk('Throwaway')
   await call('POST', '/api/crews', { memberIds: ids.slice(5, 9), name: 'Crew' })
   await call('POST', '/api/files', { agentId: ids[0], name: 'notes.md', text: '# Notes\n\n' + 'A line of text.\n\n'.repeat(40) })
   await call('POST', '/api/files', { agentId: ids[0], name: 'notes.txt', text: 'Plain text notes.\n\nEditable content here.\n\n' + 'A line.\n\n'.repeat(10) })

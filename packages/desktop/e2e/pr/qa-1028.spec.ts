@@ -73,7 +73,9 @@ test.describe('approval card', () => {
   test('Allow for this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
     const restore = script(env.fakeScript, { safe: { match: 'qa1028 chip write', tool: 'box_write_file', input: { path: 'qa1028.txt', content: 'hello' } } })
     // The test counts 'Done.' replies, so it needs a Bot with no history: Bot 06 also hosts fix-routine-no-reask's report.
-    const bot = (await call(env, 'POST', '/api/agents', { name: 'Chip Bot' })).id as string
+    const made = await call(env, 'POST', '/api/agents', { name: 'Chip Bot' })
+    const bot = made.id as string
+    await call(env, 'PATCH', `/api/agents/${bot}`, { plugins: [...new Set([...(made.plugins ?? []), 'computer'])] }) // a new Bot has no computer since #637; the scripted box_write_file needs it
     try {
       await askEverything(env)
       await openBot(page, 'Chip Bot')
