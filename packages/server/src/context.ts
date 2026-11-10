@@ -3,14 +3,14 @@ import type { Msg } from './claude.js'
 import { loadedTools } from './toolsearch.js'
 import { agentForTurn } from './turnhooks.js'
 import { providerOf } from './providers/models.js'
+import { capsOf } from './providers/caps.js'
 import type { Ctx } from './ctx.js'
 import { withoutSummaries } from './plugins/core/ctxindex.js'
 import { buildSnapshot, buildSystem, contextParts } from './snapshot.js'
 
-/** Context window (tokens) per model family; first match wins. Extend here for new providers. */
-const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
-export const DEFAULT_WINDOW = 200_000
-export const contextWindow = (model: string): number => WINDOWS.find(([re]) => re.test(model))?.[1] ?? DEFAULT_WINDOW
+/** Context window (tokens): the owner's override, else what the provider's model list said, else the built-in table or 200k (see providers/caps.ts). */
+export { DEFAULT_WINDOW } from './providers/caps.js'
+export const contextWindow = (model: string): number => capsOf(model).contextWindow
 
 const est = (s: string): number => Math.ceil(s.length / 4)
 

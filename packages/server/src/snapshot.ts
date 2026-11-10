@@ -1,10 +1,11 @@
 import { log } from './log.js';
-import type { Agent, ProviderId } from '@boathouse/protocol'
+import type { Agent, AnyProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
 import { intentNames, loadedTools, loadToolsDef, searchDef } from './toolsearch.js'
+import { providerCaps } from './providers/caps.js'
 import { errMsg } from './util.js'
 import { TERMINAL_TOOLS } from './tools/terminal.js'
 import type { ToolDef, TurnState } from './tools/types.js'
@@ -72,7 +73,7 @@ export interface SnapshotOpts {
   /** Restrict to these tool names (heartbeat). */
   only?: string[]
   /** The turn's model provider. Anything but Anthropic: no tool search, no strict. Plugins may swap in `forProvider` tools for any provider. */
-  provider?: ProviderId
+  provider?: AnyProviderId
   /** Message session: its loaded tools (local search) join the list. */
   session?: string
   /** Tools added to this one run only (the routine_report tool of a triggered run). */
@@ -189,7 +190,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
 
   // native = Anthropic deferred search. auto + many on Anthropic = scoped (hot tools + load_tools). local = tool_search on other providers.
   const mode = ctx.settings.contextFor(agent).toolSearch
-  const anth = !o.provider || o.provider === 'anthropic'
+  const anth = providerCaps(o.provider ?? 'anthropic').toolSearch
   const many = !o.all && mode === 'auto' && entries.length > TOOL_SEARCH_THRESHOLD
   const search = anth && !o.all && (mode === 'native' || (mode === 'local' && entries.length > TOOL_SEARCH_THRESHOLD))
   const local = !anth && !o.all && (mode === 'local' || many)

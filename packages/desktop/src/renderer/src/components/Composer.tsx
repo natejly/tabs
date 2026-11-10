@@ -119,7 +119,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
-  const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
+  const allModels = (providers ?? []).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
   const modelArg = /^\/model\s+(\S*)$/i.exec(text)
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   const slashItems: Item[] = modelArg
@@ -172,7 +172,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
-        models: async () => (await api.providers()).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
+        models: async () => (await api.providers()).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
       })
     } catch (e) { setError(errText(e)); setText(text) }
   }

@@ -1,5 +1,5 @@
 import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
-import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, ProviderId, Side, SlotId } from '@boathouse/protocol'
+import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
 import type { ToolParam } from './claude.js'
@@ -125,7 +125,7 @@ export interface SearchProvider {
   /** The host local `search` calls: a trusted domain skips the tainted-turn ask. */
   host?: string
   /** Model-side: the server tools to send when the turn's model provider has a built-in. */
-  serverTools?(modelProvider: ProviderId): ToolParam[]
+  serverTools?(modelProvider: AnyProviderId): ToolParam[]
   /** Local search run by the server. Absent when model-side only. */
   search?(query: string, o: { signal?: AbortSignal }): Promise<string>
 }
