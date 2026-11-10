@@ -13,6 +13,7 @@ let reqId = 0;
 let lastCmd = 0; // when the server last sent a command (the popup shows "Controlling a tab" for a few seconds after)
 const waiting = new Map(); // our requests to the server (sites), by id
 const attached = new Set();
+const offers = new Map(); // tabId -> offeredAt: the owner's chat tab, offered from the side panel; in memory only (each send re-offers)
 
 const store = (k) => chrome.storage.local.get(k);
 const send = (s, m) => s && s.readyState === 1 && s.send(JSON.stringify(m));
@@ -128,6 +129,7 @@ async function setStopped(v) {
   stopped = v;
   await chrome.storage.local.set({ stopped: v });
   if (v) {
+    offers.clear();
     detachAll();
     for (const t of await groupTabs()) mark(t.id, false);
   }
@@ -136,16 +138,18 @@ async function setStopped(v) {
 }
 
 // ---- tabs ----
+// Every group titled Boathouse, in any window (one per window at most: addToGroup never moves a tab across windows).
 async function groupTabs() {
   if (!chrome.tabGroups) return []; // optional permission, not granted yet
-  const [g] = await chrome.tabGroups.query({ title: GROUP });
-  return g ? chrome.tabs.query({ groupId: g.id }) : [];
+  const groups = await chrome.tabGroups.query({ title: GROUP });
+  return (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
 }
 
 async function addToGroup(tabId) {
   if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
-  const [g] = await chrome.tabGroups.query({ title: GROUP });
-  const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId] });
+  const { windowId } = await chrome.tabs.get(tabId);
+  const [g] = await chrome.tabGroups.query({ title: GROUP, windowId }); // this tab's own window: a groupId from another window would move the tab there
+  const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId], createProperties: { windowId } });
   if (!g) await chrome.tabGroups.update(id, { title: GROUP, color: 'orange' });
 }
 
@@ -162,10 +166,21 @@ function setCurrent(id) {
   try { chrome.storage.session.set({ current: id }); } catch { /* no session storage */ }
 }
 
+// The owner's chat tab joins the group only when the Bot first uses it. Control must still be on and granted.
+async function adoptOffered(tabId) {
+  if (!(await isEnabled()) || !(await hasControl())) { offers.delete(tabId); return undefined; }
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t || !bhTabHost(t.url)) { offers.delete(tabId); return undefined; }
+  offers.delete(tabId);
+  try { await addToGroup(tabId); } catch (e) { throw new Error(`Could not use the owner's tab: ${oneLine(e.message, 120)}`); } // before any pill: run() marks only after tabFor returns
+  return chrome.tabs.get(tabId);
+}
+
 async function tabFor(tabId) {
   await restoreCurrent();
   const tabs = await groupTabs();
-  const t = tabId == null ? tabs.find((x) => x.id === current) || tabs.at(-1) : tabs.find((x) => x.id === tabId);
+  let t = tabId == null ? tabs.find((x) => x.id === current) || tabs.at(-1) : tabs.find((x) => x.id === tabId);
+  if (!t && tabId != null && bhOfferLive(offers, tabId, Date.now())) t = await adoptOffered(tabId);
   if (!t) throw new Error(tabId == null ? 'No Boathouse tab yet. Use navigate or tab_new first.' : `Tab ${tabId} is not in the Boathouse group.`);
   setCurrent(t.id);
   return t;
@@ -563,7 +578,14 @@ async function run(cmd, a) {
     case 'tabs_list': {
       await restoreCurrent();
       const tabs = await groupTabs();
-      return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${oneLine(t.title)}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
+      const lines = tabs.map((t) => `[${t.id}] "${oneLine(t.title)}" ${t.url}${t.id === current ? ' (current)' : ''}`);
+      for (const id of [...offers.keys()]) {
+        if (!bhOfferLive(offers, id, Date.now()) || tabs.some((t) => t.id === id)) continue;
+        const t = await chrome.tabs.get(id).catch(() => null);
+        if (t && bhTabHost(t.url)) lines.push(`[${t.id}] "${oneLine(t.title)}" ${t.url} (the owner's current tab, offered with "Using this tab"; it joins the Boathouse group when you use it)`);
+        else offers.delete(id);
+      }
+      return { text: lines.length ? lines.join('\n') : 'No tabs in the Boathouse group yet.' };
     }
     case 'tab_close': {
       const t = await tabFor(a.tabId);
@@ -706,6 +728,7 @@ async function pair(panelOnly = false) {
 // Off: same cleanup as Stop (detach the debugger, remove the pill), then drop the socket so the badge clears.
 async function disable() {
   await chrome.storage.local.set({ controlEnabled: false });
+  offers.clear();
   detachAll();
   for (const t of await groupTabs()) mark(t.id, false);
   if (ws) ws.close();
@@ -729,6 +752,14 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
     if (msg.type === 'control:pair-panel') return pair(true);
     if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
     if (msg.type === 'control:disable') { await disable(); return 'ok'; }
+    if (msg.type === 'control:offer') {
+      if (!(await isEnabled()) || !(await hasControl())) throw new Error('Chrome control is not on.');
+      const t = await chrome.tabs.get(msg.tabId).catch(() => null);
+      if (!t || !bhTabHost(t.url)) throw new Error('That tab cannot be used.');
+      offers.set(msg.tabId, Date.now());
+      return 'ok';
+    }
+    if (msg.type === 'control:unoffer') { offers.delete(msg.tabId); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
     throw new Error('unknown control message');
   })();
@@ -747,8 +778,9 @@ chrome.alarms?.onAlarm.addListener(async (al) => {
   // Retry once it is old enough; a genuine second browser is just refused again.
   if (lastClose?.code !== 4002 || Date.now() - (lastClose.at || 0) > 45000) connect();
 });
+chrome.tabs.onRemoved.addListener((id) => offers.delete(id));
 chrome.tabs.onUpdated.addListener(async (id, info) => {
-  if (info.groupId !== undefined && !(await groupTabs()).some((t) => t.id === id)) return mark(id, false); // the owner took it out of the Boathouse group: it is theirs again
+  if (info.groupId !== undefined && !(await groupTabs()).some((t) => t.id === id)) { offers.delete(id); return mark(id, false); } // dragged out: no standing offer either // the owner took it out of the Boathouse group: it is theirs again
   // A reload drops the pill: put it back, but only on the tab being worked in and only while the agent is active.
   if (info.status === 'complete' && ws && !stopped && id === current && Date.now() - lastCmd < PILL_IDLE_MS && (await groupTabs()).some((t) => t.id === id)) mark(id, true);
 });
