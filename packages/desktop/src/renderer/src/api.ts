@@ -39,7 +39,11 @@ export class ApiError extends Error {
 }
 
 /** `GET /api/apps/mcp/servers/:id` */
-export interface McpServerInfo { url: string; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpFolder { path: string; write: boolean }
+export interface McpStdioInfo { commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; status: { state: 'idle' | 'starting' | 'running' | 'backoff' | 'stopped'; reason?: string; since?: number; tail?: string } }
+export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `POST /api/apps/mcp/local` (owner only): the review step lists the tools; `step: 'approve'` stores them. */
+export interface McpLocalReview { step: 'review'; commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; tools: { name: string; description: string }[]; hash: string; skipped?: string[] }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
 export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
@@ -395,6 +399,9 @@ export const api = {
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
   googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
   setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
+  connectLocal: (body: Record<string, unknown>) => req<McpLocalReview | { step: 'done'; id: string }>('POST', '/api/apps/mcp/local', body),
+  mcpRestart: (id: string) => req<{ status: McpStdioInfo['status']; error?: string }>('POST', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/restart`),
+  mcpLog: (id: string) => req<{ log: string }>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/log`),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
   widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
   sendNowOutbox: (pluginId: string, id: string) => req<{ status: 'sent' | 'failed'; url?: string; error?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/send-now`),
