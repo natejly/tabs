@@ -1,4 +1,5 @@
 import { emit } from './bus'
+import { pluginCommands } from './pluginCommands'
 import type { PaneTab } from './paneTabs'
 export type { PaneTab }
 /** What a command may do; Composer/Chat supply the real implementations. */
@@ -25,6 +26,8 @@ export interface CommandEnv {
   /** `/auto`: turn Auto mode on (a classifier allows, asks or denies each gated call). */
   auto(): Promise<void> | void
   notify(msg: string): void
+  /** The Bot whose chat the command was typed in. */
+  agentId: string
 }
 /** The Skip confirm dialog; names the four floors the gate still asks for (P14). */
 export const SKIP_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
@@ -52,6 +55,10 @@ export interface Command {
   description: string
   advancedOnly?: boolean
   run(args: string, env: CommandEnv): Promise<void> | void
+  /** Typeahead for what follows `/name `: a known set (a select, never free text). Read synchronously on every keystroke. */
+  complete?(typed: string): { value: string; label: string }[]
+  /** Called when the owner starts typing this command's argument, so `complete` has its data. */
+  prepare?(): Promise<void>
 }
 
 const pane = (name: string, tab: PaneTab, description: string): Command => ({ name, description, run: (_, e) => e.openPane(tab) })
@@ -99,6 +106,7 @@ export const COMMANDS: Command[] = [
   { name: 'auto', description: 'Auto mode: a safety check allows, asks or blocks each action', run: (_, e) => e.auto() },
   { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
+  ...pluginCommands,
 ]
 
 /** "/name args" at the start of the message, else null (so "/usr/bin" or mid-text slashes stay plain text). */

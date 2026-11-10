@@ -4,6 +4,7 @@ import { Approvals } from './approvals.js'
 import { makeGate, type Gate } from './gatectx.js'
 import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
+import { describeModel, isBuiltin, splitModel } from './providers/models.js'
 import { loadConfig, type Config } from './config.js'
 import { COLLS, Coll, openDb, type DB } from './db.js'
 import { Hub } from './events.js'
@@ -65,7 +66,21 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers and Code mode off by default). */ extraDefaults?: string[] }): Ctx {
+/** One chat line per turn (the turn's abort signal; without one, per Bot and minute) when the fallback model answered. */
+function fallbackNotice(get: () => Ctx): NonNullable<Parameters<typeof withGuards>[1]['onFallback']> {
+  const done = new WeakSet<AbortSignal>()
+  const recent = new Map<string, number>()
+  return ({ agentId, signal, from, to }) => {
+    const ctx = get()
+    const agent = agentId ? ctx.agents.get(agentId) : undefined
+    if (!agent) return
+    if (signal) { if (done.has(signal)) return; done.add(signal) } else { const k = agent.id, now = Date.now(); if (now - (recent.get(k) ?? 0) < 60_000) return; recent.set(k, now) }
+    const label = (m: string) => { const s = splitModel(m); return (isBuiltin(s.provider) && describeModel(s.provider, s.id)?.label) || s.id }
+    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: `${label(from)} was unavailable, so this reply used ${label(to)}.` })
+  }
+}
+
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers off by default). */ extraDefaults?: string[] }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   initLog(cfg.dataRoot)
   initErrors(cfg.dataRoot)
@@ -91,6 +106,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
       trace: (row) => trace.event(row),
       // Nothing is persisted: routines and heartbeats read usage.isPaused(), so the next day's runs fire again.
       onBudgetRefusal: () => {},
+      onFallback: fallbackNotice(() => ctx),
     }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
@@ -145,9 +161,14 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.agents.migrateAutoMode()
   ctx.agents.migrateModels()
   ctx.settings.migrateOpenAiModels()
+  const MIGRATE_TIMEOUT_MS = Number(process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS) || 30_000 // env is a test seam
   for (const p of ctx.plugins.list()) {
     try {
-      await p.migrate?.(ctx)
+      // A hung migrate would keep /health from ever answering; hooks are idempotent and re-run next boot.
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([p.migrate?.(ctx), new Promise<void>((_, no) => { timer = setTimeout(() => no(new Error(`timed out after ${MIGRATE_TIMEOUT_MS}ms`)), MIGRATE_TIMEOUT_MS) })])
+      } finally { clearTimeout(timer) }
     } catch (e) {
       log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }

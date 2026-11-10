@@ -8,6 +8,6 @@ import { loadWidgets, renderers, widgetsReady } from '../../widgets/registry'
 export function WidgetCard({ entry }: { entry: Entry & { body: Extract<Entry['body'], { kind: 'widget' }> } }) {
   const [on, setOn] = useState(widgetsReady())
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
-  if (!on) return null
+  if (!on) return <div className="wg" aria-busy="true"><div className="wg-card" style={{ minHeight: 96 }}><div className="skeleton-line" /></div></div>
   return <WidgetFrame entry={entry} renderers={renderers} post={(id, action, input) => api.widgetAction(id, action, input)} />
 }

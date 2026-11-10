@@ -645,8 +645,9 @@ test('free/busy-only calendars do not fail the call; unreadable ones are named, 
     if (/\/events$/.test(r.url.pathname)) return { json: { items: [at('a', 'Mine', 10)] } }
     return undefined
   }
-  const evs = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
-  assert.deepEqual(evs.map((e: any) => [e.title, e.calendar]), [['Mine', 'Me'], ['Busy', 'Spouse']]) // one failing calendar and a busy-only one do not break the rest
+  const res = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual(res.unreadable, ['Work cal']) // named, so the Bot never reports that calendar as free
+  assert.deepEqual(res.events.map((e: any) => [e.title, e.calendar]), [['Mine', 'Me'], ['Busy', 'Spouse']]) // one failing calendar and a busy-only one do not break the rest
   assert.equal(calls.some((c) => c.url.pathname.includes('/calendars/spouse/events')), false)
   const fb = JSON.parse(await s.run('calendar_freebusy', { from: '2026-10-21', to: '2026-10-22' }))
   assert.deepEqual([fb.busy.map((b: any) => b.calendar), fb.unreadable], [['Spouse'], ['Work cal']])
@@ -725,7 +726,8 @@ test('one calendar failing does not hide the others', async () => {
   const s = await mk()
   handler = (r) => (r.url.pathname.includes('/work%40group/') ? { status: 500, json: { error: { message: 'boom' } } } : multi({ 'me@example.com': [at('a', 'Mine', 10)] })(r))
   const out = JSON.parse(await s.run('calendar_events', RANGE))
-  assert.deepEqual(out.map((e: any) => e.title), ['Mine'])
+  assert.deepEqual(out.events.map((e: any) => e.title), ['Mine'])
+  assert.equal(out.unreadable.length, 1)
   s.cleanup()
 })
 

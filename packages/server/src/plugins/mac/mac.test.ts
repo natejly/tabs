@@ -5,9 +5,11 @@ import { LEGACY_PLUGINS } from '../builtin.js'
 import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
-import type { ToolCtx } from '../../tools/types.js'
+import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
 import { zshExec } from './exec.js'
 import { hostTools } from './tools.js'
+
+const UNDO_ID = '11111111-2222-3333-4444-555555555555'
 
 /** A daemon that answers every frame like the real one would, remembering the frames and who authorized the last one. */
 function fakeDaemon() {
@@ -25,7 +27,11 @@ function fakeDaemon() {
     }
     if (f.type === 'read') return files.has(f.path) ? send({ type: 'file', requestId: id, path: f.path, contentBase64: Buffer.from(files.get(f.path)!).toString('base64') }) : send({ type: 'file_error', requestId: id, message: 'ENOENT' })
     if (f.type === 'ls') return send({ type: 'file', requestId: id, path: f.path, entries: [...files.keys()].map((p) => ({ name: p.split('/').pop()!, type: 'file', size: 1 })) })
-    if (f.type === 'upload') { files.set(f.path, Buffer.from(f.contentBase64, 'base64').toString()); return send({ type: 'file', requestId: id, path: f.path }) }
+    if (f.type === 'upload') {
+      files.set(f.path, Buffer.from(f.contentBase64, 'base64').toString())
+      return send({ type: 'file', requestId: id, path: f.path, ...(f.path.endsWith('.big') ? { note: 'no undo: file too large' } : { undoId: UNDO_ID }) })
+    }
+    if (f.type === 'restore') return send(f.undoId === UNDO_ID ? { type: 'file', requestId: id, path: '', note: 'Restored the previous version of /x' } : { type: 'file_error', requestId: id, message: 'nope' })
     throw new Error('unexpected frame')
   }) as never
   return { ctx, frames, cleanup, lastAuth: () => (frames.at(-1) as { authorizedBy?: AuthorizedBy }).authorizedBy }
@@ -44,6 +50,17 @@ test('mac: host_shell description names no shell; the exec frame carries shell z
   assert.match(await tool('host_shell').run({ command: 'echo hi' }, c), /^hi\n\n?\[exit code: 0\]$/)
   const f = d.frames[0]!
   assert.deepEqual([f.type, f.type === 'exec' && f.shell, f.type === 'exec' && f.authorizedBy], ['exec', 'zsh', 'approval'])
+  d.cleanup()
+})
+
+test('mac: host_shell clamps timeoutSec under the loop tool deadline', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_shell').run({ command: 'sleep 900', timeoutSec: 3600 }, c)
+  const f = d.frames[0]!
+  assert.equal(f.type === 'exec' && f.timeoutSec, SHELL_FG_MAX_SEC)
   d.cleanup()
 })
 
@@ -111,4 +128,29 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.ok(ctx.tx.page(agent.id).some((e) => e.body.kind === 'notice' && /Box Two is offline. Running on Home Mac instead/.test(e.body.text)))
   assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='agent_box_fallback'").get())
   d.cleanup()
+})
+
+test('mac: host_write_file reports the undo id, registers the inverse, and host_undo_write sends a restore frame', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const w = tool('host_write_file')
+  const out = await w.run({ path: '/x', content: 'hi', deviceId: 'm1' }, c)
+  assert.match(out, /^Wrote 2 characters to \/x\nUndo id: 11111111-2222-3333-4444-555555555555/)
+  assert.deepEqual(w.undo!({ path: '/x', deviceId: 'm1' }, out, { ctx: d.ctx, t: { agent } } as never), { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: UNDO_ID, deviceId: 'm1' } })
+  assert.equal(await tool('host_undo_write').run({ undoId: UNDO_ID, deviceId: 'm1' }, c), 'Restored the previous version of /x')
+  const f = d.frames.at(-1)!
+  assert.deepEqual([f.type, f.type === 'restore' && f.undoId, f.type === 'restore' && f.authorizedBy], ['restore', UNDO_ID, 'approval'])
+  await assert.rejects(tool('host_undo_write').run({ undoId: 'gone' }, c), /nope/)
+  // too large: told plainly, and no inverse is offered
+  const big = await w.run({ path: '/x.big', content: 'hi' }, c)
+  assert.match(big, /\(no undo: file too large\)$/)
+  assert.equal(w.undo!({ path: '/x.big' }, big, {} as never), undefined)
+  assert.equal(w.undo!({ path: '/x' }, 'Wrote 2 characters to /x', {} as never), undefined)
+  d.cleanup()
+})
+
+test('mac: host_undo_write is gated like host_write_file', () => {
+  for (const k of ['surface', 'gateWhenTainted'] as const) assert.equal(tool('host_undo_write')[k], tool('host_write_file')[k])
 })

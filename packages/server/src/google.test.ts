@@ -659,3 +659,44 @@ test('gmail_attachment stores the file as a gmail-sourced attachment: id returne
   assert.match(scan.note, /pages: "1-4", image: true/)
   s.cleanup()
 })
+
+test('calendar_events says which calendars it could not read and when the list was cut', async () => {
+  const s = mk()
+  await signIn(s)
+  const ev = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `e${i}`, summary: `E${i}`, start: { dateTime: `2026-10-21T${String(i % 24).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z` }, end: { dateTime: '2026-10-22T00:00:00Z' } }))
+  const list = { items: [{ id: 'primary', primary: true, summary: 'Home', selected: true }, { id: 'work', summary: 'Work', selected: true }] }
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/calendarList')) return { json: list }
+    if (r.url.pathname.endsWith('/calendars/work/events')) return { status: 500, json: { error: { message: 'boom' } } }
+    if (r.url.pathname.endsWith('/events')) return { json: { items: ev(3) } }
+    return undefined
+  }
+  const a = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.deepEqual(a.unreadable, ['Work'])
+  assert.equal(a.events.length, 3)
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/calendarList')) return { json: list }
+    if (r.url.pathname.endsWith('/events')) return { json: { items: ev(50), nextPageToken: 'more' } }
+    return undefined
+  }
+  const b = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
+  assert.equal(b.events.length, 50)
+  assert.match(b.truncated, /more events exist/)
+  handler = (r) => (r.url.pathname.endsWith('/calendarList') ? { json: list } : r.url.pathname.endsWith('/events') ? { json: { items: ev(2) } } : undefined)
+  assert.ok(Array.isArray(JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' })))) // nothing to flag: the plain list as before
+  s.cleanup()
+})
+
+test('tasks_list and gmail_search say when Google has more than they returned', async () => {
+  const s = mk()
+  await signIn(s)
+  handler = (r) => (r.url.pathname.endsWith('/tasks') ? { json: { items: [{ id: 't1', title: 'one', status: 'needsAction' }], nextPageToken: 'x' } } : undefined)
+  const t = JSON.parse(await s.run('tasks_list', {}))
+  assert.equal(t.tasks.length, 1)
+  assert.match(t.truncated, /more tasks exist/)
+  handler = (r) => (r.url.pathname.endsWith('/messages') ? { json: { messages: [], nextPageToken: 'x' } } : undefined)
+  assert.match(JSON.parse(await s.run('gmail_search', { query: 'a' })).truncated, /more messages match/)
+  handler = (r) => (r.url.pathname.endsWith('/messages') ? { json: { messages: [] } } : undefined)
+  assert.deepEqual(JSON.parse(await s.run('gmail_search', { query: 'a' })), [])
+  s.cleanup()
+})

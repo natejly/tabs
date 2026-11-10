@@ -345,7 +345,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         : <div className="sysline">{b.text}</div>
     case 'notice': {
       const nb = noticeBlock(b.text)
-      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body">{nb.body}</div></details></div>
+      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body"><Markdown text={nb.body} /></div></details></div>
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     }
     case 'error': {
@@ -374,5 +374,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
       return null
+    default: // a kind from a newer server
+      return <div className="sysline" role="status">This item needs a newer version of Boathouse.</div>
   }
 }

@@ -9,7 +9,7 @@ import { diskFiles } from './plugins/files/disk.js'
 import { scopeCtx } from './plugins/scope.js'
 import type { PluginManifest } from './plugins/types.js'
 import { CtxWeakMap, CtxWeakSet, rawCtx } from './rawctx.js'
-import { getRetrieval, setRetrieval, type Retrieval } from './retrieval.js'
+import { getRetrieval, setRetrieval, type Retrieval } from './plugins/retrieval/filesearch.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const scoped = (ctx: Ctx, warn?: (p: string, k: string) => void) => scopeCtx(ctx, { id: 'x' } as PluginManifest, warn)

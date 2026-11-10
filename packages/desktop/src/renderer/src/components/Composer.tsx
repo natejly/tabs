@@ -119,14 +119,22 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
-  const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
+  const allModels = (providers ?? []).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
   const modelArg = /^\/model\s+(\S*)$/i.exec(text)
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
-  const slashItems: Item[] = modelArg
+  // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
+  const argMatch = /^\/([\w-]+)\s+([\s\S]*)$/.exec(text)
+  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode) : undefined
+  const [, bumpArgs] = useState(0)
+  useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
+  const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
+  const slashItems: Item[] = argCmd?.complete
+    ? argChoices.map((o) => ({ key: o.value, left: o.value, right: o.label, pick: (run) => (run && o.value.toLowerCase() === argMatch![2]!.trim().toLowerCase() ? void runCommand(argCmd, o.value) : setText(`/${argCmd.name} ${o.value}`)) }))
+    : modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
     : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
   // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
-  const mq = typing || modelArg ? null : mentionQuery(text, caret)
+  const mq = typing || modelArg || argChoices.length ? null : mentionQuery(text, caret)
   useEffect(() => setIdx(0), [mq?.query])
   const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
     key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
@@ -135,7 +143,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     pick: () => pickMention(o),
   }))
   const items = mq ? mentionItems : slashItems
-  const popup = mq ? mentionItems.length > 0 && !closed : (typing || !!modelArg) && !closed && items.length > 0
+  const popup = mq ? mentionItems.length > 0 && !closed : (typing || !!modelArg || argChoices.length > 0) && !closed && items.length > 0
   const pickMention = (o: MentionOption) => {
     const r = applyMention(text, caret, o)
     setText(r.text)
@@ -157,7 +165,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setText('')
     try {
       await c.run(args, {
-        newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        agentId, newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
         code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
@@ -172,7 +180,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
-        models: async () => (await api.providers()).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
+        models: async () => (await api.providers()).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
       })
     } catch (e) { setError(errText(e)); setText(text) }
   }

@@ -64,11 +64,25 @@ export function isNarration(text: string): boolean {
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 
-/** A test, merge, or commit that actually succeeded. */
-export function looksVerified(name: string, input: Record<string, unknown>, output: string, isError: boolean): boolean {
+export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'host_write_file', 'docs_create', 'docs_append'])
+const READERS = new Set(['file_read', 'box_read_file', 'host_read_file'])
+const pathOf = (i: Record<string, unknown>): string => (typeof i.path === 'string' ? i.path : typeof i.name === 'string' ? i.name : '').trim()
+const BUILD = /\b(pnpm|npm run|yarn)( -r| --filter \S+)? (build|lint|typecheck)\b|\b(tsc|eslint|cargo (build|check)|go (build|vet))\b/
+const BUILD_FAILED = /error TS\d+|\berror:|\bfailed\b|\bERR_/i
+
+/** A prior tool call of the same turn, enough to tell what it wrote. */
+export interface EarlierCall { name: string; input: Record<string, unknown>; output: string; isError: boolean }
+
+/** A check that backs a verdict: a test, merge, or commit that succeeded; a clean build/lint; or a read-back of something an `earlier` call of this turn wrote. */
+export function looksVerified(name: string, input: Record<string, unknown>, output: string, isError: boolean, earlier: EarlierCall[] = []): boolean {
   if (isError) return false
   const cmd = cmdOf(input)
   if (/\b(pnpm test|npm test|vitest|pytest|go test|cargo test|pnpm typecheck)\b/.test(cmd)) return /\b(pass|ok|success)\b/i.test(output)
+  if (BUILD.test(cmd)) return !BUILD_FAILED.test(output)
+  const wrote = earlier.filter((e) => !e.isError && WRITERS.has(e.name))
+  if (READERS.has(name)) return pathOf(input) !== '' && wrote.some((e) => pathOf(e.input) === pathOf(input))
+  if (name === 'docs_read') return typeof input.id === 'string' && input.id !== '' && wrote.some((e) => e.input.id === input.id || e.output.includes(input.id as string))
+  if (name === 'web_fetch') return typeof input.url === 'string' && input.url !== '' && wrote.some((e) => e.output.includes(input.url as string))
   return /\bgit\s+(commit|merge)\b/.test(cmd) && name !== ''
 }
 
@@ -140,7 +154,8 @@ const STOP = /\b(approv|permission|denied|declined|need your ok|your ok|can(?:'|
 
 /** A final reply that gives up, not one that waits on an approval or offers the owner a choice. */
 export function givesUp(text: string): boolean {
-  return GIVEUP.test(text) && !STOP.test(text) && !/\?\s*$/.test(text.trim())
+  const last = lastSentence(text) // an early "I can't X, so I did Y" is not giving up
+  return GIVEUP.test(last) && !STOP.test(last) && !/\?\s*$/.test(text.trim())
 }
 
 /** Appended as a user note when a give-up reply is sent back for another try. */
@@ -423,8 +438,8 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
   try { ctx.scheduler.remove(id) } catch { /* already gone */ }
 }
 
-/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments. Everything else is waived. */
-export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault'
+/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a taint-forced call on the owner's Mac or one that sends data out (taint on the Bot's own box or a notify is waived). Everything else is waived. */
+export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'

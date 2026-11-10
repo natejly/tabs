@@ -73,7 +73,7 @@ export function Library() {
   const card = (i: LibraryItem) => (
     <li key={key(i)}>
       <FileMenu f={{ type: 'canvas', id: i.id, name: i.title, version: i.open?.version, agentId: i.agentId }} onChanged={() => { if (sel?.item.id === i.id) setSel(null); loadCv(); load() }}>
-        <button className="canvas-card" data-nav-item="" onClick={() => open(i)} aria-label={`${i.title}, updated ${formatRelative(i.updatedAt, Date.now())}`}>
+        <button className="canvas-tile" data-nav-item="" onClick={() => open(i)} aria-label={`${i.title}, updated ${formatRelative(i.updatedAt, Date.now())}`}>
           <FileThumb large title={i.title} id={i.id} type="canvas" version={i.open?.version} />
           <span className="truncate item-title">{i.title}</span>
           <span className="hint">{formatRelative(i.updatedAt, Date.now())}</span>

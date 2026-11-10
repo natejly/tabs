@@ -131,14 +131,14 @@ test('report posts the whole last text under a one-sentence header; the note is 
   try {
     report(r.ctx, r.s, 'finished and was closed; claude_code_resume continues it')
     const n = r.notices()[0]!
-    assert.match(n, /^Claude Code session "Add route" finished and was closed\.\ny{12000}\nGit: /)
+    assert.match(n, /^Claude Code session "Add route" finished and was closed\.\ny{12000}\n\nGit: /)
     assert.doesNotMatch(n, /claude_code_resume|cut at/)
     const [note] = r.ctx.suggestions.pendingNotices(r.agentId)
     assert.match(note!, new RegExp(`y{600} \\(cut; claude_code_status ${r.s.id} has the whole text\\) Git: couldn't be read`))
     assert.doesNotMatch(note!, /y{601}/)
     delete r.s.lastText
     report(r.ctx, r.s, 'failed: boom')
-    assert.match(r.notices()[1]!, /^Claude Code session "Add route" failed: boom\.\nGit: couldn't be read/)
+    assert.match(r.notices()[1]!, /^Claude Code session "Add route" failed: boom\.\n\nGit: couldn't be read/)
   } finally { r.cleanup() }
 })
 
@@ -150,7 +150,7 @@ test('report: short text carries no cut marker; text at the stored cap says the 
     assert.doesNotMatch(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /cut/)
     r.s.lastText = 'z'.repeat(16_384)
     report(r.ctx, r.s, 'finished its turn')
-    assert.match(r.notices()[1]!, /z{16384}\nThis report was cut at 16,384 characters; the rest is in the Coding tab\.\nGit: /)
+    assert.match(r.notices()[1]!, /z{16384}\n\nThis report was cut at 16,384 characters; the rest is in the Coding tab\.\n\nGit: /)
   } finally { r.cleanup() }
 })
 

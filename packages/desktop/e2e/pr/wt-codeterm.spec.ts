@@ -54,7 +54,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
     await row.click()
     const panel = page.locator('.side-panel')
     const term = panel.getByRole('log', { name: 'Session terminal' })
-    await expect(term).toBeVisible() // Terminal is the default view
+    await panel.getByRole('radio', { name: 'Terminal' }).click() // Summary is the default view
+    await expect(term).toBeVisible()
     const shots = join(homedir(), 'Desktop/personal-agent/qa-shots/final')
     mkdirSync(shots, { recursive: true })
     await panel.screenshot({ path: join(shots, `${test.info().project.name}-session-terminal.png`) })

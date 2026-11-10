@@ -2,7 +2,7 @@ import { log } from '../../log.js';
 import { looksLikeQuestion, type MeetingHint, type MeetingSegment } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
-import { getRetrieval } from '../../retrieval.js'
+import { getRetrieval } from '../retrieval/filesearch.js'
 import { meetingPrefs } from './prefs.js'
 import { env, type Rec } from './store.js'
 

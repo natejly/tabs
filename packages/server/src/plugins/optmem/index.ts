@@ -32,10 +32,10 @@ const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = sh
 const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
 
 /** Editing the shared summaries is trusted only in a clean turn the owner started. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 // `shared: true` is the pre-slots spelling (it is still in old nap prompts a model may have seen).
 const scopeOf = (i: Record<string, unknown>): Scope => (i.scope === 'owner' || i.shared === true ? 'owner' : 'bot')
-const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.sources.size ? 'untrusted content was read this turn' : 'this turn was not started by the owner')
+const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.chat?.size || c.turn.sources.size ? 'untrusted content was read this turn' : 'this turn was not started by the owner')
 
 const tools: ToolDef[] = [
   {
@@ -167,6 +167,11 @@ const optmem: PluginManifest = {
   guide: GUIDE,
   migrate: migrateMemory,
   provides: [{ slot: 'memory', id: 'optmem', label: 'OptMem (local)', description: 'Append-only log with summaries, stored on this computer', impl: store }],
+  performSuggestion: (ctx, { payload: p, bot }) => {
+    if (p.kind !== 'profile') return undefined // retired kind: an old open card lands in the shared owner memory
+    mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
+    return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
+  },
   // Its own data goes even while another provider is chosen (idempotent with the consumer's call).
   onAgentDelete: (ctx, id) => store(ctx).onAgentDelete(id),
   purgeSource: (ctx, src) => store(ctx).purgeSource(src),

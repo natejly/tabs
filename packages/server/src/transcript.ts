@@ -314,6 +314,7 @@ export class Messages {
   }
   /** Keep only the last `turns` exchanges (a turn starts at a user message that is not a tool_result). Isolated sessions only (heartbeat). */
   trim(sessionId: string, turns: number): void {
+    if (turns <= 0) return this.clear(sessionId) // no memory: starts[length - 0] is undefined
     const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
     const starts = rows.filter((r) => {
       const m = JSON.parse(r.data) as Msg

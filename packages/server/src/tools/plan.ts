@@ -85,7 +85,8 @@ export const planTools: ToolDef[] = [
       }
       // Owner-approved when the Build click ran this (runOwnerTool); a model call keeps an earlier approval of this chat, never creates one.
       const approvedBy = c.authorizedBy === 'owner' || same?.approvedBy === 'owner' ? 'owner' as const : undefined
-      saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, ...(approvedBy ? { approvedBy } : {}), todos: steps, effects: same ? same.effects : [] })
+      // One slot per agent: a delegated worker shares the parent's agent id and must not overwrite the chat's plan.
+      if (!c.isChild) saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, ...(approvedBy ? { approvedBy } : {}), todos: steps, effects: same ? same.effects : [] })
       // Use checkpoint todos as prev fallback so a continuation turn doesn't re-emit "Added N tasks" for identical tasks.
       noteTodos(c, prev ?? same?.todos, result.todos)
       const nxt = nextStep(steps)

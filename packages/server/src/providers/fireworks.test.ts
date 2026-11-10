@@ -73,6 +73,11 @@ test('stream: text deltas, tool call args assembled, usage split', async () => {
   assert.equal(sent.stream_options.include_usage, true)
 })
 
+test('fromChat: whitespace-only text is not stored next to tool calls', () => {
+  const m = fromChat({ text: '\n ', calls: [{ id: 'c1', name: 'x', args: '{}' }], finish: 'tool_calls' }) as any
+  assert.deepEqual(m.content.map((b: any) => b.type), ['tool_use'])
+})
+
 test('fromChat: length -> max_tokens', () => {
   assert.equal((fromChat({ text: 'x', calls: [], finish: 'length' }) as any).stop_reason, 'max_tokens')
 })
@@ -116,7 +121,8 @@ test('stream: reasoning_effort sent for Fireworks only, tool name announced once
     let sent: any
     const f = (async (_u: string, init: any) => ((sent = JSON.parse(init.body)), new Response(sse))) as unknown as typeof fetch
     const seen: string[] = []
-    await createFireworks({ key: () => 'k', fetch: f, name }).stream(req(), { start() {}, delta() {}, tool: (n) => seen.push(n) })
+    await createFireworks({ key: () => 'k', fetch: f, name }).stream(name ? { ...req(), model: 'local:m' } : req(), { // the router passes the full id: reasoning follows the model's caps, not the client name
+      start() {}, delta() {}, tool: (n) => seen.push(n) })
     assert.equal(sent.reasoning_effort, name ? undefined : 'low')
     assert.deepEqual(seen, ['voice_task'])
   }

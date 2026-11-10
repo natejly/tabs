@@ -4,13 +4,14 @@ import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
+import { offline } from '../../offline.js'
 import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { snippet } from '../../search.js'
 import { rememberLine } from './decide.js'
-import { captureTurn, labelledSource, untrustedLabel } from './facts.js'
+import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
@@ -104,6 +105,8 @@ async function viaProvider<T>(ctx: Ctx, what: string, fallback: T, fn: (m: Memor
   try { return await fn(ctx.slots.get('memory')) } catch (e) { log.error('plugin', `[plugin memory] ${what} failed: ${errMsg(e)}`); return fallback }
 }
 
+const CATCHUP_DELAY_MS = 90_000
+
 const memory: PluginManifest = {
   id: 'memory',
   name: 'Memory',
@@ -138,6 +141,8 @@ const memory: PluginManifest = {
   opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
   // After a clean owner turn, a cheap model proposes shared facts. The next turn's wake shows them.
   turnEnd: async (ctx, t, turn, info) => { await captureTurn(ctx, t, turn, info) },
+  // Boot: capture turns a failure or restart cost. Off the boot path, after the server has settled; never in offline (e2e) runs.
+  booted: (ctx) => { if (!offline()) setTimeout(() => void catchUpAll(ctx), CATCHUP_DELAY_MS).unref() },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
   migrate: (ctx) => {
     for (const a of ctx.agents.list()) if (a.plugins?.includes('profile')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'profile') })
@@ -166,8 +171,11 @@ const memory: PluginManifest = {
       try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: 'owner' }) } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
+    // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
+    const unindex = (id: string) => { try { ctx.slots.get('retrieval').remove(`memory:${id}`) } catch (e) { if (!(e instanceof SlotError)) throw e } }
     app.delete('/api/memories/:id', async (c) => {
       if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
+      unindex(c.req.param('id'))
       return c.json({ ok: true })
     })
     app.patch('/api/memories/:id', async (c) => {
@@ -177,6 +185,8 @@ const memory: PluginManifest = {
       try {
         if (!(await m.edit(c.req.param('id'), text))) throw new HttpError(404, 'No such memory')
       } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, errMsg(e)) }
+      const id = c.req.param('id'), l = (await m.list()).find((x) => x.id === id)
+      if (l) try { ctx.slots.get('retrieval').upsert({ id: `memory:${id}`, owner: l.scope === 'owner' ? 'owner' : l.agentId, kind: 'memory', ref: id, title: 'memory', text: l.text, updatedAt: Date.now(), ...(l.source ? { source: l.source } : {}) }) } catch (e) { if (!(e instanceof SlotError)) throw e }
       return c.json({ ok: true })
     })
     // JSON lines {scope, agentId, text, createdAt, source?}: the owner-driven way to move memory between providers.

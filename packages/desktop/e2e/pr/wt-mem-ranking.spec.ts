@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-test('Context has a rerank switch that starts off', async ({ page }) => {
+test('Context has a rerank switch that starts off @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })

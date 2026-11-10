@@ -1,13 +1,11 @@
 import { MAX_OPEN_SUGGESTIONS } from '@boathouse/protocol'
-import type { Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
+import type { Agent, Suggestion, SuggestionKind, SuggestionPayload, SuggestionStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import { proactiveExtras, type ProactiveSource } from './heartbeat.js'
 import { checkProposal } from './skills.js'
 import { redactValue } from './redact.js'
 import type { Target, TurnState } from './tools/types.js'
-import { createCrew } from './plugins/crew/store.js'
-import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 const MAX_NOTICES = 10
@@ -189,22 +187,28 @@ export class Suggestions {
       case 'crew': {
         const ids: string[] = []
         for (const m of p.memberIds) ids.push(m.startsWith('new:') ? await this.newMember(s.agentId, m.slice(4)) : m)
-        const crew = createCrew(ctx, { name: p.name, memberIds: ids })
-        return { result: { crewId: crew.id, memberIds: ids }, detail: `Created crew "${crew.name}" (id ${crew.id}).` }
+        return this.byPlugin(s, bot, ids)
       }
       case 'skill': {
         const sk = ctx.skills.installText(p.name, p.description, p.body, true)
         ctx.agents.update(bot.id, { skills: [...new Set([...(bot.skills ?? []), sk.name])] })
         return { result: { skill: sk.name }, detail: `Skill "${sk.name}" is installed and enabled for you.` }
       }
-      case 'profile': { // retired kind: an old open card now lands in the shared owner memory
-        mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
-        return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
-      }
+      case 'profile': // retired kind: the owning plugin files it
+        return this.byPlugin(s, bot, [])
       case 'routine':
         void this.createRoutine(s, p)
         return { result: { pending: 'approval' }, note: 'waiting for approval', detail: 'The routine goes through the normal approval; you will get another notice when it is created.' }
     }
+  }
+
+  /** A kind a plugin owns (crew, profile): the first plugin whose `performSuggestion` claims it carries it out. Enablement is not consulted (the direct calls never did); its errors are the accept's. */
+  private byPlugin(s: Suggestion, bot: Agent, memberIds: string[]): { result: Record<string, unknown>; detail: string } {
+    for (const m of this.ctx.plugins.list()) {
+      const r = m.performSuggestion?.(this.ctx, { payload: s.payload, bot, memberIds })
+      if (r) return r
+    }
+    throw new HttpError(400, `Nothing can carry out a "${s.payload.kind}" suggestion`)
   }
 
   /** `new:<name>`: the Bot of an agent suggestion made by the same Bot; creating it now if the owner has not accepted it yet. */

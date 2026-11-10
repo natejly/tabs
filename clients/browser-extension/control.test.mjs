@@ -17,7 +17,18 @@ class El {
   }
   add(c) { c.parentNode = this; this.children.push(c); return c; }
   getAttribute(n) { return this.attrs[n] ?? null; }
-  matches() { const t = this.tagName; return (t === 'A' && !!this.attrs.href) || ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(t) || 'role' in this.attrs || 'onclick' in this.attrs; }
+  // The real selector list, parsed just far enough: tag, [attr], [attr="v"], :not([tabindex="-1"]).
+  matches(sel) {
+    return sel.split(',').some((one) => {
+      const m = one.match(/^([a-z]*)(?:\[([a-z-]+)(?:="([^"]*)")?\])?(:not\(\[tabindex="-1"\]\))?$/i);
+      if (!m) return false;
+      const [, tag, attr, val, not] = m;
+      if (tag && this.tagName !== tag.toUpperCase()) return false;
+      if (attr && !(attr in this.attrs && (val === undefined || this.attrs[attr] === val))) return false;
+      if (not && this.attrs.tabindex === '-1') return false;
+      return true;
+    });
+  }
   closest() { for (let n = this; n; n = n.parentNode) if (n.attrs?.['aria-hidden'] === 'true') return n; return null; }
   getBoundingClientRect() { return { left: 0, top: this.y, x: 0, y: this.y, width: 100, height: 20 }; }
   scrollIntoView() {}
@@ -30,6 +41,7 @@ function makeDoc(frameElement = null) {
   doc.root = new El('html', {}, [], doc);
   doc.defaultView = { frameElement, parent: null, getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }) };
   doc.querySelectorAll = () => doc.root.querySelectorAll();
+  doc.querySelector = (sel) => doc.root.querySelectorAll().find((e) => sel.split(',').some((x) => (x.trim() === 'main' && e.tagName === 'MAIN') || (x.trim() === '[role="main"]' && e.attrs.role === 'main') || (x.trim() === 'article' && e.tagName === 'ARTICLE'))) || null;
   doc.elementFromPoint = () => doc.hit;
   doc.getSelection = () => ({});
   doc.activeElement = null;
@@ -64,7 +76,7 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
     runtime: { onStartup: ev() },
     tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
     tabs: {
-      onUpdated: ev(), onCreated: ev(), query: async () => tabs,
+      onUpdated: { addListener(f) { chrome.tabs.fireUpdated = f; } }, onCreated: ev(), query: async () => tabs,
       get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
       update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
       group: async () => 1, create: async (o) => { chrome.tabs.createdWith = o; return { id: 77 }; },
@@ -225,7 +237,7 @@ test('click is refused when something else covers the target; info classifies wh
   const btn = p.doc.root.children[0];
   p.doc.hit = p.doc.cover;
   const r = p.sb.pageScript('point', { ref: '1', check: true });
-  assert.match(r.error, /^covered by We use cookies/);
+  assert.match(r.error, /^That element is covered by We use cookies\./);
   assert.equal(p.sb.pageScript('info', { ref: '1' }).target.text, 'We use cookies');
   p.doc.hit = btn;
   assert.equal(typeof p.sb.pageScript('point', { ref: '1', check: true }).x, 'number');
@@ -341,4 +353,325 @@ test('a socket opened while the grant is off says granted false in hello', async
   assert.equal(b.socks.length, 1); // an explicit controlEnabled wins over the missing grant
   open(b.socks[0]);
   assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
+});
+
+test('read_page lists labels, summaries, tabindex and role widgets, but not tabindex=-1 or plain divs', () => {
+  const p = page((d) => {
+    d.el('label', { text: 'Remember me' });
+    d.el('summary', { text: 'More details' });
+    d.el('div', { tabindex: '0', text: 'focusable div' });
+    d.el('div', { tabindex: '-1', text: 'not focusable' });
+    d.el('div', { role: 'menuitem', text: 'Open' });
+    d.el('div', { text: 'plain' });
+  });
+  const out = p.read();
+  for (const n of ['Remember me', 'More details', 'focusable div', 'Open']) assert.match(out, new RegExp(`"${n}"`), n);
+  assert.doesNotMatch(out, /not focusable|plain/);
+  assert.match(out, /showing 4 of 4/);
+});
+
+test('get_text prefers main over a first article, and falls back to the body', () => {
+  const feed = page((d) => { d.el('main', { text: 'whole feed: A B C' }, [new El('article', { text: 'A' }, [], d)]); });
+  feed.sb.document.body = { innerText: 'BODY' };
+  assert.match(feed.sb.getTextScript(), /whole feed: A B C/);
+  const bare = page((d) => { d.el('article', { text: 'only A' }); });
+  bare.sb.document.body = { innerText: 'BODY TEXT' };
+  assert.match(bare.sb.getTextScript(), /BODY TEXT/); // no main: the body, not one article
+  assert.doesNotMatch(bare.sb.getTextScript(), /only A/);
+});
+
+test('type with nothing editable focused is an error, not Typed.; a focused field or ref still works', () => {
+  const p = page((d) => { d.el('input', { value: 'x' }); d.el('button', { text: 'go' }); });
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, false); // body focused
+  p.doc.activeElement = p.doc.root.children[1];
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, false); // a button is not editable
+  p.doc.activeElement = p.doc.root.children[0];
+  p.doc.root.children[0].select = () => {};
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, true);
+});
+
+test('type into a native select sets the option by value or label and fires input and change', () => {
+  const p = page((d) => {
+    const sel = d.el('select', {}, []);
+    sel.options = [{ value: 'us', text: 'United States' }, { value: 'ca', text: 'Canada' }];
+    sel.dispatched = [];
+    sel.dispatchEvent = (e) => sel.dispatched.push(e.type);
+  });
+  p.sb.Event = class { constructor(type) { this.type = type; } };
+  p.read();
+  const sel = p.doc.root.children[0];
+  assert.equal(p.sb.pageScript('focus', { ref: '1', append: false }).select, true);
+  assert.equal(p.sb.pageScript('select', { ref: '1', text: 'canada' }).label, 'Canada');
+  assert.equal(sel.value, 'ca');
+  assert.deepEqual(sel.dispatched, ['input', 'change']);
+  assert.equal(p.sb.pageScript('select', { ref: '1', text: 'us' }).label, 'United States');
+  assert.match(p.sb.pageScript('select', { ref: '1', text: 'France' }).error, /No option "France".*United States \| Canada/);
+});
+
+// ---- keys ----
+function keyBoot() {
+  const b = boot({ dbg: true });
+  const events = [];
+  b.chrome.debugger.sendCommand = async (_t, method, params) => { if (method === 'Input.dispatchKeyEvent') events.push(params); return {}; };
+  return { ...b, events };
+}
+test('key names: aliases map to real keys; unknown multi-character names are an error, never typed', async () => {
+  const k = keyBoot();
+  for (const [spec, key, vk] of [['Return', 'Enter', 13], ['esc', 'Escape', 27], ['Up', 'ArrowUp', 38], ['Down', 'ArrowDown', 40], ['F5', 'F5', 116], ['PageDown', 'PageDown', 34], ['pgdn', 'PageDown', 34], ['Del', 'Delete', 46]]) {
+    k.events.length = 0;
+    await k.sb.pressKey(1, spec);
+    assert.equal(k.events[0].key, key, spec);
+    assert.equal(k.events[0].windowsVirtualKeyCode, vk, spec);
+    assert.equal(k.events[0].text === undefined || key === 'Enter', true, spec); // no literal text for named keys
+  }
+  k.events.length = 0;
+  await k.sb.pressKey(1, 'Cmd+A');
+  assert.deepEqual([k.events[0].modifiers, [...k.events[0].commands]], [4, ['selectAll']]);
+  await k.sb.pressKey(1, 'x');
+  assert.equal(k.events.at(-2).text, 'x'); // a single character is still typed
+  k.events.length = 0;
+  await assert.rejects(k.sb.pressKey(1, 'Retrun'), /Unknown key "Retrun".*Enter.*Escape.*ArrowDown.*F1/);
+  assert.equal(k.events.length, 0);
+});
+
+// ---- after click / key: wait for load, say what happened ----
+function clickBoot({ attach } = {}) {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: 'https://a.test/', title: 'A' }];
+  const b = boot({ tabs, dbg: true });
+  const doc = makeDoc();
+  doc.el('button', { text: 'Next' });
+  doc.el('input', { value: 'v' });
+  b.sb.document = doc;
+  b.sb.Event = class { constructor(type) { this.type = type; } };
+  b.chrome.scripting.executeScript = async ({ func, args }) => [{ result: func(...(args || [])) }];
+  b.sb.pageScript('read', {});
+  doc.hit = doc.root.children[0];
+  const calls = [];
+  b.chrome.debugger.sendCommand = async (_t, method, params) => { calls.push(method); if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && b.nav) b.nav(tabs[0]); return {}; };
+  if (attach) b.chrome.debugger.attach = attach;
+  return Object.assign(b, { tabs, doc, calls }); // same object: tests set b.nav
+}
+test('click waits for a navigation to finish and says the URL changed; a click that does nothing says Same page', async () => {
+  const c = clickBoot();
+  c.nav = (t) => { t.status = 'loading'; setTimeout(() => { t.status = 'complete'; t.url = 'https://b.test/next'; t.title = 'B'; }, 700); };
+  const r = await c.sb.run('click', { ref: '1' });
+  assert.match(r.text, /URL changed to https:\/\/b\.test\/next/);
+  assert.doesNotMatch(r.text, /still loading/); // it waited for load
+  c.nav = undefined;
+  const r2 = await c.sb.run('click', { ref: '1' });
+  assert.match(r2.text, /Same page/);
+});
+
+test('key waits for the load it started and reports the URL change', async () => {
+  const c = clickBoot();
+  c.chrome.debugger.sendCommand = async (_t, method, params) => { if (params?.type === 'keyUp') { c.tabs[0].status = 'loading'; setTimeout(() => { c.tabs[0].status = 'complete'; c.tabs[0].url = 'https://a.test/search?q=1'; }, 600); } return {}; };
+  const r = await c.sb.run('key', { keys: 'Enter' });
+  assert.match(r.text, /^Pressed Enter\./);
+  assert.match(r.text, /URL changed to https:\/\/a\.test\/search\?q=1/);
+});
+
+// ---- debugger granted but not attachable ----
+test('click with a ref falls back to element.click() when the debugger cannot attach, and says so', async () => {
+  const c = clickBoot({ attach: async () => { throw new Error('Cannot attach to this target.'); } });
+  let clicked = 0;
+  c.doc.root.children[0].click = () => clicked++;
+  const r = await c.sb.run('click', { ref: '1' });
+  assert.equal(clicked, 1);
+  assert.match(r.text, /fallback/i);
+  assert.match(r.text, /debugger/i);
+  await assert.rejects(c.sb.run('click', { coordinate: [5, 5] }), /debugger is not attached.*side panel/is); // no ref: no fallback
+});
+
+test('scroll falls back to window.scrollBy when the debugger cannot attach; type, key and screenshot give an actionable error', async () => {
+  const c = clickBoot({ attach: async () => { throw new Error('Cannot attach to this target.'); } });
+  const by = [];
+  c.sb.window.scrollBy = (x, y) => by.push([x, y]);
+  c.sb.innerHeight = 600; c.sb.innerWidth = 1000;
+  const r = await c.sb.run('scroll', { direction: 'down' });
+  assert.deepEqual(by, [[0, 480]]);
+  assert.match(r.text, /fallback/i);
+  for (const [cmd, a] of [['key', { keys: 'Enter' }], ['screenshot', {}]]) await assert.rejects(c.sb.run(cmd, a), /Chrome's debugger is not attached.*Close DevTools.*side panel/s, cmd);
+  c.doc.activeElement = c.doc.root.children[1];
+  c.doc.root.children[1].select = () => {};
+  await assert.rejects(c.sb.run('type', { text: 'hi' }), /Chrome's debugger is not attached/);
+});
+
+// ---- PDF text: fetch the tab's own url, upload to the server's slot ----
+const PDF_URL = 'https://school.test/course/week1.pdf';
+const pdfBytes = (n = 100) => { const u = new Uint8Array(n); u.set(Buffer.from('%PDF-1.4\n')); return u; };
+function resp({ status = 200, headers = {}, chunks = [pdfBytes()], url = PDF_URL } = {}) {
+  let i = 0, cancelled = false;
+  return { ok: status >= 200 && status < 300, status, url, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, body: { cancel() { cancelled = true; }, getReader: () => ({ read: async () => (i < chunks.length && !cancelled ? { done: false, value: chunks[i++] } : { done: true }), cancel() { cancelled = true; } }) } };
+}
+function pdfBoot(serve) {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: PDF_URL, title: 'Week 1' }];
+  const b = boot({ tabs });
+  const calls = [];
+  b.sb.fetch = async (u, o) => { calls.push([u, o]); return u.startsWith('http://localhost:4000/') ? { ok: true, status: 200 } : serve(u, o); };
+  b.sb.Blob = Blob; b.sb.TextDecoder = TextDecoder;
+  return Object.assign(b, { tabs, calls });
+}
+const SLOT = { pdfUpload: 'slot-0123456789', expectUrl: PDF_URL };
+
+test('pdf: get_text on a PDF tab fetches exactly the tab url with credentials and posts the bytes to the slot with the control token', async () => {
+  const b = pdfBoot(() => resp());
+  const r = await b.sb.run('get_text', { ...SLOT });
+  assert.equal(r.pdf, true);
+  assert.equal(b.calls.length, 2);
+  assert.equal(b.calls[0][0], PDF_URL);
+  assert.equal(b.calls[0][1].credentials, 'include');
+  assert.equal(b.calls[1][0], 'http://localhost:4000/api/chromectl/pdf/slot-0123456789');
+  assert.equal(b.calls[1][1].method, 'POST');
+  assert.equal(b.calls[1][1].headers.Authorization, 'Bearer old');
+  assert.equal(b.calls[1][1].body.size, 100);
+  assert.equal((await b.sb.run('read_page', { ...SLOT })).pdf, true); // read_page too
+});
+
+test('pdf: without a slot (old server, find) the stub points at get_text and nothing is fetched', async () => {
+  const b = pdfBoot(() => resp());
+  assert.match((await b.sb.run('get_text', {})).text, /Use get_text/);
+  assert.match((await b.sb.run('read_page', { ...SLOT, query: 'x' })).text, /find does not work/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: refuses when the tab is no longer on the url the server checked, and never fetches another url', async () => {
+  const b = pdfBoot(() => resp());
+  await assert.rejects(b.sb.run('get_text', { ...SLOT, expectUrl: 'https://other.test/x.pdf' }), /moved to another page/);
+  b.tabs[0].url = 'https://evil.test/steal.pdf'; // navigated after the check
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /moved to another page/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: only http(s) tabs', async () => {
+  const b = pdfBoot(() => resp());
+  b.tabs[0].url = 'file:///Users/me/a.pdf';
+  await assert.rejects(b.sb.run('get_text', { ...SLOT, expectUrl: 'file:///Users/me/a.pdf' }), /Only http\(s\)/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: size cap by Content-Length and by the stream itself', async () => {
+  const big = 20 * 1024 * 1024;
+  const b = pdfBoot(() => resp({ headers: { 'content-length': String(big + 1) } }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /larger than 20 MB/);
+  assert.equal(b.calls.length, 1); // never uploaded
+  const s = pdfBoot(() => resp({ chunks: [pdfBytes(big / 2), new Uint8Array(big / 2), new Uint8Array(1)] })); // no header
+  await assert.rejects(s.sb.run('get_text', { ...SLOT }), /larger than 20 MB/);
+  assert.equal(s.calls.length, 1);
+  const ok = pdfBoot(() => resp({ chunks: [pdfBytes(big / 2), new Uint8Array(big / 2)] })); // exactly the cap
+  assert.equal((await ok.sb.run('get_text', { ...SLOT })).pdf, true);
+});
+
+test('pdf: a response that is not a PDF is refused and not uploaded', async () => {
+  const b = pdfBoot(() => resp({ headers: { 'content-type': 'text/html' }, chunks: [Buffer.from('<html>Sign in</html>')] }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /did not return a PDF/);
+  assert.equal(b.calls.length, 1);
+});
+
+test('pdf: 401/403 say the owner must sign in; other errors and network failures are actionable', async () => {
+  for (const status of [401, 403]) await assert.rejects(pdfBoot(() => resp({ status })).sb.run('get_text', { ...SLOT }), /needs owner sign-in: call handoff/);
+  await assert.rejects(pdfBoot(() => resp({ status: 500 })).sb.run('get_text', { ...SLOT }), /HTTP 500/);
+  await assert.rejects(pdfBoot(() => { throw new TypeError('Failed to fetch'); }).sb.run('get_text', { ...SLOT }), /network error/);
+});
+
+test('pdf: a redirect to another origin is refused', async () => {
+  const b = pdfBoot(() => resp({ url: 'https://login.other.test/sso' }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /redirected to another site/);
+  assert.equal(b.calls.length, 1);
+});
+
+test('pdf: the server rejecting the upload is reported', async () => {
+  const b = pdfBoot(() => resp());
+  const f = b.sb.fetch;
+  b.sb.fetch = async (u, o) => (u.startsWith('http://localhost') ? { ok: false, status: 404 } : f(u, o));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /did not accept the PDF \(HTTP 404\)/);
+});
+
+test('pdf: the command guard only lets a well-formed slot and an http(s) expectUrl through', () => {
+  const ck = (a) => vm.runInContext('bhCheckCmd', boot().sb)('get_text', a);
+  assert.equal(ck({ ...SLOT }), null);
+  assert.ok(ck({ pdfUpload: 'x', expectUrl: PDF_URL })); // too short
+  assert.ok(ck({ pdfUpload: '../../etc/passwd-aaaa', expectUrl: PDF_URL }));
+  assert.ok(ck({ pdfUpload: 'slot-0123456789' })); // no url
+  assert.ok(ck({ pdfUpload: 'slot-0123456789', expectUrl: 'file:///x.pdf' }));
+});
+
+// ---- the "Boathouse is using this tab" pill follows the working tab and never outlives the work ----
+function pillBoot() {
+  const tabs = [10, 11].map((id) => ({ id, windowId: 5, status: 'complete', url: `https://a.test/${id}`, title: 'A' })); // the Boathouse group; the owner's own tab 99 is not in it
+  const b = boot({ tabs });
+  const on = new Set(); const ever = new Set();
+  b.chrome.scripting.executeScript = async ({ target, func, args }) => { if (func.name === 'pillScript') { (args[0] ? on.add(target.tabId) : on.delete(target.tabId)); ever.add(target.tabId); } return [{ result: undefined }]; };
+  return Object.assign(b, { tabs, on, ever });
+}
+
+test('pill: only the working tab has it; moving to another tab takes it off the old one; the owner\'s other tabs never get one', async () => {
+  const b = pillBoot();
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  await b.sb.run('get_text', { tabId: 11 });
+  await tick();
+  assert.deepEqual([...b.on], [11]);
+  await assert.rejects(b.sb.run('get_text', { tabId: 99 }), /not in the Boathouse group/);
+  assert.equal(b.ever.has(99), false);
+});
+
+test('pill: gone when the connection drops, and after the run has been quiet for a minute', async () => {
+  const b = pillBoot();
+  await tick();
+  open(b.socks[0]);
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  b.socks[0].onclose({ code: 1006, reason: '' });
+  await tick();
+  assert.deepEqual([...b.on], []);
+  // quiet: a command from the server arms the idle timer; when it fires the pill is removed
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  b.sb.onServer({ send() {} }, { id: '1', cmd: 'tabs_list', args: {} });
+  await tick();
+  const t = b.timers.at(-1);
+  assert.equal(t.ms, 60000);
+  t.f();
+  await tick();
+  assert.deepEqual([...b.on], []);
+});
+
+test('pill: Stop and turning control off remove it from every Boathouse tab', async () => {
+  const b = pillBoot();
+  await b.sb.run('get_text', { tabId: 10 });
+  b.on.add(11); // left on an earlier tab by an older version
+  await b.sb.setStopped(true);
+  await tick();
+  assert.deepEqual([...b.on], []);
+  const c = pillBoot();
+  await c.sb.run('get_text', { tabId: 10 });
+  await c.sb.disable();
+  await tick();
+  assert.deepEqual([...c.on], []);
+});
+
+test('pill: a tab the owner drags out of the group loses it; a reload re-adds it only on the working tab while the agent is active', async () => {
+  const b = pillBoot();
+  await tick();
+  open(b.socks[0]);
+  await b.sb.run('get_text', { tabId: 10 });
+  b.ev('lastCmd = Date.now()');
+  b.on.clear();
+  await b.chrome.tabs.fireUpdated(11, { status: 'complete' }); // not the working tab
+  assert.deepEqual([...b.on], []);
+  await b.chrome.tabs.fireUpdated(10, { status: 'complete' }); // reload of the working tab
+  assert.deepEqual([...b.on], [10]);
+  b.tabs.splice(0, 1); // the owner drags tab 10 out of the group
+  await b.chrome.tabs.fireUpdated(10, { groupId: -1 });
+  assert.deepEqual([...b.on], []);
+  await b.chrome.tabs.fireUpdated(10, { status: 'complete' }); // no longer ours: never re-marked
+  assert.deepEqual([...b.on], []);
+  const q = pillBoot(); // an agent that has been quiet for over a minute: a reload by the owner gets no pill
+  await tick();
+  open(q.socks[0]);
+  await q.sb.run('get_text', { tabId: 10 });
+  q.ev('lastCmd = Date.now() - 61000');
+  q.on.clear();
+  await q.chrome.tabs.fireUpdated(10, { status: 'complete' });
+  assert.deepEqual([...q.on], []);
 });

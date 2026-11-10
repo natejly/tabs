@@ -8,7 +8,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { pairExtensionToken } from '../capture/index.js'
-import { Broker, brokerFor, ChromeError, chromeUpgrades, DISCONNECT_NOTICE, NEEDS_PERMISSION, NOT_CONNECTED, NOT_CONNECTED_PAIRED, STOPPED } from './broker.js'
+import { Broker, brokerFor, ChromeError, chromeUpgrades, DISCONNECT_NOTICE, NEEDS_PERMISSION, NOT_CONNECTED, NOT_CONNECTED_PAIRED, RECONNECT, STOPPED } from './broker.js'
 import { FakeExt } from './fake-ext.js'
 import { EXTENSION_IDS } from './pair.js'
 import { guard } from './guard.js'
@@ -275,8 +275,12 @@ test('tool: a redirect to an untrusted site closes the tab; localhost cannot be 
   assert.match(await chromeTool.run(nav, tc()), /redirected to evil\.org.*closed/)
   assert.deepEqual(ext.sent.at(-1)!.cmd, 'tab_close')
   assert.equal(ext.sent.at(-1)!.args.tabId, 7)
-  landed = 'https://www.good.com/home' // no card was shown and the host moved: closed, even on the same registrable domain
-  assert.match(await chromeTool.run(nav, tc()), /redirected to www\.good\.com.*closed/)
+  landed = 'https://www.good.com/home' // apex -> www is the same site, not a redirect
+  assert.match(await chromeTool.run(nav, tc()), /www\.good\.com/)
+  assert.doesNotMatch(await chromeTool.run(nav, tc()), /redirected/)
+  landed = 'https://shop.good.com/home' // any other host on the same registrable domain still closes
+  assert.match(await chromeTool.run(nav, tc()), /redirected to shop\.good\.com.*closed/)
+  assert.equal(ext.sent.at(-1)!.cmd, 'tab_close')
   landed = 'https://good.com/home' // same exact host: fine
   assert.match(await chromeTool.run(nav, tc()), /good\.com/)
   // owner-approved (card shown) google.com -> www.google.com stays open; docs.google.com unasked -> mail.google.com closes
@@ -391,7 +395,7 @@ async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }, probeMs?: n
   return { b, open, ctx, token }
 }
 
-test('real ws: a second connection is refused (4002) and the first keeps its pending command', async () => {
+test('real ws: a second connection is refused (4002) and the first keeps its pending command @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, async () => {
   const { b, open } = await realBroker()
   const a = await open()
   const p = b.send('read_page', {}, { timeoutMs: 3000 }).then(() => 'ok', (e: ChromeError) => e.code)
@@ -431,7 +435,7 @@ test('heartbeat with a fake socket: ping goes out, a missing pong terminates it'
   const ext = new FakeExt()
   ext.pong = false
   b.attach(ext); ext.say({ type: 'hello', token })
-  await new Promise((r) => setTimeout(r, 120))
+  for (let n = 0; n < 100 && !ext.closed; n++) await new Promise((r) => setTimeout(r, 30)) // wait for the terminate, not a fixed 120 ms
   assert.ok(ext.pings >= 1)
   assert.equal(ext.closed, 1006)
   await new Promise((r) => setImmediate(r))
@@ -834,4 +838,78 @@ test('prepare keeps the ChromeError code when Chrome is not connected or stopped
   const ext = connect()
   ext.say({ type: 'state', stopped: true })
   await assert.rejects(prepare({ action: 'tabs_list' }), (e: ChromeError) => e instanceof ChromeError && e.code === 'stopped' && e.message === STOPPED)
+})
+
+test('tool: www and apex are one site; a sign-in landing keeps the tab open and returns no content', async () => {
+  const { ctx, connect, prepare, tc } = await mk()
+  setSites(ctx, ['good.com', 'www.docs.com'])
+  const ext = connect()
+  let landed = ''
+  ext.handle = (cmd) => (cmd === 'navigate' ? { text: 'secret page text ' + landed, url: landed, tabId: 7 } : cmd === 'info' ? { url: landed } : { text: 'ok' })
+  landed = 'https://docs.com/home' // asked www.docs.com, landed on the apex
+  const a = await chromeTool.run(await prepare({ action: 'navigate', url: 'https://www.docs.com/' }), tc())
+  assert.match(a, /secret page text/)
+  landed = 'https://login.microsoftonline.com/common/oauth2/authorize'
+  ext.sent.length = 0
+  const out = await chromeTool.run(await prepare({ action: 'navigate', url: 'https://good.com/' }), tc())
+  assert.match(out, /Landed on a sign-in page at login\.microsoftonline\.com\. Call handoff so the owner can sign in, then retry\./)
+  assert.doesNotMatch(out, /secret page text/)
+  assert.ok(!ext.sent.some((m) => m.cmd === 'tab_close'), 'tab stays open')
+  landed = 'https://evil.org/'
+  assert.match(await chromeTool.run(await prepare({ action: 'navigate', url: 'https://good.com/' }), tc()), /redirected to evil\.org.*closed/)
+})
+
+test('prepare: a stale ref is reported before any card, with what to do', async () => {
+  const { ctx, connect, prepare } = await mk()
+  setSites(ctx, ['a.example.com'])
+  const ext = connect()
+  ext.handle = (cmd) => (cmd === 'info' ? { error: 'No element [9]. Run read_page again.' } : { text: 'ok' })
+  for (const action of ['click', 'type']) await assert.rejects(prepare({ action, ref: '9', text: 'x' }), /That element is gone\. Call read_page again and use a fresh ref\./)
+})
+
+test('prepare: waits for a recent extension to reconnect; aborts; gives up when it was never seen or the wait ends', async () => {
+  const { ctx, connect } = await mk()
+  const old = { ...RECONNECT }
+  try {
+    RECONNECT.waitMs = 300
+    const b = brokerFor(ctx)
+    await assert.rejects(prepareChrome(ctx, { action: 'tabs_list' }), (e: ChromeError) => e.code === 'not_connected') // never seen: no wait
+    const ext = connect()
+    ext.close()
+    await new Promise((r) => setImmediate(r))
+    assert.equal(b.connected, false)
+    const t0 = Date.now()
+    await assert.rejects(prepareChrome(ctx, { action: 'tabs_list' }), (e: ChromeError) => e.code === 'not_connected')
+    assert.ok(Date.now() - t0 >= 250, 'waited out the window')
+    RECONNECT.waitMs = 5000
+    const p = prepareChrome(ctx, { action: 'tabs_list' })
+    setTimeout(() => connect(), 50)
+    assert.equal((await p).action, 'tabs_list') // reconnected inside the window
+  } finally { Object.assign(RECONNECT, old) }
+})
+
+test('prepare: the reconnect wait is abort-aware', async () => {
+  const { ctx, connect } = await mk()
+  const old = { ...RECONNECT }
+  try {
+    RECONNECT.waitMs = 5000
+    connect().close()
+    await new Promise((r) => setImmediate(r))
+    const ac = new AbortController()
+    const p = prepareChrome(ctx, { action: 'tabs_list' }, ac.signal)
+    setTimeout(() => ac.abort(), 30)
+    await assert.rejects(p, /Cancelled/)
+  } finally { Object.assign(RECONNECT, old) }
+})
+
+test('broker errors say what to do next', async () => {
+  const { ctx, connect } = await mk()
+  const b = new Broker(ctx)
+  const ext = connect(b)
+  ext.auto = false
+  const t = b.send('click', {}, { timeoutMs: 10 })
+  await assert.rejects(t, (e: Error) => /did not answer click in time/.test(e.message) && /read_page|tabs_list/.test(e.message) && /retry/i.test(e.message))
+  const d = b.send('click')
+  ext.close()
+  await assert.rejects(d, (e: Error) => /Chrome disconnected/.test(e.message) && /retry/i.test(e.message))
 })

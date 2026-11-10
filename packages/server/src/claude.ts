@@ -5,6 +5,8 @@ import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
+import { capsOf } from './providers/caps.js'
+import { normModel } from './providers/models.js'
 import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
@@ -41,6 +43,8 @@ export interface TurnRequest {
   streamTools?: string[]
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
   paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
+  /** Set by withGuards when the fallback model answered instead of `model`: what the call really ran on, for cost. */
+  answeredBy?: string
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -118,13 +122,13 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
-/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty text (all come from other providers). */
+/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty or whitespace-only text (all come from other providers). */
 export function forAnthropic(msgs: Msg[]): Msg[] {
   return msgs.flatMap((m) => {
     if (typeof m.content === 'string') return [m]
     const bs = m.content as unknown as { type: string; id?: string; signature?: string; tool_use_id?: string; text?: string }[]
     const keep = bs.filter((b) =>
-      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
+      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text?.trim() : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
     return keep.length ? [{ ...m, content: keep } as unknown as Msg] : []
   })
 }
@@ -299,6 +303,27 @@ export interface Guards {
   onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
   trace?(row: Record<string, unknown>): void
+  /** A turn call was answered by the owner's fallback model after the chosen one failed transiently. The caller posts the chat notice (once per turn). */
+  onFallback?(info: { agentId: string | undefined; sessionId: string | undefined; signal: AbortSignal | undefined; from: string; to: string }): void
+}
+
+/** Calls that are background or cosmetic: a different model answering them would cost more than the line is worth. */
+const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-router', 'triage'])
+/** A failure the fallback model may answer: what retries already treat as transient, plus a rate limit that outlasted its backoff. Never auth, config, quota, refusal or invalid-request errors. */
+function fallbackWorthy(e: unknown): boolean {
+  if (OUT_OF_QUOTA.test(`${(e as any)?.code ?? ''} ${bodyType(e) ?? ''} ${(e as any)?.message ?? ''}`)) return false
+  return isTransient(e) || isProviderRateLimit(e) || (e instanceof Anthropic.APIError && e.status === 429)
+}
+/** The fallback model for a failed request, or undefined when it should not be used: none set, same model, or it cannot do what the request needs (tools, images, PDFs, size). */
+function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefined {
+  if (!fb || fb === req.model || normModel(fb) === normModel(req.model)) return undefined
+  const caps = capsOf(fb)
+  const body = JSON.stringify(req.messages)
+  if (req.tools.length && !caps.tools) return undefined
+  if (/"type":"image"/.test(body) && !caps.vision) return undefined
+  if (/"type":"document"/.test(body) && !caps.documents) return undefined
+  if ((body.length + JSON.stringify(req.system).length + JSON.stringify(req.tools).length) / 4 > caps.contextWindow * 0.9) return undefined
+  return fb
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
@@ -345,6 +370,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         tool(name: string) { h.tool?.(name) },
       }
       let m: BetaMessage
+      let sent: TurnRequest = req // becomes the fallback request when the fallback answers
       for (let attempt = 1; ; attempt++) {
         if (attempt > 1) before(req.agentId, source, req.model) // a retry is a new call: budget and halt are checked again
         try { m = await inner.stream(req, handlers); break } catch (e) {
@@ -355,11 +381,34 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
             known = undefined
           }
           if (e instanceof StreamStall && !(e instanceof TtftTimeout) && ttftMs !== undefined) e.words = words
-          log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
+          // An owner Stop is not a model failure.
+          log[req.signal?.aborted || (e as Error)?.name === 'AbortError' ? 'debug' : 'warn']('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
           // Retry only before any output reached the caller (a retry after output would double it). Model calls only; tools never come through here.
           const delayMs = req.signal?.aborted || ttftMs !== undefined ? null : retryDelay(e, attempt)
           if (delayMs === null) {
             if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
+            // One more try on the owner's fallback model: transient failures only, before any output, never after a Stop. The fallback call never falls back again (it goes straight to the client).
+            const fb = req.signal?.aborted || (e as Error)?.name === 'AbortError' || ttftMs !== undefined || NO_FALLBACK_SOURCES.has(source) || !fallbackWorthy(e) ? undefined : fallbackFor(g.settings().fallbackModel, req)
+            if (fb) {
+              const fbReq: TurnRequest = { ...req, model: fb, paid: undefined }
+              known = undefined
+              try {
+                before(req.agentId, source, fb)
+                m = await inner.stream(fbReq, handlers)
+                sent = fbReq
+                req.answeredBy = fb
+                if (fbReq.paid) req.paid = fbReq.paid // the loop reads billing from the request it sent
+                log.warn('claude', 'model unavailable, answered by the fallback model', { from: req.model, to: fb, source, agentId: req.agentId, ...d })
+                g.trace?.({ type: 'model_fallback', from: req.model, to: fb, provider: d.provider, status: d.status, code: d.code, agentId: req.agentId, source })
+                try { g.onFallback?.({ agentId: req.agentId, sessionId: req.sessionId, signal: req.signal, from: req.model, to: fb }) } catch { /* a notice must never fail the reply */ }
+                break
+              } catch (e2) {
+                // The fallback's own failure is not what the owner chose to run: the original error surfaces. Tokens it did spend are still recorded.
+                const spent = known as Tokens | undefined // set by the handlers during the call
+                if (spent && spent.input + spent.output + spent.cacheRead + spent.cacheWrite > 0) g.usage.record({ agentId: req.agentId, source, model: fb, tokens: spent, billing: billingOf(fb, fbReq.paid), sessionId: req.sessionId, ...why(fbReq.paid) })
+                log.warn('claude', 'fallback model failed too', { from: req.model, to: fb, source, agentId: req.agentId, ...errorDetails(e2, fb) })
+              }
+            }
             throw e
           }
           if (e instanceof StreamStall) h.retrying?.()
@@ -370,7 +419,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       }
       const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
-      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
+      record(req.agentId, source, sent.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(sent.model, sent.paid), { sessionId: req.sessionId, ...why(sent.paid) })
       return m
     },
     async review(req) {

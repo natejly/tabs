@@ -6,8 +6,9 @@ import { rank } from '../../toolsearch.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { hostAvailable } from './host.js'
 import { LIMITS, runCode, type Bridge } from './run.js'
-import { sandboxOf } from './sandbox.js'
+import { targetOf } from './sandbox.js'
 
 const NAME = 'execute'
 
@@ -53,7 +54,7 @@ export const stubOf = (d: ToolDef): string => {
 }
 
 const STUB_BUDGET = 1800 // ponytail: stubs past this are tools.search; raise if code mode misses hot signatures
-const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno in your computer: no network, files or env) that calls your tools as async functions: \`const r = await tools.gmail_search({...})\` resolves to the tool's text. \`return\` a value and/or console.log.
+const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno: no network, files, processes or env) that calls your tools as async functions: \`const r = await tools.gmail_search({...})\` resolves to the tool's text. \`return\` a value and/or console.log.
 Use it for 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering big results so only the answer reaches you. For one or two calls, call the tool directly.
 Code calls get the same approvals, audit and secret handling as normal calls. Outbound tools (send, publish) cannot be called from code. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
 tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.
@@ -120,7 +121,7 @@ const execute: ToolDef = {
     const code = str(i.code, 'code')
     str(i.description, 'description')
     if (!c.callTool) throw new Error('Code mode can only run inside a Bot turn')
-    return runCode({ sandbox: sandboxOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool, c.grant), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
+    return runCode({ target: targetOf(c.ctx, c.t.agent), agentId: c.t.agent.id, code, bridge: bridgeFor(c.ctx, c.t.agent, c.isChild, c.callTool, c.grant), signal: c.signal, tail: c.tail, runId: uid().replace(/[^a-z0-9]/gi, '').slice(0, 16) })
   },
 }
 
@@ -133,19 +134,20 @@ const code: PluginManifest = {
   tools: [execute],
   hot: [NAME],
   outbound: [],
-  defaultEnabled: false,
-  requires: 'box', // runs in a Bot computer, which is off by default; owner turns both on together
-  // No ready sandbox, no execute (it would fail at call time). Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
+  defaultEnabled: true,
+  // Runs on This Mac by default (any Bot, no computer needed). Elsewhere only a ready sandbox slot (a Bot's computer, chosen per Bot) can run it: no way to run, no execute. Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
   status: (ctx) => {
+    if (hostAvailable()) return { state: 'ready' }
     const st = ctx.slots.status('sandbox')
-    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode runs in the Bot's computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
+    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode runs on a Mac, or in the Bot's computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
   },
   // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
   halt: () => 0,
-  // Once: existing Bots predate this plugin; only those with Bot computers on (Code mode runs in them, and they are off by default). After the flag, an owner who turns it off stays off.
+  // Once: every Bot gets Code mode (it runs on This Mac, independent of Bot computers). The old flag came from a migration that skipped Bots without a computer, so this one has its own flag and gives those Bots Code back. After it, an owner who turns it off stays off.
   migrate: (ctx) => {
-    if (kvGet(ctx.db, 'code.plugin_given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('computer') && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
+    if (kvGet(ctx.db, 'code.on_for_all')) return
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
+    kvSet(ctx.db, 'code.on_for_all', '1')
     kvSet(ctx.db, 'code.plugin_given', '1')
   },
 }

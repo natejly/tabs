@@ -1,5 +1,5 @@
 import { S, str, optNum, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { keywords } from '../../retrieval.js'
+import { keywords } from '../retrieval/filesearch.js'
 import { cap } from '../../util.js'
 import { SlotError } from '../../slots.js'
 import { lineOf, mergeSegments } from './merge.js'

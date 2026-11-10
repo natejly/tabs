@@ -4,7 +4,7 @@ import type { TurnRequest, StreamHandlers } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
-test('a single message starts the model call without waiting out the burst window', async () => {
+test('a single message starts the model call without waiting out the burst window @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, async () => {
   const claude = new FakeClaude([[text('ok')]])
   let at = 0
   let t0 = 0

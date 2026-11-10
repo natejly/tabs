@@ -42,12 +42,15 @@ type Layout = 'wide' | 'tile'
 async function layout(page: Page, l: Layout) {
   await page.evaluate((w) => localStorage.setItem('boathouse.railWidth', w), l === 'wide' ? '280' : '104')
   await page.reload(); await page.locator(l === 'wide' ? '.rail.wide' : '.rail:not(.wide)').waitFor()
+  await page.locator('.splash-over').waitFor({ state: 'detached' }) // the launch splash cross-fades for ~360 ms after the rail exists, and covers it (elementFromPoint, clicks)
 }
 const entry = (page: Page, id: string, l: Layout) => page.locator(l === 'wide' ? `.rail-row[data-id="${id}"]` : `.rail-bot[data-id="${id}"]`)
 const ava = (e: Locator) => e.locator('.ava-rail .ava')
 const mood = (e: Locator, m: string) => expect(ava(e)).toHaveAttribute('data-mood', m, { timeout: 20_000 })
 
 const CSS_META = ['offset', 'easing', 'composite', 'computedOffset']
+/** Compositor-only properties: `transform` and the individual transform properties the livelier avatars use (0fc1d4c8: scale for stroke/breath/pop, translate and rotate for bob and sway). */
+const COMPOSITOR = ['transform', 'opacity', 'translate', 'rotate', 'scale']
 /** Every animation under each rail avatar: its mood, whether it targets the svg, and the properties it touches. */
 const railAnims = (page: Page) => page.locator('.rail').evaluate((rail) => [...rail.querySelectorAll('.ava-rail .ava')].map((el) => ({
   label: el.getAttribute('aria-label'), mood: el.getAttribute('data-mood'),
@@ -56,6 +59,8 @@ const railAnims = (page: Page) => page.locator('.rail').evaluate((rail) => [...r
     return { svg: e.target instanceof SVGElement, html: e.target instanceof HTMLElement, props: [...new Set(e.getKeyframes().flatMap((k) => Object.keys(k)))] }
   }),
 })))
+/** A mood change plays a 0.5 s one-shot pop on the avatar (0fc1d4c8); stillness is judged once it has finished. */
+const popSettled = (page: Page) => expect.poll(async () => (await railAnims(page)).filter((x) => x.mood !== 'working').flatMap((x) => x.anims).length, { timeout: 5_000, message: 'the mood-change pop ends and leaves non-working avatars still' }).toBe(0)
 const noneAnimating = (r: Awaited<ReturnType<typeof railAnims>>) => {
   expect(r.length).toBeGreaterThan(1)
   for (const x of r) expect(x.anims, `${x.label} (${x.mood})`).toEqual([])
@@ -93,13 +98,14 @@ for (const l of ['wide', 'tile'] as const) {
     expect(mine.anims.length, 'the working Bot animates').toBeGreaterThan(0)
     for (const a of mine.anims) {
       expect(a.svg, 'no svg element animates').toBe(false); expect(a.html).toBe(true)
-      expect(a.props.filter((p) => !CSS_META.includes(p)).every((p) => p === 'transform' || p === 'opacity'), a.props.join()).toBe(true)
+      expect(a.props.filter((p) => !CSS_META.includes(p)).every((p) => COMPOSITOR.includes(p)), a.props.join()).toBe(true)
     }
     noneAnimating(r.filter((x) => x !== mine))
 
     // the turn ends: back to idle and still
     await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
     await mood(e, 'idle')
+    await popSettled(page)
     noneAnimating(await railAnims(page))
   })
 
@@ -116,6 +122,7 @@ for (const l of ['wide', 'tile'] as const) {
     await openBot(page, name)
     await e.scrollIntoViewIfNeeded()
     await failIt()
+    await popSettled(page)
     noneAnimating(await railAnims(page))
     const mk = ava(e).locator('.mk.err')
     await expect(mk).toBeVisible()
@@ -166,7 +173,7 @@ for (const l of ['wide', 'tile'] as const) {
     await api(env, 'PATCH', `/api/agents/${id}`, { markedUnread: true })
     const e = entry(page, id, l)
     await e.scrollIntoViewIfNeeded()
-    const dot = e.locator('.rail-unread')
+    const dot = e.locator('.unread-dot')
     await expect(dot).toBeVisible()
     const top = await dot.evaluate((d) => { const r = d.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && (t === d || d.contains(t)) })
     expect(top, 'the dot is the topmost element at its centre').toBe(true)

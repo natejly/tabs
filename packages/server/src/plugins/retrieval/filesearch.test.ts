@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import type { Ctx } from './ctx.js'
-import { FakeClaude, makeCtx } from './testutil.js'
-import { createFile } from './plugins/files/tools.js'
-import { ragPlugin } from './ragtest.js'
-import { getRetrieval, keywords, ripgrepRetrieval, setRetrieval, type Retrieval } from './retrieval.js'
+import type { Ctx } from '../../ctx.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { createFile } from '../files/tools.js'
+import { ragPlugin } from '../../ragtest.js'
+import { getRetrieval, keywords, ripgrepRetrieval, setRetrieval, type Retrieval } from './filesearch.js'
 
 const rg = ['/opt/homebrew/bin/rg', '/usr/local/bin/rg', ...(process.env.PATH ?? '').split(':').map((d) => `${d}/rg`)].find((p) => fs.existsSync(p))
 
