@@ -32,7 +32,6 @@ struct ChatView: View {
         let _ = Self.signposter.emitEvent("ChatView body")
         let raw = state.entries[id] ?? []
         let list = state.shown(id)
-        let stopIds = ChatParity.stoppable(list)
         let stamp = list.reduce(0) { max($0, $1.updatedSeq) }
         let queued = state.outbox.filter { $0.agentId == id }
         let visible: [Entry] = list.filter { !Typing.hidden($0) }
@@ -58,7 +57,7 @@ struct ChatView: View {
                             }.frame(maxWidth: .infinity).padding(.vertical, 48)
                         }
                         ForEach(visible) { e in
-                            entryRow(e, raw: raw, stopIds: stopIds, marks: marks, proxy: proxy).id(e.entryId)
+                            entryRow(e, raw: raw, marks: marks, proxy: proxy).id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
@@ -133,9 +132,9 @@ struct ChatView: View {
 
     /// Same busy condition as the composer; the typing dots cover the streaming case.
     @ViewBuilder
-    private func entryRow(_ e: Entry, raw: [Entry], stopIds: Set<String>, marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
+    private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
         let (quote, tag) = extras(e, raw)
-        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, stop: stopIds.contains(e.entryId), reply: $reply, viewing: $viewing) { entryId in
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, reply: $reply, viewing: $viewing) { entryId in
             withAnimation { proxy.scrollTo(entryId, anchor: .center) }
         }.equatable()
         if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
