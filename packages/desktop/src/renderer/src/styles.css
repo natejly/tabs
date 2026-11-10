@@ -617,7 +617,6 @@ button.sysline:hover { color: var(--text-2); }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity var(--dur-1) var(--ease); }
-.presence:has(.row-stop) { width: 100%; display: flex; align-items: center; gap: var(--s-2); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
 .activity-line { font-size: var(--fs-3); min-width: 0; width: fit-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-line.status-link { background-color: transparent; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; max-width: 100%; }
@@ -1900,7 +1899,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent > div:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) { width: 100%; }
 .bubbles .bub-agent:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) .assistant { width: 100%; }
 
-/* reactions, reply quotes and per-turn stop (components/entries/reactions.tsx).
+/* reactions, reply quotes (components/entries/reactions.tsx).
    Full-width: the action area is the top-right corner. Bubbles: the strip beside the bubble.
    Hover there, or on the toolbar/menu, reveals the controls. Focus and coarse pointers keep them available. */
 .msg { position: relative; }
@@ -1925,7 +1924,6 @@ button.reaction-pill { cursor: pointer; }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
 .bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); white-space: nowrap; }
 .selection-quote, .selection-quote:active { position: fixed; z-index: 200; transform: translateX(-50%); transition: none; box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); pointer-events: auto; }
-.turn-stop { position: absolute; top: 0; right: 0; }
 /* bubbles: the bar floats above the shell, pills straddle its bottom edge, the quote reads as a reply header */
 .bubbles .msg-user { max-width: 100%; }
 .bubbles .bub-agent .assistant .quote-line { margin: 0 0 var(--s-1); padding: var(--s-1) var(--s-2); border-left-color: var(--accent); border-radius: var(--radius-md); background: var(--surface); }
@@ -2101,7 +2099,6 @@ button.reaction-pill { cursor: pointer; }
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
 .typing-row:has(.ava-mini) { align-items: center; }
 /* Pinned right so it stays put as the label changes; negative block margins keep the 26px button from growing the row. */
-.row-stop { margin: -8px 0 -8px auto; flex-shrink: 0; align-self: center; }
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
 .typing-bubble i:nth-child(2) { animation-delay: .15s; }

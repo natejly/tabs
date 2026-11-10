@@ -29,7 +29,7 @@ struct EntryRow: View, Equatable {
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !NoReply.strip(m.text).isEmpty {
-                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
@@ -283,16 +283,10 @@ struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     let entry: Entry
     let m: AssistantTextBody
-    var stop: Bool
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if stop {
-                Button("Stop") { Task { await state.interrupt(entry.agentId, messageId: m.replyTo) } }
-                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.bad)
-                    .accessibilityLabel("Stop this reply")
-            }
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))

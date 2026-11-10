@@ -7,7 +7,7 @@ import { answerText, quoteOf } from '../../lib/replies'
 import { Icon } from '../icons'
 
 /** What Chat shares with the bubbles: loaded entries (quote lookup) and which streaming replies get a stop button. */
-export const ChatEntries = createContext<{ entries: Entry[]; stopIds: Set<string> }>({ entries: [], stopIds: new Set() })
+export const ChatEntries = createContext<{ entries: Entry[] }>({ entries: [] })
 
 function scrollToEntry(id: string) {
   const el = document.getElementById(`entry-${id}`)

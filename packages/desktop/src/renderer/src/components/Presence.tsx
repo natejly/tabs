@@ -1,5 +1,5 @@
 import type { AgentStatus } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { BeanRower } from './BeanRower'
 import { useStatusClock } from './TypingIndicator'
@@ -7,7 +7,7 @@ import { useStatusClock } from './TypingIndicator'
 const FADE_MS = 200
 
 /** In-chat presence while the Bot isn't idle (devMode only). */
-export function Presence({ agent, stop, turnStart, entryAt }: { agent: { id: string; name: string; status: AgentStatus }; stop?: ReactNode; turnStart?: number; entryAt?: number }) {
+export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; name: string; status: AgentStatus }; turnStart?: number; entryAt?: number }) {
   const { activity } = useApp()
   const clock = useStatusClock(agent.id, turnStart, entryAt)
   const busy = agent.status === 'thinking' || agent.status === 'working'
@@ -26,7 +26,6 @@ export function Presence({ agent, stop, turnStart, entryAt }: { agent: { id: str
     <div className={`presence${out && !busy ? ' out' : ''}`}>
       <BeanRower agent={agent} status={agent.status} size={64} fx={false} live />
       {line && <div className={`activity-line${clock.replace ? ' status-offline' : ' shimmer'}`} role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
-      {stop}
     </div>
   )
 }

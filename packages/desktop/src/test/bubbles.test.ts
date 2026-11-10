@@ -63,7 +63,7 @@ test('reactions, quote and reply bar render inside a bubble', () => {
     createElement(QuoteLine, { replyTo: 't' }),
     createElement(ReactionPills, { entry: e, reactions }),
     createElement(ReactionBar, { entry: e, reactions, quote: 'answer' }))
-  const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target], stopIds: new Set<string>() } },
+  const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target] } },
     createElement(BubbleWrap, { side: 'agent', tail: true, children: inner })))
   assert.match(html, /class="bub bub-agent bub-tail"/)
   assert.match(html, /class="quote-line truncate"[^>]*>earlier question</)
