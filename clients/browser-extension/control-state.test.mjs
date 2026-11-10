@@ -23,3 +23,11 @@ test('options page, service worker and manifest all use the shared state', () =>
   assert.match(read('sidepanel.js'), /st\.enabled && st\.granted/);
   assert.match(read('options.js'), /&& granted/);
 });
+
+test('BH_CTL_PERMS asks only for what the manifest lists as optional (Chrome rejects the whole request otherwise)', () => {
+  const m = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
+  const perms = vm.runInContext('BH_CTL_PERMS', ctx);
+  for (const p of perms.permissions) assert.ok(m.optional_permissions.includes(p), p);
+  for (const o of perms.origins) assert.ok(m.optional_host_permissions.includes(o), o);
+  for (const p of ['debugger', 'declarativeNetRequest', 'devtools', 'geolocation', 'mdns', 'proxy', 'tts', 'ttsEngine', 'wallpaper']) assert.ok(!m.optional_permissions.includes(p), p + ' is not allowed as optional');
+});
