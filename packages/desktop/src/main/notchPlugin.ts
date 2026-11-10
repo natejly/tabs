@@ -72,6 +72,7 @@ export function notchMainPlugin(d: {
     const p = createNotchProc({
       spawn: (bin) => spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] }),
       binary: () => bins!.resolve(),
+      onRestart: () => p.send(wire(getNotch())),
       onCmd: (m) => {
         if (m.op === 'open' && m.id) return d.navigate(state.approvals.has(m.id) ? clickTarget({ agentId: '', approvalId: m.id }) : 'inbox')
         if (m.op !== 'ready') send('notch:cmd', m as NotchCommand)
