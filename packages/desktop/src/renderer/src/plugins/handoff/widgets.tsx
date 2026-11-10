@@ -6,6 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { WrongButton } from '../insight/WrongButton'
 
 interface HFile { id: string; name: string; size: number; kind: string; version: number }
 type Status = 'done' | 'partial' | 'needs' | 'unverified'
@@ -16,7 +17,7 @@ const join = (xs: string[]) => xs.slice(0, 3).join('; ') + (xs.length > 3 ? ` +$
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
 /** The closing card of a working turn: what it made, what is done, what is not, and what needs the owner. */
-const Handoff: FC<WidgetProps> = ({ data, state, act }) => {
+const Handoff: FC<WidgetProps> = ({ data, state, act, createdAt }) => {
   const { openBeside } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const status: Status = data?.status in CHIP ? data.status : 'partial'
@@ -43,6 +44,7 @@ const Handoff: FC<WidgetProps> = ({ data, state, act }) => {
       ))}
       {state === 'active' && data?.resume && <Actions><ActionButton primary label="Approve and resume" onClick={() => void act('resume')} /></Actions>}
       {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
+      <WrongButton at={createdAt} />
     </Card>
   )
 }

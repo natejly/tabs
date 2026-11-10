@@ -6,6 +6,7 @@ import { emit, requestPane } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { desktopPlugins } from '../lib/pluginHost'
+import { loadPaletteActions, type PaletteAction } from '../lib/pluginActions'
 import { HIT_GROUPS, hitTarget, killCommand, layout, paletteCmds, settingsEntries } from '../lib/palette'
 import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
@@ -46,12 +47,13 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume, tasks, view, selectedId } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume, tasks, view, selectedId, toast } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
   const [resumeSetup, setResumeSetup] = useState(false)
   const [pluginRows, setPluginRows] = useState<AppRow[]>([])
+  const [plug, setPlug] = useState<PaletteAction[]>([])
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
 
@@ -80,9 +82,9 @@ export function Switcher() {
     const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
     // One click, no confirm: Stop all is the safe direction, but only a deliberate prefix may offer it (killCommand).
     const kill = killCommand(query, halted, { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }, { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' })
-    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...(kill ? [kill] : []), ...toggles]
+    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...plug.map((a) => ({ id: `plug-${a.id}`, label: a.label, icon: 'sparkle' as IconName, run: `plugin:${a.id}` })), ...(kill ? [kill] : []), ...toggles]
     return paletteCmds(all, query, voiceOn)
-  }, [query, selected, resumeSetup, voiceOn, pluginRows, halted])
+  }, [query, selected, resumeSetup, voiceOn, pluginRows, halted, plug])
   const shown = q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more, devMode), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q && !hits.hits.length
@@ -102,6 +104,7 @@ export function Switcher() {
     let dead = false
     api.onboarding().then((s) => { if (!dead) setResumeSetup(!s.done) }).catch(() => {})
     api.apps().then((rows) => { if (!dead) setPluginRows(rows) }).catch(() => {})
+    void loadPaletteActions().then((a) => { if (!dead) setPlug(a) })
     return () => { dead = true }
   }, [switcherOpen])
   useEffect(() => {
@@ -183,6 +186,7 @@ export function Switcher() {
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
     }
     else if (c.run.startsWith('routine-toggle:')) { const id = c.run.slice('routine-toggle:'.length); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
+    else if (c.run.startsWith('plugin:')) { const a = plug.find((x) => x.id === c.run.slice('plugin:'.length)); if (a) void Promise.resolve(a.run({ agentId: selected?.id, select, navigate, openBeside, toast })).catch(notifyError) }
     else if (c.run === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
