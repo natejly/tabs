@@ -138,16 +138,18 @@ async function setStopped(v) {
 }
 
 // ---- tabs ----
+// Every group titled Boathouse, in any window (one per window at most: addToGroup never moves a tab across windows).
 async function groupTabs() {
   if (!chrome.tabGroups) return []; // optional permission, not granted yet
-  const [g] = await chrome.tabGroups.query({ title: GROUP });
-  return g ? chrome.tabs.query({ groupId: g.id }) : [];
+  const groups = await chrome.tabGroups.query({ title: GROUP });
+  return (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
 }
 
 async function addToGroup(tabId) {
   if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
-  const [g] = await chrome.tabGroups.query({ title: GROUP });
-  const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId] });
+  const { windowId } = await chrome.tabs.get(tabId);
+  const [g] = await chrome.tabGroups.query({ title: GROUP, windowId }); // this tab's own window: a groupId from another window would move the tab there
+  const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId], createProperties: { windowId } });
   if (!g) await chrome.tabGroups.update(id, { title: GROUP, color: 'orange' });
 }
 
@@ -169,8 +171,8 @@ async function adoptOffered(tabId) {
   if (!(await isEnabled()) || !(await hasControl())) { offers.delete(tabId); return undefined; }
   const t = await chrome.tabs.get(tabId).catch(() => null);
   if (!t || !bhTabHost(t.url)) { offers.delete(tabId); return undefined; }
-  await addToGroup(tabId);
   offers.delete(tabId);
+  try { await addToGroup(tabId); } catch (e) { throw new Error(`Could not use the owner's tab: ${oneLine(e.message, 120)}`); } // before any pill: run() marks only after tabFor returns
   return chrome.tabs.get(tabId);
 }
 

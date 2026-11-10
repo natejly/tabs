@@ -14,6 +14,7 @@ const PAGES: Record<string, string> = {
   '/p/a': '<title>Owner A</title><h1>Owner tab A</h1><button>One</button>',
   '/p/b': '<title>Owner B</title><h1>Owner tab B</h1>',
   '/p/c': '<title>Owner C</title><h1>Owner tab C</h1>',
+  '/p/w':'<title>Other window</title><h1>Owner tab in window B</h1>',
   '/p/d': '<title>Owner D</title><h1>Owner tab D</h1>',
 }
 
@@ -179,6 +180,47 @@ test.describe.serial('panel tab context (headless Chromium, fake broker)', () =>
     await expect.poll(async () => (await fromPanel({ type: 'control:offer', tabId: d })).ok).toBe(false)
     await sw.evaluate(() => (globalThis as any).chrome.storage.local.set({ controlEnabled: true }))
     await expect.poll(() => !!cur, { timeout: 20_000 }).toBe(true)
+  })
+
+  test('two windows: an offered tab in window B stays in B, gets a Boathouse group there, and both groups resolve', async () => {
+    const inA = await cmd('tab_new', { url: base() + '/p/a' }) // makes (or reuses) the Boathouse group in window A
+    expect(inA.error).toBeUndefined()
+    const idA = inA.result!.tabId!
+    const win = (id: number) => sw.evaluate((i) => (globalThis as any).chrome.tabs.get(i).then((t: any) => t.windowId as number), id)
+    const winA = await win(idA)
+    const wB = await sw.evaluate(async (url) => { const w = await (globalThis as any).chrome.windows.create({ url, focused: false }); return { id: w.id as number, tab: w.tabs[0].id as number } }, base() + '/p/w')
+    expect(wB.id).not.toBe(winA)
+    await expect.poll(() => sw.evaluate((i) => (globalThis as any).chrome.tabs.get(i).then((t: any) => t.status), wB.tab)).toBe('complete')
+    expect(await fromPanel({ type: 'control:offer', tabId: wB.tab })).toMatchObject({ ok: true })
+    const read = await cmd('read_page', { tabId: wB.tab })
+    expect(read.error).toBeUndefined()
+    expect(await win(wB.tab)).toBe(wB.id) // not yanked into window A
+    const groupB = await sw.evaluate(async (i) => { const c = (globalThis as any).chrome; const t = await c.tabs.get(i); const g = await c.tabGroups.get(t.groupId); return { title: g.title as string, windowId: g.windowId as number } }, wB.tab)
+    expect(groupB).toEqual({ title: 'Boathouse', windowId: wB.id })
+    const list = (await cmd('tabs_list')).result!.text!
+    expect(list).toContain(`[${idA}]`)
+    expect(list).toContain(`[${wB.tab}]`)
+    expect((await cmd('read_page', { tabId: idA })).error).toBeUndefined() // window A's group still resolves
+    const seen = await sw.evaluate(async () => ((await (globalThis as any).groupTabs()) as { id: number }[]).map((t) => t.id)) // what Stop, Off and drag-out iterate
+    expect(seen).toEqual(expect.arrayContaining([idA, wB.tab]))
+    expect(await fromPanel({ type: 'control:stop', on: true })).toMatchObject({ ok: true })
+    expect((await cmd('read_page', { tabId: wB.tab })).error).toMatch(/stopped/i)
+    expect(await fromPanel({ type: 'control:stop', on: false })).toMatchObject({ ok: true })
+    await sw.evaluate((i) => (globalThis as any).chrome.tabs.ungroup(i), wB.tab) // drag-out in window B
+    await expect.poll(async () => (await cmd('read_page', { tabId: wB.tab })).error).toMatch(/not in the Boathouse group/)
+    expect((await cmd('read_page', { tabId: idA })).error).toBeUndefined()
+  })
+
+  test('when Chrome refuses to group the owner tab, the Bot gets a plain error and the tab is untouched', async () => {
+    const t = await ownerTab('/p/c')
+    await fromPanel({ type: 'control:offer', tabId: t })
+    await sw.evaluate(() => { const c = (globalThis as any).chrome; (globalThis as any).__group = c.tabs.group; c.tabs.group = async () => { throw new Error('Tabs cannot be edited right now (user may be dragging a tab).') } })
+    const r = await cmd('read_page', { tabId: t })
+    await sw.evaluate(() => { (globalThis as any).chrome.tabs.group = (globalThis as any).__group })
+    expect(r.error).toBe("Could not use the owner's tab: Tabs cannot be edited right now (user may be dragging a tab).")
+    expect(await groupOf(t)).toBeNull()
+    const pill = await sw.evaluate((i) => (globalThis as any).chrome.scripting.executeScript({ target: { tabId: i }, func: () => !!(window as any).__bhHost }).then((x: any) => x[0].result), t)
+    expect(pill).toBe(false)
   })
 
   test('the composer chip follows the active tab, toggles, and hides on chrome:// pages', async () => {
