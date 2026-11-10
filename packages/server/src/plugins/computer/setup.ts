@@ -21,13 +21,16 @@ const runtimes = async (fresh = false): Promise<BoxRuntimeInfo[]> => {
   return v
 }
 
+/** Bot computers are on for at least one Bot (and not turned off app-wide). Off by default, so a fresh install never touches a container runtime. */
+export const computerWanted = (ctx: Ctx): boolean => !ctx.plugins.isOff('computer') && ctx.agents.list().some((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes('computer'))
+
 const binOf = (id: string): 'docker' | 'container' => (id === 'apple-container' ? 'container' : 'docker')
 
 export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
   const plan = installPlan()
   const darwin = Number(release().split('.')[0])
   return {
-    runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
+    enabled: computerWanted(ctx), runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
     install: { how: plan.how, label: plan.label, state: op.install, ...(op.installError ? { error: op.installError } : {}) },
     image: images.get(), arch: arch(), ...(process.platform === 'darwin' && darwin >= 20 ? { macos: darwin >= 25 ? darwin + 1 : darwin - 9 } : {}),
   }

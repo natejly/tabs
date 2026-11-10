@@ -65,7 +65,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers and Code mode off by default). */ extraDefaults?: string[] }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   initLog(cfg.dataRoot)
   initErrors(cfg.dataRoot)
@@ -101,6 +101,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
     },
   } as Ctx
   ctx.plugins = new Plugins(ctx)
+  ctx.plugins.extraDefaults = o.extraDefaults ?? []
   tx.cardOf = (pluginId, type, data, state) => ctx.plugins.get(pluginId)?.cards?.[type]?.model(data, state)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
   settings.registerPluginSchemas(ctx.plugins.list()) // before any plugin migrate
