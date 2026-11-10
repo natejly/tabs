@@ -4,7 +4,7 @@ export const STUCK = {
   repeatNote: 2, repeatBlock: 3, repeatHalt: 5,
   /** Two calls alternating A/B this many cycles: one note, then halt if it continues. */
   altCycles: 3,
-  /** Calls to one tool in a run: corrective note / halt. */
+  /** Rounds that call one tool in a run: corrective note / halt. */
   capNote: 40, capHalt: 60,
 }
 
@@ -31,7 +31,7 @@ export class StuckTracker {
     const next = new Map<string, number>()
     for (const c of calls) if (!c.poll && !next.has(c.sig)) next.set(c.sig, (this.streaks.get(c.sig) ?? 0) + 1)
     this.streaks = next
-    for (const c of calls) this.perTool.set(c.name, (this.perTool.get(c.name) ?? 0) + 1)
+    for (const n of new Set(calls.map((c) => c.name))) this.perTool.set(n, (this.perTool.get(n) ?? 0) + 1) // a round counts once per tool: five parallel reads are one step
 
     // A round counts for alternation only when it is one non-poll call (parallel rounds and polls break the pattern).
     const uniq = new Set(calls.map((c) => c.sig))

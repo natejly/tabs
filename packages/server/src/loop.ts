@@ -31,7 +31,7 @@ import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
-import type { Target, ToolDef, TurnState } from './tools/types.js'
+import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
 import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
@@ -57,7 +57,6 @@ const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
 const UNWIND_MS = 10_000 // L10: longest wait for a stopped run to unwind before it is detached
-const TOOL_DEADLINE_MS = 10 * 60_000 // T2: no tool call holds a turn longer than this
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
@@ -65,14 +64,16 @@ const RERUN_NOTE = 'The owner interrupted the background result above before you
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
-function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: () => void): Promise<T> {
+function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: () => void, hold?: () => boolean): Promise<T> {
   return new Promise<T>((res, rej) => {
     let tm: NodeJS.Timeout | undefined
     const end = () => { clearTimeout(tm); signal.removeEventListener('abort', ab) }
     const ab = () => { end(); rej(new Error('Cancelled')) }
     if (signal.aborted) return ab()
     signal.addEventListener('abort', ab, { once: true })
-    if (Number.isFinite(ms)) tm = setTimeout(() => { end(); onTimeout?.(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min and was told to stop. It may have partly run; check before retrying`)) }, ms)
+    // Time spent waiting on an owner card is not the tool's: re-arm while one is pending.
+    const arm = () => { tm = setTimeout(() => { if (hold?.()) return arm(); end(); onTimeout?.(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min and was told to stop. It may have partly run; check before retrying`)) }, ms) }
+    if (Number.isFinite(ms)) arm()
     p.then((v) => { end(); res(v) }, (e) => { end(); rej(e) })
   })
 }
@@ -446,6 +447,13 @@ export class Loop {
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
 
+    // Before the preempt below: a refused attachment (400) must fail the send while nothing has been aborted or spliced yet.
+    let attachments: AttachmentRef[] | undefined
+    if (req.attachments?.length) {
+      const owner = ctx.plugins.list().find((p) => p.claimAttachments)
+      if (!owner) throw new HttpError(400, 'Attachments are not available')
+      attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
+    }
     // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
     let carry: Queued[] = []
     const cur = this.runs.get(agent.id)
@@ -457,12 +465,6 @@ export class Loop {
       cur.abort.abort()
     }
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
-    let attachments: AttachmentRef[] | undefined
-    if (req.attachments?.length) {
-      const owner = ctx.plugins.list().find((p) => p.claimAttachments)
-      if (!owner) throw new HttpError(400, 'Attachments are not available')
-      attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
-    }
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
@@ -1008,6 +1010,7 @@ export class Loop {
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
         const sid = m.initiator === 'user' && m.sid ? m.sid : agent.currentSessionId // an owner message runs in the chat it was sent in
+        ctx.approvals.clearSteers(agentId, sid) // a steer that missed its turn is this message now; it must not decline this turn's own cards
         if (m.initiator === 'user') {
           run.turn = { messageId: m.messageId, text: m.text, ac, sid }
           run.turnStartLen = ctx.msgs.load(sid).length
@@ -1574,7 +1577,7 @@ export class Loop {
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })
-      const steers = (await o.steer?.()) ?? []
+      const steers = signal.aborted ? [] : (await o.steer?.()) ?? [] // a stopped turn leaves a steered message queued: it runs as the next turn instead of vanishing into this one
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...steers] }) // the owner's steers ride in after the tool results
       awaiting = !steers.length && uses.some((u, i) => !results[i]!.is_error && snap.defs.find((d) => d.name === u.name)?.awaitsOwner?.(textOf(results[i]!.content)))
       ctx.msgs.pruneToolImages(t.mSessionId, 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)
@@ -1838,7 +1841,7 @@ export class Loop {
           lastTail = Date.now()
           ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
-        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort()).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
+        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort(), () => ctx.approvals.waiting(t.mSessionId)).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
       }
       let out: string
       try {

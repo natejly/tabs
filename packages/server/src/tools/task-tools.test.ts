@@ -300,3 +300,25 @@ test('task worker model: low tier on the Bot provider by default; an explicit ru
     assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // no FAST entry: keeps the Bot's model
   } finally { cleanup() }
 })
+
+import { planTools } from './plan.js'
+import { loadCheckpoint, saveCheckpoint } from '../checkpoint.js'
+
+test('todo_write from a worker never replaces the parent chat plan checkpoint', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const parent = { sessionId: agent.currentSessionId, source: 'user' as const, todos: [{ id: 's1', content: 'parent step', status: 'in_progress' as const, dependsOn: [] }], effects: [] }
+    saveCheckpoint(ctx.db, agent.id, parent)
+    const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: 'sub:w1', mSessionId: 'sub:w1' }, turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: true, signal: new AbortController().signal } as unknown as ToolCtx
+    await planTools[0]!.run({ todos: [{ content: 'worker step', status: 'pending' }] }, c)
+    assert.deepEqual(loadCheckpoint(ctx.db, agent.id), parent)
+  } finally { cleanup() }
+})
+
+test('foreground task and ask_bot are exempt from the loop tool deadline; spawn_subagent is not', () => {
+  const nd = (n: string) => taskTools.find((d) => d.name === n)!.noDeadline
+  assert.equal(nd('task'), true)
+  assert.equal(nd('ask_bot'), true)
+  assert.equal(nd('spawn_subagent'), undefined)
+})

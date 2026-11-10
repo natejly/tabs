@@ -76,3 +76,17 @@ test('validateInput: required keys, primitive types, null optionals, lenient num
   assert.match(validateInput(def, { path: 'a', n: 1.5 }) ?? '', /'n' must be integer/)
   assert.match(validateInput({ name: 'm', properties: {}, required: [], inputSchema: { properties: { q: { type: 'string' } }, required: ['q'] } }, {}) ?? '', /missing required 'q'/)
 })
+
+test('per-tool cap counts rounds, not parallel calls: 12 rounds of 5 distinct reads do not halt', () => {
+  const t = new StuckTracker()
+  for (let r = 0; r < 12; r++) {
+    const p = t.plan([0, 1, 2, 3, 4].map((i) => c(`file_read:${r}-${i}`, { name: 'file_read' } as Partial<RoundCall>)))
+    assert.equal(p.halt, undefined, `halted in round ${r + 1}`)
+    assert.ok(p.calls.every((x) => !x.note))
+  }
+  // still capped by rounds
+  const u = new StuckTracker()
+  let halted: unknown
+  for (let r = 0; r < STUCK.capHalt && !halted; r++) halted = u.plan([c(`file_read:${r}`)]).halt
+  assert.deepEqual(halted, { kind: 'per_tool_cap', tool: 'file_read' })
+})

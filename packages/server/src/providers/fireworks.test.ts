@@ -73,6 +73,11 @@ test('stream: text deltas, tool call args assembled, usage split', async () => {
   assert.equal(sent.stream_options.include_usage, true)
 })
 
+test('fromChat: whitespace-only text is not stored next to tool calls', () => {
+  const m = fromChat({ text: '\n ', calls: [{ id: 'c1', name: 'x', args: '{}' }], finish: 'tool_calls' }) as any
+  assert.deepEqual(m.content.map((b: any) => b.type), ['tool_use'])
+})
+
 test('fromChat: length -> max_tokens', () => {
   assert.equal((fromChat({ text: 'x', calls: [], finish: 'length' }) as any).stop_reason, 'max_tokens')
 })

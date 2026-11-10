@@ -2,7 +2,7 @@ import { presentShell } from './present.js'
 import { isDestructive } from '../../destructive.js'
 import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
-import { optNum, S, str, type ToolDef } from '../../tools/types.js'
+import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
@@ -21,7 +21,7 @@ export function showWrap(command: string): string {
 
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
-const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes.'
+const SHELL_BASE = 'Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes; a foreground command is stopped after at most 9 minutes.'
 const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false."
 /** box_shell for models that have no `computer` tool: the browsing sentences are left out. */
 export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
@@ -73,7 +73,7 @@ export const boxTools: ToolDef[] = [
           .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec, signal: c.signal, onChunk: c.tail })
+      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec: timeoutSec === undefined ? undefined : Math.min(timeoutSec, SHELL_FG_MAX_SEC), signal: c.signal, onChunk: c.tail })
       return fmt(r.output, r.exitCode)
     },
   },
