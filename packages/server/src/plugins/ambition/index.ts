@@ -106,6 +106,11 @@ const ambition: PluginManifest = {
     const text = noteFor(agent.ambition ?? 'high', sizeOf(m.text))
     return text ? { text } : undefined
   },
+  /** A passed check backs the turn's writes; a failed one means it is not finished. */
+  outcomeHints: (_ctx, _t, turn) => {
+    const v = cards.get(turn)?.data.verdict
+    return v === 'pass' ? { verified: true } : v === 'fail' ? { partial: ['check_failed'] } : undefined
+  },
   /** A planned turn that ended with no verdict but ran tools: say so on the card. Never claims success. */
   turnEnd: async (ctx, t, turn) => {
     const card = cards.get(turn)
