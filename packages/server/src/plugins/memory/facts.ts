@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { SlotError } from '../../slots.js'
 import type { Target, TurnState } from '../../tools/types.js'
@@ -65,6 +66,7 @@ export async function captureTurn(ctx: Ctx, t: Target, turn: TurnState, info: { 
     facts = proposed(await ctx.claude.review({ model: ctx.settings.lowModel(t.agent), system: SYSTEM, user, schema: SCHEMA, agentId: t.agent.id, source: 'memory-capture' }))
   } catch (e) {
     log.error('plugin', `[plugin memory] capture failed: ${errMsg(e)}`)
+    recordError(e, { source: 'memory', scope: 'memory', botId: t.agent.id }) // same failure 3x in 24 h becomes a Health finding
     return 0
   }
   if (!facts.length || info.signal.aborted) return 0
@@ -74,6 +76,7 @@ export async function captureTurn(ctx: Ctx, t: Target, turn: TurnState, info: { 
       if (!(await rememberLine(ctx, t.agent, fact, { scope: 'owner', source: 'owner', keepPin: true })).startsWith('Already remembered')) n++
     } catch (e) {
       log.error('plugin', `[plugin memory] fact skipped: ${errMsg(e)}`)
+      recordError(e, { source: 'memory', scope: 'memory', botId: t.agent.id })
     }
   }
   return n

@@ -166,8 +166,11 @@ const memory: PluginManifest = {
       try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: 'owner' }) } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
+    // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
+    const unindex = (id: string) => { try { ctx.slots.get('retrieval').remove(`memory:${id}`) } catch (e) { if (!(e instanceof SlotError)) throw e } }
     app.delete('/api/memories/:id', async (c) => {
       if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
+      unindex(c.req.param('id'))
       return c.json({ ok: true })
     })
     app.patch('/api/memories/:id', async (c) => {
@@ -177,6 +180,8 @@ const memory: PluginManifest = {
       try {
         if (!(await m.edit(c.req.param('id'), text))) throw new HttpError(404, 'No such memory')
       } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, errMsg(e)) }
+      const id = c.req.param('id'), l = (await m.list()).find((x) => x.id === id)
+      if (l) try { ctx.slots.get('retrieval').upsert({ id: `memory:${id}`, owner: l.scope === 'owner' ? 'owner' : l.agentId, kind: 'memory', ref: id, title: 'memory', text: l.text, updatedAt: Date.now(), ...(l.source ? { source: l.source } : {}) }) } catch (e) { if (!(e instanceof SlotError)) throw e }
       return c.json({ ok: true })
     })
     // JSON lines {scope, agentId, text, createdAt, source?}: the owner-driven way to move memory between providers.

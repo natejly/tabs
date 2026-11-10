@@ -521,3 +521,20 @@ test('A16: "thanks for that" with a second Bot runs no router and no capture rev
     assert.deepEqual(claude.reviews.map((r) => r.source).filter((s) => s === 'main-router' || s === 'memory-capture'), [])
   } finally { cleanup() }
 })
+
+test('HTTP: deleting or editing a memory updates the retrieval index at once, not at the next sweep', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}`, 'content-type': 'application/json' }
+    const rag = ctx.slots.get('retrieval')
+    const l = (await (await app.request(`/api/memories?agentId=${a}`, { headers: h })).json()) as { id: string }[]
+    l.forEach((m, i) => rag.upsert({ id: `memory:${m.id}`, owner: a, kind: 'memory', ref: m.id, title: 'memory', text: `fact ${i}`, updatedAt: 1 }))
+    const find = async (q: string) => (await rag.search(q, { owners: [a], kinds: ['memory'], k: 5 })).map((x) => x.chunk)
+    assert.equal((await find('fact')).length, 2)
+    assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ text: 'zeppelin changed' }) })).status, 200)
+    assert.deepEqual(await find('zeppelin'), ['zeppelin changed'])
+    assert.equal((await app.request(`/api/memories/${l[1]!.id}`, { method: 'DELETE', headers: h })).status, 200)
+    assert.deepEqual(await find('fact'), [])
+  })
+})

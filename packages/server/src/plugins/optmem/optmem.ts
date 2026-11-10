@@ -1,6 +1,7 @@
 import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
+import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
 import { untrustedLabel } from '../memory/facts.js'
@@ -374,6 +375,7 @@ export function compressBacklog(ctx: Ctx, key: string): Promise<void> {
     } catch (e) {
       if (/not open/.test(errMsg(e))) return // the app shut down under a scheduled run
       log.error('plugin', `[plugin optmem] compress failed: ${errMsg(e)}`)
+      recordError(e, { source: 'optmem', scope: 'optmem' })
     } finally { running.delete(key) }
   })()
   running.set(key, p)

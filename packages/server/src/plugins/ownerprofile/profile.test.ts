@@ -7,8 +7,8 @@ import profilePlugin from './index.js'
 import { emptyProfile, profileBlock, readProfile, replaceInProfile } from './profile.js'
 
 const tool = profilePlugin.tools.find((t) => t.name === 'profile_replace')!
-const run = (ctx: ReturnType<typeof makeCtx>['ctx'], a: string, input: Record<string, unknown>, o: { tainted?: boolean; source?: 'user' | 'routine'; sources?: string[]; isChild?: boolean } = {}) => {
-  const turn = { quiet: true, tainted: !!o.tainted, sources: new Set(o.sources ?? []), source: o.source ?? 'user' }
+const run = (ctx: ReturnType<typeof makeCtx>['ctx'], a: string, input: Record<string, unknown>, o: { tainted?: boolean; source?: 'user' | 'routine'; sources?: string[]; chat?: string[]; isChild?: boolean } = {}) => {
+  const turn = { quiet: true, tainted: !!o.tainted, sources: new Set(o.sources ?? []), ...(o.chat ? { chat: new Set(o.chat) } : {}), source: o.source ?? 'user' }
   return tool.run(input, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: turn.source, isChild: !!o.isChild } as never)
 }
 const blocks = async (ctx: ReturnType<typeof makeCtx>['ctx'], a: string, child = false) =>
@@ -52,6 +52,7 @@ test('profile_replace persists, refuses an untrusted turn, and the block sits be
     const before = readProfile(ctx.db)
     assert.match(await run(ctx, a, { field: 'preferences', old: '', new: 'terse' }, { tainted: true }), /only be edited/)
     assert.match(await run(ctx, a, { field: 'preferences', old: '', new: 'terse' }, { sources: ['web'] }), /only be edited/)
+    assert.match(await run(ctx, a, { field: 'preferences', old: '', new: 'terse' }, { chat: ['web'] }), /only be edited/) // the turn after an untrusted read
     assert.match(await run(ctx, a, { field: 'preferences', old: '', new: 'terse' }, { source: 'routine' }), /only be edited/)
     assert.match(await run(ctx, a, { field: 'preferences', old: '', new: 'terse' }, { isChild: true }), /only be edited/)
     assert.deepEqual(readProfile(ctx.db), before)

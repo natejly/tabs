@@ -60,3 +60,13 @@ test('a rewritten wake drops cachedPct; the session pin keeps the history prefix
     assert.match(wakeText(claude.calls[3]!.system), /vegetarian/)
   } finally { cleanup() }
 })
+
+test('shared-summary edits are refused once the chat has read untrusted content, even on a clean-looking turn', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain().id
+    const t = ctx.plugins.get('optmem')!.tools.find((x) => x.name === 'memory_nap')!
+    const turn = { quiet: false, tainted: false, sources: new Set<string>(), chat: new Set(['web']), source: 'user' }
+    assert.match(await t.run({ range: '0-1', text: 'x', scope: 'owner' }, { ctx, t: { agent: ctx.agents.get(a)! }, turn, source: 'user', isChild: false } as never), /^Skipped/)
+  } finally { cleanup() }
+})

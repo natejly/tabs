@@ -107,7 +107,7 @@ const pausedText = (s: State): string | undefined => {
   return s.watch.policy(0) === 'full' ? undefined : p.pct !== undefined && p.pct < 20 ? 'battery under 20%' : 'on battery'
 }
 
-type Engine_ = Retrieval & { removeSource(src: string): number; ids(kind: RagDoc['kind']): string[] }
+type Engine_ = Retrieval & { removeSource(src: string): number; retryFailed(): number; ids(kind: RagDoc['kind']): string[] }
 function wrap(ctx: Ctx, id: Engine): Engine_ {
   const st = () => store(ctx, resolve(ctx, id)), q = () => state(ctx).queue
   return {
@@ -116,6 +116,7 @@ function wrap(ctx: Ctx, id: Engine): Engine_ {
     remove: (d) => st().remove(d),
     removeOwner: (o) => st().removeOwner(o),
     removeSource: (src) => st().removeSource(src),
+    retryFailed: () => st().retryFailed(),
     ids: (k) => st().ids(k),
     search: (query, o) => st().search(query, o),
     idle: () => q().idle(),
@@ -137,6 +138,7 @@ const memDoc = (l: Line): RagDoc => ({ id: `memory:${l.id}`, owner: l.scope === 
 export async function sweep(ctx: Ctx): Promise<void> {
   if (ctx.settings.get().halted) return // Stop all: no hashing or queueing until Resume
   const e = engine(ctx)
+  e.retryFailed()
   const live = new Set<string>()
   for (const m of files(ctx).meta()) {
     if (!indexable(m)) continue
