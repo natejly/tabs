@@ -540,7 +540,7 @@ button.sysline:hover { color: var(--text-2); }
 .notice { display: flex; align-items: center; gap: var(--s-3); color: var(--text-3); font-size: var(--fs-1); }
 .notice::before, .notice::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .notice-block { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
-.notice-body { margin-top: var(--s-2); white-space: pre-wrap; }
+.notice-body { margin-top: var(--s-2); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
 .plan-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: plan-spin 0.8s linear infinite; }
@@ -777,6 +777,7 @@ button.sysline:hover { color: var(--text-2); }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
+/* flex-end on purpose (owner decision): plus, mic and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
 .voice-mic { position: relative; }
 .voice-mic.on { color: var(--st-working); }

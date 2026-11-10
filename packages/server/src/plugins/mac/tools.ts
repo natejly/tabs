@@ -18,6 +18,8 @@ const raw = (i: Record<string, unknown>): string =>
     .map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 4000) : JSON.stringify(v)}`)
     .join('\n')
 
+const UNDO_ID = /^Undo id: ([0-9a-f-]{36})/m
+
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 
 const mid = (i: Record<string, unknown>) => ({ machineId: typeof i.deviceId === 'string' ? i.deviceId : undefined })
@@ -156,10 +158,33 @@ export const hostTools: ToolDef[] = [
     prepare,
     summary: (i) => `Write ${i.path}`,
     detail: raw,
+    // Same contract as routine_delete: the inverse is a tool the owner's Undo click or the model can run. The loop offers the button only
+    // for calls that ran without a human approval card; an approved write is undone by the model calling host_undo_write with the id.
+    undo(i, output) {
+      const id = UNDO_ID.exec(output)?.[1]
+      return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
+    },
     async run(i, c) {
       const content = str(i.content, 'content')
-      await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
-      return `Wrote ${content.length} characters to ${i.path}`
+      const r = await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
+      const tail = r && r.undoId ? `\nUndo id: ${r.undoId} (host_undo_write puts the previous version back)` : r && r.note ? `\n(${r.note})` : ''
+      return `Wrote ${content.length} characters to ${i.path}${tail}`
+    },
+  },
+  {
+    name: 'host_undo_write',
+    description: "Put back the file that a host_write_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
+    properties: { undoId: S('The Undo id from the host_write_file result') },
+    required: ['undoId'],
+    surface: 'host_write',
+    gateWhenTainted: true,
+    prepare,
+    summary: () => 'Undo a file write on your computer',
+    detail: raw,
+    async run(i, c) {
+      const e = exec(c)
+      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Boathouse on it')
+      return e.restore(str(i.undoId, 'undoId'), c.authorizedBy, mid(i))
     },
   },
   {

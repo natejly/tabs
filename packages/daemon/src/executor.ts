@@ -1,11 +1,13 @@
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
 import { createImsg, type Imsg } from './imsg.js'
 import { writeAtomic } from './state.js'
+import { dataRoot } from './settings.js'
+import { createUndo } from './undo.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
@@ -19,11 +21,12 @@ export interface ExecutorOpts {
   deny?: DenyCtx // injectable home/data root for tests
   imsg?: Imsg // injectable for tests
   chrome?: Chrome // injectable for tests
+  undoRoot?: string // before-images of overwritten files; default <data root>/undo
 }
 export const HALTED = 'Boathouse is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
-const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', imsg: 'read-messages' } as const satisfies Record<string, LocalAction>
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', imsg: 'read-messages' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
 type Plain = Exclude<RequestFrame, { type: 'cancel' | 'chrome_origins' | 'chrome_cookies' }>
 const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : ACTION[f.type])
@@ -36,6 +39,8 @@ export function createExecutor(o: ExecutorOpts) {
   const imsg = o.imsg ?? createImsg()
   const chrome = o.chrome ?? createChrome()
   const bytes = new Map<string, number>()
+  const undo = createUndo(o.undoRoot ?? join(dataRoot(), 'undo'))
+  try { undo.prune() } catch { /* best effort */ }
   const cancelAll = () => { for (const c of inflight.values()) c() }
   // every outgoing frame is audited by size only; terminal frames close the request's audit trail
   const send = (f: ResponseFrame) => {
@@ -111,6 +116,21 @@ export function createExecutor(o: ExecutorOpts) {
       audit({ ev: 'imsg', requestId: id, op: f.op, ok: false, code: r.code })
       return send({ type: 'imsg', requestId: id, ok: false, code: r.code, message: r.message })
     }
+    if (f.type === 'restore') {
+      try {
+        // the restore path must pass exactly what a write to it would
+        const note = await undo.restore(f.undoId, async (p) => {
+          const r = await resolveScoped(settings.localRoot, p)
+          if (deniedPath(r, o.deny)) throw new Error(DENIED_PATH)
+          return r
+        })
+        return send({ type: 'file', requestId: id, path: '', note })
+      } catch (e) {
+        const err = e as NodeJS.ErrnoException
+        return err.message === DENIED_PATH ? refuse(id, DENIED_PATH) : fileError(err.message === OUTSIDE ? OUTSIDE : `${err.code ?? 'Error'}: ${err.message}`)
+      }
+    }
+    let saved: ReturnType<typeof undo.begin> | undefined
     try {
       const path = await resolveScoped(settings.localRoot, f.path)
       if (deniedPath(path, o.deny)) return refuse(id, DENIED_PATH)
@@ -130,10 +150,14 @@ export function createExecutor(o: ExecutorOpts) {
       } else {
         if (Math.floor((f.contentBase64.length * 3) / 4) > MAX_FILE_BYTES) return fileError('File exceeds the 100 MiB limit')
         await mkdir(dirname(path), { recursive: true })
-        writeAtomic(path, Buffer.from(f.contentBase64, 'base64'), 0o644)
-        send({ type: 'file', requestId: id, path })
+        const body = Buffer.from(f.contentBase64, 'base64')
+        saved = undo.begin(path)
+        writeAtomic(path, body, 0o644)
+        saved.commit(body)
+        send({ type: 'file', requestId: id, path, ...(saved.id && { undoId: saved.id }), ...(saved.note && { note: saved.note }) })
       }
     } catch (e) {
+      saved?.discard()
       const err = e as NodeJS.ErrnoException
       fileError(err.message === OUTSIDE ? OUTSIDE : `${err.code ?? 'Error'}: ${err.message}`)
     }

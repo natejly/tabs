@@ -45,7 +45,12 @@ export function zshExec(ctx: Ctx): LocalExec {
       return f.entries
     },
     async write(path, content, authorizedBy, o) {
-      await one({ type: 'upload', requestId: uid(), path, contentBase64: Buffer.from(content, 'utf8').toString('base64'), authorizedBy }, o?.machineId)
+      const f = await one({ type: 'upload', requestId: uid(), path, contentBase64: Buffer.from(content, 'utf8').toString('base64'), authorizedBy }, o?.machineId)
+      return f.type === 'file' ? { undoId: f.undoId, note: f.note } : undefined
+    },
+    async restore(undoId, authorizedBy, o) {
+      const f = await one({ type: 'restore', requestId: uid(), undoId, authorizedBy }, o?.machineId)
+      return f.type === 'file' && f.note ? f.note : 'Restored'
     },
   }
 }

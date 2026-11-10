@@ -28,9 +28,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && corepack enable
 
 # Decks: the Bot builds .pptx with python-pptx (not packaged in bookworm, so pip; pinned), renders them with LibreOffice + poppler and looks at the PNGs.
+# Word and Excel files: python-docx and openpyxl (pip, pinned), checked through LibreOffice Writer and Calc headless -> PDF -> PNG. Components only, never the libreoffice meta-package.
 # Carlito/Caladea/Liberation are metric-compatible with Calibri/Cambria/Arial/Times, so the render matches PowerPoint's line breaks. Helper scripts: render.py, check.py, grid.py.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-impress-nogui \
+    libreoffice-writer-nogui \
+    libreoffice-calc-nogui \
     poppler-utils \
     python3-pip \
     python3-pil \
@@ -38,7 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-crosextra-carlito \
     fonts-crosextra-caladea \
     fonts-liberation2 \
- && pip3 install --no-cache-dir --break-system-packages python-pptx==1.0.2 \
+ && pip3 install --no-cache-dir --break-system-packages python-pptx==1.0.2 python-docx==1.1.2 openpyxl==3.1.5 \
  && rm -rf /var/lib/apt/lists/*
 
 # Two unprivileged users. `box` runs everything the Bot can reach (box_shell, code mode, file tools, deliver); `chrome` owns the screen and

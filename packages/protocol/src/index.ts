@@ -1367,6 +1367,8 @@ export type RequestFrame =
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  /** Put back what an `upload` replaced (its `undoId`). Same permission as the write itself. */
+  | { type: 'restore'; requestId: string; undoId: string; authorizedBy: AuthorizedBy }
   | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
   /** Chrome login import (plugin `chromeimport`). The owner's click is the approval, so `authorizedBy` must be 'approval'. `profile` is a Chrome profile folder (`Default`, `Profile 1`). */
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
@@ -1378,7 +1380,8 @@ export interface DirEntry { name: string; type: string; size: number }
 export type ResponseFrame =
   | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string }
   | { type: 'control'; requestId: string; event: 'started' | 'exit'; exitCode?: number | null; signal?: string | null }
-  | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[] }
+  /** `undoId`: the prior state of an overwritten file was saved (restore frame). `note`: a plain line for the owner ("no undo: file too large"). */
+  | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[]; undoId?: string; note?: string }
   | { type: 'file_error'; requestId: string; message: string }
   | { type: 'refused'; requestId: string; reason: string }
   | { type: 'imsg'; requestId: string; ok: true; data: unknown }

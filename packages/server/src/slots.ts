@@ -160,7 +160,10 @@ export interface LocalExec {
   /** The file's raw bytes (a PDF), through the same daemon `read` frame and its path checks. */
   readBytes(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<Buffer>
   ls(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<DirEntry[]>
-  write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<void>
+  /** `undoId`: the old file was saved and `restore` can put it back; `note`: why not ("no undo: file too large"). */
+  write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<{ undoId?: string; note?: string } | void>
+  /** Put back what the `write` that returned `undoId` replaced. Returns a plain message; refuses when the file changed since. */
+  restore?(undoId: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
 }
 /** Cookies of the browser on the owner's own computer (Chrome import). Reading values asks the OS for the browser's key, which the owner sees as a prompt. */
 export interface BrowserLogins {
@@ -385,4 +388,10 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
 /** How document search matches right now, for tool descriptions and result lines: meaning only while a hybrid engine is ready. */
 export const searchHow = (ctx: Ctx): string => {
   try { return ctx.slots.get('retrieval').mode === 'hybrid' ? 'by meaning and words' : 'by words' } catch { return 'by words' }
+}
+
+/** True when a plugin's search engine would make a semantic search wait; it has been told to warm up. First asked, first answered: every registered plugin, enabled or not. */
+export const engineCold = (ctx: Ctx): boolean => {
+  for (const m of ctx.plugins.list()) try { if (m.engineCold?.(ctx)) return true } catch { /* a plugin's check never fails a search */ }
+  return false
 }

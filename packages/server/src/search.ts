@@ -1,10 +1,9 @@
 import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { log } from './log.js'
-import { mergeLibrary } from './plugins/core/library.js'
+import { mergeLibrary } from './library.js'
 import { files } from './plugins/files/tools.js'
-import { localEmbedCold, warmLocalEmbed } from './plugins/local/index.js'
-import type { RagHit } from './slots.js'
+import { engineCold, type RagHit } from './slots.js'
 import { errMsg } from './util.js'
 
 const PER = 8
@@ -39,7 +38,7 @@ export function rrf(lists: SearchHit[][], k = 60): SearchHit[] {
 /** Vector-only retrieval over files, memory and meetings, as one ranked list. Any failure (no provider, cold local engine, slow, no embedder) -> []. */
 async function semanticHits(ctx: Ctx, q: string, word: string): Promise<SearchHit[]> {
   if (ctx.slots.chosen('retrieval') === 'keyword') return []
-  if (ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx)) { warmLocalEmbed(ctx); return [] }
+  if (engineCold(ctx)) return []
   let hits: RagHit[]
   const ac = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined

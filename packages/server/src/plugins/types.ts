@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -9,6 +9,7 @@ import type { Provision } from '../slots.js'
 import type { SlotId, SettingsSchema, CardSpec } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 import type { SkipFloor } from '../gateapi.js'
+import type { Outcome, OutcomeHints } from '../outcome.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -216,7 +217,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
-  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
+  /** Sync, just before the turn's outcome is fixed: what only this plugin knows (open plan items, a passed check). Errors are logged and ignored. */
+  outcomeHints?(ctx: Ctx, t: Target, turn: TurnState): OutcomeHints | undefined
   /**
    * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
    * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
@@ -236,6 +239,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   booted?(ctx: Ctx): void
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
   holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
+  /**
+   * Called before core runs a semantic (vector) search: if this plugin's search engine is not warm, start warming it and return true; core then skips the semantic search this time.
+   * Asked of every registered plugin, enabled or not (as the direct call always was); a throw counts as warm (not cold).
+   */
+  engineCold?(ctx: Ctx): boolean
+  /**
+   * The owner accepted a suggestion card of a kind this plugin owns (`crew`, `group_chat`, `profile`): carry it out as an owner action and return its result, or undefined when the kind is not this plugin's.
+   * First plugin to return wins; asked of every registered plugin, enabled or not. A throw (HttpError) is the accept's own error and is not swallowed. `memberIds` are the card's member ids, `new:` names already resolved to Bot ids (crew kinds only).
+   */
+  performSuggestion?(ctx: Ctx, s: { payload: SuggestionPayload; bot: Agent; memberIds: string[] }): { result: Record<string, unknown>; detail: string } | undefined
 }
 
 export interface TurnDone {
@@ -249,6 +262,9 @@ export interface TurnDone {
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
   sources?: string[]
+  /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */
+  outcome?: Outcome
+  outcomeReasons?: string[]
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */
