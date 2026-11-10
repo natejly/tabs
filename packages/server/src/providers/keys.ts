@@ -1,4 +1,4 @@
-import type { ClaudePlanStatus, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
+import type { AnyProviderId, ClaudePlanStatus, CustomProvider, ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { PROVIDER_IDS } from '@boathouse/protocol'
 import { apiKey } from '../config.js'
 import type { Ctx } from '../ctx.js'
@@ -7,7 +7,9 @@ import { open, seal } from '../secrets.js'
 import { HttpError } from '../util.js'
 import { endpointOf, listedLocal, saveEndpoint } from '../plugins/local/index.js'
 import { listFireworks } from './fireworks.js'
-import { describeModel, OPENAI_MODELS, tierModel } from './models.js'
+import { listCustom } from './custom.js'
+import { describeModel, isBuiltin, OPENAI_MODELS, tierModel } from './models.js'
+import { noteModels } from './registry.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
@@ -19,26 +21,28 @@ const ENV: Record<ProviderId, () => string | undefined> = {
   local: () => undefined,
   'claude-cli': () => undefined,
 }
-interface Rec { id: ProviderId; enc: string; last4: string }
+interface Rec { id: string; enc: string; last4: string }
+/** Sealed record id: the built-in id, or `custom:<slug>` (the `keyRef` of a custom provider). */
+const recId = (p: AnyProviderId): string => (isBuiltin(p) ? p : `custom:${p}`)
 const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
 
 /** Stored key (decrypted) first, then the server's .env. A key that cannot be decrypted is treated as absent. */
-export function resolveKey(ctx: Ctx, p: ProviderId): { key: string; source: 'env' | 'settings'; last4: string } | undefined {
-  const r = recs(ctx).get(p)
+export function resolveKey(ctx: Ctx, p: AnyProviderId): { key: string; source: 'env' | 'settings'; last4: string } | undefined {
+  const r = recs(ctx).get(recId(p))
   if (r) {
     try { const key = open(ctx.cfg.dataRoot, r.enc); rememberSecret(key); return { key, source: 'settings', last4: r.last4 } } catch { /* fall through to env */ }
   }
-  const key = ENV[p]()
+  const key = isBuiltin(p) ? ENV[p]() : undefined
   rememberSecret(key)
   return key ? { key, source: 'env', last4: key.slice(-4) } : undefined
 }
-export const storeKey = (ctx: Ctx, p: ProviderId, key: string): void => {
+export const storeKey = (ctx: Ctx, p: AnyProviderId, key: string): void => {
   rememberSecret(key)
-  recs(ctx).put({ id: p, enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
+  recs(ctx).put({ id: recId(p), enc: seal(ctx.cfg.dataRoot, key), last4: key.slice(-4) })
 }
-export const removeKey = (ctx: Ctx, p: ProviderId): void => {
+export const removeKey = (ctx: Ctx, p: AnyProviderId): void => {
   if (p === 'claude-cli') throw new HttpError(400, 'Claude plan has no key to remove. Turn it off in Settings → Models.')
-  void recs(ctx).del(p)
+  void recs(ctx).del(recId(p))
 }
 
 export async function listAnthropic(key: string, f: typeof fetch = fetch): Promise<ModelInfo[]> {
@@ -52,8 +56,8 @@ const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelI
 }
 
 /** Plain-language reason a key check failed. */
-export function keyProblem(p: ProviderId, e: unknown): string {
-  const n = NAMES[p]
+export function keyProblem(p: AnyProviderId, e: unknown, name?: string): string {
+  const n = name ?? (isBuiltin(p) ? NAMES[p] : p)
   const s = e instanceof ProviderError ? e.status : undefined
   if (s === 401 || s === 403) return `${n} didn't accept that key. Check that it's copied in full and still active.`
   if (s === 429) return `${n} is rate limiting this key. Try again in a minute.`
@@ -64,7 +68,7 @@ export function keyProblem(p: ProviderId, e: unknown): string {
 const OK_MS = 10 * 60_000
 const ERR_MS = 30_000
 const cache = new Map<string, { at: number; key: string; models?: ModelInfo[]; error?: string }>()
-const cacheKey = (ctx: Ctx, p: ProviderId) => `${ctx.cfg.dataRoot}:${p}`
+const cacheKey = (ctx: Ctx, p: AnyProviderId) => `${ctx.cfg.dataRoot}:${p}`
 /** Filled by the Codex plugin when it loads: true when the Codex CLI is signed in with ChatGPT. */
 let codexChatGpt: () => Promise<boolean> = async () => false
 export const setCodexChatGpt = (fn: () => Promise<boolean>): void => { codexChatGpt = fn }
@@ -89,9 +93,15 @@ export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => {
 /** Validate + list; models cached per provider for 10 minutes (failures for 30 seconds) and dropped when the key changes. */
 import { fakeModels } from './fake.js'
 
-export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
+export async function providerInfo(ctx: Ctx, p: AnyProviderId, f?: typeof fetch): Promise<ProviderInfo> {
+  if (!isBuiltin(p)) {
+    const cp = ctx.settings.get().customProviders.find((x) => x.id === p)
+    if (!cp) throw new HttpError(404, 'No such provider')
+    return customInfo(ctx, cp, f)
+  }
   if (p === 'local') {
     const models = (await listedLocal(ctx).catch(() => [])).map((m) => ({ ...m, pays: 'local' as const }))
+    noteModels(models)
     return { id: 'local', name: 'Local', connected: models.length > 0, source: null, models }
   }
   if (p === 'claude-cli') {
@@ -117,12 +127,31 @@ export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): P
   const plan = p === 'openai' ? await planModels(ctx).catch(() => []) : []
   const ids = new Set(plan.map((m) => m.id))
   const models = [...plan, ...(c.models ?? []).filter((m) => !ids.has(m.id)).map((m) => ({ ...m, pays: 'key' as const }))]
+  noteModels(models)
   return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models }
 }
-export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all(PROVIDER_IDS.map((p) => providerInfo(ctx, p, f)))
+
+/** A custom provider: its /models list (cached like the others) plus the ids the owner added by hand, which stay usable when listing fails. */
+async function customInfo(ctx: Ctx, cp: CustomProvider, f?: typeof fetch): Promise<ProviderInfo> {
+  const k = resolveKey(ctx, cp.id)
+  const stamp = `${cp.baseUrl}\n${k?.key ?? ''}`
+  const ck = cacheKey(ctx, cp.id)
+  let c = cache.get(ck)
+  if (!c || c.key !== stamp || Date.now() - c.at > (c.error ? ERR_MS : OK_MS)) {
+    try { c = { at: Date.now(), key: stamp, models: await listCustom(cp, k?.key, f) } } catch (e) { c = { at: Date.now(), key: stamp, error: keyProblem(cp.id, e, cp.name) } }
+    cache.set(ck, c)
+  }
+  const listed = (c.models ?? []).map((m) => ({ ...m, pays: 'key' as const }))
+  const seen = new Set(listed.map((m) => m.id))
+  const manual = (cp.models ?? []).map((id) => ({ id: `${cp.id}:${id}`, label: id, pays: 'key' as const })).filter((m) => !seen.has(m.id))
+  const models = [...listed, ...manual]
+  noteModels(models)
+  return { id: cp.id, name: cp.name, custom: true, baseUrl: cp.baseUrl, connected: !c.error, source: k ? k.source : null, ...(k ? { last4: k.last4 } : {}), ...(c.error ? { error: c.error } : {}), models }
+}
+export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all([...PROVIDER_IDS, ...ctx.settings.get().customProviders.map((c) => c.id)].map((p) => providerInfo(ctx, p, f)))
 /** Model ids last listed for a provider, or undefined when nothing is cached. */
-export const cachedModels = (ctx: Ctx, p: ProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
-export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(cacheKey(ctx, p))
+export const cachedModels = (ctx: Ctx, p: AnyProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
+export const forgetModels = (ctx: Ctx, p: AnyProviderId): boolean => cache.delete(cacheKey(ctx, p))
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {

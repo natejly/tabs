@@ -1,9 +1,10 @@
 import { z } from 'zod'
-import { ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
-import type { AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
+import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
@@ -18,12 +19,28 @@ export const contextFields = z.object({
 export const contextOverride = contextFields.partial().strict()
 const usdCap = z.number().min(0).max(100_000)
 const rules = z.array(z.string().max(AUTO_REVIEW_LIMITS.maxChars)).max(AUTO_REVIEW_LIMITS.maxRules)
+/** http(s) only: the server calls this URL for the owner (documented, owner-only routes), never a file:/ftp:/data: URL. */
+const httpUrl = z.string().trim().max(500).refine((u) => { try { return /^https?:$/.test(new URL(u).protocol) } catch { return false } }, 'must be an http or https URL')
+const customProvider = z.object({
+  id: z.string().regex(CUSTOM_ID_RE, 'lowercase letters, digits and dashes, 2-31 characters').refine((i) => !(PROVIDER_IDS as string[]).includes(i) && i !== 'custom', 'collides with a built-in provider'),
+  name: z.string().trim().min(1).max(60),
+  baseUrl: httpUrl,
+  keyRef: z.string().max(80),
+  models: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
+}).strict().refine((p) => p.keyRef === `custom:${p.id}`, { message: 'keyRef must be custom:<id>', path: ['keyRef'] }) // never another provider's sealed key
+const modelOverride = z.object({
+  contextWindow: z.number().int().min(1000).max(100_000_000), vision: z.boolean(), reasoning: z.boolean(),
+  priceIn: z.number().min(0).max(100_000), priceOut: z.number().min(0).max(100_000),
+}).partial().strict()
 const knownZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true } catch { return false } }
 const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
     reviewerModel: z.string().min(1).max(200),
+    fallbackModel: z.string().max(200),
+    customProviders: z.array(customProvider).max(30).superRefine((l, ctx) => { if (new Set(l.map((p) => p.id)).size !== l.length) ctx.addIssue({ code: 'custom', message: 'duplicate provider id' }) }),
+    modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
@@ -229,8 +246,12 @@ export class SettingsStore {
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
       healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
+      customProviders: s.customProviders ?? [],
+      modelOverrides: s.modelOverrides ?? {},
+      fallbackModel: s.fallbackModel ? normModel(s.fallbackModel) : '',
       plugins: s.plugins ?? {},
     }
+    setModelConfig(out.customProviders, out.modelOverrides) // before anything reads a model id: splitModel/priceOf/capsOf use it
     // Dual read: a stored flat key wins (new builds keep it identical to plugins[id], so they only differ when an OLDER build wrote the flat key after a rollback; its write must not be lost); plugins[id] is the fallback.
     for (const [id, sch] of this.schemas) for (const f of sch.fields) {
       const v = s.plugins?.[id]?.[f.key]
@@ -310,6 +331,9 @@ export class SettingsStore {
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
       healthDigest: { ...cur.healthDigest, ...p.healthDigest },
+      customProviders: p.customProviders ?? cur.customProviders,
+      modelOverrides: p.modelOverrides ?? cur.modelOverrides, // whole map: a PUT-back or the editor sends the full set
+      fallbackModel: p.fallbackModel ?? cur.fallbackModel,
       ...flatNext,
       plugins,
     }
@@ -334,9 +358,9 @@ export class SettingsStore {
   /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
   onChange?: (s: Settings) => void
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
-  keyed?: (p: ProviderId) => boolean
+  keyed?: (p: AnyProviderId) => boolean
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
-  lowFallback?: (p: ProviderId) => string | undefined
+  lowFallback?: (p: AnyProviderId) => string | undefined
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
@@ -349,7 +373,7 @@ export class SettingsStore {
     if (r !== REVIEWER_MODEL) return r
     const m = agent ? this.modelFor(agent) : this.globalModel()
     const p = providerOf(m)
-    return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low')
+    return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low', m)
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

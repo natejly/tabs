@@ -1,6 +1,8 @@
 import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
+import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
+import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
@@ -62,13 +64,17 @@ export function BotOverrides() {
 
 /** Rows for the Bots & Models "More" group: background model, live activity line, effort and quick checks. */
 export function ModelsMore({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, devMode } = useApp()
   const { list } = useProviders()
   return (
     <>
       <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <SettingRow setting="models.fallback" label="Fallback model" desc="If the chosen model is down or overloaded, a reply is retried once on this one.">
+        {(id) => (list ? <ModelPicker id={id} label="Fallback model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, true)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+      {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
       <LocalFallbackHint feature="background" />
       <SettingRow setting="models.activity" label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
         <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
@@ -103,7 +109,8 @@ export function ProvidersSec() {
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
         <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => (p.custom ? <CustomProviderCard key={p.id} p={p} reload={reload} /> : <ProviderCard key={p.id} p={p} reload={reload} />))}
+        {list && <AddProvider reload={reload} />}
         {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
