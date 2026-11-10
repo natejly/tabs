@@ -1,4 +1,4 @@
-import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
@@ -98,6 +98,7 @@ export function BotEditor() {
   const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
   const [browserAgent, setBrowserAgent] = useState<BrowserAgent>(existing?.browserAgent ?? 'default')
   const [browserFallback, setBrowserFallback] = useState(existing?.browserFallbackModel ?? '')
+  const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? 'mac')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
@@ -181,9 +182,9 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(browserAgent !== (existing.browserAgent ?? 'default') ? { browserAgent } : {}), ...(browserFallback !== (existing.browserFallbackModel ?? '') ? { browserFallbackModel: browserFallback } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(browserAgent !== (existing.browserAgent ?? 'default') ? { browserAgent } : {}), ...(browserFallback !== (existing.browserFallbackModel ?? '') ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -425,6 +426,7 @@ export function BotEditor() {
             <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
             <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
             <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
+            <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
             {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
             {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>

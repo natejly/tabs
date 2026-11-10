@@ -65,7 +65,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers and Code mode off by default). */ extraDefaults?: string[] }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers off by default). */ extraDefaults?: string[] }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   initLog(cfg.dataRoot)
   initErrors(cfg.dataRoot)
