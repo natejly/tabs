@@ -3,6 +3,7 @@ import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../c
 import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
+import { capsOf } from './caps.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
@@ -10,7 +11,6 @@ import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf,
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
-const REASONING = /^(o\d|gpt-[56])/
 
 export const openaiCaps = (): Caps => ({
   promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
@@ -44,7 +44,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     model, instructions: sysText(req.system), input, store: false, prompt_cache_key: 'boathouse',
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
-    ...(REASONING.test(model) ? { reasoning: { effort: req.effort } } : {}),
+    ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort } } : {}),
   }
 }
 

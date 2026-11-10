@@ -694,6 +694,7 @@ sequenceDiagram
 
 The chat message route is `POST /api/sendPrompt` (`http.ts:191`), which calls `ctx.loop.sendPrompt` (`loop.ts:315`).
 
-## Custom providers
+## Custom providers, model capabilities, fallback
 
 - **Custom providers** (`Settings.customProviders`, owner-only routes in `plugins/providers`): any OpenAI-compatible Chat Completions endpoint, reached through the same client as Fireworks and Local. Model ids are `<providerId>:<model>`. A bare id is Anthropic; a slug prefix that is neither built in nor configured is refused by the router with a `ConfigError` naming it. The key is sealed in `provider_keys` under `custom:<id>` (never in settings, never returned; only its last 4 characters are).
+- **`capsOf(model)`** (`providers/caps.ts`) is the one place that answers "what can this model do": owner override (`Settings.modelOverrides`), then the provider's own model list (context window, vision, price), then built-in tables, then defaults. Behaviour that used to test the provider string (images, PDFs, reasoning parameter, context clearing, cache marks, tool search, context window, price) reads it. Wire shape (which client, which request format) is still chosen by provider.

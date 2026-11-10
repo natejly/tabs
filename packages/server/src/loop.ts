@@ -18,8 +18,8 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
-import { FAST, providerOf, splitModel, warmable } from './providers/models.js'
-import { fireworksCaps } from './providers/fireworks.js'
+import { FAST, providerOf, warmable } from './providers/models.js'
+import { capsOf } from './providers/caps.js'
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
@@ -1119,8 +1119,7 @@ export class Loop {
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
         // The wire swaps an image for a text note only the model sees; without this the owner never learns the model was blind to it. Once per turn, owner turns only.
         if (source === 'user' && !m.from && !m.wrapAs && (m.images?.length || att?.native.some((b) => b.type === 'image'))) {
-          const { provider, id } = splitModel(o.model ?? ctx.settings.modelFor(t.agent))
-          if (provider === 'fireworks' && !fireworksCaps(id).images) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
+          if (!capsOf(o.model ?? ctx.settings.modelFor(t.agent)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
         }
         const recalled = await recallP
         const noted: { text: string }[] = []
@@ -1219,7 +1218,7 @@ export class Loop {
     const owner = refs?.length ? this.ctx.plugins.list().find((p) => p.attachments) : undefined
     if (!owner) return undefined
     try {
-      return await owner.attachments!(this.ctx, refs!, { documents: providerOf(this.ctx.settings.modelFor(t.agent)) === 'anthropic', computer: this.ctx.plugins.activeFor(t.agent).some((m) => m.id === 'computer') })
+      return await owner.attachments!(this.ctx, refs!, { documents: capsOf(this.ctx.settings.modelFor(t.agent)).documents, computer: this.ctx.plugins.activeFor(t.agent).some((m) => m.id === 'computer') })
     } catch (e) {
       log.error('plugin', `[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
       const note: Content = [{ type: 'text', text: `(Attachments could not be read: ${refs!.map((r) => r.name).join(', ')})` }]
@@ -1384,12 +1383,12 @@ export class Loop {
           const model = o.model ?? ctx.settings.modelFor(t.agent)
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
           // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
-          const anthropic = providerOf(model) === 'anthropic'
-          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : anthropic ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4) })
+          const native = capsOf(model)
+          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : native.contextEditing ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4) })
           if (overflow !== undefined && !g.cleared) throw overflow // nothing left to drop: the same request would fail the same way
           messages = g.messages
           if (g.reason) ctx.trace.event({ type: 'context_clear', reason: g.reason, estTokens: g.est, cleared: g.cleared, keptTools: g.kept, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
-          if (anthropic) messages = stampHistoryCache(messages)
+          if (native.cacheBreakpoints) messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
