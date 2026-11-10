@@ -2,7 +2,7 @@ import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import type { TurnDone } from '../types.js'
 import { isNudge } from './classify.js'
-import type { MarkRow, RunRow, TurnRow } from './rows.js'
+import type { ApprovalRow, MarkRow, RunRow, TurnRow } from './rows.js'
 
 export const NUDGE_WINDOW_MS = 10 * 60_000
 export const RETENTION_MS = 90 * 86_400_000
@@ -66,4 +66,21 @@ export function recordTurn(ctx: Ctx, e: TurnDone): void {
     ...(rounds !== undefined ? { rounds } : {}), toolCalls: calls.length, source: e.source,
     tools: calls.slice(0, 80).map((c) => (c.status === 'error' ? [c.name, 'error', errorReason(c.output ?? '')] : [c.name, 'ok']) as TurnRow['tools'][number]),
   })
+}
+
+/** Approvals by when they were asked and how they ended: just status and time, read from the transcript's approval cards. */
+export function approvalRows(ctx: Ctx, since: number): ApprovalRow[] {
+  // ponytail: scans every approval card once; fine at a weekly/on-demand cadence, add an index if it gets slow.
+  const rows = ctx.db.prepare("SELECT json_extract(data,'$.createdAt') AS at, json_extract(data,'$.body.status') AS status FROM entries WHERE kind='approval'").all() as { at: number; status: string }[]
+  return rows.filter((r) => r.at >= since)
+}
+
+/** Keep 90 days of turns and runs. Returns what was removed. */
+export function prune(ctx: Ctx, now = Date.now()): { turns: number; runs: number } {
+  const cut = now - RETENTION_MS
+  const turns = turnsOf(ctx), runs = runsOf(ctx)
+  const t = turns.list().filter((r) => r.endedAt < cut), r = runs.list().filter((x) => x.startedAt < cut)
+  for (const x of t) turns.del(x.id)
+  for (const x of r) runs.del(x.id)
+  return { turns: t.length, runs: r.length }
 }

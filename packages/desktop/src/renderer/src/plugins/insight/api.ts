@@ -15,4 +15,6 @@ export const insightApi = {
   renameJob: (id: string, name: string) => req<InsightJob>('PATCH', `/api/insight/jobs/${encodeURIComponent(id)}`, { name }),
   deleteJob: (id: string) => req<{ ok: true }>('DELETE', `/api/insight/jobs/${encodeURIComponent(id)}`),
   runJob: (id: string) => req<{ runId: string; agentId: string }>('POST', `/api/insight/jobs/${encodeURIComponent(id)}/run`),
+  /** Builds the report and saves it as a file in the main Bot's Library, so it opens like any file. */
+  report: (days: number) => req<{ id: string; name: string; version: number; agentId: string }>('POST', '/api/insight/report', { days }),
 }
