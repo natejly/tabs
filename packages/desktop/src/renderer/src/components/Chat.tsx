@@ -53,11 +53,14 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
  * and may swap the transcript + composer for `view`.
  */
 export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
+  const flagged = unread.has(agentId) || !!agent?.markedUnread
+  useEffect(() => { if (flagged) markRead(agentId) }, [flagged, agentId, markRead])
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
