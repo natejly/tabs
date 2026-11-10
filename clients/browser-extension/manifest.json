@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Boathouse",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAg2kNQMv28ePydQwHVy67oxckmLyAqB9HpbROVMjatb7i+emJE0Oh2BF57w98NrungsmFg5dmtF2+LowhWINUpbM6auktr7Zdci8RT47VymZk3/pu2A4Rn4LpR8Ujnhjwtxj7zVNwyjlALD7bvTqmEQoYU545dRjKSMPFqcJXFKrqQJibLYT7PAqV6mCYjMuHtoZxeheqzeYD6fXZBFeGaWI8lL6ewRAbnYfH94UmfsHJstwLvMuDMQ7xCx3x4GMY5hutess4UOWNLdqVXYQ+307WnZdrvFxKcGa4MSvEuq/q70rK2I5E8/GZXbTCsbNrVdzdSzMjqDFL4rxNrJDPzwIDAQAB",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Chat with Boathouse in Chrome's side panel, send pages to it, and let it use your Chrome (in its own tab group) when you turn it on.",
   "permissions": [
     "activeTab",
@@ -11,10 +11,10 @@
     "storage",
     "sidePanel",
     "tabs",
-    "alarms"
+    "alarms",
+    "debugger"
   ],
   "optional_permissions": [
-    "debugger",
     "tabGroups"
   ],
   "host_permissions": [

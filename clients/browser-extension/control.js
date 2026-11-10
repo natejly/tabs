@@ -5,7 +5,7 @@ const STOP_ERROR = 'The owner stopped Chrome control.';
 let ws = null;
 let backoff = 1000;
 let stopped = false;
-// Chrome can list debugger as granted in the profile while the API is absent (inactive), so contains() alone can say true while every click fails.
+// debugger is a required permission (Chrome forbids it as optional), so chrome.debugger existing is not consent: contains() on the optional grants is. The API can also be absent (inactive) while contains() says true, so check both.
 const hasControl = async () => !!chrome.debugger && (await chrome.permissions.contains(BH_CTL_PERMS));
 let granted = null; // last known debugger/all-sites grant; null until checked, never assumed true
 let current = null; // the group tab commands default to
@@ -479,7 +479,7 @@ function detachAll() {
 // `noDebugger` marks the failures where click and scroll may fall back to a page script.
 const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
-  if (!chrome.debugger) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!(await isEnabled()) || !(await hasControl())) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw noDebugger(e); }
     attached.add(tabId);
@@ -492,7 +492,7 @@ async function cdp(tabId, method, params) {
     throw e;
   }
 }
-// debugger is an optional permission: register once it exists (at load if already granted, else from permissions.onAdded).
+// register once chrome.debugger exists (at load; permissions.onAdded retries for profiles where it was inactive).
 let detachWatched = false;
 function watchDetach() {
   if (detachWatched || !chrome.debugger) return;
