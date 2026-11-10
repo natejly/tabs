@@ -303,3 +303,19 @@ test('mac carryover: taint is a Skip floor, only on the new-source call; untaint
     assert.equal(await turnWith(ctx, main.id, 'allow-once'), 1, 'taint reloaded from kv; no grant, so it asks')
   } finally { cleanup() }
 })
+
+// Skip floor for taint: only the owner's Mac and outbound calls; a box or notify-style gateWhenTainted tool is waived by Skip.
+test('same-turn taint under Skip: a Mac call and an outbound call still card, a box gateWhenTainted tool does not; without Skip all three card', async () => {
+  const cases: [string, ReturnType<typeof toolUse>[], boolean][] = [
+    ['box tool', [toolUse('g', 'acme_gate', {})], false],
+    ['Mac tool', sh('h'), true],
+    ['outbound tool', [toolUse('s', 'acme_start', {})], true],
+  ]
+  for (const skip of [true, false]) for (const [label, call, carded] of cases) {
+    const { ctx, main, cleanup } = setup([[toolUse('r', 'acme_read', {})], call, [text('x')]] as Script, { skip, allow: ['host_shell', 'acme_gate', 'acme_start'], mac: 'always' })
+    try {
+      ctx_allowMac({ ctx, main } as never)
+      assert.equal(await turnWith(ctx, main.id, 'deny'), skip && !carded ? 0 : 1, `${label} skip=${skip}`)
+    } finally { cleanup() }
+  }
+})
