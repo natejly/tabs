@@ -6,6 +6,7 @@ import { extensionPaired } from '../capture/index.js'
 import { brokerFor, chromeUpgrades } from './broker.js'
 import { mcpRoute } from './mcp.js'
 import { pairRoutes } from './pair.js'
+import { pdfRoutes } from './pdf.js'
 import { clearGrants, getSites, setSites, sitesSchema } from './policy.js'
 import { browseTool } from './decisions-browser.js'
 import { chromeTool } from './tool.js'
@@ -28,7 +29,7 @@ const chromectl: PluginManifest = {
     for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'chromectl'] })
     kvSet(ctx.db, 'chromectl.given', '1')
   },
-  publicRoutes: pairRoutes, // authenticates itself: loopback + the extension's Origin
+  publicRoutes: (app, ctx) => { pairRoutes(app, ctx); pdfRoutes(app, ctx) }, // each authenticates itself: pairing = loopback + the extension's Origin; the PDF upload = the extension's token + an open slot
   routes(app, ctx) {
     app.use('/api/chromectl/*', ownerOnly)
     app.get('/api/chromectl/status', (c) => c.json({ connected: brokerFor(ctx).connected, active: brokerFor(ctx).active, stopped: brokerFor(ctx).stopped, granted: brokerFor(ctx).granted, lastClose: brokerFor(ctx).lastClose, lastSeenAt: brokerFor(ctx).lastSeenAt, extensionPaired: extensionPaired(ctx), sites: getSites(ctx) }))
