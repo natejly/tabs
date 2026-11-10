@@ -1,7 +1,7 @@
 // Core calls plugin code through hooks (engineCold, performSuggestion) instead of importing it; same results with the plugin, a clean refusal without.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Suggestion } from '@boathouse/protocol'
+import type { Agent, Suggestion } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { engineCold } from '../slots.js'
 import { mem, OWNER } from './optmem/optmem.js'
@@ -33,7 +33,7 @@ test('suggestions: crew and profile cards are carried out by their plugin; witho
     const bot = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'Second', instructions: 'x' })
     const card = (payload: Suggestion['payload']) => ({ payload }) as Suggestion
-    const by = (s: Suggestion, ids: string[]) => (ctx.suggestions as unknown as { byPlugin(s: Suggestion, bot: typeof bot, ids: string[]): { result: Record<string, unknown>; detail: string } }).byPlugin(s, bot, ids)
+    const by = (s: Suggestion, ids: string[]) => (ctx.suggestions as unknown as { byPlugin(s: Suggestion, bot: Agent, ids: string[]): { result: Record<string, unknown>; detail: string } }).byPlugin(s, bot, ids)
     const crew = by(card({ kind: 'crew', name: 'Kitchen', memberIds: [bot.id, b.id] } as never), [bot.id, b.id])
     assert.match(crew.detail, /^Created crew "Kitchen" \(id .+\)\.$/)
     assert.deepEqual(crew.result.memberIds, [bot.id, b.id])
