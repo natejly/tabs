@@ -76,6 +76,7 @@ export class Agents {
     if (input.ambition) agent.ambition = input.ambition
     if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'openai-ultrafast' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
     if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
+    if (input.codeRunsOn === 'box') agent.codeRunsOn = 'box'
     if (input.agentBox) agent.agentBox = input.agentBox
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
@@ -108,6 +109,7 @@ export class Agents {
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
+    if (patch.codeRunsOn !== undefined) patch.codeRunsOn === 'box' ? (next.codeRunsOn = 'box') : delete next.codeRunsOn // 'mac' is the default and is never stored
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions

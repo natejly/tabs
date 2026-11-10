@@ -12,6 +12,7 @@ import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
 import codePlugin, { callable, stubOf, tsType } from './index.js'
 import { buildSnapshot } from '../../snapshot.js'
+import { kvSet } from '../../db.js'
 import { DENO, DENO_FLAGS, Lines, runCode, WRAPPER, type Bridge, type Limits } from './run.js'
 import type { CodeSandbox, SandboxProc } from './sandbox.js'
 
@@ -280,7 +281,7 @@ function setup(script: ConstructorParameters<typeof FakeClaude>[0], procScript: 
   const box = new ScriptBox(procScript)
   const m = makeCtx(fake, box)
   const main = m.ctx.agents.ensureMain()
-  m.ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'code', 'vault'], approvalModes: modes as never })
+  m.ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'code', 'vault'], codeRunsOn: 'box', approvalModes: modes as never })
   void vault.migrate!(m.ctx)
   const run1 = async () => { await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' }); await m.ctx.loop.idle(main.id) }
   const calls = () => m.ctx.tx.page(main.id).flatMap((e: Entry) => (e.body.kind === 'tool_call' ? [e.body] : []))
@@ -558,18 +559,18 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
   } finally { s.cleanup() }
 })
 
-test('code mode is off for new Bots, granted once to existing Bots that have computers; loop.codeMode hides execute', async () => {
-  assert.ok(!codePlugin.defaultEnabled)
+test('code mode is on for new Bots (no computer needed) and given once to every existing Bot; loop.codeMode hides execute', async () => {
+  assert.equal(codePlugin.defaultEnabled, true)
   const s = setup([[text('hi')]], () => {})
   try {
     const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core', 'computer'] })
     const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core'] })
     await codePlugin.migrate!(s.ctx)
     assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
-    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core']) // no computer, no Code mode
-    s.ctx.agents.update(old.id, { plugins: ['core', 'computer'] })
-    await codePlugin.migrate!(s.ctx)
-    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core', 'computer'])
+    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core', 'code']) // a Bot without a computer gets it too
+    s.ctx.agents.update(bare.id, { plugins: ['core'] })
+    await codePlugin.migrate!(s.ctx) // flag set: an owner who turned it off stays off
+    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core'])
     const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
     assert.ok(snap().defs.some((d) => d.name === 'execute'))
     s.ctx.settings.put({ loop: { codeMode: false } })
@@ -577,14 +578,29 @@ test('code mode is off for new Bots, granted once to existing Bots that have com
   } finally { s.cleanup() }
 })
 
+test("migration: #637's lists (code only with computer) get Code back exactly once, idempotently", async () => {
+  const s = setup([[text('hi')]], () => {})
+  try {
+    kvSet(s.ctx.db, 'code.plugin_given', '1') // what #637 left behind
+    const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core', 'mac'] })
+    const had = s.ctx.agents.create({ name: 'Had', instructions: 'x', plugins: ['core', 'computer', 'code'] })
+    await codePlugin.migrate!(s.ctx)
+    await codePlugin.migrate!(s.ctx)
+    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core', 'mac', 'code']) // once, not twice
+    assert.deepEqual(s.ctx.agents.get(had.id)!.plugins, ['core', 'computer', 'code'])
+  } finally { s.cleanup() }
+})
+
 test('no ready sandbox: execute is not offered and the Bot is told Code mode needs connecting', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'missing' })
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { value: 'linux' }) // This Mac is unavailable, so only a Bot's computer could run it
   try {
     const a = ctx.agents.ensureMain()
     assert.equal(ctx.plugins.status(codePlugin).state, 'needs_connection')
     assert.ok(!buildSnapshot(ctx, a, { all: true }).defs.some((t) => t.name === 'execute'))
     assert.ok(ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode')))
-  } finally { cleanup() }
+  } finally { Object.defineProperty(process, 'platform', platform); cleanup() }
 })
 
 test('a tool hidden by a setting is called: the error names the setting, not "ask the owner to enable it"', async () => {
