@@ -330,7 +330,7 @@ export class Approvals {
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
     floor?: SkipFloor
-    /** Untrusted content forced this card: a floor Skip does not waive. */
+    /** Untrusted content forced this card, and the call is on the owner's Mac or outbound (the caller only sets it then): a floor Skip does not waive. Other taint cards (box, notify) are waived by Skip. */
     taint?: boolean
     /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
     force?: boolean
@@ -370,7 +370,7 @@ export class Approvals {
     const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
-      // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor. Name/command/secret checks run even when the caller named a floor.
+      // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor only on a Mac surface or outbound call (loop.ts passes `taint` just then). Name/command/secret checks run even when the caller named a floor.
       floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor ?? (p.taint ? 'taint' : undefined)
       if (!floor) {
         ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
