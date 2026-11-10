@@ -318,8 +318,43 @@ async function send() {
   if (!text) return;
   $('text').value = '';
   fit();
-  try { await call('POST', '/api/sendPrompt', { agentId: S.botId, messageId: uuid(), text }); } catch (e) { $('text').value = text; fit(); fail(e); }
+  try { await call('POST', '/api/sendPrompt', { agentId: S.botId, messageId: uuid(), text, viewing: await offerTab() }); } catch (e) { $('text').value = text; fit(); fail(e); }
 }
+// ---- "Using this tab": the chip, and the tab offered to the Bot on send ----
+let useTab = true, tabNow = null;
+api.storage.local.get('useTab').then((v) => { useTab = v.useTab !== false; drawTabChip(); }, () => {});
+// The active tab of this window when Chrome control is on and granted and it is an ordinary http(s) page; else null.
+async function eligibleTab() {
+  try {
+    const granted = await api.permissions.contains(BH_CTL_PERMS);
+    const { controlEnabled } = await api.storage.local.get('controlEnabled');
+    if (!api.debugger || !granted || !effectiveControlEnabled(controlEnabled, granted)) return null;
+    const [t] = await api.tabs.query({ active: true, currentWindow: true });
+    return t && bhTabHost(t.url) ? t : null;
+  } catch { return null; }
+}
+async function drawTabChip() {
+  const t = (tabNow = await eligibleTab()), b = $('tabChip');
+  b.hidden = !t;
+  if (!t) return;
+  b.textContent = `${useTab ? 'Using this tab' : 'Not using this tab'} · ${bhTabHost(t.url)}`;
+  b.title = useTab ? 'Boathouse can read and act on this tab. Click to stop.' : 'Click to let Boathouse use this tab.';
+  b.setAttribute('aria-pressed', String(useTab));
+}
+$('tabChip').onclick = () => {
+  useTab = !useTab;
+  api.storage.local.set({ useTab }).catch(() => {});
+  if (!useTab && tabNow) ctl({ type: 'control:unoffer', tabId: tabNow.id }).catch(() => {});
+  drawTabChip();
+};
+// Offer the tab to the service worker, and name it in the message only if that worked.
+async function offerTab() {
+  const t = useTab ? await eligibleTab() : null;
+  if (!t) return undefined;
+  try { await ctl({ type: 'control:offer', tabId: t.id }); } catch { return undefined; }
+  return { kind: 'tab', id: String(t.id), url: t.url.slice(0, 2000), title: (t.title || '').slice(0, 300) };
+}
+for (const ev of [api.tabs.onActivated, api.tabs.onUpdated, api.storage.onChanged, api.permissions.onAdded, api.permissions.onRemoved]) ev.addListener(() => drawTabChip());
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
 $('text').onkeydown = (e) => {

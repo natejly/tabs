@@ -1134,7 +1134,7 @@ export interface Entry {
 
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
-export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
+export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }

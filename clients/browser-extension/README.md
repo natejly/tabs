@@ -8,7 +8,7 @@ Click the toolbar icon (or press the shortcut) to open Boathouse's chat in Chrom
 
 **Theme.** The panel reads the theme and accent from `GET /api/settings` (a device token may read it) and applies them like iOS: `system` follows the OS light/dark, a chosen accent swatch uses its dark or light variant, and if the read fails it stays on Auto. `themes.js` and `avatar-art.js` are generated; do not edit them. Regenerate with `pnpm --filter @boathouse/desktop exec tsx scripts/theme-web.ts` and `pnpm --filter @boathouse/desktop exec tsx --tsconfig tsconfig.web.json scripts/avatar-web.tsx`; unit tests fail when they are stale.
 
-The **Chrome** pill opens a sheet with what the old popup had (the "Let Boathouse use Chrome" switch, Stop/Resume, allowed sites, Send page / selection + note) and the live Boathouse tab group: each tab, the one commands default to ("in use" while a command is running), click to focus it. Chrome control rules are unchanged: only the Boathouse tab group, and payments, sends, sign-ins and password typing still ask.
+The **Chrome** pill opens a sheet with what the old popup had (the "Let Boathouse use Chrome" switch, Stop/Resume, allowed sites, Send page / selection + note) and the live Boathouse tab group: each tab, the one commands default to ("in use" while a command is running), click to focus it. Chrome control rules are unchanged: only the Boathouse tab group (plus the tab you chat from while "Using this tab" is on), and payments, sends, sign-ins and password typing still ask.
 
 The permission highlight (amber rail and ring) is only used by permission cards. Status uses green / blue / red.
 
@@ -40,7 +40,7 @@ Pairing is local only. Create a capture token in Boathouse (Settings > Devices >
 
 ## What a Bot can do
 
-One tool, `chrome`: navigate, read_page, find, get_text, click, type, key, scroll, screenshot, tabs_list, tab_new, tab_close, tab_switch. It only touches tabs in the "Boathouse" tab group (created on first use). Clicks, typing and screenshots go through `chrome.debugger`, so Chrome shows its "is debugging this browser" bar while a tab is controlled. Hidden and `aria-hidden` elements are left out of what the Bot reads; password values are never returned.
+One tool, `chrome`: navigate, read_page, find, get_text, click, type, key, scroll, screenshot, tabs_list, tab_new, tab_close, tab_switch. It only touches tabs in the "Boathouse" tab group (created on first use), plus the tab you chat from while the side panel chip "Using this tab" is on: that tab is offered (`control:offer`, 10 minutes, per send) and only joins the group when the Bot first uses it. Clicks, typing and screenshots go through `chrome.debugger`, so Chrome shows its "is debugging this browser" bar while a tab is controlled. Hidden and `aria-hidden` elements are left out of what the Bot reads; password values are never returned.
 
 ## Which sites it asks about
 
