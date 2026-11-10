@@ -74,6 +74,8 @@ interface FetchOpts {
   deadlineMs?: number
   /** PDF pages to return, 1-based inclusive [from, to] (without it, the first pages that fit). Other content ignores it, with a note. */
   pages?: [number, number]
+  /** First character of the text to return (a page cut at MAX_CHARS says which offset continues it). Other content than HTML/text ignores it. */
+  offset?: number
 }
 
 /**
@@ -126,7 +128,10 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     }
     if (!/^(text\/|application\/(json|xml|xhtml))/i.test(type)) throw new Error(`Can't read this kind of content (${type.split(';')[0]})`)
     const text = res.body.toString('utf8')
-    return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS) + (o.pages ? '\n\n[page and pages only apply to PDFs; this is not a PDF.]' : '')
+    const all = /html/i.test(type) ? htmlToText(text) : text
+    const from = o.offset ?? 0, to = from + MAX_CHARS
+    if (from > 0 && from >= all.length) return `[offset ${from} is past the end of the page (${all.length} characters).]`
+    return all.slice(from, to) + (all.length > to ? `\n[truncated: showing characters ${from}-${to} of ${all.length}. Call again with offset=${to} for more.]` : '') + (o.pages ? '\n\n[page and pages only apply to PDFs; this is not a PDF.]' : '')
   }
   throw new Error('Too many redirects')
 }
@@ -171,7 +176,7 @@ export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
   description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.',
-  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"') },
+  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
@@ -180,8 +185,9 @@ export const webFetchTool: ToolDef = {
   alwaysSite: (i) => siteOfUrl(String(i.url ?? '')), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
-  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal, pages: pagesOf(i) }),
+  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal, pages: pagesOf(i), offset: offsetOf(i) }),
 }
+const offsetOf = (i: Record<string, unknown>): number | undefined => { const n = optNum(i.offset); return n !== undefined && n > 0 ? Math.floor(n) : undefined }
 /** `pages` ("3", "1-4") wins over `page`, as attachment_read; undefined when neither is given. */
 export function pagesOf(i: Record<string, unknown>): [number, number] | undefined {
   if (typeof i.pages === 'string' && i.pages) return pageRange(i.pages)
