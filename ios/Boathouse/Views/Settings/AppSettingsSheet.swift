@@ -101,7 +101,7 @@ struct AppearanceSection: View {
     @Environment(AppState.self) private var state
     @AppStorage(Appearance.themeKey) private var theme = ThemeSync.auto
     @AppStorage(Appearance.accentKey) private var accent = "default"
-    @AppStorage("avatar.presence") private var presence = false
+    @AppStorage(PresencePref.key) private var presence = PresencePref.on
     @Environment(\.colorScheme) private var scheme
 
     private var shown: ThemeTokens { Appearance.resolved(dark: scheme == .dark) }
@@ -114,6 +114,7 @@ struct AppearanceSection: View {
     }
 
     var body: some View {
+        Group {
         Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12)], spacing: 12) {
                 ForEach(Appearance.themeIds, id: \.self) { id in
@@ -135,8 +136,9 @@ struct AppearanceSection: View {
                     }.buttonStyle(.plain).accessibilityLabel(a.capitalized)
                 }
             }.padding(.vertical, 4)
-            Toggle("Animated avatar", isOn: $presence)
         } header: { Text("Appearance") } footer: { Text("Shared with your Mac.") }
+        Section { Toggle("Animated avatar", isOn: $presence) } footer: { Text("This phone only.") }
+        }
         .onChange(of: theme) { _, _ in Appearance.refresh() }
         .onChange(of: accent) { _, _ in Appearance.refresh() }
     }
