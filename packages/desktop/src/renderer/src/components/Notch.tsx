@@ -76,8 +76,8 @@ export function NotchSettings() {
   const known = displays.some((d) => d.id === s.display)
   return (
     <>
-      <SettingRow setting="voice.notch" label="Notch" desc="Shows a pill in the menu bar during a call or a meeting, while a Bot works, and when approvals wait.">
-        <Switch checked={s.on} label="Notch" onChange={(v) => save({ on: v })} />
+      <SettingRow setting="voice.notch" label="Show status in the notch" desc="Off by default. Shows a pill in the menu bar during a call or a meeting, while a Bot works, and when approvals wait.">
+        <Switch checked={s.on} label="Show status in the notch" onChange={(v) => save({ on: v })} />
       </SettingRow>
       <SettingRow setting="voice.notch-fullscreen" label="Hide in full screen" desc="Hides the pill while an app is full screen.">
         <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />
