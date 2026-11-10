@@ -23,6 +23,7 @@ const BH_OPT = (v) => v === undefined || v === null;
 const BH_REF = (v) => BH_OPT(v) || BH_STR(v, 16);
 const BH_URL = (v) => BH_OPT(v) || (BH_STR(v, 2048) && /^https?:\/\//i.test(v));
 const BH_TAB = (v) => BH_OPT(v) || Number.isInteger(v);
+const BH_SLOT = (a) => BH_OPT(a.pdfUpload) ? BH_OPT(a.expectUrl) : typeof a.pdfUpload === 'string' && /^[\w-]{8,64}$/.test(a.pdfUpload) && typeof a.expectUrl === 'string' && BH_URL(a.expectUrl); // a PDF upload slot always comes with the url the server checked
 const BH_COORD = (v) => BH_OPT(v) || (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite));
 const BH_ARGS = {
   confirm: (a) => BH_STR(a.text ?? '', 2000) && BH_STR(a.site ?? '', 255),
@@ -32,8 +33,8 @@ const BH_ARGS = {
   tab_close: (a) => BH_TAB(a.tabId),
   tab_switch: (a) => BH_TAB(a.tabId),
   info: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
-  read_page: (a) => BH_TAB(a.tabId) && (BH_OPT(a.offset) || (Number.isInteger(a.offset) && a.offset >= 0)) && (BH_OPT(a.viewport_only) || typeof a.viewport_only === 'boolean') && (BH_OPT(a.query) || BH_STR(a.query, 200)),
-  get_text: (a) => BH_TAB(a.tabId),
+  read_page: (a) => BH_TAB(a.tabId) && (BH_OPT(a.offset) || (Number.isInteger(a.offset) && a.offset >= 0)) && (BH_OPT(a.viewport_only) || typeof a.viewport_only === 'boolean') && (BH_OPT(a.query) || BH_STR(a.query, 200)) && BH_SLOT(a),
+  get_text: (a) => BH_TAB(a.tabId) && BH_SLOT(a),
   screenshot: (a) => BH_TAB(a.tabId),
   click: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
   type: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && (a.text === undefined || BH_STR(a.text, 100000)) && (BH_OPT(a.append) || typeof a.append === 'boolean'),

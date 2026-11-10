@@ -4,6 +4,7 @@ import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
@@ -39,6 +40,8 @@ const routines: PluginManifest = {
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
   onAgentDelete: (ctx, id) => ctx.store('outcomes').delByAgent(id),
   migrate: migrateRoutines,
+  // Failure items stay while their routine exists; "Run now" runs it again.
+  inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   routes: (app, ctx) => {
     const mine = (id: string): Stored => ctx.scheduler.get(id) ?? (() => { throw new HttpError(404, 'No such routine') })()
     const hook = (id: string) => {
