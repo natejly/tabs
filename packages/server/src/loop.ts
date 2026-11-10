@@ -1268,6 +1268,7 @@ export class Loop {
       }
       if (seen.end && o.outcome) o.outcome.reason = seen.end.reason
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
+      if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
     }
@@ -1307,7 +1308,8 @@ export class Loop {
       quiet, source, startedAt: Date.now(), why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
-    const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set()).get(t.mSessionId)!
+    // Persisted per session (kv) so a restart does not clear it; a New chat has a new session id.
+    const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set<string>(JSON.parse(kvGet(ctx.db, `chattaint:${t.mSessionId}`) || '[]'))).get(t.mSessionId)!
     turn.chat = chat
     for (const s of o.inheritSources ?? []) chat.add(s) // a hand-off from a tainted worker taints the chat like a read does
     turn.chatPrior = chat.size > 0
@@ -1721,7 +1723,9 @@ export class Loop {
       if (gateSurface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
-        const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && softTaint)
+        // Mac only: the owner's Mac must not be driven by an earlier turn's injected content. Asks when the chat read a source the owner has not seen since they allowed Mac use (a source = the reading plugin's id).
+        const carry = !!def.gateWhenTainted && onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && [...(turn.chat ?? [])].some((s) => !ctx.approvals.macSeen(t.mSessionId).has(s))
+        const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && (softTaint || carry))
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         const assistant = ctx.settings.get().assistant
         const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
@@ -1746,7 +1750,7 @@ export class Loop {
           const force = gd.force // sends always ask; a danger-list hit asks even when the Bot decides the rest
           if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
           // Why it was forced: this turn's own reads, the chat's earlier reads (turn.sources is then empty), or a gateWhenTainted soft taint.
-          if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources], reason: outbound && turn.tainted ? 'turn' : outbound && turn.chatPrior ? 'chat' : 'soft', chatSources: [...(turn.chat ?? [])] })
+          if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources], reason: outbound && turn.tainted ? 'turn' : (outbound && turn.chatPrior) || (carry && !softTaint) ? 'chat' : 'soft', chatSources: [...(turn.chat ?? [])] })
           // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
@@ -1763,7 +1767,7 @@ export class Loop {
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : {}) })
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
+            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, taint: !!tainted, ...(autoVet ? { autoOnly: true } : {}),
             skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input),
@@ -1777,7 +1781,7 @@ export class Loop {
             if (!g.ok && source !== 'user' && !signal.aborted && !g.steered) return finish('denied', g.reason, true, JSON.stringify({ denied: true, reason: 'nobody can approve this; do not retry or work around it' }))
             if (!g.ok) return finish(signal.aborted || g.steered || g.reason === EXPIRED_REASON ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course and an expired one was never answered: neither is a denial toward the stop
             authorizedBy = g.authorizedBy
-            if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
+            if ((macChat && !gd.force || carry) && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId, turn.chat) // approving the Mac card is the chat grant; it also records which outside sources the owner has now seen
             if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
             if (g.authorizedBy === 'approval' && g.ownerAlways && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
@@ -1790,7 +1794,7 @@ export class Loop {
               const g = await ask({ title: 'Use your Mac in this chat?', skip: false, force: true, chatRule: false, grant: false, remember: undefined })
               if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true)
               authorizedBy = g.authorizedBy
-              if (g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
+              if (g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId, turn.chat)
             }
           }
         }
