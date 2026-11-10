@@ -107,6 +107,13 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     return res.length >= uses && res.every((b) => b.is_error && CONFIG_REJECT.test(typeof b.content === 'string' ? b.content : ''))
   }
   const retryOf = (e: unknown) => (e instanceof ConfigError && i.retry ? { ...i.retry, sources: [...(inheritSources ?? []), ...taint] } : undefined)
+  // Why the last run stopped short of finishing, in plain words; a limited run is never reported as done.
+  const outcome: { reason?: string } = {}
+  const STOPPED: Record<string, string> = { round_limit: 'the step limit', loop_detected: 'a repeating loop', denials_stop: 'a denied approval' }
+  const settle = (text: string): { text: string; status: 'done' | 'failed' } => {
+    const why = STOPPED[outcome.reason ?? '']
+    return why ? { text: `Stopped at ${why} before finishing. What is done: ${text.replace(/^\[partial: stopped at \d+ rounds\] /, '') || '(nothing reported)'}`, status: 'failed' } : { text, status: 'done' }
+  }
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
@@ -115,7 +122,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
       const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
       try {
-        const text = await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
+        const text = await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, outcome, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
         if (!sig.aborted && configError(sid, base)) throw new ConfigError("No tools ran: the worker's tool list was empty or every call was rejected (config error). Nothing was changed. The owner can tap Retry.")
         return text
       } finally {
@@ -147,7 +154,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
   const detach = (p: Promise<string>) => {
-    p.then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
+    p.then((raw) => { const { text, status } = settle(raw); done(status === 'done' ? 'replied' : 'failed', text); finishTrace(status); ctx.tasks.finish(task.id, status, text || '(no output)', true, [...taint]) })
       .catch((e) => (done('failed', failText(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', failText(e), true, [...taint], retryOf(e))))
   }
   if (i.background) {
@@ -165,12 +172,12 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
       detach(p)
       return `Interrupted by owner message. The worker keeps running in the background (worker ${id}); its result arrives as a message. Answer the owner now.`
     }
-    const text = first as string
+    const { text, status } = settle(first as string)
     if (taint.size) { c.turn.tainted = true; for (const s of taint) c.turn.sources.add(s) }
     if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
-    done('replied', text)
-    finishTrace('done')
-    ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
+    done(status === 'done' ? 'replied' : 'failed', text)
+    finishTrace(status)
+    ctx.tasks.finish(task.id, status, text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
     done('failed', failText(e))
