@@ -1009,6 +1009,7 @@ export class Loop {
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
         const sid = m.initiator === 'user' && m.sid ? m.sid : agent.currentSessionId // an owner message runs in the chat it was sent in
+        ctx.approvals.clearSteers(agentId, sid) // a steer that missed its turn is this message now; it must not decline this turn's own cards
         if (m.initiator === 'user') {
           run.turn = { messageId: m.messageId, text: m.text, ac, sid }
           run.turnStartLen = ctx.msgs.load(sid).length
