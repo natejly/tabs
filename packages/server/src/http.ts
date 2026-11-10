@@ -471,7 +471,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   for (const p of ctx.plugins.list()) {
     if (!p.routes) continue
     const mine = new Hono()
-    p.routes(mine, ctx)
+    try { p.routes(mine, ctx) } catch (e) { log.error('plugin', `[routes] ${p.id}:`, { extra: errMsg(e) }); continue } // one broken plugin must not keep the server from serving
     for (const r of mine.routes) {
       const key = `${r.method} ${r.path}`
       if (seen.has(key)) throw new Error(`route ${key} declared by both ${seen.get(key)} and ${p.id}`)

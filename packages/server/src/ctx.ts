@@ -145,9 +145,14 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.agents.migrateAutoMode()
   ctx.agents.migrateModels()
   ctx.settings.migrateOpenAiModels()
+  const MIGRATE_TIMEOUT_MS = Number(process.env.BOATHOUSE_MIGRATE_TIMEOUT_MS) || 30_000 // env is a test seam
   for (const p of ctx.plugins.list()) {
     try {
-      await p.migrate?.(ctx)
+      // A hung migrate would keep /health from ever answering; hooks are idempotent and re-run next boot.
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([p.migrate?.(ctx), new Promise<void>((_, no) => { timer = setTimeout(() => no(new Error(`timed out after ${MIGRATE_TIMEOUT_MS}ms`)), MIGRATE_TIMEOUT_MS) })])
+      } finally { clearTimeout(timer) }
     } catch (e) {
       log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }

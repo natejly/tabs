@@ -4,7 +4,7 @@ import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
-import { describeApiError, isImageError, isNodeNet } from './claude.js'
+import { describeApiError, isImageError, isNodeNet, isTransient } from './claude.js'
 import { checkImage } from './image.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
@@ -166,6 +166,7 @@ function droppedResultPlace(why = ''): string {
 
 /** A reply cut off at the output limit is continued at most this often per run, then the old error card applies. */
 const MAX_CUTOFFS = 2
+const CONNECTION_NOTE = 'The connection dropped and your reply was cut off. Continue exactly where it stopped; do not repeat what you already wrote.'
 const CUTOFF_NOTE = 'Your reply hit the output length limit and was cut off. Continue exactly where it stopped; do not repeat what you already wrote.'
 const CUTOFF_TOOL = 'Not run: this call was cut off at the output length limit, so its input is incomplete. Retry with a smaller input (for example, split a large write into parts).'
 // Model-only text for a call the owner's interrupt stopped (Codex pattern): it may have partly run, so the model checks state before retrying.
@@ -197,6 +198,8 @@ class Guard {
   promises = 0
   planNudges = 0
   cutoffs = 0
+  /** A mid-stream connection failure is continued once per turn. */
+  resumed = false
   /** Nudges appended this run, by any check (trace + turn_end). */
   nudges = 0
   emptied = false
@@ -308,6 +311,9 @@ export class BlockStreams implements StreamHandlers {
     if (wait <= 0) this.flush(b, true)
     else if (!b.timer) b.timer = setTimeout(() => this.flush(b, true), wait)
   }
+  /** A tool_use block began in this stream (it never reaches history when the call fails, but a failed round with one is not resumed). */
+  tooled = false
+  tool(): void { this.tooled = true }
   /** A silent stall is being retried once: say so, or the chat just spins. */
   retrying(): void {
     if (this.record) this.ctx.tx.add(this.t.tAgentId, this.sess(), { kind: 'notice', text: 'The model stopped answering. Trying once more.' }, this.t.author)
@@ -460,7 +466,8 @@ export class Loop {
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
     // list() includes disabled plugins on purpose: turn routing never depended on the owning plugin being enabled.
     const plugins = ctx.plugins.list()
-    const rt = initiator === 'user' ? plugins.map((p) => p.turnRoute?.(ctx, { agent, req, initiator, busy: !!live || routed })) : []
+    // A plugin's hook failing must not fail every owner send.
+    const rt = initiator === 'user' ? plugins.map((p) => { try { return p.turnRoute?.(ctx, { agent, req, initiator, busy: !!live || routed }) } catch (e) { log.error('plugin', `[turnRoute] ${p.id}:`, { extra: errMsg(e) }); return undefined } }) : []
     const ti = rt.findIndex((r) => r?.turnModel)
     const turnModel = ti >= 0 ? rt[ti]!.turnModel : undefined
     const preface = rt.find((r) => r?.preface)?.preface
@@ -1403,6 +1410,14 @@ export class Loop {
         streams.close()
         if (signal.aborted) { keepPartial(streams, PARTIAL_INTERRUPTED); end.reason = 'aborted'; return carry + finalText }
         keepPartial(streams, PARTIAL_FAILED)
+        // A dropped stream after the first token: continue once like a max_tokens cut-off instead of losing a long turn. Never with a tool_use in flight.
+        if (!guard.resumed && !streams.tooled && !lastRound && isTransient(e)) {
+          guard.resumed = true
+          const seenText = streams.seen()
+          carry += seenText
+          if (seenText) nudge('cutoff', CONNECTION_NOTE, round)
+          continue
+        }
         throw e
       }
       // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
