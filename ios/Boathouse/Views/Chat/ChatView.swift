@@ -384,7 +384,8 @@ struct TypingBubble: View {
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
-                    let phase = reduceMotion ? 0 : max(0, sin((t * 2 * .pi / 1.2) - Double(i) * 0.7))
+                    let wave: Double = sin(t * 2 * Double.pi / 1.2 - Double(i) * 0.7)
+                    let phase: Double = reduceMotion ? 0 : max(0, wave)
                     Circle().fill(Theme.text3).frame(width: 7, height: 7)
                         .opacity(0.45 + 0.55 * phase).offset(y: -2 * phase)
                 }
