@@ -7,7 +7,8 @@ import type { MemoryStore } from '../../slots.js'
 import { memoryContract, memoryToolContract, type TurnKind } from '../../slots.contract.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { buildSnapshot, taintFromResult } from '../../snapshot.js'
-import { cover, ENTRY_BYTES, legacy, mem, migrateMemory, OWNER, OWNER_WAKE_LINES, WAKE_LINES } from './optmem.js'
+import { clearErrors, repeatedErrors } from '../../errors.js'
+import { compressBacklog, cover, ENTRY_BYTES, legacy, mem, migrateMemory, OWNER, OWNER_WAKE_LINES, WAKE_LINES } from './optmem.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; a: string }) => Promise<void>): Promise<void> {
@@ -319,4 +320,15 @@ test('E7: notes from a tainted turn are labelled in wake and recall, and recalli
     assert.equal(clean.tainted, false)
     assert.equal(await callAs(ctx, a, 'memory_note', { text: 'owner likes jazz', scope: 'owner' }, { tainted: true, sources: ['gmail'] }), (await import('../memory/index.js')).OWNER_REFUSAL)
   })
+})
+
+test('a failed backlog compression reaches the repeat counter that feeds Health', async () => {
+  clearErrors()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([], () => { throw new Error('compress down') }))
+  try {
+    const id = ctx.agents.ensureMain().id
+    for (let i = 0; i < 40; i++) mem(ctx).append(id, `fact number ${i} about the owner`, undefined, 0)
+    for (let i = 0; i < 3; i++) await compressBacklog(ctx, id)
+    assert.deepEqual(repeatedErrors().map((r) => [r.scope, r.count]), [['optmem', 3]])
+  } finally { cleanup() }
 })

@@ -4,7 +4,7 @@ import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
 import type {
   Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
-  MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
+  MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
@@ -39,7 +39,11 @@ export class ApiError extends Error {
 }
 
 /** `GET /api/apps/mcp/servers/:id` */
-export interface McpServerInfo { url: string; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpFolder { path: string; write: boolean }
+export interface McpStdioInfo { commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; status: { state: 'idle' | 'starting' | 'running' | 'backoff' | 'stopped'; reason?: string; since?: number; tail?: string } }
+export interface McpServerInfo { url: string; stdio?: McpStdioInfo; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
+/** `POST /api/apps/mcp/local` (owner only): the review step lists the tools; `step: 'approve'` stores them. */
+export interface McpLocalReview { step: 'review'; commandLine: string; sandboxed: boolean; folders: McpFolder[]; envNames: string[]; tools: { name: string; description: string }[]; hash: string; skipped?: string[] }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
 export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
@@ -395,6 +399,9 @@ export const api = {
   removeGoogleAccount: (id: string) => req<unknown>('DELETE', `/api/apps/google/accounts/${encodeURIComponent(id)}`),
   googleBot: (agentId: string) => req<GoogleBotPrefs>('GET', `/api/apps/google/bots/${encodeURIComponent(agentId)}`),
   setGoogleBot: (agentId: string, body: GoogleBotPrefs) => req<GoogleBotPrefs>('PUT', `/api/apps/google/bots/${encodeURIComponent(agentId)}`, body),
+  connectLocal: (body: Record<string, unknown>) => req<McpLocalReview | { step: 'done'; id: string }>('POST', '/api/apps/mcp/local', body),
+  mcpRestart: (id: string) => req<{ status: McpStdioInfo['status']; error?: string }>('POST', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/restart`),
+  mcpLog: (id: string) => req<{ log: string }>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}/log`),
   mcpServer: (id: string) => req<McpServerInfo>('GET', `/api/apps/mcp/servers/${encodeURIComponent(id.replace(/^mcp:/, ''))}`),
   widgetAction: (entryId: string, action: string, input?: Record<string, unknown>) => req<WidgetActionResponse>('POST', `/api/widgets/${encodeURIComponent(entryId)}/action`, { action, input }),
   sendNowOutbox: (pluginId: string, id: string) => req<{ status: 'sent' | 'failed'; url?: string; error?: string }>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/send-now`),
@@ -504,8 +511,17 @@ export const api = {
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
-  setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
-  removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
+  setProviderKey: (id: string, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
+  removeProvider: (id: string) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
+  // owner-defined OpenAI-compatible providers
+  testCustomProvider: (b: { baseUrl: string; key?: string; id?: string }) => req<{ ok: true; models: { id: string; label: string }[] } | { ok: false; error: string }>('POST', '/api/providers/custom/test', b),
+  addCustomProvider: (b: { name: string; baseUrl: string; key?: string }) => req<ProviderInfo>('POST', '/api/providers/custom', b),
+  editCustomProvider: (id: string, b: { name?: string; baseUrl?: string; key?: string }) => req<ProviderInfo>('PATCH', `/api/providers/custom/${id}`, b),
+  addCustomModel: (id: string, model: string) => req<ProviderInfo>('POST', `/api/providers/custom/${id}/models`, { model }),
+  customProviderUsers: (id: string) => req<{ bots: string[]; settings: string[] }>('GET', `/api/providers/custom/${id}/users`),
+  removeCustomProvider: (id: string, confirm = false) => req<{ ok: boolean }>('DELETE', `/api/providers/custom/${id}${confirm ? '?confirm=1' : ''}`),
+  /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
+  modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),

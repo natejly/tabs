@@ -165,7 +165,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
   for (const sv of m.mcp) {
     const id = mcpId(m.id, sv.id)
     const ex = servers(ctx).get(id)
-    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth }
+    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth, transport: undefined, stdio: undefined } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth }
     if (ex && ex.url !== sv.url) { await closeSession(ctx, id); await ctx.plugins.purgeSource(`mcp:${id}`) }
     servers(ctx).put(base)
     ctx.plugins.register(manifestFor(ctx, base))

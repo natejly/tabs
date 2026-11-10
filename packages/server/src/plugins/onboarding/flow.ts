@@ -1,4 +1,4 @@
-import { BLADE_COLORS, ONBOARDING_STEPS, PROVIDER_IDS, type AgentInput, type OnboardingStep, type ProviderId } from '@boathouse/protocol'
+import { BLADE_COLORS, ONBOARDING_STEPS, PROVIDER_IDS, type AgentInput, type OnboardingStep, type AnyProviderId, type ProviderId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
@@ -94,7 +94,7 @@ export function sensibleModel(ctx: Ctx): string {
   return cur
 }
 
-export function providerForModel(ctx: Ctx): ProviderId {
+export function providerForModel(ctx: Ctx): AnyProviderId {
   return providerOf(ctx.settings.get().model || 'anthropic:claude')
 }
 
@@ -106,7 +106,7 @@ export interface Card {
   paused?: boolean
   check?: 'pass' | 'fail'
   detail?: string
-  provider?: ProviderId
+  provider?: AnyProviderId
   connect?: 'google'
   defaults?: { model: string; autonomy: string; notifications: string }
   templates?: { id: string; label: string; description: string }[]

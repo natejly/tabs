@@ -28,6 +28,8 @@ export const NOT_CONNECTED_PAIRED = 'Chrome isn\'t connected right now. To fix i
 export const ACTIVE_MS = 15_000
 /** The extension is connected but the debugger permission is missing or inactive (Chrome can drop it): only these actions fail, so say so and what still works. All three strings stay under 160 chars: the owner's footer hides longer text (technicalError). */
 export const NEEDS_PERMISSION = 'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.'
+/** The MV3 worker restarts and its alarm reconnects within ~30 s: a command right after a drop waits this long instead of failing (only if the extension was talking within recentMs). */
+export const RECONNECT = { waitMs: 45_000, recentMs: 60_000 }
 export const DISCONNECT_NOTICE = 'chromectl-disconnected'
 /** How long a sitting socket gets to answer a ping before a newcomer replaces it as half-open. */
 export const PROBE_MS = 1_500
@@ -53,14 +55,29 @@ export class Broker {
   /** Last real traffic from the live socket (message or pong), not bumped at close. */
   lastSeenAt: number | null = null
   private probing = false
+  private waiters = new Set<() => void>()
   private settleProbe?: (alive: boolean) => void
   constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT, private probeMs = PROBE_MS) {}
   /** Why a command can't go out: install steps only while the extension was never paired or seen. */
   notConnected(): string { return this.seen || extensionPaired(this.ctx) ? NOT_CONNECTED_PAIRED : NOT_CONNECTED }
   private failPending(ws: Sock): void {
-    for (const p of [...this.pending.values()]) if (p.sock === ws) p.reject(new ChromeError('not_connected', 'Chrome disconnected'))
+    for (const p of [...this.pending.values()]) if (p.sock === ws) p.reject(new ChromeError('not_connected', 'Chrome disconnected mid-action. It usually reconnects within a minute: retry once, and read_page first if the page may have changed.'))
   }
   get connected(): boolean { return !!this.sock }
+  /** Momentarily disconnected but talking within RECONNECT.recentMs: wait for the extension to come back. False = still gone (never seen, long gone, or the window passed). */
+  waitReconnect(signal?: AbortSignal): Promise<boolean> {
+    if (this.sock) return Promise.resolve(true)
+    if (this.lastSeenAt == null || Date.now() - this.lastSeenAt > RECONNECT.recentMs) return Promise.resolve(false)
+    return new Promise((resolve, reject) => {
+      const end = (fn: () => void) => () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); this.waiters.delete(back); fn() }
+      const back = end(() => resolve(true))
+      const onAbort = end(() => reject(new ChromeError('failed', 'Cancelled')))
+      const timer = setTimeout(end(() => resolve(false)), RECONNECT.waitMs)
+      if (signal?.aborted) return onAbort()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this.waiters.add(back)
+    })
+  }
   /** A command went out recently: Boathouse is using Chrome right now. */
   get active(): boolean { return !!this.sock && !this.stopped && Date.now() - this.lastCommandAt < ACTIVE_MS }
 
@@ -88,6 +105,7 @@ export class Broker {
         this.stopped = false
         this.granted = typeof m.granted === 'boolean' ? m.granted : null
         this.lastSeenAt = Date.now()
+        for (const w of [...this.waiters]) w()
         log.info('chromectl', 'chrome extension connected')
         try { this.ctx.inbox.retract(DISCONNECT_NOTICE) } catch { /* inbox down */ }
         if (ws.ping) {
@@ -177,7 +195,7 @@ export class Broker {
     return new Promise<T>((resolve, reject) => {
       const done = () => { clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); this.pending.delete(id) }
       const onAbort = () => { done(); reject(new ChromeError('failed', 'Cancelled')) }
-      const timer = setTimeout(() => { done(); reject(new ChromeError('timeout', `Chrome did not answer ${cmd} in time`)) }, o.timeoutMs ?? 30_000)
+      const timer = setTimeout(() => { done(); reject(new ChromeError('timeout', `Chrome did not answer ${cmd} in time. The page may be busy: call read_page or tabs_list to check, then retry once; if it fails again, stop and tell the owner.`)) }, o.timeoutMs ?? 30_000)
       if (o.signal?.aborted) return onAbort()
       o.signal?.addEventListener('abort', onAbort, { once: true })
       const sock = this.sock!

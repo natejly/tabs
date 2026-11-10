@@ -393,7 +393,17 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .dot.thinking, .dot.working, .dot.waiting { animation: dot-pulse 1.4s ease-in-out infinite; }
 /* Stream down for 3 s: nothing is really working, so status dots go quiet. */
 [data-offline] :is(.dot.thinking, .dot.working, .dot.waiting, .dot.ok, .rail-dot.live, .dock-dot.live) { animation: none; background: var(--st-idle); opacity: 0.5; }
-.unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; display: inline-block; }
+.unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; display: inline-block; } /* calm accent: red is for errors only */
+/* A sidebar row's one status mark (lib/rowStatus.ts): error red, needs you warn, running green and pulsing, unread accent. Reduced motion stills the pulse globally. */
+.row-dot { position: absolute; left: 6px; top: 6px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.rail-row.active .row-dot { box-shadow: 0 0 0 2px var(--surface-hover); }
+.row-dot.error { background: var(--bad); }
+.row-dot.needs { background: var(--warn); }
+.row-dot.running { background: var(--st-working); animation: dot-pulse 1.4s ease-in-out infinite; }
+.row-dot.unread { background: var(--accent); }
+[data-offline] .row-dot.running { animation: none; background: var(--st-idle); opacity: 0.5; }
+/* Long names fade out at the edge instead of an ellipsis. */
+.fade { overflow: hidden; white-space: nowrap; min-width: 0; mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
 
 /* ---------- overlay ---------- */
 .modal-backdrop { position: fixed; inset: 0; z-index: 70; background: var(--backdrop); display: grid; place-items: center; padding: var(--s-4); animation: fade var(--dur-2) var(--ease); }
@@ -427,7 +437,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-tile.active { background: var(--surface-hover); color: var(--text); }
 .rail-tile:focus-visible { outline-offset: 0; border-radius: var(--radius-lg); }
 .rail-mark, .rail-mark.active { color: var(--accent); }
-.rail-unread { position: absolute; left: 6px; top: 6px; width: 8px; height: 8px; }
 .rail-bell { height: 40px; }
 .entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
 @keyframes entry-flash { 0%, 60% { background: var(--accent-soft); } }
@@ -445,7 +454,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .inbox-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); flex: none; }
 .inbox-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); align-items: center; }
 .rail-badge { position: absolute; right: 2px; top: 2px; height: 16px; min-width: 16px; padding: 0 4px; font-size: var(--fs-0); line-height: 14px; }
-.badge.rail-badge { background: var(--bad); color: var(--accent-fg); border-color: transparent; }
+.badge.rail-badge { background: var(--warn); color: var(--accent-fg); border-color: transparent; } /* the bell counts what needs you: warn, not red */
 .rail-dot { position: absolute; right: 8px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 /* hover/focus plays the pebble's motion once */
 .rail-bot:hover .pb .pbm, .rail-bot:focus-visible .pb .pbm { animation: pb-squish-rail 1.6s ease-in-out 1; }
@@ -531,7 +540,7 @@ button.sysline:hover { color: var(--text-2); }
 .notice { display: flex; align-items: center; gap: var(--s-3); color: var(--text-3); font-size: var(--fs-1); }
 .notice::before, .notice::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .notice-block { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
-.notice-body { margin-top: var(--s-2); white-space: pre-wrap; }
+.notice-body { margin-top: var(--s-2); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
 .plan-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: plan-spin 0.8s linear infinite; }
@@ -768,6 +777,7 @@ button.sysline:hover { color: var(--text-2); }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
+/* flex-end on purpose (owner decision): plus, mic and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
 .voice-mic { position: relative; }
 .voice-mic.on { color: var(--st-working); }
@@ -1164,9 +1174,8 @@ button.sysline:hover { color: var(--text-2); }
 .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); color: var(--text-2); }
 .sec { display: flex; flex-direction: column; gap: var(--s-5); scroll-margin-top: var(--s-6); }
 .sec-title { font-size: var(--fs-4); line-height: var(--lh-4); font-weight: 600; letter-spacing: -0.01em; }
-.rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--st-waiting); box-shadow: 0 0 0 2px var(--surface); }
-.rail-dot.needs-you { background: var(--accent); }
-.badge.rail-badge.needs-you { background: var(--accent); color: var(--accent-fg); }
+.rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); } /* unread */
+.rail-dot.needs-you { background: var(--warn); }
 .rail-dot.live { background: var(--st-working); }
 .proactive-why { cursor: pointer; }
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */
@@ -1344,7 +1353,6 @@ button.sysline:hover { color: var(--text-2); }
 .rail-sec-head { -webkit-app-region: no-drag; align-self: flex-start; max-width: 100%; margin: var(--s-3) 0 var(--s-1); padding: 0 var(--s-2); border: 0; background: none; color: var(--text-3); font-size: var(--fs-0); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.rail-sec-head:hover { color: var(--text); }
 .rail-row { -webkit-app-region: no-drag; display: flex; align-items: center; gap: var(--s-3); width: 100%; min-width: 0; padding: var(--s-2); border: 0; border-radius: var(--radius-lg); background: none; color: var(--text); text-align: left; transition: background var(--dur-1) var(--ease); }
-.rail-row-av .rail-dot { position: absolute; margin: 0; right: 0; top: 0; } /* the row rule flattens nav dots; this one stays on the icon */
 .rail-row:hover { background: var(--surface-2); }
 .rail-row.active { background: var(--surface-hover); }
 .rail-row-av { position: relative; flex: none; display: grid; }
@@ -1365,7 +1373,8 @@ button.rail-sec-head:hover { color: var(--text); }
 .bench-row:hover { background: var(--surface-hover); }
 .bench-open { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex: 1 1 160px; border: 0; background: none; color: var(--text); text-align: left; padding: 0; }
 .bench-name { font-weight: 500; min-width: 0; }
-.bench-actions { display: flex; gap: var(--s-1); flex: none; }
+.bench-actions { display: flex; gap: var(--s-1); flex: none; opacity: 0; transition: opacity var(--dur-1) var(--ease); } /* opacity, not display: stays in the tab order */
+.bench-row:hover .bench-actions, .bench-row:focus-within .bench-actions { opacity: 1; }
 .crew-head { gap: var(--s-3); flex-wrap: wrap; }
 .crew-members { display: flex; align-items: center; padding-left: var(--s-2); min-width: 0; }
 .crew-member { -webkit-app-region: no-drag; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 30%; background: none; padding: 0; margin-left: -8px; }
@@ -2200,8 +2209,8 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-heading { margin: 0 0 var(--s-2); font-size: var(--fs-2); font-weight: 600; color: var(--text); }
 .canvas-row { list-style: none; margin: 0; padding: 0 0 var(--s-2); display: flex; gap: var(--s-3); overflow-x: auto; }
 .canvas-row > li { flex: none; width: 176px; }
-.canvas-card { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
-.canvas-card:hover .file-thumb { border-color: var(--text-3); }
+.canvas-tile { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.canvas-tile:hover .file-thumb { border-color: var(--text-3); }
 
 /* Compact document cards (Claude-style): page picture over title and type. Neutral tokens only, no accent glow. */
 .doc-cards { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0; align-items: flex-start; }

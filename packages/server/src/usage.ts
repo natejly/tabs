@@ -111,7 +111,7 @@ export class Usage {
     const rows = (this.db.prepare('SELECT agent_id, source, model, billing, SUM(usd) AS usd, SUM(input) AS input, SUM(output) AS output, SUM(cache_read) AS cr, SUM(cache_write) AS cw, SUM(server_tools) AS st FROM usage WHERE day=? GROUP BY agent_id, source, model, billing').all(this.today()) as { agent_id: string; source: string; model: string; billing: string; usd: number; input: number; output: number; cr: number; cw: number; st: number }[]).map((r) =>
       hardStop && r.billing === 'api_key' && !isPriced(r.model) ? { ...r, usd: estimateUsd(r.model, { input: r.input, output: r.output, cacheRead: r.cr, cacheWrite: r.cw, serverTools: r.st }, true) } : r) // A10: unpriced paid models count at FALLBACK_PRICE against caps
     const perBot: Record<string, number> = {}
-    const perProvider: Partial<Record<ProviderId, number>> = {}
+    const perProvider: Record<string, number> = {}
     const perFeature: Partial<Record<BudgetFeature, number>> = {}
     let total = 0
     for (const r of rows) {
@@ -133,7 +133,7 @@ export class Usage {
     if (budget.dailyUsdTotal > 0 && s.total >= budget.dailyUsdTotal) return { message: refusal(s.total, budget.dailyUsdTotal), scope: 'total', key: 'total' }
     if (agentId && budget.dailyUsdPerBot > 0 && (s.perBot[agentId] ?? 0) >= budget.dailyUsdPerBot) return { message: refusal(s.perBot[agentId], budget.dailyUsdPerBot), scope: 'bot', key: `bot:${agentId}` }
     const provider = o.model ? providerOf(o.model) : undefined
-    const pcap = provider && budget.perProvider[provider]
+    const pcap = provider && (budget.perProvider as Record<string, number | undefined>)[provider]
     if (provider && pcap && (s.perProvider[provider] ?? 0) >= pcap) return { message: refusal(s.perProvider[provider]!, pcap, `${provider} `), scope: 'provider', key: `provider:${provider}` }
     const feature = o.source ? featureOf(o.source) : undefined
     const fcap = feature && budget.perFeature[feature]
@@ -147,7 +147,7 @@ export class Usage {
     const s = this.spentToday()
     const limits: [string, number, number][] = [['total', s.total, budget.dailyUsdTotal]]
     for (const [id, v] of Object.entries(s.perBot)) limits.push([`bot:${id}`, v, budget.dailyUsdPerBot])
-    for (const [p, cap] of Object.entries(budget.perProvider)) limits.push([`provider:${p}`, s.perProvider[p as ProviderId] ?? 0, cap])
+    for (const [p, cap] of Object.entries(budget.perProvider)) limits.push([`provider:${p}`, s.perProvider[p] ?? 0, cap])
     for (const [f, cap] of Object.entries(budget.perFeature)) limits.push([`feature:${f}`, s.perFeature[f as BudgetFeature] ?? 0, cap])
     const day = this.today()
     const all: Record<string, 1> = JSON.parse(kvGet(this.db, 'budgetAlerts') ?? '{}')

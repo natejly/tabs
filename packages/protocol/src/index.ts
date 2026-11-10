@@ -55,16 +55,50 @@ export interface OnboardingStatus {
 }
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** A built-in provider or an owner-defined one (`CustomProvider.id`). Records keyed by a built-in id stay `ProviderId`. */
+export type AnyProviderId = ProviderId | (string & {})
+/** Owner-defined OpenAI-compatible endpoint (Chat Completions). Model ids are '<id>:<model>'. The key is sealed server-side under `keyRef` and never returned. */
+export interface CustomProvider {
+  /** Slug, unique, never a built-in id. */
+  id: string
+  name: string
+  /** http(s) base such as https://api.groq.com/openai/v1 (no trailing /chat/completions). */
+  baseUrl: string
+  /** Name of the sealed key record: always `custom:<id>`. */
+  keyRef: string
+  /** Model ids the owner added by hand (used when the endpoint's /models list fails or omits one). */
+  models?: string[]
+}
+/** Owner corrections to what Boathouse knows about one model, keyed by full model id. Prices are USD per 1M tokens. */
+export interface ModelOverride { contextWindow?: number; vision?: boolean; reasoning?: boolean; priceIn?: number; priceOut?: number }
+export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; /** Reported by the endpoint's model list, when it says. */ vision?: boolean; /** USD per 1M tokens, when the endpoint's model list says. */ priceIn?: number; priceOut?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
+/** `GET /api/providers/caps?model=`: what Boathouse believes about one model, after the owner's overrides. `from` says where each value came from. */
+export interface ModelCapsInfo {
+  model: string
+  contextWindow: number
+  vision: boolean
+  documents: boolean
+  tools: boolean
+  parallelTools: boolean
+  reasoning: boolean
+  promptCache: boolean
+  priceIn?: number
+  priceOut?: number
+  from: { contextWindow: 'override' | 'provider' | 'built-in' | 'default'; vision: 'override' | 'provider' | 'built-in'; reasoning: 'override' | 'built-in'; price: 'override' | 'provider' | 'built-in' | 'none' }
+}
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
-  id: ProviderId
+  id: AnyProviderId
   name: string
+  /** Owner-defined provider (Settings › Models › Add provider). */
+  custom?: boolean
+  baseUrl?: string
   connected: boolean
   source: 'env' | 'settings' | null
   last4?: string
@@ -146,6 +180,12 @@ export interface Settings {
   rerank: boolean
   /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
   healthDigest: HealthDigestSettings
+  /** Owner-defined OpenAI-compatible providers. Written only by the owner (providers routes); keys live sealed, never here. */
+  customProviders: CustomProvider[]
+  /** Per-model corrections (context window, vision, reasoning, prices). Dev mode › Models › Model details. */
+  modelOverrides: Record<string, ModelOverride>
+  /** Model to retry once on when the chosen one is unavailable (network, 5xx, overloaded, rate limit). '' = none. */
+  fallbackModel: string
   /** Plugin-owned settings by plugin id (see SettingsSchema). Additive; legacy flat keys stay mirrored for older builds. */
   plugins?: Record<string, Record<string, unknown>>
 }
@@ -375,6 +415,9 @@ export const DEFAULT_SETTINGS: Settings = {
   planOnly: false,
   rerank: false,
   healthDigest: DEFAULT_HEALTH_DIGEST,
+  customProviders: [],
+  modelOverrides: {},
+  fallbackModel: '',
 }
 
 // ---- 1.1 Agents ----
@@ -404,6 +447,8 @@ export interface Agent {
   browserAgent?: BrowserAgent
   /** OpenAI model ('openai:<id>') the `browse` loop falls back to when the Decisions model is not available to the key. Missing = the OpenAI default. */
   browserFallbackModel?: string
+  /** Where Code mode (the `execute` tool) runs this Bot's scripts: 'mac' = a sandboxed Deno on the owner's Mac (default, needs no Bot computer), 'box' = inside the Bot's computer (needs the Bot computers plugin). Missing = 'mac'. */
+  codeRunsOn?: CodeRunsOn
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** Auto: a classifier allows, asks or denies each gated call on owner turns; floors always ask. Default for new Bots and new chats. */
@@ -458,6 +503,8 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   activeHours: { start: '09:00', end: '21:00' },
   digestTime: '08:30',
 }
+export const CODE_RUNS_ON = ['mac', 'box'] as const
+export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
 export const BROWSER_AGENTS = ['default', 'openai-decisions', 'openai-ultrafast', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
@@ -468,7 +515,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'codeRunsOn' | 'skipPermissions' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -1226,7 +1273,7 @@ export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
-  today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
+  today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
@@ -1320,6 +1367,8 @@ export type RequestFrame =
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  /** Put back what an `upload` replaced (its `undoId`). Same permission as the write itself. */
+  | { type: 'restore'; requestId: string; undoId: string; authorizedBy: AuthorizedBy }
   | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
   /** Chrome login import (plugin `chromeimport`). The owner's click is the approval, so `authorizedBy` must be 'approval'. `profile` is a Chrome profile folder (`Default`, `Profile 1`). */
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
@@ -1331,7 +1380,8 @@ export interface DirEntry { name: string; type: string; size: number }
 export type ResponseFrame =
   | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string }
   | { type: 'control'; requestId: string; event: 'started' | 'exit'; exitCode?: number | null; signal?: string | null }
-  | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[] }
+  /** `undoId`: the prior state of an overwritten file was saved (restore frame). `note`: a plain line for the owner ("no undo: file too large"). */
+  | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[]; undoId?: string; note?: string }
   | { type: 'file_error'; requestId: string; message: string }
   | { type: 'refused'; requestId: string; reason: string }
   | { type: 'imsg'; requestId: string; ok: true; data: unknown }
@@ -1480,13 +1530,30 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
-/** A working Bot and the approval queue. Tool name and step only, never arguments: the pill is on screen in public. */
-export interface NotchRun { agentName: string | null; tool: string | null; step: number; startedAt: number | null; pendingApprovals: number; approvalId: string | null }
-/** What the notch pill is showing. Idle (no voice, no meeting, no `run`) hides it. */
+/** One Bot in the notch crew. Plain words only: `phrase` is never a raw tool id. */
+export type NotchCrewState = 'needs' | 'error' | 'running' | 'done'
+export interface NotchAvatar { color: string; pattern: string }
+export interface NotchCrewMember {
+  id: string
+  name: string
+  avatar: NotchAvatar
+  state: NotchCrewState
+  phrase: string
+  /** Start of the live run (ms), or of the oldest running worker; null when not running. */
+  startedAt: number | null
+  /** When a done or error run ended (ms); null otherwise. */
+  endedAt: number | null
+  /** Running subagent, shell and CLI tasks of this Bot. */
+  workers: number
+  approvalId: string | null
+  approvals: number
+}
+export type NotchVoiceMode = 'off' | 'listening' | 'speaking' | 'call' | 'dictating' | 'wake-armed'
+export interface NotchVoice { mode: NotchVoiceMode; muted?: boolean; /** Mic level 0..1. */ level?: number; /** Live transcript, max 80 chars. */ partial?: string }
+/** What the renderer reports (voice and meeting); main adds the crew. Idle everywhere hides the notch. */
 export interface NotchState {
-  voice: { active: boolean; muted: boolean; level: number[] }
+  voice: NotchVoice
   meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
-  run?: NotchRun | null
 }
 /** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
 export interface NotchPrefs {

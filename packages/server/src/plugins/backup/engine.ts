@@ -65,7 +65,7 @@ export function listFiles(root: string, skip: string[]): string[] {
       const abs = path.join(dir, e.name)
       const rel = path.relative(root, abs)
       if (e.isSymbolicLink() || skip.some((s) => abs === s || abs.startsWith(s + path.sep))) continue
-      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups', 'whisper', 'models'].includes(e.name)) continue // models and speech weights are re-downloadable and huge
+      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups', 'whisper', 'models', 'mcp-scratch'].includes(e.name)) continue // models and speech weights are re-downloadable and huge; mcp-scratch is a local MCP server's throwaway HOME and package caches
       if (e.name.endsWith('.part') || e.name.startsWith('backup-tmp-') || (e.name.endsWith('.log') && path.dirname(rel) === 'jobs')) continue
       if (e.isDirectory()) walk(abs)
       else if (e.isFile()) out.push(rel)

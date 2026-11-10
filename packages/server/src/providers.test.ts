@@ -63,6 +63,13 @@ test('forAnthropic drops unsigned thinking and unanswered server_tool_use, keeps
   assert.deepEqual(forAnthropic([{ role: 'assistant', content: [{ type: 'text', text: '' }, { type: 'text', text: 'a' }] }] as unknown as Msg[])[0]!.content, [{ type: 'text', text: 'a' }])
 })
 
+test('forAnthropic drops whitespace-only text blocks (the API rejects them) and a message left with none', () => {
+  const tu = { type: 'tool_use', id: 't1', name: 'x', input: {} }
+  const out = forAnthropic([{ role: 'assistant', content: [{ type: 'text', text: ' \n ' }, tu] }, { role: 'assistant', content: [{ type: 'text', text: '\n' }] }] as unknown as Msg[])
+  assert.equal(out.length, 1)
+  assert.deepEqual(out[0]!.content, [tu])
+})
+
 test('snapshot: non-Anthropic (tool search off) gets everything up front, no strict, no native tool search, no cache marks, local web tools', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const main = ctx.agents.ensureMain()

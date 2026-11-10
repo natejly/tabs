@@ -5,6 +5,8 @@ import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'
 import { kvGet, kvSet } from './db.js'
+import { log } from './log.js'
+import { ProviderError } from './providers/wire.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -735,6 +737,56 @@ test('Stop all on a real run parked on an approval: counted, stop-all decided, t
     const tool = bs.find((b) => b.kind === 'tool_call')!
     assert.ok(tool.kind === 'tool_call' && tool.status === 'cancelled' && !/ran/.test(String(tool.output ?? '')))
     assert.equal(claude.calls.length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: a steer that became its own turn (the first ended in a model error) gets a normal approval card, not an auto-decline', async () => {
+  const claude = new FakeClaude([[], [toolUse('g1', 'host_shell', { command: 'rm x' })], [text('done')]])
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  const stream = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (claude.calls.length === 0) { await gate; claude.calls.push(req); throw new ProviderError('fake', 400, 'bad request') }
+    return stream(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  const quiet = log.error
+  log.error = (() => {}) as typeof log.error
+  try {
+    const main = ctx.agents.ensureMain()
+    addMac(ctx)
+    await send(ctx, main.id, 'a', 'first')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    assert.equal((await send(ctx, main.id, 's1', 'second')).mode, 'steered')
+    release()
+    await waitFor(() => claude.calls.length >= 2)
+    await new Promise((r) => setTimeout(r, 150))
+    assert.equal(pendingApprovals(ctx, main.id).length, 1, JSON.stringify(bodies(ctx, main.id).filter((b) => b.kind === 'approval')))
+    assert.ok(!bodies(ctx, main.id).some((b) => b.kind === 'approval' && b.status === 'skipped'))
+  } finally {
+    log.error = quiet
+    cleanup()
+  }
+})
+
+test('steer: Stop this reply during a tool round keeps the steered message queued; it runs as the next turn', async () => {
+  const box = new SlowBox()
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('answering s1')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list')
+    await waitFor(() => box.commands.includes('ls'))
+    assert.equal((await send(ctx, main.id, 's1', 'also check b')).mode, 'steered')
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    box.release()
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2, 'the steered message never got its own turn')
+    assert.ok(JSON.stringify(lastUserRaw(claude.calls[1])).includes('also check b'))
+    assert.ok(bodies(ctx, main.id).some((b) => b.kind === 'assistant_text' && b.text === 'answering s1'))
   } finally {
     cleanup()
   }

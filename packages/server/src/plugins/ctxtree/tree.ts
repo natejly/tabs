@@ -1,7 +1,7 @@
 import type { Agent, ContextBlock, ContextSource } from '@boathouse/protocol'
 import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
-import { providerOf } from '../../providers/models.js'
+import { capsOf } from '../../providers/caps.js'
 import { chunk } from '../retrieval/chunk.js'
 
 /** Nudge once uncovered text is in this band. Emergency server compaction is much later. */
@@ -11,7 +11,7 @@ export const EMERGENCY_AT = 120_000
 const SUMMARY_MAX = 20_000
 
 /** An explicit setting wins; unset means on for providers without server-side compaction (everything but Anthropic). */
-export const enabled = (ctx: Ctx, agent: Agent): boolean => ctx.settings.get().loop.ctxtree ?? providerOf(ctx.settings.modelFor(agent)) !== 'anthropic'
+export const enabled = (ctx: Ctx, agent: Agent): boolean => ctx.settings.get().loop.ctxtree ?? !capsOf(ctx.settings.modelFor(agent)).contextEditing
 
 const est = (s: string) => Math.ceil(s.length / 4)
 export const refOf = (i: number) => `m${String(i).padStart(5, '0')}` // ponytail: 5 digits; wider ids if a session passes 99999 messages

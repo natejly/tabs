@@ -1,7 +1,7 @@
 import type { MeetingAssistEvent, MeetingAssistKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { NO_DASHES } from '../../prompt.js'
-import { getRetrieval } from '../../retrieval.js'
+import { getRetrieval } from '../retrieval/filesearch.js'
 import { errMsg } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { data, lastChars } from './model.js'

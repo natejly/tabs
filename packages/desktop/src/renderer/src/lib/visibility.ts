@@ -15,7 +15,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'core.plan', 'core.questions',
-  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'claude-code.questions', 'meetings.card', 'ambition.plan',
+  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'claude-code.questions', 'claude-code.session', 'meetings.card', 'ambition.plan',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
@@ -32,7 +32,6 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
-  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // the Coding tab lists it; the side panel opens it
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
   if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (dev) return true

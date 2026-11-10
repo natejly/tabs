@@ -12,6 +12,7 @@ import { floorIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
+import type { PluginManifest } from './plugins/types.js'
 import { pairExtensionToken } from './plugins/capture/index.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string, extra: { initiator?: 'task' } = {}) =>
@@ -103,7 +104,7 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, ['uname -a'])
     let es = ctx.tx.page(main.id)
-    assert.deepEqual(kinds(es), ['user_message', 'tool_call', 'approval', 'assistant_text'])
+    assert.deepEqual(kinds(es).filter((k) => k !== 'widget'), ['user_message', 'tool_call', 'approval', 'assistant_text']) // the denied turn also gets a handoff card (handoff plugin); it has its own test
     const appr = es.find((e) => e.body.kind === 'approval')!.body
     assert.equal(appr.kind === 'approval' && appr.status, 'auto_approved')
     const tool = es.find((e) => e.body.kind === 'tool_call')!.body
@@ -677,6 +678,31 @@ test('T2: a tool past the deadline gets its own abort signal and the timeout say
   } finally { cleanup() }
 })
 
+test('T2: a tool waiting on an owner card past the deadline is not aborted', async () => {
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_ask'], outbound: [], defaultEnabled: false, capabilities: ['gate'],
+    tools: [{ name: 'acme_ask', description: 'asks inside run', required: [], properties: {}, summary: () => 's', run: async (_i: unknown, c: { ctx: any; t: unknown; signal: AbortSignal; toolUseId: string; toolEntryId: string; source: string }) => {
+      const g = await c.ctx.gate.ask({ t: c.t, surface: 'outbound', toolName: 'acme_ask', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { a: 1 }, summary: 's', detail: 'd', signal: c.signal, source: c.source, strict: true })
+      return g.ok ? 'approved' : `declined: ${g.reason}`
+    } }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_ask', {})], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    ctx.loop.toolDeadlineMs = 100
+    await send(ctx, main.id, 'm', 'go')
+    await waitFor(() => ctx.approvals.pending().length === 1)
+    await new Promise((r) => setTimeout(r, 350)) // several deadlines while the owner is away
+    assert.equal(ctx.approvals.pending().length, 1, 'the card was torn down at the deadline')
+    ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'allow-once')
+    await ctx.loop.idle(main.id)
+    const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === 'acme_ask')
+    assert.ok(call && call.kind === 'tool_call' && call.status !== 'error' && /approved/.test(call.output ?? ''), call && call.kind === 'tool_call' ? call.output : 'no call')
+  } finally { cleanup() }
+})
+
 test('A2: Build after submit_plan continues the same plan card with the checkpoint open', async () => {
   const box = new FakeBox()
   let cpAtBuild: ReturnType<typeof loadCheckpoint>
@@ -1069,4 +1095,30 @@ test('G5: the Stop notice for a dropped job or Cursor/Codex result names the pla
     assert.match(ns[0], /Dev mode.*Tasks/)
     for (const n of ns.slice(1)) assert.match(n, /Coding tab/)
   } finally { cleanup() }
+})
+
+test('loop: a failed tool writes a redacted one-line reason to the trace, never a secret', async () => {
+  const KEY = 'sk-ant-api03-abcdefghijklmnopqrstuvwx'
+  const boom: PluginManifest = {
+    id: 'faketrace', name: 'Fake', icon: 'x', version: '1.0.0', description: 'f', hot: ['boom'], outbound: [], defaultEnabled: true,
+    tools: [{ name: 'boom', description: 'd', properties: {}, required: [], readOnly: true, summary: () => 'boom', run: async () => { throw new Error(`upstream 401 Bearer abc123def456ghi789jkl012mno ${KEY}\nsecond line`) } }],
+  }
+  const claude = new FakeClaude([[toolUse('tu_s', 'boom', { note: 'INPUTBODY' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [boom])
+  const rows: Record<string, unknown>[] = []
+  ctx.trace.event = (r) => { rows.push(r) }
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'faketrace'] })
+    await send(ctx, main.id, 'm1', 'go')
+    await ctx.loop.idle(main.id)
+    const row = rows.find((r) => r.type === 'tool' && r.name === 'boom')
+    assert.equal(row?.status, 'error')
+    const err = row!.error as string
+    assert.match(err, /upstream 401/)
+    assert.ok(!err.includes(KEY) && !err.includes('abc123def456') && !err.includes('\n') && !err.includes('second line') && err.length <= 200, err)
+    assert.ok(!JSON.stringify(row).includes('INPUTBODY'))
+  } finally {
+    cleanup()
+  }
 })

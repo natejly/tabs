@@ -10,13 +10,15 @@ import { renderPdfPage } from '../../uploads/render.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
 const raw = (i: Record<string, unknown>): string =>
   Object.entries(i)
     .map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 4000) : JSON.stringify(v)}`)
     .join('\n')
+
+const UNDO_ID = /^Undo id: ([0-9a-f-]{36})/m
 
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 
@@ -40,7 +42,7 @@ export const hostTools: ToolDef[] = [
   {
     name: 'host_shell',
     description:
-      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
     properties: {
       command: S('Shell command'),
       description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
@@ -49,7 +51,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'host_shell',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
@@ -61,7 +63,7 @@ export const hostTools: ToolDef[] = [
       blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const out = new Capture()
       const r = await exec(c).exec(command, {
-        cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: optNum(i.timeoutSec) ?? 120, signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
+        cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: Math.min(optNum(i.timeoutSec) ?? 120, SHELL_FG_MAX_SEC), signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
         onChunk: (s) => { out.push(s); c.tail(out.recent()) },
       })
       return `${r.output.trim() ? r.output : '(no output)'}\n[exit code: ${r.exitCode}]`
@@ -152,14 +154,37 @@ export const hostTools: ToolDef[] = [
     properties: { path: S('Path on the owner computer'), content: S('Full file contents') },
     required: ['path', 'content'],
     surface: 'host_write',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     summary: (i) => `Write ${i.path}`,
     detail: raw,
+    // Same contract as routine_delete: the inverse is a tool the owner's Undo click or the model can run. The loop offers the button only
+    // for calls that ran without a human approval card; an approved write is undone by the model calling host_undo_write with the id.
+    undo(i, output) {
+      const id = UNDO_ID.exec(output)?.[1]
+      return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
+    },
     async run(i, c) {
       const content = str(i.content, 'content')
-      await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
-      return `Wrote ${content.length} characters to ${i.path}`
+      const r = await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
+      const tail = r && r.undoId ? `\nUndo id: ${r.undoId} (host_undo_write puts the previous version back)` : r && r.note ? `\n(${r.note})` : ''
+      return `Wrote ${content.length} characters to ${i.path}${tail}`
+    },
+  },
+  {
+    name: 'host_undo_write',
+    description: "Put back the file that a host_write_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
+    properties: { undoId: S('The Undo id from the host_write_file result') },
+    required: ['undoId'],
+    surface: 'host_write',
+    gateWhenTainted: true,
+    prepare,
+    summary: () => 'Undo a file write on your computer',
+    detail: raw,
+    async run(i, c) {
+      const e = exec(c)
+      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Boathouse on it')
+      return e.restore(str(i.undoId, 'undoId'), c.authorizedBy, mid(i))
     },
   },
   {
@@ -168,7 +193,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
@@ -200,7 +225,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['name'],
     surface: 'host_shell',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     summary: (i) => `Send to terminal session ${i.name}`,
     detail: raw,
@@ -215,7 +240,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name'), lines: { type: 'number', description: 'Lines of scrollback to include (default 100, max 2000)' } },
     required: ['name'],
     surface: 'host_read',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     summary: (i) => `Read terminal session ${i.name}`,
     detail: raw,
@@ -230,7 +255,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name') },
     required: ['name'],
     surface: 'host_shell',
-    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
     summary: (i) => `Stop terminal session ${i.name}`,
     detail: raw,

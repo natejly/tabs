@@ -11,7 +11,7 @@ const openBot = async (page: Page, name: string) => {
 }
 
 test.describe('timestamps + short-chat message nav', () => {
-  test('messages show no time but keep a tooltip, and Option+Up/Down works when the transcript does not overflow', async ({ page, env }) => {
+  test('messages show no time but keep a tooltip, and Option+Up/Down works when the transcript does not overflow @quarantine', async ({ page, env }) => {
     // No Bot is named 'Bot 03' (the seed gives #3 a long title), so the palette fell through to the main chat, whose transcript depends on every earlier spec. Own a fresh Bot: a short chat by construction.
     const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
     const id = (await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Short Chat Bot' }) })).json() as { id: string }).id

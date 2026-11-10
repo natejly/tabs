@@ -6,6 +6,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
+import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
 import { botNeedsYou, pendingApprovals } from '../lib/inbox'
 import { agentForDigit } from '../lib/shortcuts'
@@ -200,18 +201,19 @@ export function Sidebar() {
 
   // ---- tiles ----
   const failed = (a: Agent) => a.status === 'idle' && failedChats[a.id]?.sessionId === a.currentSessionId // a new chat has a new session id
-  const state = (a: Agent) => <BotLabel agent={a} meta={botNeedsYou(a, inbox) ? 'Needs your OK' : failed(a) ? 'Hit an error' : devMode ? agentStatusLabel(a.status) : undefined} />
-  const phrase = (a: Agent) => botNeedsYou(a, inbox) ? 'Needs your OK' : failed(a) ? 'Hit an error' : a.status === 'working' || a.status === 'thinking' ? 'Working' : undefined
+  const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: botNeedsYou(a, inbox), status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
+  /** The row's single status mark; same words as the tooltip and aria. */
+  const mark = (s: RowState, status?: string) => s === 'none' ? null : <span className={`row-dot ${s}${s === 'unread' ? ' unread-dot' : ''}`} role="img" aria-label={rowWords(s, status)} />
+  const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : undefined)} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
-    const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    const st = stateOf(a, active)
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={phrase(a)} tip={state(a)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
-        {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
-        {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
+        {mark(st, a.status)}
       </Tile>
     )
   }
@@ -220,22 +222,21 @@ export function Sidebar() {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
-    const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    const st = stateOf(a, active)
     const drag = dragFor(id, true)!
     return (
-      <Tip key={a.id} label={state(a)} side="right">
+      <Tip key={a.id} label={state(a, st)} side="right">
         <button data-nav-item="" data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
             <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
-            {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
-            {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
+            {mark(st, a.status)}
           </span>
           <span className="rail-row-txt">
-            <b className="truncate">{a.name}</b>
-            <span className="rail-row-prev truncate">{botNeedsYou(a, inbox) ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
+            <b className="fade">{a.name}</b>
+            <span className="rail-row-prev fade">{botNeedsYou(a, inbox) ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
           </span>
         </button>
       </Tip>
@@ -254,11 +255,11 @@ export function Sidebar() {
           onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
           <span className="rail-row-av">
             <CrewAvatar members={members} size={38} />
-            {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+            {mark(rowState({ unread: unread.has(c.id) && !active }))}
           </span>
           <span className="rail-row-txt">
-            <b className="truncate">{c.name}</b>
-            <span className="rail-row-prev truncate">{previewText(previews[c.id] ?? '')}</span>
+            <b className="fade">{c.name}</b>
+            <span className="rail-row-prev fade">{previewText(previews[c.id] ?? '')}</span>
           </span>
         </button>
       </Tip>
@@ -270,7 +271,7 @@ export function Sidebar() {
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={46} /></span>
-          {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+          {mark(rowState({ unread: unread.has(c.id) && !active }))}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
       </div>

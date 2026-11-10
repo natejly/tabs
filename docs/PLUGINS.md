@@ -161,3 +161,16 @@ Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and
 6. Settings: a `settings` schema (add `legacy` only to adopt an existing flat key, and bump `PLUGINS_V`). Desktop `settings.tsx` only if the schema is not enough.
 7. Widgets: `widgets` plus `cards` for iOS; desktop `plugins/<id>/widgets.tsx`. If iOS draws it by hand, set `client.ios: 'bespoke'`, omit `cards`, and add the type to `WidgetCards.custom`.
 8. Run `plugins/contract.test.ts` and `plugins/boot.test.ts` (`pnpm --filter @boathouse/server test` for the whole package is slow) plus `pnpm typecheck`.
+
+## MCP servers: web address and local command
+
+Works:
+
+- **Web address** (streamable HTTP, optional bearer token), from Apps > Add server or a package that declares a public https URL.
+- **Local command** (stdio), owner only: added from Apps > Add server > Local command on the home Mac, or through `POST /api/apps/mcp/local` with the owner token. A paired device, a Bot tool, a plugin package, a link or a capture endpoint cannot create one (`plugins/packages/validate.ts` is strict: a `command` or `transport` key fails validation; the open `/api/apps/mcp/connect` route refuses every local-command field).
+- Both kinds get the same trust model: tools prefixed `mcp_<id>_`, Ask by default, output wrapped as untrusted, tool list hash-pinned with an owner review diff, 30 calls a minute.
+- A local command runs with an empty environment plus `PATH`, `HOME` (a per-server scratch dir under `<data root>/mcp-scratch/<id>`), `TMPDIR`, `LANG` and the variables the owner entered (sealed like bearer tokens, never returned). It runs under a macOS seatbelt profile (`plugins/mcp/sandbox.ts`): writes only in scratch, reads only system paths, scratch, the command's install prefix and the owner's "Folder access" grants, no loopback to Boathouse's own port, no unix sockets except DNS, no Apple events, pasteboard or keychain daemon. Without the sandbox (not macOS, or the owner ticked "Run without sandbox on this Mac") it is labelled "Not sandboxed"; without that tick an unsandboxable server refuses to start.
+- One process per server, started on first use, restarted with backoff (3 tries, then "Stopped" with the redacted stderr tail), stopped on remove, disable, idle (15 min) and shutdown (SIGTERM then SIGKILL to its process group); an `sh` watchdog kills the group if Boathouse is killed outright. stderr goes to `logs/mcp-<id>.log` (256 KB, one rotation).
+- Pasting a Claude Desktop / Cursor / `.mcp.json` `mcpServers` block fills the add form; nothing starts until the owner presses Connect.
+
+Does not work: running a local command in the Bot's computer, OAuth for HTTP servers, resources, prompts, sampling, elicitation, Claude Code plugin manifests, editing a local command from the UI (the owner API `PUT /api/apps/mcp/servers/:id` does it), and SSE-only servers.

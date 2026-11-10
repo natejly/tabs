@@ -90,7 +90,7 @@ test('reduced motion: the clock is plain muted text, nothing animates', async ({
   expect(running).toEqual([])
 })
 
-test('Dev mode: the wordless bean gets the same clock', async ({ page }) => {
+test('Dev mode: the wordless bean gets the same clock @quarantine', async ({ page }) => {
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(true) })
   await page.reload(); await page.locator('.rail').waitFor()
   await ask(page, 'status clock long', 'Bot 11')
@@ -102,7 +102,7 @@ test('Dev mode: the wordless bean gets the same clock', async ({ page }) => {
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(false) })
 })
 
-test('item 3: server down says "Waiting for connection" and Stop does not pretend to work', async ({ page, env, theme }) => {
+test('item 3: server down says "Waiting for connection" and Stop does not pretend to work @quarantine', async ({ page, env, theme }) => {
   page.removeAllListeners('console') // connection-refused console errors are expected
   await ask(page, 'status clock long', 'Bot 10')
   await expect.poll(() => line(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)

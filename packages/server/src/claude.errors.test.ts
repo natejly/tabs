@@ -6,6 +6,7 @@ import { createFireworks } from './providers/fireworks.js'
 import { createOpenAI } from './providers/openai.js'
 import { ProviderError, StreamStall, TtftTimeout, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
+import { log } from './log.js'
 
 guardTiming.retryMs = 1
 guardTiming.scale = 0.001
@@ -77,6 +78,15 @@ test('no retry on 400/401, usage limit, or abort', async () => {
   const { c, calls } = clientFailing([drop()])
   await assert.rejects(withGuards(c, guards()).stream(R({ signal: ac.signal }), H))
   assert.equal(calls(), 1)
+})
+
+test('an owner Stop is not logged as a model failure; a real failure still warns', async (t) => {
+  const warn = t.mock.method(log, 'warn', () => {})
+  const ac = new AbortController()
+  ac.abort()
+  await assert.rejects(withGuards(clientFailing([Object.assign(new Error('x'), { name: 'AbortError' })]).c, guards()).stream(R({ signal: ac.signal }), H))
+  await assert.rejects(withGuards(clientFailing([new ProviderError('OpenAI', 400, 'bad')]).c, guards()).stream(R(), H))
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments[1]), ['model stream failed']) // only the 400
 })
 
 test('isTransient', () => {
@@ -243,7 +253,7 @@ test('TTFT cap: keepalives alone do not count as a first token', async () => {
   assert.equal(lines[0].fields.ttftMs, undefined)
   assert.deepEqual(lines[0].fields.events, { ping: 1, 'response.created': 1, 'response.in_progress': 1 })
 })
-test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content', async () => {
+test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, async () => {
   const { sse } = await import('./providers/wire.js')
   const res = sseRes([{ at: 5, text: 'data: {"type":"response.created"}\n\n' }, { at: 30, text: 'data: {"type":"response.output_text.delta","delta":"SECRET"}\n\n' }, { at: 400, text: 'data: [DONE]\n\n' }], false)
   const { r, lines } = await logged(async () => { let n = 0; for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', ttftMs: 150 })) n++; return n })

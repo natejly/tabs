@@ -274,8 +274,8 @@ export class Approvals {
   private steers = new Map<string, { id: string; text: string; session?: string }[]>()
   /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
   private told = new Set<string>()
-  /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
-  private macChats = new Set<string>()
+  /** Chats (by session) where the owner allowed their Mac, with the chat-taint sources they had seen then: in memory, so a restart asks again. */
+  private macChats = new Map<string, Set<string>>()
   /** Routine/heartbeat actions whose card expired unanswered: session -> (rule -> label). A repeat is denied at once (never allowed). Matching uses ruleFor, which ignores `content`, nested values and text past 200 chars, so two actions differing only there count as one; that fails closed (not run, listed as skipped). */
   private expired = new Map<string, Map<string, string>>()
   /** E23: runs with a push out, with the approvals still pending for each. The push (id `approvals:<run>`) clears when the last one settles. */
@@ -290,13 +290,14 @@ export class Approvals {
   chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
   revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
-  allowMac = (sid: string): void => void this.macChats.add(sid)
+  allowMac = (sid: string, seen: Iterable<string> = []): void => void this.macChats.set(sid, new Set(seen))
+  macSeen = (sid: string): ReadonlySet<string> => this.macChats.get(sid) ?? new Set()
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)
   /** An owner message's `whereOverride`: 'mac' counts as the chat's Mac approval, 'box' bars host_* for this turn, anything else resets the turn. */
   noteWhere(sid: string, w: 'mac' | 'box' | undefined): void {
     if (w === 'box') this.boxChats.add(sid)
     else this.boxChats.delete(sid)
-    if (w === 'mac') this.macChats.add(sid)
+    if (w === 'mac') this.macChats.set(sid, this.macChats.get(sid) ?? new Set())
   }
   constructor(private ctx: Ctx) {
     this.coll = new Coll<ApprovalRec>(ctx.db, 'approvals')
@@ -329,6 +330,8 @@ export class Approvals {
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
     floor?: SkipFloor
+    /** Untrusted content forced this card, and the call is on the owner's Mac or outbound (the caller only sets it then): a floor Skip does not waive. Other taint cards (box, notify) are waived by Skip. */
+    taint?: boolean
     /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
     force?: boolean
     /** Skip the surface mode entirely (always-allow, auto-review, blocked cannot bypass): always ask the owner. 'Always' never flips a mode. */
@@ -367,8 +370,8 @@ export class Approvals {
     const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
-      // Skip waives every card except the floors; force/strict (taint, Ask, destructive, danger list) are waived too. Name/command/secret checks run even when the caller named a floor.
-      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor
+      // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor only on a Mac surface or outbound call (loop.ts passes `taint` just then). Name/command/secret checks run even when the caller named a floor.
+      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor ?? (p.taint ? 'taint' : undefined)
       if (!floor) {
         ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
         return { ok: true, authorizedBy: 'standing' }
@@ -415,6 +418,7 @@ export class Approvals {
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
+    if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'
@@ -638,6 +642,12 @@ export class Approvals {
       ]) as { intent?: unknown }
       return typeof r?.intent === 'string' && r.intent.trim() ? sanitizeText(r.intent.trim(), 160) : undefined
     } catch { return undefined } finally { clearTimeout(timer) }
+  }
+
+  /** True while a card from this model session waits on the owner (the loop's tool deadline does not count that time). */
+  waiting(session: string): boolean {
+    for (const w of this.waiters.values()) if (w.session === session) return true
+    return false
   }
 
   /** Everything waiting on the owner, newest first: the one list to review or clear. */
