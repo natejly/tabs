@@ -1185,6 +1185,8 @@ export interface BoxPrefs { memoryGb?: 1 | 2 | 4 | 8; dock?: boolean }
 export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
 export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }
 export interface SetupBoxStatus {
+  /** Bot computers are on for at least one Bot. Off by default; the checklist then shows one "off" row instead of runtime and image rows. */
+  enabled?: boolean
   runtimes: BoxRuntimeInfo[]
   /** The sandbox provider in use (`docker` or `apple-container`). */
   chosen: string

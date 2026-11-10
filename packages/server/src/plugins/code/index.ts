@@ -133,8 +133,8 @@ const code: PluginManifest = {
   tools: [execute],
   hot: [NAME],
   outbound: [],
-  defaultEnabled: true,
-  requires: 'box',
+  defaultEnabled: false,
+  requires: 'box', // runs in a Bot computer, which is off by default; owner turns both on together
   // No ready sandbox, no execute (it would fail at call time). Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
   status: (ctx) => {
     const st = ctx.slots.status('sandbox')
@@ -142,10 +142,10 @@ const code: PluginManifest = {
   },
   // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
   halt: () => 0,
-  // Once: existing Bots predate this plugin. After the flag, an owner who turns it off stays off.
+  // Once: existing Bots predate this plugin; only those with Bot computers on (Code mode runs in them, and they are off by default). After the flag, an owner who turns it off stays off.
   migrate: (ctx) => {
     if (kvGet(ctx.db, 'code.plugin_given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('computer') && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
     kvSet(ctx.db, 'code.plugin_given', '1')
   },
 }

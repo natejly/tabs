@@ -160,8 +160,9 @@ export class Plugins {
     const raw = kvGet(this.ctx.db, SEEN_KEY)
     const prev = new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
     this.seen = prev
+    // (computer was a built-in default until it went off by default, so the pre-flip list still counts as "never customized".)
     // First boot: a Bot whose list is exactly the old built-in defaults was never customized, so it gets installed apps; others are left alone.
-    const old = new Set(this.list().filter((m) => m.defaultEnabled && m.id !== CORE_PLUGIN).map((m) => m.id))
+    const old = new Set(this.list().filter((m) => (m.defaultEnabled || m.id === 'computer') && m.id !== CORE_PLUGIN).map((m) => m.id))
     const isOld = (a: Agent) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === old.size && a.plugins.every((i) => i === CORE_PLUGIN || old.has(i))
     const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
     for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
@@ -253,8 +254,10 @@ export class Plugins {
     return `${m.name} needs connecting${hint ? `: ${hint.replace(/[.\s]+$/, '')}` : ''}. The owner can connect it here: boathouse://connect/${m.id}`
   }
 
+  /** Test seam (createCtx): ids a new Bot gets on top of the manifests' defaults. */
+  extraDefaults: string[] = []
   defaultIds(): string[] {
-    return this.list().filter((m) => m.defaultEnabled || installable(m)).map((m) => m.id)
+    return this.list().filter((m) => m.defaultEnabled || installable(m) || this.extraDefaults.includes(m.id)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
