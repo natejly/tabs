@@ -11,7 +11,7 @@ test('Bot computers are off by default: not in the default list, no box tools, n
   try {
     ctx.plugins.extraDefaults = [] // production defaults, not the suite's
     assert.ok(!ctx.plugins.defaultIds().includes('computer'))
-    assert.ok(!ctx.plugins.defaultIds().includes('code'))
+    assert.ok(ctx.plugins.defaultIds().includes('code')) // Code mode runs on This Mac: on for every Bot, computer or not
     ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core'] }) // the suite's main Bot has computers
     const a = ctx.agents.create({ name: 'N', instructions: 'x' })
     assert.ok(!a.plugins!.includes('computer'))

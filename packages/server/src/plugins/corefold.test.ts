@@ -125,7 +125,7 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     for (const m of ctx.plugins.list()) await m.migrate?.(ctx) // the first boot sets the one-time flags (code re-adds itself to Bots until then)
     ctx.plugins.extraDefaults = [] // production defaults, not the suite's
     const a = ctx.agents.create({ name: 'N', instructions: 'x' })
-    assert.ok(a.plugins!.includes('mac')); for (const id of ['computer', 'code']) assert.ok(!a.plugins!.includes(id), id) // off by default
+    for (const id of ['mac', 'code']) assert.ok(a.plugins!.includes(id), id); assert.ok(!a.plugins!.includes('computer')) // Bot computers are off by default
     ctx.agents.update(a.id, { plugins: a.plugins!.filter((i) => !['mac', 'computer', 'code'].includes(i)) })
     migrateFold(ctx)
     ctx.plugins.syncInstalled()
@@ -133,8 +133,8 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     const ids = ctx.plugins.idsFor(ctx.agents.get(a.id)!)
     for (const id of ['mac', 'computer', 'code']) assert.ok(!ids.includes(id), id)
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
-    for (const id of ['mac']) assert.equal(rows.find((r) => r.id === id)!.defaultOn, true, id)
-    for (const id of ['computer', 'code']) assert.equal(rows.find((r) => r.id === id)!.defaultOn, false, id)
+    for (const id of ['mac', 'code']) assert.equal(rows.find((r) => r.id === id)!.defaultOn, true, id)
+    assert.equal(rows.find((r) => r.id === 'computer')!.defaultOn, false)
     const core = rows.find((r) => r.id === 'core')!
     assert.deepEqual(core.includes!.map((i) => i.id).sort(), [...FOLDED].sort())
     assert.equal(core.defaultOn, undefined)
