@@ -346,7 +346,7 @@ export function report(ctx: Ctx, s: Rec, what: string, evidence?: string): void 
       // The owner gets the whole stored text under a one-sentence header (the UI splits on the first newline); the Bot's note is short.
       const head = `Claude Code session "${s.title}" ${what.replace(/; claude_code_resume.*$/, '')}.`
       const body = s.lastText ?? ''
-      const note = redactSecrets(head + (body ? `\n${body}` : '')) + (body.length >= LAST ? '\nThis report was cut at 16,384 characters; the rest is in the Coding tab.' : '') + (ev ? `\n${ev}` : '')
+      const note = redactSecrets(head + (body ? `\n${body}` : '')) + (body.length >= LAST ? '\n\nThis report was cut at 16,384 characters; the rest is in the Coding tab.' : '') + (ev ? `\n\n${ev}` : '') // blank lines: the UI renders the body as markdown, and a bare next line would fold into a final list item or code fence
       // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
       if (ended) pushEnded(ctx, s, what) // the notice and unread dot are silent on the phone
       postInstead(ctx, s.agentId, note, s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" ${what}.${body ? ` ${body.slice(0, 600)}` : ''}`) + (body.length > 600 ? ` ${cutNote(s.id)}` : '') + (ev ? ` ${ev}` : ''))
