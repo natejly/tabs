@@ -218,7 +218,7 @@ function fgTask(claude: FakeClaude, settings?: Record<string, unknown>) {
   return { ctx, agent, run, cleanup }
 }
 
-test('A8: a worker that stops at its round limit hands back a [partial ...] result, not a clean one', async () => {
+test('A8: a worker that stops at its round limit hands back a stopped-at-the-limit result and a non-done task', async () => {
   const { ctx, agent, run, cleanup } = fgTask(new FakeClaude([
     [toolUse('a', 'memory_note', { text: 'one' })],
     [toolUse('b', 'memory_note', { text: 'two' })],
@@ -226,8 +226,18 @@ test('A8: a worker that stops at its round limit hands back a [partial ...] resu
   ]), { loop: { subagentMaxRounds: 2 } })
   try {
     const out = await run()
-    assert.match(String(out), /^\[partial: stopped at 2 rounds\]/)
-    assert.match(ctx.tasks.list(agent.id)[0]!.result ?? '', /^\[partial: stopped at 2 rounds\]/)
+    assert.match(String(out), /^Stopped at the step limit before finishing\. What is done: /)
+    assert.equal(ctx.tasks.list(agent.id)[0]!.status, 'failed')
+    assert.match(ctx.tasks.list(agent.id)[0]!.result ?? '', /^Stopped at the step limit/)
+    assert.doesNotMatch(String(out), /\[partial/)
+  } finally { cleanup() }
+})
+
+test('A8: a worker that finishes normally is still done', async () => {
+  const { ctx, agent, run, cleanup } = fgTask(new FakeClaude([[txt('All done.')]]), { loop: { subagentMaxRounds: 5 } })
+  try {
+    assert.equal(await run(), 'All done.')
+    assert.equal(ctx.tasks.list(agent.id)[0]!.status, 'done')
   } finally { cleanup() }
 })
 

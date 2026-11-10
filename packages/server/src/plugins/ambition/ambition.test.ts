@@ -5,6 +5,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { widgetPoster } from '../../toolpipeline.js'
 import type { Ctx } from '../../ctx.js'
 import type { TurnState } from '../../tools/types.js'
+import { looksVerified } from '../../feel.js'
 import { noteFor, sizeOf } from './size.js'
 
 test('sizeOf table', () => {
@@ -84,7 +85,7 @@ test('ambition_plan posts one card per turn and updates it; pass without a check
   s.cleanup()
 })
 
-test('ambition_plan: pass stays with a successful verified call, or a done tool call for judge tool', async () => {
+test('ambition_plan: pass stays with a successful verified call, or a read-back for judge tool', async () => {
   const s = setup()
   const tn = s.turn()
   await s.call(tn, PLAN)
@@ -93,9 +94,38 @@ test('ambition_plan: pass stays with a successful verified call, or a done tool 
   assert.equal(s.data().verdict, 'pass')
   const t2 = s.turn()
   await s.call(t2, PLAN)
-  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  s.ran(s.ctx, 'file_create', { path: 'notes/a.md', text: 'hi' }, 'created')
+  s.ran(s.ctx, 'file_read', { path: 'notes/a.md' }, 'hi')
   assert.match(await s.call(t2, { verdict: 'pass', judge: 'tool' }), /pass/)
   s.cleanup()
+})
+
+test('ambition_plan: judge tool with only an unrelated finished tool call is not verified', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, PLAN)
+  s.ran(s.ctx, 'web_search', { query: 'what is 17*23' }, 'results')
+  s.ran(s.ctx, 'file_read', { path: 'other.md' }, 'never written this turn')
+  await s.call(tn, { verdict: 'pass', judge: 'tool' })
+  assert.equal(s.data().verdict, 'unverified')
+  assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /Not verified/)
+  s.cleanup()
+})
+
+test('looksVerified: read-back, clean build, created doc fetch; not an unwritten read or a failed build', () => {
+  const w = { name: 'file_create', input: { path: 'a.md' }, output: 'ok', isError: false }
+  assert.equal(looksVerified('file_read', { path: 'a.md' }, 'x', false, [w]), true)
+  assert.equal(looksVerified('file_read', { path: 'b.md' }, 'x', false, [w]), false)
+  assert.equal(looksVerified('file_read', { path: 'a.md' }, 'x', false, [{ ...w, isError: true }]), false)
+  assert.equal(looksVerified('file_read', { path: 'a.md' }, 'x', false), false)
+  assert.equal(looksVerified('bash', { command: 'pnpm build' }, 'done in 2s', false), true)
+  assert.equal(looksVerified('bash', { command: 'pnpm build' }, 'src/a.ts error TS2322: bad', false), false)
+  assert.equal(looksVerified('bash', { command: 'pnpm lint' }, '', true), false)
+  const d = { name: 'docs_create', input: { title: 't' }, output: 'Created doc id d1 https://docs.google.com/document/d/d1', isError: false }
+  assert.equal(looksVerified('docs_read', { id: 'd1' }, 'text', false, [d]), true)
+  assert.equal(looksVerified('docs_read', { id: 'zz' }, 'text', false, [d]), false)
+  assert.equal(looksVerified('web_fetch', { url: 'https://docs.google.com/document/d/d1' }, 'text', false, [d]), true)
+  assert.equal(looksVerified('web_fetch', { url: 'https://example.com' }, 'text', false, [d]), false)
 })
 
 test('ambition_plan: judge tests needs a real test run; a plain read stays unverified; verifier needs a done worker', async () => {
@@ -116,7 +146,7 @@ test('ambition_plan: judge tests needs a real test run; a plain read stays unver
 test('ambition_plan: a lone closing call in a non-user turn counts earlier tool calls since the owner request', async () => {
   const s = setup()
   s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'user_message', text: 'find the best one', initiator: 'user' } as never)
-  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  s.ran(s.ctx, 'bash', { command: 'pnpm test' }, '3 pass')
   const tn: TurnState = { quiet: false, tainted: false, sources: new Set(), source: 'routine', startedAt: Date.now() + 60_000 }
   await s.call(tn, { verdict: 'pass', judge: 'tool', evidence: 'page read' })
   assert.equal(s.data().verdict, 'pass')
@@ -131,7 +161,7 @@ test('ambition_plan: reason is set on a downgraded pass and cleared by a later r
   const tn = s.turn()
   await s.call(tn, { verdict: 'pass', judge: 'tool' })
   assert.match((s.data() as { reason?: string }).reason ?? '', /No test/)
-  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  s.ran(s.ctx, 'bash', { command: 'pnpm build' }, 'built')
   await s.call(tn, { verdict: 'pass', judge: 'tool' })
   assert.equal(s.data().verdict, 'pass')
   assert.equal((s.data() as { reason?: string }).reason, undefined)

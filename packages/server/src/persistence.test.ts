@@ -6,7 +6,8 @@ import { FakeBox, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 test('givesUp: give-up phrasing yes, approvals and normal answers no', () => {
   for (const t of ["I can't do that.", 'I cannot access it.', "I'm unable to open the file.", "I wasn't able to find it.", "I don't have access to that.", "You'll need to do this yourself."]) assert.equal(givesUp(t), true, t)
-  for (const t of ["I can't wait to dig in.", "I can't do that without your approval.", 'Permission was denied, so I stopped.', 'The Mac declined it.', "I can't pick: A or B?", 'Here is the answer: 42.']) assert.equal(givesUp(t), false, t)
+  for (const t of ["I can't wait to dig in.", "I can't do that without your approval.", 'Permission was denied, so I stopped.', 'The Mac declined it.', "I can't pick: A or B?", 'Here is the answer: 42.', "I can't open the PDF, so I read the text version instead. The totals match: 42.", "I wasn't able to find it in the docs, so I searched the repo instead. Found it in a.ts."]) assert.equal(givesUp(t), false, t)
+  assert.equal(givesUp("I tried the docs and the repo. I can't do that."), true)
 })
 
 test('untriedRoutes: offered and not yet used groups only', () => {
