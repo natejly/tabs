@@ -28,5 +28,5 @@ test('coding sessions open in the terminal view by default', async ({ page }) =>
   const v = await page.evaluate(async () => { localStorage.removeItem('boathouse.codingView'); return null })
   expect(v).toBeNull()
   const { pickView } = await import('../../src/renderer/src/plugins/coding/view')
-  expect(pickView(null, null)).toBe('terminal')
+  expect(pickView(null, null)).toBe('summary')
 })

@@ -37,6 +37,7 @@ test.beforeEach(async ({ page }) => {
         if (!s) return orig(input, init)
         if (method === 'POST' && sub === 'stop') { w.__reachCalls.push(`stop ${id}`); Object.assign(s, { live: false, state: 'stopped' }); return json({ ok: true }) }
         if (method === 'POST' && sub === 'resume') { w.__reachCalls.push(`resume ${id}`); Object.assign(s, { live: true, state: 'running' }); return json(s) }
+        if (method === 'POST' && sub === 'steer') return json({ ok: true }) // Summary is the default view and posts its terminal size here
         if (sub === 'events') return json([])
         if (sub === 'term') return json({ text: '', next: 0, reset: false, source: 'log' })
         if (!sub) return json(s)
