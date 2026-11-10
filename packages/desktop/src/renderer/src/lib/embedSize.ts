@@ -6,6 +6,10 @@ const key = (id: string) => `boathouse.embedSize.${id}`
 
 export const defaultEmbedHeight = (viewportH = FALLBACK_VIEWPORT): number => Math.min(MAX_H, Math.max(MIN_H, Math.round(0.7 * viewportH)))
 
+/** Chat canvas card: follow the content between a small floor and the default (70% viewport) cap. */
+export const AUTO_MIN_H = 120
+export const autoCanvasHeight = (contentH: number, viewportH = FALLBACK_VIEWPORT): number => Math.min(defaultEmbedHeight(viewportH), Math.max(AUTO_MIN_H, Math.ceil(contentH)))
+
 /** h stays within [MIN_H, 95% of the viewport]; w (undefined = full width) within [MIN_W, container], dropped once it reaches the container. */
 export function clampEmbedSize(s: EmbedSize, viewportH = FALLBACK_VIEWPORT, containerW?: number): EmbedSize {
   const h = Math.min(Math.max(MIN_H, Math.round(viewportH * 0.95)), Math.max(MIN_H, Math.round(s.h)))

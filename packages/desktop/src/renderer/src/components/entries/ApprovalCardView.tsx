@@ -243,8 +243,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </>
       ) : pres ? <PresentationView p={pres} agents={agents} /> : (
         <>
-          {!approval.detail && approval.summary && <div className="approval-sub">{approval.summary}</div>}
-          {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+          {(approval.summary || !approval.detail) && <div className="approval-sub">{approval.summary}</div>}
+          {approval.detail && <TechnicalDetails detail={approval.detail} />}
         </>
       )}
       {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
