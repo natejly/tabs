@@ -150,7 +150,7 @@ test('report: short text carries no cut marker; text at the stored cap says the 
     assert.doesNotMatch(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /cut/)
     r.s.lastText = 'z'.repeat(16_384)
     report(r.ctx, r.s, 'finished its turn')
-    assert.match(r.notices()[1]!, /z{16384}\nThis report was cut at 16,384 characters; the rest is in the Coding tab\.\nGit: /)
+    assert.match(r.notices()[1]!, /z{16384}\n\nThis report was cut at 16,384 characters; the rest is in the Coding tab\.\n\nGit: /)
   } finally { r.cleanup() }
 })
 
