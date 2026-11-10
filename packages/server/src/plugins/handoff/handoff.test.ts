@@ -69,13 +69,17 @@ test('open todos: exactly one Partly done card, the reply text is untouched', as
   } finally { r.cleanup() }
 })
 
-test('an unverified write shows Not verified; a failed step is described in words', async () => {
+test('an unverified write alone posts no card (the outcome is still recorded)', async () => {
   const w = rig([[toolUse('t1', 'box_write_file', { path: '/home/box/a.txt', content: 'x' })], [text('Saved.')]])
   try {
     await w.say('m1', 'save a file')
-    const ws = widgets(w.entries())
-    assert.deepEqual(ws.map((e) => data(e).status), ['unverified'])
+    assert.equal(widgets(w.entries()).length, 0)
   } finally { w.cleanup() }
+})
+
+test('buildHandoff: unverified with files is just the files, no status', () => {
+  const d = buildHandoff({ outcome: 'unverified', reasons: ['unverified_write'], files: [{ id: 'f', name: 'a.md', size: 1, kind: 'md', version: 1 }], todos: [], failed: [], asks: [] })
+  assert.deepEqual([d.status, d.done, d.notDone, d.needs], ['done', [], [], []])
 })
 
 test('an unattended blocked turn goes to the Inbox; the card says Needs you', async () => {

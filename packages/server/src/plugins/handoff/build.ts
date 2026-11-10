@@ -38,7 +38,8 @@ const one = (s: string, n = 90): string => { const t = redactSecrets(s).replace(
 
 /** What the closing card says. Pure: the turn's facts in, owner-readable lines out. */
 export function buildHandoff(i: HandoffInput): HandoffData {
-  const status: HandoffStatus = i.outcome === 'blocked' ? 'needs' : i.outcome
+  // 'unverified' never gets a status chip of its own (everyday writes would be noise); with files it reads as just the files.
+  const status: HandoffStatus = i.outcome === 'blocked' ? 'needs' : i.outcome === 'unverified' ? 'done' : i.outcome
   const open = (t: PlanItem) => t.status === 'pending' || t.status === 'in_progress'
   const done = i.todos.filter((t) => t.status === 'completed').map((t) => one(t.content))
   const notDone = [

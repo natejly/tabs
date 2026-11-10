@@ -96,7 +96,7 @@ const handoff: PluginManifest = {
     const cards = ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e): e is WidgetEntry => e.body.kind === 'widget' && e.body.type === TYPE).sort((a, b) => a.createdAt - b.createdAt)
     const last = cards.at(-1)
     const prev = last && (last.body.data as HandoffData).resuming ? last : undefined
-    if (outcome === 'done' && !files.length && !prev) return
+    if (!files.length && !prev && outcome !== 'partial' && outcome !== 'blocked') return // done and unverified turns only get a card for their files
     const failed = outcomeReasons?.filter((r) => r.startsWith('failed:')).flatMap((r) => {
       const name = r.slice(7)
       const call = [...entries].reverse().find((e) => e.body.kind === 'tool_call' && e.body.name === name && e.body.status === 'error')
