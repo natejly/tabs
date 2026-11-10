@@ -71,6 +71,9 @@ export function ModelsMore({ save }: { save: Save }) {
       <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <SettingRow setting="models.fallback" label="Fallback model" desc="If the chosen model is down or overloaded, a reply is retried once on this one.">
+        {(id) => (list ? <ModelPicker id={id} label="Fallback model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, true)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
       {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
       <LocalFallbackHint feature="background" />
       <SettingRow setting="models.activity" label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
