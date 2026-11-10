@@ -78,7 +78,7 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
       return { html: e.target instanceof HTMLElement, svg: e.target instanceof SVGElement, props: [...props] }
     }))
     expect(r.length).toBeGreaterThan(0)
-    for (const x of r) { expect(x.svg).toBe(false); expect(x.html).toBe(true); expect(x.props.every((p) => p === 'transform' || p === 'opacity'), x.props.join()).toBe(true) }
+    for (const x of r) { expect(x.svg).toBe(false); expect(x.html).toBe(true); expect(x.props.every((p) => ['transform', 'opacity', 'scale', 'translate', 'rotate'].includes(p)), x.props.join()).toBe(true) }
   })
   await shot(page, 'working')
 
