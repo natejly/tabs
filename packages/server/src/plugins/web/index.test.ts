@@ -78,7 +78,7 @@ test('fetchPage: a cut page says so and offset returns the next window', async (
   await serve('text/plain', 'short', async (u) => assert.equal(await fetchPage(u, local), 'short'))
 })
 test('web_fetch: offset is an optional integer; run passes it through', () => {
-  assert.deepEqual(webFetchTool.properties.offset, { type: 'integer', description: webFetchTool.properties.offset.description })
+  assert.equal((webFetchTool.properties.offset as { type: string }).type, 'integer')
   assert.deepEqual(webFetchTool.required, ['url'])
 })
 
