@@ -166,7 +166,7 @@ for (const l of ['wide', 'tile'] as const) {
     await api(env, 'PATCH', `/api/agents/${id}`, { markedUnread: true })
     const e = entry(page, id, l)
     await e.scrollIntoViewIfNeeded()
-    const dot = e.locator('.rail-unread')
+    const dot = e.locator('.unread-dot')
     await expect(dot).toBeVisible()
     const top = await dot.evaluate((d) => { const r = d.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && (t === d || d.contains(t)) })
     expect(top, 'the dot is the topmost element at its centre').toBe(true)
