@@ -201,15 +201,16 @@ test('5. init fail-closed: every deviation kills the process and raises ConfigEr
   }
 })
 
-test('5. a returned tool_use without the Boathouse prefix is refused, and no tool runs', async () => {
+test('5. a tool the CLI does not have (bare or built-in name) is skipped, not fatal: no tool runs, no kill, the turn finishes', async () => {
   const counts: Record<string, number> = {}
-  const r = loopRig({ turns: [[{ blocks: [{ type: 'raw_tool_use', id: 'x1', name: 'Bash' }] }]] }, counts)
+  const r = loopRig({ turns: [[{ blocks: [{ type: 'raw_tool_use', id: 'x1', name: 'web_fetch' }], stop: 'tool_use' }, { blocks: [{ type: 'text', text: 'recovered' }] }]] }, counts)
   try {
     await r.ask('go')
     await r.ctx.loop.idle(r.main.id)
-    await waitFor(() => r.of('sigint').length === 1)
     assert.deepEqual(counts, {})
     assert.equal(r.ctx.approvals.pending().length, 0)
+    assert.equal(r.of('sigint').length, 0)
+    assert.deepEqual(r.ctx.tx.since(0, r.main.id).map((e) => e.body).filter((b: any) => b.kind === 'assistant_text').map((b: any) => b.text), ['recovered'])
   } finally { r.cleanup() }
 })
 
