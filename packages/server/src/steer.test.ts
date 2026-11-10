@@ -770,3 +770,24 @@ test('steer: a steer that became its own turn (the first ended in a model error)
     cleanup()
   }
 })
+
+test('steer: Stop this reply during a tool round keeps the steered message queued; it runs as the next turn', async () => {
+  const box = new SlowBox()
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('answering s1')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list')
+    await waitFor(() => box.commands.includes('ls'))
+    assert.equal((await send(ctx, main.id, 's1', 'also check b')).mode, 'steered')
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    box.release()
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2, 'the steered message never got its own turn')
+    assert.ok(JSON.stringify(lastUserRaw(claude.calls[1])).includes('also check b'))
+    assert.ok(bodies(ctx, main.id).some((b) => b.kind === 'assistant_text' && b.text === 'answering s1'))
+  } finally {
+    cleanup()
+  }
+})
