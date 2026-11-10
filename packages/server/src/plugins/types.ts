@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -236,6 +236,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   booted?(ctx: Ctx): void
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
   holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
+  /**
+   * Called before core runs a semantic (vector) search: if this plugin's search engine is not warm, start warming it and return true; core then skips the semantic search this time.
+   * Asked of every registered plugin, enabled or not (as the direct call always was); a throw counts as warm (not cold).
+   */
+  engineCold?(ctx: Ctx): boolean
+  /**
+   * The owner accepted a suggestion card of a kind this plugin owns (`crew`, `group_chat`, `profile`): carry it out as an owner action and return its result, or undefined when the kind is not this plugin's.
+   * First plugin to return wins; asked of every registered plugin, enabled or not. A throw (HttpError) is the accept's own error and is not swallowed. `memberIds` are the card's member ids, `new:` names already resolved to Bot ids (crew kinds only).
+   */
+  performSuggestion?(ctx: Ctx, s: { payload: SuggestionPayload; bot: Agent; memberIds: string[] }): { result: Record<string, unknown>; detail: string } | undefined
 }
 
 export interface TurnDone {
