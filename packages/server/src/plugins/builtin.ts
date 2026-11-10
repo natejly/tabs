@@ -1,4 +1,5 @@
 import ambition from './ambition/index.js'
+import handoff from './handoff/index.js'
 import activity from './activity/index.js'
 import steerack from './steerack/index.js'
 import agents from './agents/index.js'
@@ -58,7 +59,7 @@ import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, crew, ctxpanel, chromeimport, claudeCode, cursor, codex, briefings, capture, chromectl, backup, botintro, coding, health, proactive, ownerprofile, ctxtree, ambition, selfimprove, recovery, deck, claudePlan]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, crew, ctxpanel, chromeimport, claudeCode, cursor, codex, briefings, capture, chromectl, backup, botintro, coding, health, proactive, ownerprofile, ctxtree, ambition, handoff, selfimprove, recovery, deck, claudePlan]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
