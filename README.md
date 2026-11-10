@@ -54,6 +54,7 @@ Data lives in `~/.boathouse/` (override with `BOATHOUSE_DATA_ROOT`). If `~/.grok
 | `pnpm test`, `pnpm e2e`, `pnpm test:full` | full unit and Playwright suites |
 | `pnpm box:build` | build the Bot computer image |
 | `pnpm package` | build the packaged Mac app |
+| `pnpm install-local` | package origin/build, smoke-test it on temp data, install to /Applications (`--no-install` stops after the smoke test) |
 | `pnpm genui:bench` | generative UI gate benchmark |
 
 CI (`.github/workflows/pr.yml`) runs `pnpm typecheck` and `pnpm test:scoped` on pull requests. The full suite runs nightly via `.github/workflows/full-e2e.yml` and before rebuilds, not per PR. Details are in `docs/testing.md`.
