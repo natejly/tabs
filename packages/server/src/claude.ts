@@ -355,7 +355,8 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
             known = undefined
           }
           if (e instanceof StreamStall && !(e instanceof TtftTimeout) && ttftMs !== undefined) e.words = words
-          log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
+          // An owner Stop is not a model failure.
+          log[req.signal?.aborted || (e as Error)?.name === 'AbortError' ? 'debug' : 'warn']('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
           // Retry only before any output reached the caller (a retry after output would double it). Model calls only; tools never come through here.
           const delayMs = req.signal?.aborted || ttftMs !== undefined ? null : retryDelay(e, attempt)
           if (delayMs === null) {

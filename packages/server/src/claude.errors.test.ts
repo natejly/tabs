@@ -6,6 +6,7 @@ import { createFireworks } from './providers/fireworks.js'
 import { createOpenAI } from './providers/openai.js'
 import { ProviderError, StreamStall, TtftTimeout, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
+import { log } from './log.js'
 
 guardTiming.retryMs = 1
 guardTiming.scale = 0.001
@@ -77,6 +78,15 @@ test('no retry on 400/401, usage limit, or abort', async () => {
   const { c, calls } = clientFailing([drop()])
   await assert.rejects(withGuards(c, guards()).stream(R({ signal: ac.signal }), H))
   assert.equal(calls(), 1)
+})
+
+test('an owner Stop is not logged as a model failure; a real failure still warns', async (t) => {
+  const warn = t.mock.method(log, 'warn', () => {})
+  const ac = new AbortController()
+  ac.abort()
+  await assert.rejects(withGuards(clientFailing([Object.assign(new Error('x'), { name: 'AbortError' })]).c, guards()).stream(R({ signal: ac.signal }), H))
+  await assert.rejects(withGuards(clientFailing([new ProviderError('OpenAI', 400, 'bad')]).c, guards()).stream(R(), H))
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments[1]), ['model stream failed']) // only the 400
 })
 
 test('isTransient', () => {
