@@ -12,6 +12,7 @@ import { floorIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
+import type { PluginManifest } from './plugins/types.js'
 import { pairExtensionToken } from './plugins/capture/index.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string, extra: { initiator?: 'task' } = {}) =>
@@ -1069,4 +1070,30 @@ test('G5: the Stop notice for a dropped job or Cursor/Codex result names the pla
     assert.match(ns[0], /Dev mode.*Tasks/)
     for (const n of ns.slice(1)) assert.match(n, /Coding tab/)
   } finally { cleanup() }
+})
+
+test('loop: a failed tool writes a redacted one-line reason to the trace, never a secret', async () => {
+  const KEY = 'sk-ant-api03-abcdefghijklmnopqrstuvwx'
+  const boom: PluginManifest = {
+    id: 'faketrace', name: 'Fake', icon: 'x', version: '1.0.0', description: 'f', hot: ['boom'], outbound: [], defaultEnabled: true,
+    tools: [{ name: 'boom', description: 'd', properties: {}, required: [], readOnly: true, summary: () => 'boom', run: async () => { throw new Error(`upstream 401 Bearer abc123def456ghi789jkl012mno ${KEY}\nsecond line`) } }],
+  }
+  const claude = new FakeClaude([[toolUse('tu_s', 'boom', { note: 'INPUTBODY' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [boom])
+  const rows: Record<string, unknown>[] = []
+  ctx.trace.event = (r) => { rows.push(r) }
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'faketrace'] })
+    await send(ctx, main.id, 'm1', 'go')
+    await ctx.loop.idle(main.id)
+    const row = rows.find((r) => r.type === 'tool' && r.name === 'boom')
+    assert.equal(row?.status, 'error')
+    const err = row!.error as string
+    assert.match(err, /upstream 401/)
+    assert.ok(!err.includes(KEY) && !err.includes('abc123def456') && !err.includes('\n') && !err.includes('second line') && err.length <= 200, err)
+    assert.ok(!JSON.stringify(row).includes('INPUTBODY'))
+  } finally {
+    cleanup()
+  }
 })

@@ -1651,7 +1651,7 @@ export class Loop {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
       }
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
-      ctx.trace.event({ type: 'tool', turnId: guard.turnId, name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })
+      ctx.trace.event({ type: 'tool', turnId: guard.turnId, name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started, ...(s === 'error' ? { error: redactSecrets(scrub(output.split('\n')[0] ?? '')).slice(0, 200) } : {}) }) // reason only (never input), so failures can be diagnosed from the trace
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
