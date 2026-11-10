@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('memory settings shows search, source, date, and read-only conflict and summary sections', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; name: string; kind: string }[]
@@ -13,7 +14,7 @@ test('memory settings shows search, source, date, and read-only conflict and sum
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Memory' }).click()
+  await openSettingsPage(page, 'Memory')
   const mem = page.getByRole('region', { name: 'Memory' })
   await mem.getByLabel('Bot').selectOption({ label: 'Bot 01' })
   const row = mem.getByRole('listitem').filter({ hasText: 'Prefers oat milk' })

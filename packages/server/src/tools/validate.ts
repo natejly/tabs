@@ -20,6 +20,8 @@ const typeName = (p: { type?: unknown } | undefined): string => (Array.isArray(p
 /**
  * Top-level check of a call's input against the tool's schema: required keys and primitive types only.
  * Returns a message the model can fix from, or undefined when the input is fine. Nested shapes stay the tool's job.
+ * Side effect (contract): numeric strings for number/integer keys and 'true'/'false' for boolean keys are
+ * coerced IN PLACE on `input`, so handlers always see typed values. Call it before the handler on the same object.
  */
 export function validateInput(def: Pick<ToolDef, 'name' | 'properties' | 'required' | 'inputSchema'>, input: Record<string, unknown>): string | undefined {
   const schema: Schema = def.inputSchema ? (def.inputSchema as Schema) : { properties: def.properties as Schema['properties'], required: def.required }
@@ -30,6 +32,10 @@ export function validateInput(def: Pick<ToolDef, 'name' | 'properties' | 'requir
     const p = props[k]
     if (v === undefined || v === null || !p?.type) continue // null stands for "not set" on optional keys
     const types = Array.isArray(p.type) ? p.type : [p.type]
+    if (typeof v === 'string' && !types.includes('string')) {
+      const hit = types.find((t) => (t === 'number' || t === 'integer' || t === 'boolean') && isType(t, v))
+      if (hit) { input[k] = hit === 'boolean' ? v === 'true' : Number(v); continue }
+    }
     if (!types.some((t) => typeof t === 'string' && isType(t, v))) problems.push(`'${k}' must be ${typeName(p)}, got ${Array.isArray(v) ? 'array' : typeof v}`)
   }
   if (!problems.length) return undefined

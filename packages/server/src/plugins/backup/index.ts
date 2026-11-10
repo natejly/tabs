@@ -8,6 +8,8 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { redact, rememberSecret } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
+import { freeBytes } from '../../uploads/blobs.js'
+import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, type Kdf, type KeyStore } from './crypto.js'
 import { backup, listFiles, openRepo, prune, quarantine, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
@@ -102,10 +104,16 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   return r
 }
 
+let lowDisk = false
 /** Scheduler step: nothing while disabled or while a run is due later. */
 export async function tick(ctx: Ctx, now = Date.now()): Promise<void> {
   const c = config(ctx)
   if (!c.enabled || busy || now - runs(ctx).at < c.intervalHours * 3600_000) return
+  // Even for an external/cloud target: runBackup first writes a plaintext DB copy into dataRoot. Nothing is recorded, so it runs as soon as there is room.
+  const low = freeBytes(ctx.cfg.dataRoot) < DISK_BACKUP_MIN_FREE
+  if (low && !lowDisk) log.warn('backup', '[backup] skipped: under 2 GB free on the data disk')
+  lowDisk = low
+  if (low) return
   try { await runBackup(ctx) } catch (e) { log.error('backup', `[backup] ${errMsg(e)}`) }
 }
 
@@ -241,6 +249,7 @@ const manifest: PluginManifest = {
   collections: ['backup_config'],
   status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
   routes,
+  halt: () => 0, // a running backup is a local data copy that never acts for the owner; Stop all lets it finish
   start: (ctx) => {
     sweepStaleTmp(ctx.cfg.dataRoot)
     const t = setInterval(() => void tick(ctx), 60_000)

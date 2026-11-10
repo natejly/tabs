@@ -8,6 +8,16 @@ func say(_ s: String) {
   FileHandle.standardError.write((s + "\n").data(using: .utf8)!)
 }
 
+// die-with-parent:begin
+// The app holds our stdin open; EOF means it is gone (quit, crash or SIGKILL), so exit instead of orphaning to PID 1.
+Thread.detachNewThread {
+  while true {
+    var b = [UInt8](repeating: 0, count: 64)
+    if read(0, &b, 64) <= 0 { exit(0) }
+  }
+}
+// die-with-parent:end
+
 func allowed() -> Bool { CGPreflightListenEventAccess() || AXIsProcessTrusted() }
 
 let fnBit = CGEventFlags(rawValue: 1 << 23) // maskSecondaryFn, the fn / Globe modifier

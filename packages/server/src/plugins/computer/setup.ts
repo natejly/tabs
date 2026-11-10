@@ -1,7 +1,10 @@
 import { arch, release } from 'node:os'
 import type { Hono } from 'hono'
 import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
+import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
 import { autoProvider, detect, installPlan, runInstall, startRuntime } from './runtime.js'
 
@@ -9,7 +12,7 @@ const images = createImageBuilder()
 const op: { starting: boolean; startError?: string; install: 'idle' | 'installing' | 'done' | 'error'; installError?: string } = { starting: false, install: 'idle' }
 let cached: { at: number; v: BoxRuntimeInfo[] } | undefined
 
-export const underTest = (): boolean => !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
+export const underTest = (): boolean => offline() || !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
 
 const runtimes = async (fresh = false): Promise<BoxRuntimeInfo[]> => {
   if (!fresh && cached && Date.now() - cached.at < 3_000) return cached.v
@@ -18,13 +21,16 @@ const runtimes = async (fresh = false): Promise<BoxRuntimeInfo[]> => {
   return v
 }
 
+/** Bot computers are on for at least one Bot (and not turned off app-wide). Off by default, so a fresh install never touches a container runtime. */
+export const computerWanted = (ctx: Ctx): boolean => !ctx.plugins.isOff('computer') && ctx.agents.list().some((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes('computer'))
+
 const binOf = (id: string): 'docker' | 'container' => (id === 'apple-container' ? 'container' : 'docker')
 
 export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
   const plan = installPlan()
   const darwin = Number(release().split('.')[0])
   return {
-    runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
+    enabled: computerWanted(ctx), runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
     install: { how: plan.how, label: plan.label, state: op.install, ...(op.installError ? { error: op.installError } : {}) },
     image: images.get(), arch: arch(), ...(process.platform === 'darwin' && darwin >= 20 ? { macos: darwin >= 25 ? darwin + 1 : darwin - 9 } : {}),
   }
@@ -33,10 +39,11 @@ export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
 let running: Promise<void> | undefined
 /** Pick the runtime, start it if it is stopped, then make sure the box image exists. Single flight; progress is read through `boxSetupStatus`. */
 export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void> {
+  if (offline()) return Promise.resolve() // sealed server: never starts the owner's runtime or builds an image
   return (running ??= (async () => {
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
-    if (pick) ctx.settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } })
+    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }) // kernel write; only reached from the owner-only /api/setup/box routes (and boot)
     const id = ctx.slots.chosen('sandbox')
     const r = rs.find((x) => x.id === id)
     if (!r?.installed) return
@@ -54,7 +61,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
 export const buildImageSoon = (kind: string): void => { if (!underTest()) void images.ensure(binOf(kind)) }
 
 export function installRuntime(ctx: Ctx): void {
-  if (op.install === 'installing') return
+  if (offline() || op.install === 'installing') return
   const plan = installPlan()
   op.install = 'installing'; op.installError = undefined
   void runInstall(plan).then((err) => {
@@ -66,7 +73,7 @@ export function installRuntime(ctx: Ctx): void {
 
 export function setupRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/setup/box', async (c) => c.json(await boxSetupStatus(ctx)))
-  app.post('/api/setup/box/start', async (c) => { void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
-  app.post('/api/setup/box/install', async (c) => { installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
-  app.post('/api/setup/box/image', async (c) => { void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/start', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/install', async (c) => { const no = denyNonOwner(c); if (no) return no; installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/image', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
 }

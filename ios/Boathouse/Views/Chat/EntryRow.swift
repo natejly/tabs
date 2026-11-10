@@ -22,31 +22,16 @@ struct EntryRow: View, Equatable {
             && a.quote == b.quote && a.tag == b.tag && a.stop == b.stop
     }
 
-    /// Small muted per-message time; today shows the clock only, earlier days add the date.
-    @ViewBuilder private func timeLabel(_ edge: Alignment) -> some View {
-        if entry.createdAt > 0 {
-            let d = Date(timeIntervalSince1970: entry.createdAt / 1000)
-            Text(Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: edge)
-        }
-    }
-
     var body: some View {
         switch entry.body {
         case .userMessage(let m):
-            VStack(spacing: 2) {
-                UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
-                if m.initiator == "user", m.from == nil { timeLabel(.trailing) }
-            }
+            UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !NoReply.strip(m.text).isEmpty {
-                VStack(spacing: 2) {
-                    AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
-                    timeLabel(.leading)
-                }
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), reply: $reply, scrollTo: scrollTo)
             }
-        case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
+        case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 8) {
                 Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Dev-only
@@ -65,13 +50,17 @@ struct EntryRow: View, Equatable {
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(Theme.statusTint), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         case .document(let d):
-            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
+            DocCardView(id: d.documentId, type: "doc", title: d.title, version: nil) { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
             if a.type == "canvas", a.version != nil {
                 CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
-            } else { OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
-                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
-            } }
+            } else if a.type == "canvas" {
+                OpenRow(icon: "panel", title: a.title, subtitle: "Canvas" + (a.version.map { " · v\($0)" } ?? "")) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
+            } else {
+                DocCardView(id: a.id, type: a.type == "doc" ? "doc" : "file", title: a.title, version: a.version) {
+                    viewing = ViewerItem(kind: a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
+                }
+            }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
                 Text(o.status.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
@@ -87,7 +76,7 @@ struct EntryRow: View, Equatable {
                 QuestionsWidgetView(entryId: entry.entryId, agentId: agentId, q: qs, active: w.state == nil || w.state == "active")
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
-            } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
+            } else if let m = WidgetCards.resolve(type: w.type, data: w.data, state: w.state, fallback: w.fallback, card: w.card) {
                 WidgetModelCard(entryId: entry.entryId, agentId: agentId, model: m, note: w.note)
             }
         case .suggestion(let s): SuggestionCard(s: s)
@@ -155,6 +144,41 @@ struct HandoffShot: View {
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { content.frame(maxWidth: .infinity, alignment: .leading).padding(12).card() }
+}
+
+/// Compact document card (Claude-style): first-page thumbnail over title and type. Left-aligned at ~170pt rather than a full-width row; rows are separate list items, so no side-by-side wrap.
+struct DocCardView: View {
+    @Environment(AppState.self) private var state
+    let id: String, type: String, title: String, version: Int?
+    let action: () -> Void
+    @State private var deleted = false
+    private var kind: AttachmentKind { AttachmentKind(kind: nil, name: title) }
+    private var label: String {
+        if type == "doc" { return "Doc" }
+        let ext = (title as NSString).pathExtension.lowercased()
+        return ext == "pptx" ? "Slides" : ext.isEmpty ? "File" : ext.uppercased()
+    }
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                if !deleted { FileThumb(fileId: id, kind: kind, thumbType: type, version: version, symbol: type == "doc" ? "doc.text" : nil, size: 170, height: 120).clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLg, topTrailingRadius: Theme.radiusLg)) }
+                Text(title).font(.subheadline.weight(.semibold)).strikethrough(deleted).lineLimit(2).multilineTextAlignment(.leading).padding(.horizontal, 10)
+                Text(deleted ? "Deleted" : label + (version.map { " · v\($0)" } ?? "")).font(.caption).foregroundStyle(Theme.text2).padding(.horizontal, 10).padding(.bottom, 8)
+            }
+            .foregroundStyle(deleted ? Theme.text3 : Theme.text)
+            .frame(width: 170, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.border))
+        }
+        .buttonStyle(.plain).disabled(deleted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel(deleted ? "\(title), deleted" : "Open \(title)")
+        .task(id: id) {
+            guard type == "file", let api = state.api else { return }
+            do { _ = try await api.file(id); deleted = false }
+            catch APIError.notFound { deleted = true }
+            catch {}
+        }
+    }
 }
 
 struct OpenRow: View {
@@ -259,16 +283,10 @@ struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     let entry: Entry
     let m: AssistantTextBody
-    var stop: Bool
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if stop {
-                Button("Stop") { Task { await state.interrupt(entry.agentId, messageId: m.replyTo) } }
-                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.bad)
-                    .accessibilityLabel("Stop this reply")
-            }
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
@@ -622,7 +640,7 @@ struct Inline: View {
     }
 }
 
-/// A desktop widget type without its own view (see WidgetCards): title, lines, rows, and the desktop's actions.
+/// Generic widget card (see WidgetCards): phone-built models for desktop types without their own view, and the server's `card` for plugin types. Title, lines, rows, actions; `confirm` actions ask first.
 struct WidgetModelCard: View {
     @Environment(AppState.self) private var state
     @Environment(\.openURL) private var openURL
@@ -632,6 +650,7 @@ struct WidgetModelCard: View {
     let note: String?
     @State private var typing: WidgetCardModel.Action?
     @State private var words = ""
+    @State private var confirming: WidgetCardModel.Action?
     @State private var busy = false
 
     var body: some View {
@@ -644,14 +663,14 @@ struct WidgetModelCard: View {
                 ForEach(Array(model.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.footnote).foregroundStyle(Theme.text2) }
                 ForEach(model.rows) { r in
                     if let t = r.toggle {
-                        Button { run(t) } label: { rowLabel(r) }.buttonStyle(.plain).disabled(busy || !state.canWrite)
+                        Button { t.confirm ? (confirming = t) : run(t) } label: { rowLabel(r) }.buttonStyle(.plain).disabled(busy || !state.canWrite)
                             .accessibilityLabel(r.title).accessibilityAddTraits(r.done == true ? .isSelected : [])
                     } else { rowLabel(r) }
                 }
                 if let t = typing {
                     TextField(t.label, text: $words, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
                     HStack {
-                        Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); run(a) { typing = nil; words = "" } }
+                        Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); if t.confirm { confirming = a; typing = nil; words = "" } else { run(a) { typing = nil; words = "" } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
                         Button("Cancel") { typing = nil }.buttonStyle(AccentButtonStyle(filled: false))
                     }
@@ -660,7 +679,7 @@ struct WidgetModelCard: View {
                         HStack(spacing: 8) {
                             ForEach(model.actions) { a in
                                 Button(a.label) {
-                                    if let u = a.url { openURL(u) } else if a.textKey != nil { typing = a } else { run(a) }
+                                    if let u = a.url { openURL(u) } else if a.textKey != nil { typing = a } else if a.confirm { confirming = a } else { run(a) }
                                 }
                                 .buttonStyle(AccentButtonStyle(filled: a.primary)).frame(minHeight: 44)
                                 .disabled(busy || (a.url == nil && !state.canWrite))
@@ -671,6 +690,10 @@ struct WidgetModelCard: View {
                     HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
+        }
+        .confirmationDialog(confirming.map { "\($0.label)?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
+            if let a = confirming { Button(a.label) { run(a) } }
+            Button("Cancel", role: .cancel) {}
         }
     }
 

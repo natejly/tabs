@@ -1,12 +1,12 @@
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { kvGet } from '../../db.js'
 import { pidAlive } from '../../jobs.js'
-import { config, sessions } from '../claude-code/store.js'
-import { liveRec, livePid, env as runnerEnv } from '../claude-code/runner.js'
+import { sessions } from '../claude-code/store.js'
+import { liveRec, livePid } from '../claude-code/runner.js'
+import { agentStates } from '../claude-code/watch.js'
 import type { JEntry, Journal } from './journal.js'
 
 export const FRESH_MS = 2 * 60_000
@@ -18,17 +18,7 @@ export const env = {
   now: (): number => Date.now(),
   alive: (pid: number): boolean => pidAlive(pid),
   /** Session ids `claude agents --json` lists; undefined = could not ask (unknown, never "dead"). */
-  agents: (ctx: Ctx): Promise<Set<string> | undefined> => new Promise((resolve) => {
-    let bin = 'claude'
-    try { bin = runnerEnv.resolveCli(config(ctx).cliPath) ?? 'claude' } catch { /* fall back to PATH */ }
-    execFile(bin, ['agents', '--json'], { timeout: 5000, maxBuffer: 4 << 20 }, (err, out) => {
-      if (err) return resolve(undefined)
-      try {
-        const list = JSON.parse(out) as { sessionId?: string; id?: string }[]
-        resolve(new Set(list.flatMap((a) => [a.sessionId, a.id].filter((x): x is string => typeof x === 'string'))))
-      } catch { resolve(undefined) }
-    })
-  }),
+  agents: (ctx: Ctx): Promise<Set<string> | undefined> => agentStates(ctx).then((m) => m && new Set(m.keys())),
   /** mtime of `~/.claude/projects/*\/<sessionId>.jsonl` (any project folder: the slug rule is Claude's, not ours). */
   transcriptMtime(sessionId: string): number | undefined {
     const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')

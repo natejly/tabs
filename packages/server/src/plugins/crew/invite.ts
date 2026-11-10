@@ -1,6 +1,7 @@
 import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { wakeRuns } from '../../errors.js'
 import { errMsg } from '../../util.js'
 import { isMuted } from '../agents/exchange.js'
 import type { TurnDone } from '../types.js'
@@ -44,6 +45,10 @@ const lineOf = (ctx: Ctx, host: Agent, e: Entry): string | undefined => {
 }
 
 async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string, sources: string[]): Promise<void> {
+  if (by !== 'the owner' && !wakeRuns(ctx, guest.id)) { // a colleague's tag is not a chat the owner started
+    ctx.tx.add(host.id, host.currentSessionId, { kind: 'notice', text: `${guest.name} wasn't brought in: its model only runs chats the owner starts.` })
+    return
+  }
   ctx.agents.touch(guest.id)
   const aux = ctx.loop.trackAux(host.id)
   try {

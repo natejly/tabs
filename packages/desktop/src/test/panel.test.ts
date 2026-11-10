@@ -33,28 +33,6 @@ test('side viewer opens when a tab is added or replaced, not on the first snapsh
   assert.equal(sideReveal(one, one, false), false)
 })
 
-test('artifact on empty state opens and activates', () => {
-  const s = r(panelInit, { t: 'artifact', item: it('a', 1) })
-  assert.deepEqual(ids(s), ['a'])
-  assert.equal(s.active, 'canvas:a')
-})
-
-test('closing the last tab suppresses artifact until ownerMessage', () => {
-  let s = r(r(panelInit, { t: 'artifact', item: it('a', 1) }), { t: 'close', id: 'canvas:a' })
-  assert.equal(s.suppressed, true)
-  assert.equal(s.active, null)
-  s = r(s, { t: 'artifact', item: it('a', 2) })
-  assert.equal(s.tabs.length, 0)
-  s = r(r(s, { t: 'ownerMessage' }), { t: 'artifact', item: it('a', 2) })
-  assert.deepEqual(ids(s), ['a'])
-})
-
-test('open while suppressed opens and clears suppressed', () => {
-  const s = r(r(r(panelInit, { t: 'artifact', item: it('a') }), { t: 'close' }), { t: 'open', item: it('b') })
-  assert.deepEqual(ids(s), ['b'])
-  assert.equal(s.suppressed, false)
-})
-
 test('6th item drops the oldest non-active tab', () => {
   let s = panelInit
   for (const n of ['a', 'b', 'c', 'd', 'e', 'f']) s = r(s, { t: 'open', item: it(n) })
@@ -82,12 +60,18 @@ test('deleted removes the tab; active falls back to previous or null', () => {
   assert.equal(s.tabs.length, 0)
 })
 
-test('artifact for open item focuses and updates version without duplicating', () => {
+test('open for an already-open item focuses and updates version without duplicating', () => {
   let s = r(r(panelInit, { t: 'open', item: it('a', 1) }), { t: 'open', item: it('b', 1) })
-  s = r(s, { t: 'artifact', item: it('a', 3) })
+  s = r(s, { t: 'open', item: it('a', 3) })
   assert.deepEqual(ids(s), ['a', 'b'])
   assert.equal(s.active, 'canvas:a')
   assert.equal(s.tabs[0]!.version, 3)
+})
+
+test('closing the last tab leaves no tabs and no active', () => {
+  const s = r(r(panelInit, { t: 'open', item: it('a', 1) }), { t: 'close', id: 'canvas:a' })
+  assert.equal(s.tabs.length, 0)
+  assert.equal(s.active, null)
 })
 
 test('panelsReducer keeps per-Bot state; broadcast hits every Bot', () => {
@@ -104,7 +88,7 @@ test('panelsReducer keeps per-Bot state; broadcast hits every Bot', () => {
 })
 
 test('seen records the version the owner is looking at and survives live updates', () => {
-  let s = r(panelInit, { t: 'artifact', item: it('a', 1, 'file') })
+  let s = r(panelInit, { t: 'open', item: it('a', 1, 'file') })
   s = r(r(s, { t: 'seen', id: 'a', version: 1 }), { t: 'updated', id: 'a', version: 2 })
   assert.deepEqual([s.tabs[0]!.version, s.tabs[0]!.seen], [2, 1])
   assert.equal(r(s, { t: 'seen', id: 'a' }).tabs[0]!.seen, undefined)

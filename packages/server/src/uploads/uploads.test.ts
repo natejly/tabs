@@ -114,3 +114,23 @@ test('blobs: content addressed, sweep removes only unreferenced', () => {
   assert.equal(readBlob(root, b), undefined)
   assert.equal(readBlob(root, a)!.toString(), 'one')
 })
+
+test('extract pdf with a page range reads only those pages and reports the total', async () => {
+  const book = pdf(Array.from({ length: 400 }, (_, i) => `Note on page ${i + 1}`))
+  const r = await extract('pdf', book, 50_000_000, { from: 339, to: 340, budget: 20_000 })
+  assert.equal(r.pages, 400)
+  assert.deepEqual(r.pageTexts?.map((t) => t.trim()), ['Note on page 339', 'Note on page 340'])
+  assert.equal(r.pageFrom, 339)
+  const head = await extract('pdf', pdf(Array.from({ length: 400 }, (_, i) => `p${i + 1} ${'lorem '.repeat(20)}`)), 50_000_000, { from: 1, budget: 2000 })
+  assert.equal(head.pages, 400)
+  assert.ok(head.pageTexts!.length < 40, `stopped once the budget was full, read ${head.pageTexts!.length}`)
+})
+
+test('extract pdf: blank trailing pages asked for by number are blank, not a scan, when earlier pages have text', async () => {
+  const doc = pdf(['one', 'two', 'three', null, null])
+  const r = await extract('pdf', doc, 50_000_000, { from: 5, to: 5, budget: 20_000 })
+  assert.equal(r.pages, 5)
+  assert.deepEqual(r.pageTexts?.map((t) => t.trim()), [''])
+  assert.ok(!r.warnings.some((w) => /no text layer/.test(w)))
+  assert.ok((await extract('pdf', pdf([null, null]), 50_000_000, { from: 2, to: 2, budget: 20_000 })).warnings.some((w) => /no text layer/.test(w)), 'all blank is still a scan')
+})

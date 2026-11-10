@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
+import { disk } from './uploads/blobs.js'
+import { GB } from './uploads/limits.js'
 import { MIGRATIONS, migrate, openDb, pruneBackups, startDbBackups } from './db.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bh-mig-'))
@@ -64,4 +66,30 @@ test('startDbBackups writes a backup and stops', () => {
   assert.equal(backups(d).filter((n) => n.startsWith('server-auto-')).length, 1)
   stop()
   db.close()
+})
+
+const lowDisk = (free: number, f: () => void) => { const was = disk.free; disk.free = () => free; try { f() } finally { disk.free = was } }
+
+test('startDbBackups skips the automatic write under 2 GB but still prunes; exactly 2 GB writes', () => {
+  const d = tmp()
+  const db = openDb(d)
+  const dir = path.join(d, 'backups')
+  fs.mkdirSync(dir, { recursive: true })
+  for (let i = 1; i <= 5; i++) { fs.writeFileSync(path.join(dir, `server-auto-1999-0${i}.db`), ''); fs.utimesSync(path.join(dir, `server-auto-1999-0${i}.db`), i, i) } // old, so one is due
+  lowDisk(2 * GB - 1, () => startDbBackups(db, d, { keep: 2 })())
+  assert.deepEqual(backups(d).sort(), ['server-auto-1999-04.db', 'server-auto-1999-05.db'])
+  lowDisk(2 * GB, () => startDbBackups(db, d, { keep: 2 })())
+  assert.equal(backups(d).length, 2) // one new, pruned back to keep
+  assert.ok(backups(d).some((n) => !/1999/.test(n)), 'a real backup was written')
+  db.close()
+})
+
+test('the pre-migration safety backup ignores low disk', () => {
+  const d = tmp()
+  let db = openDb(d)
+  db.pragma('user_version = 0')
+  db.close()
+  lowDisk(1, () => { db = openDb(d) })
+  db.close()
+  assert.match(backups(d)[0]!, /^server-pre-v\d+-/)
 })

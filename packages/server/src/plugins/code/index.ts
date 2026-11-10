@@ -103,6 +103,7 @@ const execute: ToolDef = {
   describe,
   callsTools: true,
   when: (ctx) => ctx.settings.get().loop.codeMode,
+  whenNot: 'Code mode is turned off in Settings › Agent loop (Dev mode)',
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),
@@ -132,12 +133,19 @@ const code: PluginManifest = {
   tools: [execute],
   hot: [NAME],
   outbound: [],
-  defaultEnabled: true,
-  requires: 'box',
-  // Once: existing Bots predate this plugin. After the flag, an owner who turns it off stays off.
+  defaultEnabled: false,
+  requires: 'box', // runs in a Bot computer, which is off by default; owner turns both on together
+  // No ready sandbox, no execute (it would fail at call time). Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
+  status: (ctx) => {
+    const st = ctx.slots.status('sandbox')
+    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode runs in the Bot's computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
+  },
+  // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
+  halt: () => 0,
+  // Once: existing Bots predate this plugin; only those with Bot computers on (Code mode runs in them, and they are off by default). After the flag, an owner who turns it off stays off.
   migrate: (ctx) => {
     if (kvGet(ctx.db, 'code.plugin_given')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('computer') && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
     kvSet(ctx.db, 'code.plugin_given', '1')
   },
 }

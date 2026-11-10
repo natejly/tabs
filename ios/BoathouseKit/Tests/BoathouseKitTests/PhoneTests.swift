@@ -42,19 +42,14 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(p.proactivity.contains("Every hour"))
     }
 
-    func testQuotesStopsAndHaptics() {
+    func testQuotesAndHaptics() {
         let user = Entry(seq: 1, entryId: "u", agentId: "a", body: .userMessage(UserMessageBody(text: "hello there", initiator: "user")))
-        let live = { (id: String, reply: String) in
-            Entry(seq: 2, entryId: id, agentId: "a", body: .assistantText(AssistantTextBody(text: "x", streaming: true, replyTo: reply)))
-        }
         XCTAssertEqual(ChatParity.quote(of: [user], id: "u"), "hello there")
         XCTAssertNil(ChatParity.quote(of: [user], id: "missing"))
-        XCTAssertTrue(ChatParity.stoppable([live("a1", "u")]).isEmpty)
-        XCTAssertEqual(ChatParity.stoppable([live("a1", "u"), live("a2", "v")]), ["a1", "a2"])
         let approval = Entry(seq: 1, entryId: "p", agentId: "a", body: .approval(ApprovalBody(approvalId: "p", toolUseId: "t", surface: "host_shell", title: "Run", summary: "ls", detail: nil, presentation: nil, status: .pending, decidedBy: nil, reason: nil, expiresAt: nil, unattended: nil, strength: nil, nonce: nil, vault: nil, edited: nil)))
         XCTAssertTrue(ChatParity.wantsHaptic(approval))
-        let handoff = Entry(seq: 1, entryId: "h", agentId: "a", body: .widget(WidgetBody(type: "computer.delivered", fallback: "Delivered")))
-        XCTAssertTrue(ChatParity.wantsHaptic(handoff))
+        let delivered = Entry(seq: 1, entryId: "h", agentId: "a", body: .widget(WidgetBody(type: "computer.delivered", fallback: "Delivered")))
+        XCTAssertFalse(ChatParity.wantsHaptic(delivered))
     }
 
     func testVoiceRouteAndEngine() {

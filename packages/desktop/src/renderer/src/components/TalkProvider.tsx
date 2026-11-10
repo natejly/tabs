@@ -24,7 +24,7 @@ import { createTurnStt } from '../lib/talk/stt'
 import { createLiveStt, type LiveStt } from '../lib/talk/liveStt'
 import { createAppleStt, type AppleStt } from '../lib/talk/appleStt'
 import { liveRetryMs, pickTranscriber } from '../lib/talk/sttRoute'
-import { bearerProtocol, wsUrl } from '../lib/screen'
+import { bearerProtocol, wsUrl } from '../plugins/computer/screen'
 import { createSegmenter } from '../lib/talk/vad'
 import { wavBlob } from '../lib/talk/wav'
 import { useEvents } from '../useEvents'
@@ -471,6 +471,8 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   // The call survives focus loss, hiding to the tray and switching Bots; only the owner (or unmounting the app-level provider) ends it.
   useEffect(() => () => callRef.current?.close('unmount'), [])
   useEffect(() => on('talk:toggle', (d) => { if (liveRef.current && typeof d === 'string') toggle(d) }), [toggle])
+  // A hold during a live call never runs a command: the call already hears it. Main can only be told to block more.
+  useEffect(() => { void window.desktop?.commands?.callActive(!!call) }, [call])
   useEffect(() => {
     if (!call) return
     return window.desktop?.voice.onPtt?.((phase) => hold(phase === 'down'))

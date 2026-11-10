@@ -2,8 +2,9 @@ import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { AppRow } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { denyNonOwner } from './auth.js'
 import type { Ctx } from './ctx.js'
-import { isHidden, kindOf } from './plugins/registry.js'
+import { defaultOn, isHidden, kindOf } from './plugins/registry.js'
 import { serverToolName, type PluginManifest } from './plugins/types.js'
 import { errMsg, HttpError } from './util.js'
 
@@ -33,7 +34,10 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
       const r = ctx.slots.resolve(slot, {})
       return 'p' in r ? { slot, provider: r.id, label: r.p.label } : { slot, provider: ctx.slots.chosen(slot) === 'auto' ? '' : ctx.slots.chosen(slot), label: 'Not available' }
     }) } : {}),
-    ...(m.id === CORE_PLUGIN ? { alwaysOn: true } : {}),
+    ...(m.id === CORE_PLUGIN || m.partOfCore ? { alwaysOn: true } : {}),
+    ...(m.partOfCore ? { partOfCore: true } : {}),
+    ...(m.id === CORE_PLUGIN || m.alwaysOn || m.partOfCore ? {} : { defaultOn: defaultOn(m) }),
+    ...(m.id === CORE_PLUGIN ? { includes: ctx.plugins.list().filter((p) => p.partOfCore).map((p) => ({ id: p.id, name: p.name, description: p.description, state: ctx.plugins.status(p).state })) } : {}),
   }
 }
 
@@ -51,6 +55,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const a = ctx.agents.get(c.req.param('agentId'))
     if (!a) throw new HttpError(404, 'No such agent')
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
+    if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
     if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? 'from the Apps page' : 'in Settings > Plugins'} first.`)
     const cur = ctx.plugins.idsFor(a)
@@ -63,6 +68,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.put('/api/apps/:id/tools/:tool', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { policy } = z.object({ policy: z.enum(['allow', 'ask', 'block']) }).parse(await c.req.json())
     const m = plugin(c.req.param('id'))
     const tool = c.req.param('tool')
@@ -88,6 +94,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/:id/disconnect', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // drops the app's credentials and purges what it synced
     const m = plugin(c.req.param('id'))
     if (!m.disconnect) throw new HttpError(400, 'This app cannot be disconnected')
     await m.disconnect(ctx)

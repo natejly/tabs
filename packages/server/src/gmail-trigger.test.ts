@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import { accounts, net, remember, sealRefresh } from './plugins/google/client.js'
-import { cursors, MAX_PER_POLL, pollGmail, startGmailTrigger, subscribed } from './plugins/google/gmail-trigger.js'
+import { cursors, MAX_PER_POLL, pollGmail, subscribed } from './plugins/google/gmail-trigger.js'
+import { startJobs } from './plugins/jobs.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
 const real = net.fetch
@@ -100,10 +101,43 @@ test('poller: an expired position restarts from now; no subscriber drops the pos
 test('start: stop function clears the timer; google composes both starts', () => {
   const t = setup()
   try {
-    const stop = startGmailTrigger(t.ctx)
+    const stop = startJobs(t.ctx, [t.ctx.plugins.get('google')!])
     stop()
     const g = t.ctx.plugins.get('google')!
     assert.equal(g.triggers?.[0]?.event, 'gmail.new_mail')
     assert.equal(typeof g.start!(t.ctx), 'function')
+  } finally { t.cleanup() }
+})
+
+test('poller: the position does not move past mail whose event was dropped, and is retried next poll (A13)', async () => {
+  const t = setup(Array.from({ length: 5 }, () => [text('q')]))
+  try {
+    t.watch()
+    await pollGmail(t.ctx)
+    history = { historyId: '120', history: [msg('a', 'Mom <mom@example.com>', 'Hello')] }
+    t.ctx.settings.setHalted(true) // every event is dropped while halted
+    assert.equal(await pollGmail(t.ctx), 1)
+    assert.equal(cursors(t.ctx).get('main')!.historyId, '100')
+    t.ctx.settings.setHalted(false)
+    assert.equal(await pollGmail(t.ctx), 1)
+    assert.equal(cursors(t.ctx).get('main')!.historyId, '120')
+    await waitFor(() => t.ctx.scheduler.list()[0]!.lastResult !== null)
+  } finally { t.cleanup() }
+})
+
+test('A5: one routine over budget does not re-deliver the same mail to the other routine every poll', async () => {
+  const t = setup(Array.from({ length: 6 }, () => [text('q')]))
+  try {
+    const b = t.ctx.agents.create({ name: 'Bot B' } as never).id
+    t.ctx.agents.update(b, { plugins: ['core', 'google'] })
+    const ra = t.watch()
+    t.ctx.scheduler.create(b, { name: 'B mail', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail' } })
+    await pollGmail(t.ctx)
+    t.ctx.usage.pause(b)
+    history = { historyId: '120', history: [msg('a', 'x@evil.example', 'hi')] }
+    for (let i = 0; i < 3; i++) { await pollGmail(t.ctx); await new Promise((r) => setTimeout(r, 150)) }
+    await waitFor(() => (t.ctx.scheduler.get(ra.id)!.runs ?? 0) > 0)
+    assert.equal(t.ctx.scheduler.get(ra.id)!.runs, 1)
+    assert.equal(t.claude.calls.length, 1)
   } finally { t.cleanup() }
 })

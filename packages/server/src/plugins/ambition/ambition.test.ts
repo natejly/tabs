@@ -10,10 +10,34 @@ import { noteFor, sizeOf } from './size.js'
 test('sizeOf table', () => {
   const chat = ['thanks!', 'hi', 'what time is it', 'what is the capital of France?', 'ok sounds good', 'who won the game last night']
   const task = ['fix the login bug', 'write a summary of this thread', 'debug why the build is slow', 'compare Postgres and MySQL for me']
-  const big = ['build the whole app end to end', 'audit the entire codebase thoroughly', 'one? two? three? four?', 'word '.repeat(160)]
+  const big = ['build the whole app end to end', 'audit the entire codebase thoroughly']
+  chat.push('whats the update on the kigo audit', "what's the status of the deploy", 'any update?', "how's the refactor going", 'is the build done yet', 'did the audit finish', 'where are we on the migration', 'progress on the review?', 'staus?', 'lmk', 'update?')
+  task.push('update the README and fix the build', 'check the status of every PR and fix the failing ones', 'what is the status of the deploy and then fix it')
+  big.push('build a status page for the app')
+  task.push('is there a way to fix the build so the tests are working')
+  chat.push('what is the best approach at scale for building the pipeline', 'any way we can get the migration done by Friday?') // old size: chat (no action word); must not be matched by STATUS for the wrong reason
+  big.push('is there any way to build an app that\'s working offline')
   for (const t of chat) assert.equal(sizeOf(t), 'chat', t)
   for (const t of task) assert.equal(sizeOf(t), 'task', t)
   for (const t of big) assert.equal(sizeOf(t), 'big', t)
+})
+
+test('sizeOf: length and question count alone are task at most; pasted material does not count', () => {
+  assert.equal(sizeOf('one? two? three? four?'), 'task')
+  assert.equal(sizeOf('word '.repeat(160)), 'task')
+  const log = Array.from({ length: 40 }, (_, i) => `2026-11-0${i % 9} 12:00:${i} ERROR worker pool exhausted while handling request`).join('\n')
+  assert.notEqual(sizeOf(`${log}\n\nwhat does this mean?`), 'big')
+  assert.equal(sizeOf(`${log}\n\nwhat does this mean?`), 'chat')
+  assert.equal(sizeOf('```\n' + 'const x = 1\n'.repeat(80) + '```\nfix this'), 'task')
+  assert.equal(sizeOf('> ' + 'quoted words '.repeat(100) + '\nthanks'), 'chat')
+  assert.equal(sizeOf('build me a system that watches my inbox, sorts mail by urgency, drafts replies for the important ones and pings me on my phone'), 'big')
+  assert.equal(sizeOf(`${log}\n\nbuild the whole app around this`), 'big')
+})
+
+test('sizeOf: a typed multi-line request with no fence or quote is sized on what it says, not stripped as a paste', () => {
+  const six = ['build the whole app', 'it should watch my inbox', 'sort mail by urgency', 'draft replies', 'ping my phone', 'keep it simple'].join('\n')
+  assert.equal(sizeOf(six), 'big')
+  assert.equal(sizeOf(six.split('\n').slice(0, 4).join('\n')), 'big')
 })
 
 test('noteFor matrix', () => {

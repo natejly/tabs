@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { calRenderers } from '../widgets/google/cal'
+import { calRenderers } from '../plugins/google/cal'
 import { loadWidgets, reviews, widgetsReady } from '../widgets/registry'
 import { ApprovalCardView } from './entries/ApprovalCardView'
 

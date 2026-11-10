@@ -431,7 +431,7 @@ async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: 
     await mock({ kind: 'talk', agentId })
     await shot(wc, `voice-talkpill-${theme}`)
     await mock({ kind: 'off' })
-    wc.send('desktop:navigate', 'settings:general')
+    wc.send('desktop:navigate', 'settings:voice')
     await sleep(900)
     await wc.executeJavaScript(`[...document.querySelectorAll('h1,h2,h3,section,legend')].find((e) => /voice/i.test(e.textContent?.slice(0, 40) ?? ''))?.scrollIntoView()`)
     await shot(wc, `voice-settings-${theme}`)

@@ -5,11 +5,13 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
+import { pairExtensionToken } from './plugins/capture/index.js'
 import { diskFiles } from './plugins/files/disk.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 function withCtx(fn: (x: { ctx: Ctx; main: string; app: ReturnType<typeof createApp>; api(method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> }) => Promise<void>): Promise<void> {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   const app = createApp(ctx, 'tok')
   const api = async (method: string, path: string, body?: unknown) => {
     const r = await app.request(path, { method, headers: H, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })

@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { AppRow, Entry } from '@boathouse/protocol'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
-import { limits, servers } from './plugins/mcp/servers.js'
+import { limits, listTools, servers } from './plugins/mcp/servers.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -133,6 +133,7 @@ test('tools: namespaced and sanitised, 1024-char descriptions, never hot, raw sc
   assert.deepEqual(m.hot, [])
   assert.ok(m.tools.every((t) => t.write === true && t.inputSchema && (t.inputSchema as { type: string }).type === 'object'))
   const a = s.ctx.agents.update(s.main.id, { plugins: ['core', `mcp:${id}`] })
+  s.ctx.settings.put({ loop: { toolSearch: 'native' } }) // Core's folded tools make the default (auto) mode scoped, which lists cold tools only via load_tools
   const snap = buildSnapshot(s.ctx, a)
   const params = snap.params.filter((p) => (p as { name: string }).name.startsWith('mcp_')) as unknown as { defer_loading?: boolean; strict?: boolean; input_schema: { properties?: object } }[]
   assert.equal(params.length, 3)
@@ -313,4 +314,29 @@ test('a key in the URL query never reaches the audit log, the detail route or th
   assert.equal(s.ctx.settings.get().toolPolicy[tool.name], 'allow')
   assert.equal((await s.post(`/api/apps/mcp:${id}/disconnect`)).status, 200)
   assert.equal(s.ctx.settings.get().toolPolicy[tool.name], undefined) // a later server with the same slug starts at Ask
+})
+
+test('listTools: a malformed nested schema drops only that tool (and says so); an oversized schema is blanked with a description note', async () => {
+  const client = { listTools: async () => ({ tools: [
+    { name: 'good', description: 'ok', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    { name: 'badprops', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'object', properties: 'nope' } } } },
+    { name: 'baditems', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'array', items: 5 } } } },
+    { name: 'big', description: 'does things', inputSchema: { type: 'object', properties: { s: { type: 'string', description: 'x'.repeat(25_000) } } } },
+  ] }) }
+  const skipped: string[] = []
+  const tools = await listTools(client as never, skipped)
+  assert.deepEqual(tools.map((t) => t.name), ['good', 'big'])
+  assert.deepEqual(skipped.map((s) => s.split(':')[0]), ['badprops', 'baditems'])
+  const big = tools[1]!
+  assert.deepEqual(big.inputSchema, { type: 'object' })
+  assert.match(big.description, /^\(its input schema was too large/)
+  assert.match(big.description, /does things/)
+})
+
+test('E11: a write MCP tool whose name or description reads as a send is outbound', async () => {
+  const { sendLike } = await import('./plugins/mcp/servers.js')
+  assert.equal(sendLike({ name: 'slack_post_message', write: true }), true)
+  assert.equal(sendLike({ name: 'notify', description: 'Send an email', write: true }), true)
+  assert.equal(sendLike({ name: 'search_docs', write: false, description: 'Send a query' }), false)
+  assert.equal(sendLike({ name: 'db_write', write: true, description: 'Update a row' }), false)
 })

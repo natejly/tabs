@@ -5,12 +5,13 @@ import path from 'node:path'
 import { PROVIDER_IDS, SECRET_ENV_NAME } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** The last request of each chat, in memory only (a restart empties it; the next turn fills it). The newest 16 chats are kept. */
 const MAX_CHATS = 16
 const MAX_BYTES = 4_000_000 // one stored request; older messages are dropped past this
 type Kept = { at: number; agentId: string; request: TurnRequest }
-const last = new WeakMap<Ctx, Map<string, Kept>>()
+const last = new CtxWeakMap<Map<string, Kept>>()
 export function remember(ctx: Ctx, sessionId: string, request: TurnRequest, agentId = ''): void {
   const m = last.get(ctx) ?? (last.set(ctx, new Map()), last.get(ctx)!)
   // Keep only what the view needs (never the abort signal or other fields), and cap the size.

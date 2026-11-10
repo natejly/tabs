@@ -29,7 +29,7 @@ test('request: system, tool_calls grouped, tool messages ordered, image noted, d
   const r = toChatRequest(req(), 'accounts/fireworks/models/llama-v3p3-70b-instruct') as any
   assert.deepEqual(r.messages, [
     { role: 'system', content: 'Sys' },
-    { role: 'user', content: 'hi\n(image omitted: this model can\'t read images)' },
+    { role: 'user', content: 'hi\n(image omitted: this model can\'t read images. Tell the owner you could not see it, and do not guess what it showed.)' },
     { role: 'assistant', content: 'Looking.', tool_calls: [
       { id: 'call_1', type: 'function', function: { name: 'bash', arguments: '{"cmd":"ls"}' } },
       { id: 'call_2', type: 'function', function: { name: 'bash', arguments: '{"cmd":"pwd"}' } },
@@ -120,4 +120,16 @@ test('stream: reasoning_effort sent for Fireworks only, tool name announced once
     assert.equal(sent.reasoning_effort, name ? undefined : 'low')
     assert.deepEqual(seen, ['voice_task'])
   }
+})
+
+test('chat: parallel tool results stay adjacent; result images come as one user message after them', () => {
+  const r: any = toChatRequest({ ...req(), messages: [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'computer', input: {} }, { type: 'tool_use', id: 'b', name: 'box_shell', input: {} }] },
+    { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] },
+      { type: 'tool_result', tool_use_id: 'b', content: 'out' },
+    ] },
+  ] as any }, 'accounts/fireworks/models/qwen2p5-vl-72b-instruct')
+  assert.deepEqual(r.messages.map((m: any) => m.role + (m.tool_call_id ? `(${m.tool_call_id})` : '')), ['system', 'user', 'assistant', 'tool(a)', 'tool(b)', 'user'])
 })

@@ -257,3 +257,30 @@ test('refusal stays terminal', async () => {
   assert.equal(claude.calls.length, 1)
   assert.equal(ended(r.events)[0]?.reason, 'refusal')
 })
+
+// A nudged reply stays on screen until a real follow-up replaces it, so a failed retry can't erase it.
+const shown = (r: Awaited<ReturnType<typeof cutTurn>>) => r.entries.filter((e) => e.body.kind === 'assistant_text').map((e) => (e.body as { text: string }).text)
+const shell = (id: string) => [toolUse(id, 'box_shell', { command: 'echo 1' })]
+
+test('give-up nudge: the reply stays when the retry throws', async () => {
+  const r = await cutTurn(new CutClaude([[text("I can't do that.")], [text('unused')]], [], { 1: 'partial' }))
+  assert.deepEqual(kinds(r.events), ['giveup'])
+  assert.equal(shown(r)[0], "I can't do that.")
+  assert.equal(r.entries.some((e) => e.body.kind === 'error'), true)
+})
+
+test('give-up nudge: both replies stay when the retry succeeds', async () => {
+  const r = await cutTurn(new CutClaude([[text("I can't do that.")], [text('Found another way.')]]))
+  assert.deepEqual(kinds(r.events), ['giveup'])
+  assert.deepEqual(shown(r), ["I can't do that.", 'Found another way.'])
+})
+
+test('plan nudge: a one-line reply stays when the retry throws, and is blanked once a follow-up lands', async () => {
+  const failed = await cutTurn(new CutClaude([plan('p1', 'pending'), [text('Finished.')], [text('unused')]], [], { 2: 'partial' }))
+  assert.deepEqual(kinds(failed.events), ['plan'])
+  assert.ok(shown(failed).includes('Finished.'))
+  const ok = await cutTurn(new CutClaude([plan('p1', 'pending'), [text('Finished.')], [text('Finished again.')]]))
+  assert.deepEqual(kinds(ok.events), ['plan'])
+  assert.equal(shown(ok).includes('Finished.'), false)
+  assert.ok(shown(ok).includes('Finished again.'))
+})

@@ -16,6 +16,10 @@ export interface NotchProcDeps {
   /** Wait after stdin closes before SIGTERM. */
   stdinMs?: number
   termMs?: number
+  /** Wait before restarting a helper that died on its own (default 1 s, doubling, 5 tries). */
+  restartMs?: number
+  /** Called with the helper's lines after a respawn so the owner of the proc can resend settings. */
+  onRestart?: () => void
 }
 
 function waitExit(p: ChildProcess, ms: number, dead: () => boolean): Promise<void> {
@@ -33,6 +37,8 @@ export function createNotchProc(d: NotchProcDeps) {
   let gen = 0
   let buf = ''
   let pending: ToHelper[] = []
+  let tries = 0
+  let timer: NodeJS.Timeout | null = null
 
   function write(m: ToHelper): void {
     const line = encodeTo(m)
@@ -68,20 +74,32 @@ export function createNotchProc(d: NotchProcDeps) {
     const p = d.spawn(bin)
     if (g !== gen) { try { p.stdin?.end() } catch { /* closed */ } p.kill('SIGKILL'); return }
     child = p
-    p.on('exit', () => { if (child === p) { child = null; setNotchWindowIds([]) } })
+    const born = Date.now()
+    p.on('exit', () => {
+      if (child !== p) return
+      child = null
+      setNotchWindowIds([])
+      // A crash must not leave the pill gone until the next app launch.
+      if (Date.now() - born > 30_000) tries = 0
+      if (tries >= 5 || timer) return
+      const wait = (d.restartMs ?? 1000) * 2 ** tries++
+      timer = setTimeout(() => { timer = null; void start().then(() => d.onRestart?.()).catch(() => {}) }, wait)
+    })
     p.stdout?.on('data', (b: Buffer) => push(b))
     p.on('error', () => { if (child === p) child = null })
     for (const m of pending) write(m)
-    pending = pending.filter((m) => m.op !== 'reply')
+    pending = pending.filter((m) => m.op !== 'reply' && m.op !== 'status') // one-shots: a restarted helper must not show stale lines
   }
 
   function send(m: ToHelper): void {
-    if (m.op === 'state' || m.op === 'settings' || m.op === 'reply') pending = pending.filter((x) => x.op !== m.op).concat(m)
+    if (m.op === 'state' || m.op === 'settings' || m.op === 'reply' || m.op === 'status') pending = pending.filter((x) => x.op !== m.op).concat(m)
     write(m)
   }
 
   async function stop(): Promise<void> {
     gen++
+    tries = 0
+    if (timer) { clearTimeout(timer); timer = null }
     const p = child
     child = null
     pending = []

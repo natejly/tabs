@@ -2,7 +2,7 @@ import type { AppRow, ProviderId } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
-import { connectLabels } from '../../lib/googleAccounts'
+import { connectLabels } from '../../plugins/google/accountsLib'
 import { ConnectMcpDialog } from './ConnectMcpDialog'
 import { signIn } from './signIn'
 

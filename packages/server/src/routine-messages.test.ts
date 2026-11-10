@@ -24,8 +24,9 @@ test('reminder: fires with no model run, one tagged Bot message, same text as th
   await withCtx([], async ({ ctx, claude, main, pushes }) => {
     const pro = proactivityOf(ctx.agents.get(main)!)
     ctx.settings.put({ timezone: 'UTC' })
-    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
-    const h = 10
+    // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
+    const base = new Date()
+    const h = base.getUTCHours()
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...pro, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 3)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Find jobs', prompt: 'unused', reminder: 'Time to look for jobs.', trigger: { kind: 'once', at: Date.now() + HOUR } })
@@ -70,8 +71,8 @@ test('work routine: result is a routine_report named for the routine; quiet post
     await ctx.triggers.fireRoutine(r.id)
     const cards = bodies(ctx, main).filter((b) => b.kind === 'routine_report')
     assert.equal(cards.length, 1)
-    assert.equal(pushes[0]!.title, 'Morning inbox check')
-    assert.equal(pushes[0]!.message, 'Mom emailed.')
+    assert.equal(pushes[0]!.title, ctx.agents.get(main)!.name)
+    assert.equal(pushes[0]!.message, 'Report from Morning inbox check') // E25: headline only
     const prompt = JSON.stringify(claude.calls[0]!.messages)
     assert.match(prompt, /speaking directly to the owner/)
     assert.match(prompt, /no meta narration/i)
@@ -188,8 +189,9 @@ test('untrusted reminder: tainted tool call stores prompt "Reminder", delivers p
 test('quiet hours: two held work reports make exactly one digest entry listing both', async () => {
   await withCtx([[toolUse('a', 'routine_report', { message: 'First news.' })], [text('ok')], [toolUse('b', 'routine_report', { message: 'Second news.' })], [text('ok')]], async ({ ctx, main }) => {
     ctx.settings.put({ timezone: 'UTC' })
-    const base = new Date('2026-01-15T10:00:00Z') // a fixed clock: the test must not depend on the hour it runs or the machine's zone (a window crossing midnight is a different case)
-    const h = 10
+    // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
+    const base = new Date()
+    const h = base.getUTCHours()
     const pad = (n: number) => String(n % 24).padStart(2, '0')
     ctx.agents.update(main, { proactivity: { ...proactivityOf(ctx.agents.get(main)!), digestTime: null, activeHours: { start: `${pad(h + 2)}:00`, end: `${pad(h + 4)}:00` } } })
     const r = ctx.scheduler.create(main, { name: 'Inbox', prompt: 'check', trigger: { kind: 'webhook' } })

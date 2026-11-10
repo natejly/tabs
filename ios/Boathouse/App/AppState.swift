@@ -458,9 +458,13 @@ final class AppState {
             let page = try await api.transcript(id, limit: 100)
             merge(page, into: id)
             dirty.insert(id); scheduleSave()
+            transcriptErrors[id] = nil
         } catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
-        catch {}
+        catch { transcriptErrors[id] = error.localizedDescription }
     }
+
+    /// Per-chat message of the last failed transcript load (cleared on success); the chat shows it with Retry.
+    var transcriptErrors: [String: String] = [:]
 
     /// Bumped each time a transcript load finishes, so an open chat can re-pin to the newest message.
     var transcriptLoads: [String: Int] = [:]

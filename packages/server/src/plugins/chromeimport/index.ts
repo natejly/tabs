@@ -3,6 +3,7 @@ import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, t
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { uid } from '../../util.js'
 import { browserFor } from '../computer/browser.js'
 import type { PluginManifest } from '../types.js'
@@ -11,6 +12,7 @@ import { chromeMacos, LoginsError } from './logins.js'
 import { drop, scrubText } from './scrub.js'
 import { persist, prune, restore, SealedUnreadable, wipe } from './sealed.js'
 import { sandboxFor } from '../computer/sandbox.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Chrome login import: the owner copies the logins of sites they pick from their Mac's Chrome into one Bot's browser. No tools: the Bot cannot start or read an import. */
 const SITE_RE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
@@ -84,7 +86,7 @@ async function withBrowser<T>(ctx: Ctx, agentId: string, fn: (cdp: NonNullable<A
 }
 
 // ---- when the Bot's browser starts: finish pending removals, and notice a wiped profile ----
-const watched = new WeakMap<Ctx, Map<string, () => void>>()
+const watched = new CtxWeakMap<Map<string, () => void>>()
 function watch(ctx: Ctx, agentId: string): void {
   const m = watched.get(ctx) ?? watched.set(ctx, new Map()).get(ctx)!
   if (m.has(agentId)) return
@@ -202,7 +204,8 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
     // Only on a Bot's first import: an owner who then turns this off for that Bot is not overruled by the next import.
     const loosened = have.size ? [] : ASKED.filter((surface) => ['always-allow', 'auto-review'].includes(ctx.settings.modeFor(agent, surface)))
     const asking = loosened.length > 0
-    if (asking) ctx.agents.update(agent.id, { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
+    if (asking) rawCtx(ctx).agents.update(agent.id, // kernel write: only ever tightens (modes -> needs-approval), never loosens
+      { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
     const imported = Object.fromEntries(Object.entries(landed).filter(([, n]) => n > 0))
     ctx.audit.log('chrome_import', agent.id, { agentId: agent.id, sites: Object.keys(imported), expiry: input.expiry, ...(risky.length ? { sensitive: risky } : {}), counts: imported, skipped: got.skipped, ...(asking ? { nowAsking: loosened } : {}) }) // sites and counts only
     return { imported, skipped: got.skipped, asking }
@@ -292,6 +295,7 @@ const chromeimport: PluginManifest = {
   description: "Copy the logins of sites you choose from your Mac's Chrome into a Bot's browser",
   // The owner's flow lives on the Bot's Computer tab; the Bot has no tools here and nothing to turn on.
   hidden: true, suggestable: false, ambient: true, defaultEnabled: false,
+  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
   provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Boathouse desktop app", platforms: ['darwin'], impl: chromeMacos }],
@@ -327,6 +331,7 @@ const chromeimport: PluginManifest = {
     drop(agentId)
     void wipe(ctx, agentId, { blob: false }) // key row gone; the blob goes with the box
   },
+  halt: () => 0, // the sweep only expires/revokes imported logins (removes access) and imports start only on the owner's click; Stop all must not pause it or expired cookies would stay alive
   start(ctx) {
     // Pending removals are stored rows, so they survive a restart: listen again for the browser starting, and finish them now if it is already up.
     for (const id of new Set(grants(ctx).list().map((g) => g.agentId))) {

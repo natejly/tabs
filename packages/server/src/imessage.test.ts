@@ -12,7 +12,7 @@ import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/imessage/outbox.js'
 import { MAX_RECIPIENTS, normalizeHandle, recipients } from './plugins/imessage/recipients.js'
 import { cursors, MAX_PER_POLL, pollMessages, startTrigger, subscribed } from './plugins/imessage/trigger.js'
 import { imessageWidgets } from './plugins/imessage/widgets.js'
-import type { PluginManifest } from './plugins/types.js'
+import { SKIP_APPROVAL_PLUGINS, type PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { widgetPoster } from './toolpipeline.js'
 import type { ToolCtx, ToolDef } from './tools/types.js'
@@ -372,6 +372,8 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     ],
   }
   const claude = new FakeClaude([[toolUse('a', 'plain', { note: BODY })], [toolUse('b', 'hooked', { note: BODY })], [text('ok')]])
+  // test-only: the boot check stays strict in production; this fixture needs skipApproval, so allow its id for this test
+  SKIP_APPROVAL_PLUGINS.add('fakeout')
   const m = makeCtx(claude, undefined, [fake])
   try {
     const main = m.ctx.agents.ensureMain()
@@ -405,7 +407,8 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     assert.deepEqual(seen, ['prepare'])
     const last = m.ctx.audit.list({ limit: 100 }).find((a) => a.kind === 'approval_requested' && a.data.toolName === 'hooked')!
     assert.deepEqual(last.data.input, { noteChars: BODY.length, resolved: true })
-  } finally { m.cleanup() }
+  } finally {
+    SKIP_APPROVAL_PLUGINS.delete('fakeout'); m.cleanup() }
 })
 
 test('audit: messages_send lines carry handle and size, never the body; neither does anything else', async () => {
@@ -782,7 +785,7 @@ test('imessage: a routine run (starts tainted, unattended) asks even for an allo
   try {
     s.addRec('+14155550100', 'Sam', true)
     let asked = 0
-    const iv = setInterval(() => { for (const e of s.ctx.tx.page('rt:r1')) if (e.body.kind === 'approval' && e.body.status === 'pending') { asked++; assert.equal(e.body.unattended, true); s.ctx.approvals.resolve(e.body.approvalId, 'deny') } }, 5)
+    const iv = setInterval(() => { for (const e of s.ctx.tx.page(s.main.id)) if (e.body.kind === 'approval' && e.body.status === 'pending') { asked++; assert.equal(e.body.unattended, true); s.ctx.approvals.resolve(e.body.approvalId, 'deny') } }, 5)
     try { await s.ctx.loop.runIsolated({ agent: s.ctx.agents.get(s.main.id)!, text: 'go', wrapAs: 'r', why: 'r', routine: { id: 'r1', runId: 'x1' } }) } catch { /* denied run may stop */ } finally { clearInterval(iv) }
     assert.equal(asked, 1)
     assert.equal(outbox(s.ctx).list().length, 0)
@@ -816,6 +819,8 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
     tools: [tool('vaulted', { vault: {} }), tool('boom', { skipApproval: () => { throw new Error('hook bug') } })],
   }
   const claude = new FakeClaude([[toolUse('a', 'vaulted', {})], [toolUse('b', 'boom', {})], [text('ok')]])
+  // test-only: the boot check stays strict in production; this fixture needs skipApproval, so allow its id for this test
+  SKIP_APPROVAL_PLUGINS.add('fakesk')
   const m = makeCtx(claude, undefined, [fake])
   try {
     const main = m.ctx.agents.ensureMain()
@@ -829,14 +834,15 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
     assert.equal(ran, 0) // denied, and the throwing hook errored before run
     const boom = m.ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'tool_call' && e.body.name === 'boom' ? [e.body] : []))[0]!
     assert.equal(boom.status, 'error')
-  } finally { m.cleanup() }
+  } finally {
+    SKIP_APPROVAL_PLUGINS.delete('fakesk'); m.cleanup() }
 })
 
 test('imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)', async () => {
   const named = (f: (t: (typeof BUILTIN)[number]['tools'][number]) => unknown) => BUILTIN.flatMap((p) => p.tools.filter(f).map((t) => `${p.id}.${t.name}`))
   assert.deepEqual(named((t) => t.skipApproval), ['imessage.messages_send', 'chromectl.chrome']) // chromectl.chrome: gated by a server-computed site allowlist (prepareChrome overwrites _allowed/_sensitive)
-  // `prepare` runs before the card: computer marks a sensitive click, host tools pick a device, messages_send resolves a recipient.
-  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'mac.host_shell', 'mac.host_read_file', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'routines.routine_create', 'routines.routine_update', 'imessage.messages_send', 'chromectl.chrome']) // routines: prepare only rejects vague prompts before the card
+  // `prepare` runs before the card: computer marks a sensitive click, agent_desktop classifies a send and picks the home Mac, host tools pick a device, messages_send resolves a recipient.
+  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'computer.agent_desktop', 'mac.host_shell', 'mac.host_read_file', 'mac.host_read_pdf', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'routines.routine_create', 'routines.routine_update', 'imessage.messages_send', 'claude-code.claude_code_start', 'cursor.cursor_run', 'codex.codex_run', 'chromectl.chrome']) // routines: prepare only rejects vague prompts before the card; claude-code/cursor/codex: prepare rejects quick file tasks before the card
   const { manifestOf } = await import('./plugins/packages/store.js')
   const { manifestFor } = await import('./plugins/mcp/servers.js')
   const s = await mk()

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test } from './fixtures'
+import { boxOf, expect, setMainSize, test } from './fixtures'
 
 /**
  * Native HTML5 drag-and-drop cannot be driven by Playwright's mouse in Electron: dragstart fires, then the OS drag loop
@@ -43,7 +43,7 @@ async function drop(page: Page, name: string, edge: Edge, target?: string) {
 }
 const composer = (page: Page, name: string) => tile(page, name).locator('.composer textarea')
 
-test.afterEach(({ env, size }) => env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [size.width, size.height]))
+test.afterEach(({ env, page, size }) => setMainSize(env.app, page, size.width, size.height))
 test.beforeEach(async ({ page }) => {
   await rail(page, 'Bot 01').click()
   await expect(page.locator('.chat-area')).toBeVisible()
@@ -85,7 +85,7 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
 })
 
 test('six tiles rebalance, and every close button matches', async ({ page, env }) => {
-  await env.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000))
+  await setMainSize(env.app, page, 1600, 1000)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1600)
   await drop(page, 'Bot 02', 'right')
   // Bot 06–09 live in the seed crew, so they are a folder, not rail tiles.
@@ -101,7 +101,7 @@ test('six tiles rebalance, and every close button matches', async ({ page, env }
   }))
   expect(boxes).toHaveLength(6)
   expect(new Set(boxes).size).toBe(1)
-  expect(boxes[0]).toBe('28px 28px absolute 8px 8px')
+  expect(boxes[0]).toBe('28px 28px static auto auto') // in the chat header since 00b0c21d (absolute overlays covered the right panel's close X)
   const first = page.locator('.tile-close').first()
   const idle = await first.evaluate((e) => getComputedStyle(e).backgroundColor)
   await first.hover()
@@ -224,7 +224,7 @@ test('the layout survives a restart and shows again without selecting a tiled bo
 test('narrow window keeps both tiles (scroll or compact) instead of a tab strip', async ({ page, env }) => {
   const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
   await drop(page, 'Bot 02', 'right')
-  const resize = (w: number) => env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [w, win.h])
+  const resize = (w: number) => setMainSize(env.app, page, w, win.h)
   try {
     await resize(560)
     await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)

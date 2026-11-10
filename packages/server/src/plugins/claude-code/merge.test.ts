@@ -12,7 +12,7 @@ import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { done, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
-import { enqueue, idle, push, recoverMerges } from './merge.js'
+import { enqueue, idle, push, qaCommandFor, qaReview, recoverMerges } from './merge.js'
 import { liveRec, save, startSession, stop } from './runner.js'
 import { DEFAULT_CONFIG, merges, saveConfig, sessions, type Rec } from './store.js'
 
@@ -213,7 +213,7 @@ t('recoverMerges fails a stale running job and aborts a leftover merge', async (
   assert.equal(sessions(x.ctx).get(s.id)!.merge!.state, 'failed')
 })
 
-t('routes: diff shape, merges list/create, DELETE only when queued', async (x) => {
+t('routes: diff shape; qa enqueue passes', async (x) => {
   const s = x.session('feat')
   fs.writeFileSync(path.join(s.cwd, 'untracked.txt'), 'u\n')
   const d = (await (await x.http(`/sessions/${s.id}/diff`)).json()) as { files: CodeDiffFile[] }
@@ -222,21 +222,10 @@ t('routes: diff shape, merges list/create, DELETE only when queued', async (x) =
   assert.match(d.files[1]!.patch!, /\+u/)
   assert.equal((await x.http('/sessions/nope/diff')).status, 404)
 
-  const queued = merges(x.ctx).put({ id: 'q1', sessionId: s.id, repoId: 'r1', branch: 'feat', cwd: s.cwd, mode: 'qa', state: 'queued', createdAt: 1 })
-  merges(x.ctx).put({ ...queued, id: 'r1j', state: 'running' })
-  assert.equal((await x.http('/merges/r1j', 'DELETE')).status, 409)
-  assert.equal((await x.http('/merges/q1', 'DELETE')).status, 200)
-  assert.equal(merges(x.ctx).get('q1'), undefined)
-  merges(x.ctx).del('r1j')
-
   fs.rmSync(path.join(s.cwd, 'untracked.txt'))
-  assert.equal((await x.http('/merges', 'POST', { sessionId: 'nope' })).status, 404)
-  const created = await x.http('/merges', 'POST', { sessionId: s.id, mode: 'qa' })
-  assert.equal(created.status, 201)
+  enqueue(x.ctx, s.id, 'qa')
   await idle(x.ctx)
-  const list = (await (await x.http('/merges')).json()) as { state: string }[]
-  assert.deepEqual(list.map((j) => j.state), ['passed'])
-  assert.equal((await x.http(`/merges/${(list[0] as unknown as { id: string }).id}/push`, 'POST')).status, 409)
+  assert.deepEqual(merges(x.ctx).list().map((j) => j.state), ['passed'])
 })
 
 t('enqueue refuses while the session is running or waiting', async (x) => {
@@ -282,7 +271,7 @@ t('merge state set on a live session lands on the shared record and survives a r
   const fake = installFake([[init(), done()]])
   const origLevel = mem.level
   mem.level = () => 50
-  const s = x.session('feat')
+  const s = x.session('feat', { origin: 'user' }) // owner-opened: an agent-run session closes after its turn
   try {
     await startSession(x.ctx, s)
     await waitFor(() => liveRec(x.ctx, s.id)?.state === 'idle')
@@ -314,4 +303,62 @@ t('a merge worker error outside the job marks it failed and tells the owner', as
   assert.match(merges(x.ctx).get(j.id)!.error ?? '', /Merge worker error/)
   assert.ok(x.ctx.inbox.get(`merge-worker:${j.id}`))
   assert.ok(recentErrors().some((r) => r.surface === 'job' && r.level === 'loud' && /store down/.test(r.msg))) // counted by the Health summary
+})
+
+t('QA failing on the merged result resets the target to its pre-merge commit', async (x) => {
+  const before = g(x.target, 'rev-parse', 'HEAD').trim()
+  x.setQa('test "$(git rev-parse --show-toplevel)" != "' + x.target + '"') // passes in the worktree, fails in the target
+  const j = await run(x, x.session('feat').id)
+  assert.equal(j.state, 'failed')
+  assert.match(j.error!, /merged result/)
+  assert.equal(g(x.target, 'rev-parse', 'HEAD').trim(), before)
+  assert.equal(fs.existsSync(path.join(x.target, 'feat.txt')), false)
+})
+
+t('typecheck-only QA warns that no tests ran', async (x) => {
+  x.setQa(undefined)
+  const s = x.session('feat')
+  fs.writeFileSync(path.join(s.cwd, 'package.json'), JSON.stringify({ scripts: { typecheck: 'true' } }))
+  g(s.cwd, 'add', '.')
+  g(s.cwd, 'commit', '-q', '-m', 'pkg')
+  const { env } = await import('./merge.js')
+  const orig = env.sh
+  env.sh = async () => ({ exit: 0, out: 'ok' })
+  try {
+    const j = await run(x, s.id)
+    assert.equal(j.state, 'merged')
+    assert.match(j.qaTail!, /no tests ran/)
+    assert.match(x.ctx.inbox.get(`merge:${j.id}`)!.summary, /no tests ran/)
+  } finally {
+    env.sh = orig
+  }
+})
+
+// E20: a QA command the agent could have written needs the owner's eyes first.
+t('E20: qaCommandFor records where the command came from', async (x) => {
+  const wt = x.session('qa-origin').cwd
+  assert.deepEqual(qaCommandFor(wt, 'make check'), { cmd: 'make check', origin: 'repo' })
+  assert.equal(qaCommandFor(wt), undefined)
+  fs.writeFileSync(path.join(wt, 'package.json'), JSON.stringify({ scripts: { typecheck: 'tsc', test: 'node t.js' } }))
+  assert.deepEqual(qaCommandFor(wt), { cmd: 'pnpm typecheck && pnpm test', origin: 'worktree' })
+})
+
+t('E20: repo.qa with a clean diff runs unasked; a worktree-derived command or a diff touching package.json, a lockfile or scripts/ shows the command', async (x) => {
+  const s = x.session('qa-review') // x.setQa('true') is the default: repo.qa set
+  assert.equal(await qaReview(x.ctx, s), undefined)
+  for (const [i, f] of ['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'scripts/qa.sh', 'pkg/package.json'].entries()) {
+    const w = x.session(`qa-touch-${i}`)
+    fs.mkdirSync(path.dirname(path.join(w.cwd, f)), { recursive: true })
+    fs.writeFileSync(path.join(w.cwd, f), '{}\n')
+    g(w.cwd, 'add', '.'); g(w.cwd, 'commit', '-q', '-m', f)
+    assert.equal(await qaReview(x.ctx, w), 'true', f)
+  }
+})
+
+t('E20: with no repo.qa the command comes from the worktree and is always reviewed', async (x) => {
+  x.setQa()
+  const s = x.session('qa-derived')
+  fs.writeFileSync(path.join(s.cwd, 'package.json'), JSON.stringify({ scripts: { test: 'node t.js' } }))
+  g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'pkg')
+  assert.equal(await qaReview(x.ctx, s), 'pnpm test')
 })

@@ -17,7 +17,7 @@ test('shimmer status: no ellipsis, 15px, same size and left edge as the reply bu
     new MutationObserver(() => {
       if (w.__sh) return
       const el = document.querySelector('.typing-row .activity-line.shimmer, .sender-body .activity-line.shimmer')
-      if (el?.textContent) w.__sh = { text: el.textContent, size: getComputedStyle(el).fontSize, x: el.getBoundingClientRect().left }
+      if (el?.textContent) w.__sh = { text: el.textContent, size: getComputedStyle(el).fontSize, x: (el.closest('.typing-row') ?? el).getBoundingClientRect().left } // the row, since 915fb376 puts the mini Bot before the text
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
   })
   const box = page.locator('.composer textarea')

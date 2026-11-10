@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Tip } from '../../ui'
 import { Icon } from '../icons'
 
-const SOURCE: Record<string, string> = { routine: 'Routine', heartbeat: 'Heartbeat', task: 'Subagent' }
+const SOURCE: Record<string, string> = { routine: 'Routine', heartbeat: 'Heartbeat', task: 'Helper' }
 export const sourceLabel = (s: string) => SOURCE[s] ?? s
 
 /** Source badge plus a "Why you're seeing this" disclosure for proactive messages. */

@@ -19,10 +19,11 @@ const SHAPES: Pat[][] = [
   ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
   ['merge-base', ref, 'HEAD'],
   ['worktree', 'list', '--porcelain'],
+  ['worktree', 'remove', pathArg], ['branch', '-d', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-')], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)],
-  ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'],
+  ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'], ['reset', '--hard', 'ORIG_HEAD'], // reset: only undoes our own post-merge QA failure
   ['push'],
   ['diff', '--name-status', '--no-renames', '-z', ref], ['diff', '--name-only', '--diff-filter=U'],
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],

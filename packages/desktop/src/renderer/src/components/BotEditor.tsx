@@ -3,7 +3,7 @@ import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
-import { agentBoxLabel } from '../lib/devices'
+import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
@@ -26,7 +26,7 @@ function BrowserAgentFields({ agent, fallback, onAgent, onFallback }: { agent: B
   const models = [...(oa?.models ?? []), ...(oa?.unavailable ?? [])]
   return (
     <>
-      <Field label="Browser agent">{(id) => <><select id={id} value={agent} onChange={(e) => onAgent(e.target.value as BrowserAgent)}><option value="default">OpenAI Decisions (default)</option>{agent === 'openai-decisions' && <option value="openai-decisions">OpenAI Decisions</option>}<option value="model">Bot's model</option></select><span className="hint desc">{agent === 'default' && !keyed && list ? "No OpenAI key is set, so the Bot's model drives Chrome for now. Add a key in Settings to use Decisions." : "Who drives your Chrome. OpenAI Decisions hands browsing tasks to a fast OpenAI model; the owner still approves risky steps."}</span></>}</Field>
+      <Field label="Browser agent">{(id) => <><select id={id} value={agent} onChange={(e) => onAgent(e.target.value as BrowserAgent)}><option value="default">OpenAI Ultrafast (default)</option>{agent === 'openai-ultrafast' && <option value="openai-ultrafast">OpenAI Ultrafast</option>}<option value="openai-decisions">OpenAI Decisions (step loop)</option><option value="model">Bot's model</option></select><span className="hint desc">{agent === 'default' && !keyed && list ? "No OpenAI key is set, so the Bot's model drives Chrome for now. Add a key in Settings to use Ultrafast." : "Who drives your Chrome. Ultrafast hands browsing tasks to a fast OpenAI model that picks each step in one quick request, and switches to the slower Decisions step loop if it gets stuck; the owner still approves risky steps."}</span></>}</Field>
       {agent !== 'model' && <Field label="Browser fallback model">{(id) => <><select id={id} value={fallback} onChange={(e) => onFallback(e.target.value)}><option value="">Default</option>{models.map((m) => <option key={m.id} value={m.id} disabled={!keyed && m.id !== fallback}>{m.label}</option>)}</select><span className="hint desc">Used when your key can't reach the Decisions model.</span></>}</Field>}
     </>
   )
@@ -91,7 +91,7 @@ export function BotEditor() {
   const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
+  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>(editor?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')

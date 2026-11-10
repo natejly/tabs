@@ -28,11 +28,15 @@ import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
+import type { PopOuts } from './popout'
 
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain', 'quick:resize'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
+
+/** A pop-out window shows one doc/canvas/file: it may read its server connection, theme, tsx canvas shell, open links, and dock. */
+export const POPOUT_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'desktop:canvasPage', 'desktop:openExternal', 'desktop:dock', 'desktop:exportDoc', 'desktop:saveDelivered', 'desktop:revealDelivered', 'desktop:revealPath'])
 
 /** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
 async function htmlToPdf(html: string): Promise<Buffer> {
@@ -56,10 +60,11 @@ async function htmlToPdf(html: string): Promise<Buffer> {
 }
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
-export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
+export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
+  try { extensionFolder() } catch (e) { console.error('[desktop] extension folder:', e) } // refresh the stable copy Chrome points at; never block startup
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()
@@ -67,7 +72,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
       const ov = deps.overlay()
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      if (!fromMain && !fromQuick && !fromOverlay) throw new Error('Untrusted sender')
+      const fromPop = !!deps.popouts.owns(event.sender) && POPOUT_CHANNELS.has(channel)
+      if (!fromMain && !fromQuick && !fromOverlay && !fromPop) throw new Error('Untrusted sender')
       return fn(...args)
     })
 
@@ -212,6 +218,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
 
+  handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
+  handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
   handle('plugins:refresh', () => deps.syncPlugins())
   handle('quick:hide', () => deps.quick.hide())
   handle('quick:resize', (h) => deps.quick.resize(h))

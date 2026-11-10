@@ -37,7 +37,7 @@ test.describe('approval card', () => {
   }
   test.afterEach(async ({ env }) => { if (modes) await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), ...modes }); modes = undefined })
 
-  test('plain-English intent above the raw command; Always approve is offered for a file write but not rm or git push', async ({ page, env }) => {
+  test('plain-English intent above the raw command; Allow for this chat is offered for a file write but not rm or git push', async ({ page, env }) => {
     const restore = script(env.fakeScript, {
       safe: { match: 'qa1028 safe write', tool: 'box_write_file', input: { path: 'qa1028.txt', content: 'hello' } },
       rm: { match: 'qa1028 risky rm', tool: 'box_shell', input: { command: 'rm -rf /tmp/qa1028' } },
@@ -53,8 +53,8 @@ test.describe('approval card', () => {
       await expect(intent).toContainText(/\S/)
       await expect(raw).toContainText('qa1028.txt')
       expect((await intent.boundingBox())!.y).toBeLessThan((await raw.boundingBox())!.y)
-      await expect(card.getByRole('button', { name: 'Allow in this chat' })).toBeVisible()
-      await expect(card.locator('.approval-hint')).toBeVisible()
+      await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
+      await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toBeVisible() // other hints can show too (the sealed rig has no Auto classifier: "Auto check unavailable")
       await card.getByRole('button', { name: /^Deny/ }).click()
       await expect(card).toHaveCount(0)
       // box_shell never offers it today (its tool def carries `vault`, which loop.ts excludes from chat rules): see the report.
@@ -62,23 +62,25 @@ test.describe('approval card', () => {
         await send(page, m)
         await expect(card).toBeVisible({ timeout: 20_000 })
         await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
-        await expect(card.getByRole('button', { name: 'Allow in this chat' })).toHaveCount(0)
-        await expect(card.locator('.approval-hint')).toHaveCount(0)
+        await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveCount(0)
+        await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toHaveCount(0)
         await card.getByRole('button', { name: /^Deny/ }).click()
         await expect(card).toHaveCount(0)
       }
     } finally { restore() }
   })
 
-  test('Allow in this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
+  test('Allow for this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
     const restore = script(env.fakeScript, { safe: { match: 'qa1028 chip write', tool: 'box_write_file', input: { path: 'qa1028.txt', content: 'hello' } } })
+    // The test counts 'Done.' replies, so it needs a Bot with no history: Bot 06 also hosts fix-routine-no-reask's report.
+    const bot = (await call(env, 'POST', '/api/agents', { name: 'Chip Bot' })).id as string
     try {
       await askEverything(env)
-      await openBot(page, 'Bot 06')
+      await openBot(page, 'Chip Bot')
       await send(page, 'qa1028 chip write')
       const card = page.locator('.approval.pending')
       await expect(card).toBeVisible({ timeout: 20_000 })
-      await card.getByRole('button', { name: 'Allow in this chat' }).click()
+      await card.getByRole('button', { name: 'Allow for this chat' }).click()
       const chip = page.locator('.chat-rules .chip')
       await expect(chip).toHaveCount(1)
       const done = page.locator('.assistant .md', { hasText: 'Done.' })
@@ -91,7 +93,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
       await card.getByRole('button', { name: /^Deny/ }).click()
-    } finally { restore() }
+    } finally { restore(); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) }
   })
 })
 
@@ -202,8 +204,14 @@ test.describe('bubble colors', () => {
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
     const reply = page.locator('.assistant .md', { hasText: 'tint check' }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
-    const text = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--text)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })
-    expect(await reply.evaluate((el) => getComputedStyle(el).color)).toBe(text)
+    // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
+    const [fgL, bgL] = await reply.evaluate((el) => {
+      const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+      let bg = el as Element | null
+      while (bg && /rgba\(.*, 0\)$|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement
+      return [lum(getComputedStyle(el).color), lum(bg ? getComputedStyle(bg).backgroundColor : 'rgb(255, 255, 255)')]
+    })
+    expect((Math.max(fgL!, bgL!) + 0.05) / (Math.min(fgL!, bgL!) + 0.05), 'reply text contrast on its own background').toBeGreaterThan(7)
   })
 })
 

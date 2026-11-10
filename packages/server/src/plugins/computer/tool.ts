@@ -7,7 +7,7 @@ import { SCREEN } from './docker-display.js'
 import { browserFor } from './browser.js'
 import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
 import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
-import { clickTarget, passwordFocused, type Sensitive } from './password.js'
+import { clickTarget, focusKind, gestureOf, passwordFocused, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
 /** Acting actions per turn before the tool stops. */
@@ -16,10 +16,11 @@ export const MAX_WAIT_S = 10
 const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
 const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
 
-/** Swappable in tests. Defaults ask the browser and fail closed to "can't tell". */
+/** Swappable in tests. Defaults ask the browser: undefined off a web page, 'send' when a live browser can't answer. */
 export const probes = {
   password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
   targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
+  focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
 }
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
@@ -162,7 +163,7 @@ export const computerTool: ToolDef = {
   required: ['action'],
   // Looking is free; changing the screen goes through the `computer` approval surface.
   surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
-  // Login, payment and send clicks still ask even when the surface is set to always-allow. Best-effort: only when the browser can see the control.
+  // Login, payment and send clicks, and Enter/Space on a send-like control, still ask even when the surface is set to always-allow. Only for web pages in the browser; a native window is not seen.
   prepare: async (input, c) => {
     let next = input
     if ((next.action === 'click_element' || next.action === 'type_element')) {
@@ -171,8 +172,12 @@ export const computerTool: ToolDef = {
       if (at) next = { ...next, coordinate: at }
     }
     const act = next.action
-    if (act !== 'type_element' && (typeof act !== 'string' || !act.includes('click'))) return next
-    const kind = await probes.targetKind(c.ctx, c.t.agent.id, next).catch(() => undefined)
+    const id = c.t.agent.id
+    const click = act === 'type_element' || (typeof act === 'string' && act.includes('click'))
+    const gesture = act === 'type_element' ? undefined : gestureOf(act, next.text) // type_element's Enter is judged with its click
+    if (!click && !gesture) return next
+    const kinds = [click ? await probes.targetKind(c.ctx, id, next) : undefined, gesture ? await probes.focusKind(c.ctx, id, gesture) : undefined]
+    const kind = kinds.find((k) => k === 'login') ?? kinds.find((k) => k === 'payment') ?? kinds.find((k) => k === 'send')
     return kind ? { ...next, _sensitive: kind } : next
   },
   destructive: (i) => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send',

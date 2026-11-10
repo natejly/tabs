@@ -1,6 +1,7 @@
-import { noReplyHoldback, stripInjected, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
+import { pluginDecisionWidgets } from '../plugins/registry'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
@@ -13,10 +14,10 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
-  'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'google.draft', 'google.event',
+  'core.choice', 'core.confirm', 'core.plan', 'core.questions',
   'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'claude-code.questions', 'meetings.card', 'ambition.plan',
 ])
-export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
+export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
@@ -25,7 +26,7 @@ export const replyText = (b: { text: string; streaming?: boolean }): string => s
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
-  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
+  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
   if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
@@ -46,9 +47,13 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
 }
 
 export const PLAIN_ERROR = 'Something went wrong. Try again.'
+/** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
+export const OFFLINE_ERROR = "Boathouse can't reach its server. Your message is kept; send it again when it reconnects."
+/** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
+export const isNetworkError = (e: unknown): boolean => e instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(e.message)
 
-/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses. Keep in step with Swift `Visibility.errorText`. */
-export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
+/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses, the bare "Something went wrong; try again" of claude.ts. Keep in step with Swift `Visibility.errorText`. */
+export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
 
 /** Error as shown: a plain sentence always; the raw message and code only in Dev mode. */
 export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean): { text: string; detail?: string; retry: boolean } {
@@ -61,6 +66,48 @@ export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */
 export function shownError(raw: string, dev: boolean): string {
   return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+/** A step's reason when it has none worth showing: the owner can't retry a step, so don't say "Try again". */
+export const STEP_ERROR = 'It hit an unexpected error.'
+/** A failed step in the failed form: toolLabel is past tense, as if it worked. stepPhrase carries safe args only. */
+const failedLabel = (name: string, input: unknown): string => {
+  const doing = stepPhrase(name, input)?.doing
+  return doing ? `Couldn't finish ${doing[0]!.toLowerCase()}${doing.slice(1)}` : `Couldn't finish: ${toolLabel(name, input)}`
+}
+
+export interface FailedStep { label: string; reason: string }
+const QUIET_TOOL = new Set(['pass', 'todo_write']) // not steps the owner should hear about
+
+/**
+ * Plain mode hides every tool_call, so a failed step reaches the owner only if the Bot says so. Per owner turn: tools whose newest call errored with no later success of the same tool,
+ * one row per tool (a retry storm is one step), keyed by the turn's last shown entry. Denied/cancelled are the owner's own doing. `live` drops the newest turn: a retry may still land.
+ */
+export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map<string, FailedStep[]> {
+  const out = new Map<string, FailedStep[]>()
+  const turns: Entry[][] = [[]]
+  for (const e of entries) {
+    if (e.body.kind === 'user_message' && e.body.initiator === 'user') turns.push([])
+    turns.at(-1)!.push(e)
+  }
+  const ids = new Set(shown.map((e) => e.entryId))
+  turns.forEach((turn, i) => {
+    if (live && i === turns.length - 1) return
+    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
+    if (!anchor) return
+    const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
+    for (const { body: b } of turn) {
+      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
+      if (b.status === 'done') bad.delete(b.name)
+      else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
+    }
+    if (!bad.size) return
+    out.set(anchor.entryId, [...bad.values()].map((b) => {
+      const raw = scrubSecrets((b.output ?? '').trim())
+      return { label: scrubSecrets(failedLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? STEP_ERROR : raw }
+    }))
+  })
+  return out
 }
 
 /** The owner's last message, for a Try again button. */
@@ -160,4 +207,11 @@ export function routineMeta(b: { proactive?: Proactive; held?: boolean; done?: b
   if (kind === 'assistant_text' && b.proactive?.source !== 'routine') return null
   const parts = ['Routine', ...(b.held ? ['Held'] : []), ...(b.done ? ['Watch finished'] : [])]
   return { text: parts.join(' · '), why: b.proactive?.why }
+}
+
+/** A short one-line notice keeps the divider look; a multi-line or long one (a Claude Code report) becomes a header plus a body. Plain text only. */
+export function noticeBlock(text: string): { head: string; body: string } | null {
+  const i = text.indexOf('\n')
+  if (i < 0 && text.length <= 200) return null
+  return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
 }

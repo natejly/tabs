@@ -13,12 +13,6 @@ export function quoteOf(entries: Entry[], id: string | undefined, max = 120): st
   return t ? (t.length > max ? `${t.slice(0, max - 1)}…` : t) : undefined
 }
 
-/** Streaming replies that get their own stop button: only when 2+ turns (different replyTo) are live at once. */
-export function stoppable(entries: Entry[]): Set<string> {
-  const live = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.streaming && e.body.replyTo)
-  return new Set(new Set(live.map((e) => (e.body as { replyTo?: string }).replyTo)).size > 1 ? live.map((e) => e.entryId) : [])
-}
-
 /** Whether an assistant reply shows its quote line: only when it is out of order (a later owner message was answered first) or quotes a Bot message. */
 export function showsQuote(entries: Entry[], entryId: string, replyTo: string | undefined): boolean {
   const ti = entries.findIndex((e) => e.entryId === replyTo)

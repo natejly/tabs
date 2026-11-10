@@ -6,6 +6,7 @@ import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -338,22 +339,6 @@ export class FileStore {
     const f = this.get(id)
     if (!f) throw new Error('No such file')
     return this.put({ ...f, path: cleanRel(to), name: baseName(cleanRel(to)) })
-  }
-  /** Rename a folder (and everything below it). */
-  moveFolder(ref: OwnerRef, from: string, to: string): number {
-    const o = this.owner(ref)
-    const a = cleanRel(from), b = cleanRel(to)
-    if (foldKey(b).startsWith(`${foldKey(a)}/`)) throw new Error('A folder cannot move into itself')
-    const moving = [...o.entries.values()].filter((e) => foldKey(e.path).startsWith(`${foldKey(a)}/`))
-    for (const e of moving) { const t = `${b}/${e.path.slice(a.length + 1)}`; const c = o.fold.get(foldKey(t)); if (c && c !== e.id) throw new Error(`"${t}" already exists`) }
-    for (const e of moving) this.move(e.id, `${b}/${e.path.slice(a.length + 1)}`)
-    const src = resolveIn(o.files, a).abs
-    if (fs.existsSync(src)) { // empty folders (or ones holding only unadopted files) move too
-      const dest = resolveIn(o.files, b, true).abs
-      if (!fs.existsSync(dest)) fs.renameSync(src, dest)
-      else rmEmptyDirs(o.files, src)
-    }
-    return moving.length
   }
   makeFolder(ref: OwnerRef, rel: string): string {
     const o = this.owner(ref)
@@ -708,7 +693,7 @@ export class FileStore {
 }
 const busy = (ctx: Pick<Ctx, 'agents'>, ow: Owner) => !ow.ref.shared && (ctx.agents.get(ow.ref.id)?.status ?? 'idle') !== 'idle'
 
-const stores = new WeakMap<object, FileStore>()
+const stores = new CtxWeakMap<FileStore>()
 /** The disk store of a Ctx: one per server, loaded lazily from `<dataRoot>/bots` and `<dataRoot>/crews`. */
 export function diskFiles(ctx: Ctx): FileStore {
   let s = stores.get(ctx)

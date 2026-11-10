@@ -2,6 +2,7 @@ import { log } from '../../log.js';
 import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
+import { offline } from '../../offline.js'
 import { resolveKey } from '../../providers/keys.js'
 import { errMsg } from '../../util.js'
 import { files } from '../files/tools.js'
@@ -18,19 +19,20 @@ import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
 import { IndexQueue } from './queue.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 type Engine = 'local' | 'fireworks' | 'openai' | 'keyword'
 const IDLE_STOP_MS = 15 * 60_000
 
 interface State { watch: PowerWatch; queue: IndexQueue; stores: Map<Engine, RagStore>; lastEmbed: number; last?: Engine }
-const states = new WeakMap<Ctx, State>()
+const states = new CtxWeakMap<State>()
 
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
 const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
 /** OpenAI or Fireworks chosen but its key is missing: the local engine stands in, so indexing keeps going instead of pausing. Adding the key later flips back (one re-index: the vectors differ). */
 const resolve = (ctx: Ctx, id: Engine): Engine => ((id === 'openai' || id === 'fireworks') && !resolveKey(ctx, id) ? 'local' : id)
 /** The engine in use: the choice, or its local stand-in. */
-const chosen = (ctx: Ctx): Engine => resolve(ctx, choice(ctx))
+const chosen = (ctx: Ctx): Engine => (offline() ? 'keyword' : resolve(ctx, choice(ctx))) // a sealed server embeds nothing: no OpenAI call, no model download
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
@@ -45,7 +47,7 @@ function statusOf(ctx: Ctx, id: Engine): PluginStatus {
 const record = (ctx: Ctx, source: 'embeddings' | 'rerank', model: string, chars: number): void => {
   try { ctx.usage?.record({ source, model, tokens: { input: Math.ceil(chars / 4), output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails indexing */ }
 }
-/** ponytail: tokens are estimated (4 chars each); the providers' own usage counts are not read. Fireworks has no price table, so it shows tokens only. */
+/** ponytail: tokens are estimated (4 chars each); the providers' own usage counts are not read. The Fireworks embedding id is not in the Fireworks price table, so it shows tokens only. */
 const counted = (ctx: Ctx, e: Embedder, model: string): Embedder => ({ ...e, embed: async (t, k, o) => { const v = await e.embed(t, k, o); record(ctx, 'embeddings', model, t.reduce((n, x) => n + x.length, 0)); return v }, ready: e.ready?.bind(e) })
 
 const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
@@ -74,7 +76,8 @@ function state(ctx: Ctx): State {
     work: (n) => store(ctx, chosen(ctx)).embedPending(n),
     queued: () => store(ctx, chosen(ctx)).stats().queued,
     // Not ready (no llama-server, no key): leave docs queued, searchable by keyword, instead of burning their retries.
-    power: () => { const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
+    // Stop all: the loop exits between batches (a batch in flight finishes); nothing here reads queue.state() for display.
+    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
   })
   s = { watch, queue, stores: new Map(), lastEmbed: 0 }
   states.set(ctx, s)
@@ -88,7 +91,7 @@ function store(ctx: Ctx, id: Engine): RagStore {
   let st = s.stores.get(id)
   if (!st) {
     st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id, async (q, docs, signal) => {
-      if (!ctx.settings.get().rerank) return null
+      if (ctx.settings.pluginSetting('retrieval', 'rerank') !== true) return null
       const r = await llamaRerank(q, docs, signal)
       if (r) record(ctx, 'rerank', 'local:reranker', q.length + docs.reduce((n, d) => n + d.length, 0))
       return r
@@ -132,6 +135,7 @@ const memDoc = (l: Line): RagDoc => ({ id: `memory:${l.id}`, owner: l.scope === 
 
 /** Index every file and memory line; drop documents whose source is gone. Meetings push their own. */
 export async function sweep(ctx: Ctx): Promise<void> {
+  if (ctx.settings.get().halted) return // Stop all: no hashing or queueing until Resume
   const e = engine(ctx)
   const live = new Set<string>()
   for (const m of files(ctx).meta()) {
@@ -153,6 +157,7 @@ export async function sweep(ctx: Ctx): Promise<void> {
 const SWEEP_DELAY_MS = 3000
 const retrieval: PluginManifest = {
   id: 'retrieval',
+  halt: () => 0, // indexing honours settings.halted itself (queue power policy + sweep); nothing to abort or count here
   name: 'Document search',
   icon: 'search',
   version: '1.0.0',
@@ -164,6 +169,7 @@ const retrieval: PluginManifest = {
   suggestable: false,
   defaultEnabled: true,
   collections: [],
+  settings: { fields: [{ key: 'rerank', kind: 'toggle', label: 'Rerank search results', desc: 'Reorders the top hits with a local model when one is configured.', default: false, legacy: 'rerank' }] }, // retrieval owns the rerank pass
   schema: RAG_SCHEMA,
   provides: [
     provision('local', 'EmbeddingGemma 2 (local)', 'Hybrid keyword + meaning search; the model runs on this computer'),
@@ -190,8 +196,9 @@ const retrieval: PluginManifest = {
   },
   start: (ctx) => {
     setModelsDir(path.join(ctx.cfg.dataRoot, 'models'))
-    void warmLlamaInfo()
+    if (!offline()) void warmLlamaInfo()
     const s = state(ctx)
+    s.watch.start()
     let dead = false
     const unsub = ctx.hub.subscribe((channel, payload) => {
       if (dead || channel !== 'canvas') return
@@ -204,10 +211,12 @@ const retrieval: PluginManifest = {
     })
     const run = () => { if (dead) return; sweep(ctx).then(() => { if (!dead) s.queue.kick() }).catch((e) => log.error('retrieval', `[retrieval] sweep failed: ${errMsg(e)}`)) }
     setTimeout(run, SWEEP_DELAY_MS).unref() // off the boot path: the first sweep hashes every file synchronously
-    const hourly = setInterval(run, 3_600_000)
+    const hourly = setInterval(run, 3_600_000) // ponytail: a sweep skipped while halted is retried only on the next hourly tick (up to 1h after Resume); queued docs resume at once via the settings event below
+    let wasHalted = ctx.settings.get().halted
+    const offSettings = ctx.hub.subscribe((channel, payload) => { if (channel !== 'settings') return; const h = !!(payload as { halted?: boolean }).halted; if (wasHalted && !h && !dead) s.queue.kick(); wasHalted = h })
     const idle = setInterval(() => { if (!dead && s.lastEmbed && Date.now() - s.lastEmbed > IDLE_STOP_MS && embedServer.state() !== 'off') { embedServer.stop(); s.lastEmbed = 0 } }, 60_000)
     hourly.unref(); idle.unref()
-    return () => { dead = true; unsub(); clearInterval(hourly); clearInterval(idle); s.queue.stop(); embedServer.stop(); s.watch.stop() }
+    return () => { dead = true; unsub(); offSettings(); clearInterval(hourly); clearInterval(idle); s.queue.stop(); embedServer.stop(); s.watch.stop() }
   },
 }
 export default retrieval

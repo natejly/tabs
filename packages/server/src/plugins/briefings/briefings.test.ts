@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
-import { DEFAULTS, getConfig, slotRetriever, setConfig, sources, tick, type Config, type Ev, type State } from './briefings.js'
+import { DEFAULTS, getConfig, morningNote, slotRetriever, setConfig, sources, tick, type Config, type Ev, type State } from './briefings.js'
 
 const THU = (() => { const d = new Date(Date.now() + 7 * 864e5); d.setUTCHours(7, 40, 0, 0); d.setUTCDate(d.getUTCDate() + ((4 - d.getUTCDay() + 7) % 7)); return d.getTime() })() // first Thursday 7+ days out
 const SAT = THU + 2 * 864e5
@@ -186,4 +186,23 @@ test('config: on at 08:00 by default, validated on PUT, stored', async () => {
   } finally {
     cleanup()
   }
+})
+
+test('morningNote: past the first event, it leads with the next one that has not started', () => {
+  const e = (title: string, when: string, started?: boolean) => ({ title, when, ...(started ? { started } : {}) })
+  const late = morningNote({ events: [e('Tank', '07:30', true), e('Standup', '09:00'), e('A', '10:00'), e('B', '11:00')], waiting: 0 })
+  assert.equal(late, 'Good morning. You have 4 things today, next up Standup at 09:00.')
+  const early = morningNote({ events: [e('Tank', '07:30'), e('Standup', '09:00'), e('A', '10:00'), e('B', '11:00')], waiting: 0 })
+  assert.equal(early, 'Good morning. You have 4 things today, starting with Tank at 07:30.')
+})
+
+test('an aborted tick (Stop all mid-build) does not post; halt hooks return numbers', async () => {
+  await run(async ({ ctx, posts, st }) => {
+    sources.events = async () => [ev('Standup')]
+    await tick(ctx, THU, st, undefined, AbortSignal.abort())
+    assert.equal(posts().length, 0)
+  }, on)
+  const [{ default: briefings }, { default: backup }] = await Promise.all([import('./index.js'), import('../backup/index.js')])
+  assert.equal(briefings.halt!({} as Ctx), 0)
+  assert.equal(typeof backup.halt!({} as Ctx), 'number')
 })

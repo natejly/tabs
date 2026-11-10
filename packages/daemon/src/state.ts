@@ -54,8 +54,11 @@ export function exitReason(i: {
   startedAt: number
   inflight: number
   now: number
+  /** Previous check tick; a gap > 3x STATE_CHECK_MS means the process was suspended (Mac sleep), so the heartbeat is stale only because Electron's timer hasn't run yet. */
+  lastTick?: number
 }): ExitReason | null {
   if (i.daemon && i.daemon.pid !== i.ownPid) return 'superseded'
+  if (i.lastTick !== undefined && i.now - i.lastTick > 3 * STATE_CHECK_MS) return null // one tick of grace after resume
   if (i.supervised && i.inflight === 0 && i.now - (i.supervisor?.at ?? i.startedAt) > SUPERVISOR_STALE_MS) return 'unsupervised'
   return null
 }

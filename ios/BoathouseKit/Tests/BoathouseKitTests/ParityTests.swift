@@ -54,7 +54,7 @@ final class ParityTests: XCTestCase {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
         XCTAssertEqual(shown, ["general", "autonomy", "logins", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
-        for p in ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
+        for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
     }
 
     func testAutonomyModel() throws {
@@ -63,6 +63,10 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(AutonomyModel.adding("  ", to: []), [])
         XCTAssertEqual(AutonomyModel.nearestAck(1500), 1200)
         XCTAssertEqual(AutonomyModel.nearestAck(0), 0)
+        XCTAssertEqual(AutonomyModel.levels.map(\.id), ["high", "balanced", "careful"])
+        XCTAssertEqual(AutonomyModel.levelPatch("careful"), ["autonomy": .string("careful"), "autonomyOverride": .bool(false)])
+        XCTAssertEqual(AutonomyModel.shown(.object(["autonomy": .string("balanced"), "autonomyOverride": .bool(false)])), "balanced")
+        XCTAssertEqual(AutonomyModel.shown(.object(["autonomy": .string("balanced"), "autonomyOverride": .bool(true)])), "custom")
         let p = try dec(PendingApproval.self, #"{"approvalId":"x","agentId":"a","botId":"b","toolName":"t","surface":"writes","title":"T","summary":"S","createdAt":1,"href":"h","inline":true}"#)
         XCTAssertEqual(p.botId, "b"); XCTAssertTrue(p.inline)
         let a = try dec(Agent.self, #"{"id":"b","name":"B","allowTools":["web_fetch"]}"#)
@@ -126,6 +130,7 @@ final class ParityTests: XCTestCase {
         let r = try api.request("PATCH", "/api/routines/r1", body: body)
         XCTAssertEqual(String(data: r.httpBody!, encoding: .utf8), #"{"paused":true}"#)
         XCTAssertEqual(RoutineText.humanCron("*/15 * * * *"), "Every 15 minutes")
+        XCTAssertEqual(InboxModel.route(try dec(InboxAction.self, #"{"id":"r","label":"Resume","ownerOnly":true}"#)), .hidden)
     }
 
     func testAuditSummary() throws {

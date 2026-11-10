@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
 import { checkUpload, displayName, fmtSize, kindOfName, viewerFor, ACCEPT } from '../renderer/src/lib/uploads'
 import { visibleRows } from '../renderer/src/lib/sheet'
-import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
+import { containsMath, mermaidClosed } from '../renderer/src/lib/md'
+import { normalizeMathBlocks } from '../renderer/src/lib/mathBlocks'
 
 const MB = 1048576
 
@@ -59,26 +66,26 @@ test('visibleRows: negative scroll, tiny panes, fewer rows than a screen', () =>
   assert.ok(w.start >= 0 && w.end <= 50_000)
 })
 
-test('prepMath: unbalanced and odd dollars never throw and never eat text', () => {
-  for (const s of ['$', '$$', '$$$', 'a $ b', '$$ unclosed', '\\(', '\\[', 'cost $5, $10 and $x$ ok', '$x$$y$', '```\n$\n', '~~~\n$a$\n~~~\n$b$', '']) {
-    const out = prepMath(s)
+test('normalizeMathBlocks: unbalanced and odd dollars never throw and never eat text', () => {
+  for (const s of ['$', '$$', '$$$', 'a $ b', '$$ unclosed', '\\(', 'cost $5, $10 and $x$ ok', '$x$$y$', '```\n$\n', '~~~\n$a$\n~~~\n$b$', '']) {
+    const out = normalizeMathBlocks(s)
     assert.equal(typeof out, 'string')
-    assert.equal(out.replace(/\\/g, '').replace(/\n/g, '').replace(/\$/g, ''), s.replace(/\\/g, '').replace(/\n/g, '').replace(/\$/g, ''), `text preserved for ${JSON.stringify(s)}`)
+    assert.equal(out.replace(/[\\\s$]/g, ''), s.replace(/[\\\s$]/g, ''), `text preserved for ${JSON.stringify(s)}`)
   }
-  assert.equal(prepMath('~~~\n$a$\n~~~\n$b$'), '~~~\n$a$\n~~~\n$b$')
-  assert.equal(prepMath('$5'), '\\$5')
-  assert.equal(prepMath('a $ b'), 'a \\$ b')
-  assert.equal(prepMath('$$ unclosed'), '\\$\\$ unclosed')
+  assert.equal(normalizeMathBlocks('~~~\n$a$\n~~~\n$b$'), '~~~\n$a$\n~~~\n$b$')
+  assert.equal(normalizeMathBlocks('$5'), '$5')
+  assert.equal(normalizeMathBlocks('a $ b'), 'a $ b')
+  assert.equal(normalizeMathBlocks('$$ unclosed'), '$$\nunclosed')
 })
 
-test('prepMath is idempotent on its own output', () => {
-  for (const s of ['I have $5 and $6', 'Area $\\pi r^2$', '\\(a\\) \\[b\\]', '`$x`']) assert.equal(prepMath(prepMath(s)), prepMath(s), s)
+test('normalizeMathBlocks is idempotent on its own output', () => {
+  for (const s of ['I have $5 and $6', 'Area $\\pi r^2$', '\\(a\\) \\[b\\]', '`$x`']) assert.equal(normalizeMathBlocks(normalizeMathBlocks(s)), normalizeMathBlocks(s), s)
 })
 
-test('prepMath: a pathological long line finishes quickly', () => {
+test('normalizeMathBlocks: a pathological long line finishes quickly', () => {
   const t = Date.now()
-  prepMath(`${'$a '.repeat(20_000)}`)
-  prepMath(`$${'x '.repeat(20_000)}`)
+  normalizeMathBlocks(`${'$a '.repeat(20_000)}`)
+  normalizeMathBlocks(`$${'x '.repeat(20_000)}`)
   assert.ok(Date.now() - t < 1500, `took ${Date.now() - t} ms`)
 })
 
@@ -96,4 +103,27 @@ test('mermaidClosed: tilde fences, indented closers, a lone opener', () => {
   const ind = 'x\n```mermaid\ngraph TD\n   ```'
   assert.equal(mermaidClosed(ind, ind.length), true)
   assert.equal(mermaidClosed('', 0), false)
+})
+
+const D = '\\text{\\textdollar}'
+test('normalizeMathBlocks: \\$ inside inline math cannot close the formula', () => {
+  assert.equal(normalizeMathBlocks('\\(p=\\$12\\)'), `$p=${D}12$`)
+  assert.equal(normalizeMathBlocks('\\(\\$260\\)'), `$${D}260$`)
+  assert.equal(normalizeMathBlocks('$x=\\$5$'), `$x=${D}5$`)
+  assert.equal(normalizeMathBlocks('\\[\\boxed{\\$380}\\]'), '$$\n\\boxed{\\$380}\n$$')
+  assert.equal(normalizeMathBlocks('`\\$5`'), '`\\$5`')
+  assert.equal(normalizeMathBlocks('costs \\$380'), 'costs \\$380')
+})
+
+test('inline math with \\$ renders as three formulas with no katex-error and spaces kept', () => {
+  const src = 'sets the price at cost, \\(p=\\$12\\), resulting in a retail price of \\(\\$260\\) and sales of 120 units. The maximum fee is \\(\\$28{,}800\\).'
+  const h = renderToStaticMarkup(createElement(ReactMarkdown, {
+    remarkPlugins: [remarkGfm, remarkMath],
+    rehypePlugins: [[rehypeKatex, { trust: false, strict: 'ignore', throwOnError: false }]],
+    children: normalizeMathBlocks(src),
+  }))
+  assert.ok(!h.includes('katex-error'), h)
+  assert.ok(h.includes('<annotation encoding="application/x-tex">\\text{\\textdollar}260</annotation>') && /\$<\/span>/.test(h), 'dollar glyph rendered')
+  assert.equal(h.split('class="katex"').length - 1, 3)
+  for (const w of [', resulting in a retail price of ', ' and sales of 120 units. The maximum fee is ']) assert.ok(h.includes(w), w)
 })

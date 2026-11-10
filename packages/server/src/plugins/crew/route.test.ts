@@ -4,14 +4,17 @@ import type { ReviewRequest } from '../../claude.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { runOwnerTool } from '../../toolpipeline.js'
 import { exchanges } from '../agents/exchange.js'
-import { routeNote, ROUTE_MIN } from './route.js'
+import { botText, mentionsOtherBot, pickBot, routeNote, ROUTE_MIN } from './route.js'
 import { Cast } from './testcast.js'
 
 /** A scripted router: `pick` answers the main-router review (or throws). */
 class RCast extends Cast {
   pick: unknown = { id: 'none', confidence: 1 }
+  /** The router call hangs until its signal aborts. */
+  hang = false
   async review(r: ReviewRequest): Promise<unknown> {
     this.reviews.push(r)
+    if (this.hang) await new Promise((_, rej) => r.signal?.addEventListener('abort', () => rej(new Error('aborted')), { once: true }))
     if (this.pick instanceof Error) throw this.pick
     return this.pick
   }
@@ -175,4 +178,83 @@ test('router: through the loop the main Bot receives the answer to relay in the 
   assert.equal(main.length, 1)
   assert.match(JSON.stringify(main[0]!.messages), /done in Budget's own chat[\s\S]*You spent 312/)
   assert.equal(exchanges(s.ctx).list().length, 1)
+}))
+
+test('router: Stop while the router call hangs ends the turn at once, with no model call', run(async (s) => {
+  s.cast.hang = true
+  s.ctx.settings.put({ crew: { concierge: 'auto' } } as never)
+  void s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'please look at my invoices for last month' })
+  await waitFor(() => s.cast.reviews.length > 0)
+  const t0 = Date.now()
+  s.ctx.loop.interrupt(s.main.id)
+  await s.ctx.loop.idle(s.main.id)
+  assert.ok(Date.now() - t0 < 300, `idle after ${Date.now() - t0} ms`)
+  assert.equal(s.cast.calls.length, 0)
+  assert.equal(s.audit('main_route_failed').length, 0) // a Stop is not a router failure
+}))
+
+test('router prefilter: a message naming no other Bot or role word decides self with no model call', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  const t0 = Date.now()
+  assert.equal(await s.note("what's the weather tomorrow"), undefined)
+  assert.ok(Date.now() - t0 < 100)
+  assert.equal(s.cast.reviews.length, 0)
+  assert.deepEqual(s.audit('main_route').map((d) => [d.decision, d.reason]), [['self', 'no other Bot named']])
+}))
+
+test('router prefilter: naming a Bot calls the model', run(async (s) => {
+  const school = s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  s.cast.pick = { id: school.id, confidence: 0.1 }
+  await s.note('can the School bot check my calendar')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a role keyword of another Bot calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  await s.note('did I finish my assignments')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: with one other Bot an unrelated message still skips the model, a related one calls it', run(async (s) => {
+  s.ctx.agents.update(s.home.id, { archived: true })
+  await s.note('tell me a joke')
+  assert.equal(s.cast.reviews.length, 0)
+  await s.note('how much did I spend?')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a 3-letter role word ("tax", "SQL") calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'Finance', role: 'handles tax questions and SQL', instructions: 'x' })
+  await s.note('can you check my tax return')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a word only in the instructions calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'Zed', role: 'helper', instructions: 'Keeps track of homework and exams.' })
+  await s.note('homework due Friday')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a word only in the capabilities calls the model', run(async (s) => {
+  const z = s.ctx.agents.create({ name: 'Zed', role: 'helper', instructions: 'x' })
+  const caps = s.ctx.plugins.activeFor(z).filter((p) => p.id !== 'core' && !p.partOfCore && !p.hidden && p.suggestable !== false && p.tools.length).map((p) => p.name)
+  const word = caps.flatMap((n) => n.toLowerCase().match(/[a-z]{3,}/g) ?? []).find((w) => botText(s.ctx, z).includes(w))
+  assert.ok(word, 'fixture Bot has a capability word')
+  s.ctx.agents.update(s.budget.id, { archived: true }); s.ctx.agents.update(s.home.id, { archived: true })
+  await s.note(`please ${word}`)
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: thanks still skips the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  await s.note('thanks!')
+  assert.equal(s.cast.reviews.length, 0)
+}))
+
+test('router prefilter: keywords come from exactly the per-Bot text in the router prompt', run(async (s) => {
+  await pickBot(s.ctx, [s.budget, s.home], 'hi')
+  const prompt = s.cast.reviews[0].user
+  for (const a of [s.budget, s.home]) assert.ok(prompt.includes(`- ${a.id}: ${botText(s.ctx, a)}`))
+  assert.equal(mentionsOtherBot(s.ctx, 'invoices', [s.budget]), true)
 }))

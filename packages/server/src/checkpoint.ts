@@ -4,7 +4,7 @@ import { isDestructive } from './destructive.js'
 import type { ToolDef } from './tools/types.js'
 
 /** One retry, then the step and everything that waits on it are failed. */
-export const PLAN_RETRY_MS = 50
+export const PLAN_RETRY_MS = 1500
 
 export interface DagStep {
   id: string
@@ -17,8 +17,10 @@ export interface DagStep {
 export interface Checkpoint {
   sessionId: string
   source: Initiator
+  /** Set only when the owner approved the plan card (Build). A model's own todo_write never waives a gate. */
+  approvedBy?: 'owner'
   todos: DagStep[]
-  /** Successful side effects already performed. A matching call returns the stored result. */
+  /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
   effects: { key: string; result: string }[]
 }
 
@@ -49,7 +51,7 @@ const open = (s: DagStep) => s.status === 'pending' || s.status === 'in_progress
 
 /** First step that is not finished and whose dependencies are all completed. */
 export function nextStep(todos: DagStep[]): DagStep | undefined {
-  const done = new Set(todos.filter((t) => t.status === 'completed').map((t) => t.id))
+  const done = new Set(todos.filter((t) => t.status === 'completed' || t.status === 'cancelled').map((t) => t.id))
   return todos.find((t) => open(t) && t.dependsOn.every((d) => done.has(d)))
 }
 
@@ -110,7 +112,7 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
   try {
     const c = JSON.parse(raw) as Checkpoint
     if (!c || c.sessionId === undefined || !Array.isArray(c.todos)) return undefined
-    return { sessionId: c.sessionId, source: c.source, todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
+    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
   } catch {
     return undefined
   }
@@ -129,15 +131,15 @@ export function toPlanItems(todos: DagStep[]): PlanItem[] {
   return todos.map((t) => ({ content: t.content, status: t.status, id: t.id, dependsOn: t.dependsOn, ...(t.result ? { result: t.result } : {}) }))
 }
 
-export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string): Checkpoint {
+export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string, keep = true): Checkpoint {
   const short = result.slice(0, 500)
-  const effects = [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }]
+  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }] : cp.effects
   const todos = cp.todos.map((t) => (t.id === stepId ? { ...t, result: short } : t))
   return { ...cp, effects, todos }
 }
 
-export function planOpen(db: DB, agentId: string, sessionId: string, planEntryId?: string): boolean {
-  if (planEntryId) return true
+/** Does this chat have a plan with unfinished steps? A gate is waived only by an owner-approved one (`anyone` is for retry, which waives nothing); `planEntryId` is for the UI card. */
+export function planOpen(db: DB, agentId: string, sessionId: string, anyone = false): boolean {
   const cp = loadCheckpoint(db, agentId)
-  return !!cp && cp.sessionId === sessionId && !!nextStep(cp.todos)
+  return !!cp && (anyone || cp.approvedBy === 'owner') && cp.sessionId === sessionId && !!nextStep(cp.todos)
 }

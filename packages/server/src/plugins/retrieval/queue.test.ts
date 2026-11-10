@@ -53,3 +53,12 @@ test('a handful of notes embed under trickle without waiting out the cap', async
     assert.equal(left, 0)
   } finally { q.stop() }
 })
+
+test('a batch in flight when the policy flips to paused finishes; no next batch starts', async () => {
+  let paused = false, batches = 0, left = 100
+  const q = new IndexQueue({ work: async (n) => { batches++; paused = true; const k = Math.min(n, left); left -= k; return k }, queued: () => left, power: () => (paused ? 'paused' : 'full') })
+  q.kick(); await q.idle()
+  assert.equal(batches, 1); assert.equal(left, 84); assert.equal(q.state(), 'paused')
+  paused = false; q.kick(); await q.idle() // resume: the next kick runs another batch
+  assert.ok(batches >= 2)
+})

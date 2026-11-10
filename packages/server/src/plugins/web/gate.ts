@@ -1,11 +1,11 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { domainTrusted, normDomain } from '../../trusted.js'
+import { domainTrusted } from '../../trusted.js'
 
-/** Registrable domains whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...). */
+/** Hosts (a bare registrable domain, or host + path prefix) whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...) or hosts that run owner-less code or take form posts (script/sites/docs-forms/translate.google.com, web.archive.org/save, googleusercontent.com). */
 export const BUILTIN_SITES: ReadonlySet<string> = new Set([
-  'google.com', 'bing.com', 'duckduckgo.com', 'brave.com', 'yahoo.com', 'ecosia.org', 'startpage.com', 'kagi.com', 'baidu.com', 'yandex.com',
-  'wikipedia.org', 'wikimedia.org', 'wiktionary.org', 'wikidata.org', 'archive.org', 'arxiv.org', 'mozilla.org', 'python.org', 'nodejs.org', 'npmjs.com', 'pypi.org',
+  'www.google.com/search', 'news.google.com', 'scholar.google.com', 'bing.com', 'duckduckgo.com', 'brave.com', 'yahoo.com', 'ecosia.org', 'startpage.com', 'kagi.com', 'baidu.com', 'yandex.com',
+  'wikipedia.org', 'wikimedia.org', 'wiktionary.org', 'wikidata.org', 'web.archive.org/web/', 'arxiv.org', 'mozilla.org', 'python.org', 'nodejs.org', 'npmjs.com', 'pypi.org',
   'rust-lang.org', 'docs.rs', 'crates.io', 'go.dev', 'golang.org', 'typescriptlang.org', 'reactjs.org', 'react.dev', 'microsoft.com', 'apple.com', 'android.com', 'chrome.com', 'w3.org',
   'stackoverflow.com', 'stackexchange.com', 'superuser.com', 'serverfault.com', 'askubuntu.com',
   'github.com', 'githubusercontent.com', 'gitlab.com', 'bitbucket.org',
@@ -14,6 +14,19 @@ export const BUILTIN_SITES: ReadonlySet<string> = new Set([
   'linkedin.com', 'indeed.com', 'glassdoor.com', 'greenhouse.io', 'lever.co', 'ashbyhq.com', 'myworkdayjobs.com', 'workday.com', 'wellfound.com', 'ziprecruiter.com', 'monster.com', 'dice.com',
   'youtube.com', 'reddit.com', 'amazon.com', 'imdb.com', 'weather.gov', 'openai.com', 'anthropic.com', 'cloudflare.com',
 ])
+
+/** Attacker-controllable endpoints on otherwise familiar domains: a fetch to one in a tainted turn always asks. */
+const EXFIL = /^(script|sites|translate)\.google\.com$|(^|\.)googleusercontent\.com$/i
+const exfilHost = (u: URL): boolean => EXFIL.test(u.hostname) || (u.hostname === 'docs.google.com' && u.pathname.startsWith('/forms')) || (u.hostname === 'web.archive.org' && u.pathname.startsWith('/save'))
+/** Does a registered entry (`host` or `host/path-prefix`) trust this URL? A bare entry covers the host and its subdomains. */
+const builtinTrusted = (u: URL): boolean => [...BUILTIN_SITES].some((e) => {
+  const i = e.indexOf('/'), host = i < 0 ? e : e.slice(0, i)
+  return (u.hostname === host || u.hostname.endsWith(`.${host}`)) && (i < 0 || u.pathname.startsWith(e.slice(i)))
+})
+/** Two or more plain 4+ letter words joined by _ or -: a readable page slug, not a token. */
+const slug = (m: string): boolean => m.split(/[_-]/).filter((w) => /^[A-Za-z]{4,}$/.test(w)).length >= 2
+/** A hostname label or path segment that looks like a secret: key prefix, hex or mixed base64 run, or personal info. */
+const tokenish = (s: string): boolean => /^(sk-|AKIA)/i.test(s) || (s.match(/[0-9a-f]{16,}/gi) ?? []).some((h) => /[a-f]/i.test(h)) || (s.match(/[A-Za-z0-9+/_-]{20,}/g) ?? []).some((m) => /[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m) && !slug(m)) || pii(s)
 
 const TRACKING = /^(utm_.*|gclid|dclid|gbraid|wbraid|fbclid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok|li_fat_id)$/i
 const dec = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s } }
@@ -73,21 +86,21 @@ export function suspicious(s: string, nseen: string | undefined): boolean {
 }
 
 /**
- * Should a local fetch in a tainted turn ask the owner? Only query values can carry data out of a GET we control.
- * ponytail: path segments can still carry data on any host (ceiling); upgrade path: run the content check on path segments for unknown hosts.
+ * Should a local fetch in a tainted turn ask the owner? Query values, path segments and hostname labels can carry data out of a GET we control.
+ * ponytail: path/host check is token-shaped only (keys, hex, mixed base64, pii), so a short plain-word leak in a path passes (ceiling); upgrade path: the `suspicious` content check on segments for unknown hosts.
  */
 export function fetchNeedsAsk(url: string, o: { seen?: string }): boolean {
   let u: URL
   try { u = new URL(url) } catch { return true }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return true
+  if (exfilHost(u) || [...u.hostname.split('.'), ...urlParts(url).slice(0, u.pathname.split('/').length * 2)].some(tokenish)) return true
   const clean = cleanUrl(url)
   const q = [...new URL(clean).searchParams]
   if (!q.length) return false
   // A link that appears verbatim in the content was written by its author: its values prove nothing about this turn's private data.
   const nseen = o.seen && !o.seen.includes(clean) && !o.seen.includes(url.split('#')[0]!) ? norm(o.seen) : undefined
   for (const [k, v] of q) if (k.length > 24 || !/^[a-z0-9_.\-[\]]+$/i.test(k) || suspicious(k, nseen) || suspicious(v, nseen)) return true
-  const site = registrableDomain(u.hostname)
-  if (BUILTIN_SITES.has(site)) return false
+  if (builtinTrusted(u)) return false
   return !q.every(([k, v]) => trivial(k, v))
 }
 
@@ -96,7 +109,6 @@ export const trustedUrl = (url: string, list: readonly string[]): boolean => { t
 
 /** The owner's trusted domains (Settings; shared with web_search and Chrome). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
-export const addSite = (ctx: Ctx, site: string): void => { const d = normDomain(site); if (d && !getSites(ctx).includes(d)) ctx.settings.put({ trustedDomains: [...getSites(ctx), d] }) }
 
 /** Registrable domain of an http(s) URL, for the "Always allow" button. */
 export function siteOfUrl(url: string): string | undefined {

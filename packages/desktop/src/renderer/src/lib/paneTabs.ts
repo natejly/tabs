@@ -1,4 +1,4 @@
-/** Bot-panel tabs. Meetings, Subagents, and Coding appear only while that work is active. */
+/** Bot-panel tabs. Meetings and Subagents appear only while that work is active; Coding while a session is live or was recent. */
 export const PANE_TABS = ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'] as const
 export type PaneTab = (typeof PANE_TABS)[number]
 
@@ -16,8 +16,11 @@ export function shownPaneTab(current: string, tabs: readonly PaneTab[]): PaneTab
   return (tabs as readonly string[]).includes(current) ? (current as PaneTab) : 'Details'
 }
 
-export function codingActive(rows: { open: boolean; status: string | null }[]): boolean {
-  return rows.some((r) => r.open || r.status === 'Running' || r.status === 'Waiting')
+const CODING_RECENT_MS = 7 * 86_400_000
+
+/** A live session, one a restart cut that Resume can continue, or one active in the last week: a Bot that never coded, or not lately, keeps the quiet pane. */
+export function codingActive(rows: { open: boolean; status: string | null; at: number; interrupted?: boolean }[], now = Date.now()): boolean {
+  return rows.some((r) => r.open || r.interrupted || r.status === 'Running' || r.status === 'Waiting' || now - r.at < CODING_RECENT_MS)
 }
 
 export function subagentsRunning(tasks: { agentId: string; kind: string; status: string }[], agentId: string): boolean {

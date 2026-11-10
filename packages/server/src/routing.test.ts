@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
-import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
+import { FAST, FIREWORKS_LOW, OPENAI_DEFAULT, priceOf, providerOf } from './providers/models.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, tierModel } from './routing.js'
-import { FAST } from './voiceRoute.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 const A = 'anthropic:claude-opus-5', O = 'openai:gpt-6-astra', F = 'fireworks:accounts/fireworks/models/kimi-k2'
-const FW = 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct'
+const FW = FIREWORKS_LOW
 
 test('fixed job to tier map', () => {
   assert.deepEqual(JOB_TIERS, { lookup: 'low', summarize: 'low', research: 'medium', data: 'medium', writing: 'medium', code: 'high', general: 'high' })
   assert.equal(JOB_TYPES.length, 7)
 })
-test('every job type resolves to its tier model per provider; fireworks medium falls back to the Bot', () => {
-  const want = { anthropic: { low: FAST.anthropic, medium: DEFAULT_MODEL, high: A }, openai: { low: FAST.openai, medium: OPENAI_DEFAULT, high: O }, fireworks: { low: FW, medium: F, high: F } }
+test('every job type resolves to its tier model per provider', () => {
+  const want = { anthropic: { low: FAST.anthropic, medium: DEFAULT_MODEL, high: A }, openai: { low: FAST.openai, medium: OPENAI_DEFAULT, high: O }, fireworks: { low: FW, medium: 'fireworks:accounts/fireworks/models/glm-5p3', high: F } }
   for (const [bot, p] of [[A, 'anthropic'], [O, 'openai'], [F, 'fireworks']] as const)
     for (const job of JOB_TYPES) {
       const r = routeJob({ job, validated: false, botModel: bot })
@@ -25,7 +24,13 @@ test('validated: low then medium; deduped when they resolve alike; unvalidated l
   assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: A }).map((a) => a.tier), ['low', 'medium'])
   assert.deepEqual(routeJob({ job: 'lookup', validated: false, botModel: A }).length, 1)
   assert.deepEqual(routeJob({ job: 'lookup', validated: true, botModel: DEFAULT_MODEL }).map((a) => a.model), [FAST.anthropic, DEFAULT_MODEL])
-  assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: FW }), [{ tier: 'low', model: FW }]) // low == medium fallback: one attempt
+  assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: 'local:x' }), [{ tier: 'low', model: 'local:x' }]) // no low/medium entry: one attempt
+  assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: F }).map((a) => a.model), [FW, 'fireworks:accounts/fireworks/models/glm-5p3'])
+})
+test('fireworks Bot: low is glm-5p3-flash, medium is glm-5p3, whatever the Bot runs', () => {
+  assert.equal(tierModel('low', F), 'fireworks:accounts/fireworks/models/glm-5p3-flash')
+  assert.equal(tierModel('medium', F), 'fireworks:accounts/fireworks/models/glm-5p3')
+  assert.ok(priceOf(tierModel('low', F)) && priceOf(tierModel('medium', F)))
 })
 test('never crosses providers', () => {
   for (const bot of [A, O, F]) for (const t of ['low', 'medium', 'high'] as const) assert.equal(tierModel(t, bot).split(':')[0], bot.split(':')[0])
@@ -70,4 +75,11 @@ test('run_in_background: a failed check retries on the medium model and audits b
   } finally {
     cleanup()
   }
+})
+
+test('checkOutput: a catastrophic pattern is cut off and reported invalid', () => {
+  const t0 = Date.now()
+  const r = checkOutput(`${'a'.repeat(5000)}b`, { pattern: '(a+)+$' })
+  assert.deepEqual(r, { ok: false, why: 'invalid pattern' })
+  assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0} ms`)
 })

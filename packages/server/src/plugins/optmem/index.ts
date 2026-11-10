@@ -4,13 +4,14 @@ import { kvGet, kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
-import { legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scopeKey, type Scope } from './optmem.js'
+import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scheduleCompress, scopeKey, type Scope } from './optmem.js'
 
 /** Settings preview sets this on the agent (`context.ts`) so the slider sees a live wake. */
 const contextPreview = Symbol.for('boathouse.contextPreview')
 const pinKey = (agentId: string) => `optmem.wake:${agentId}`
 const isWake = (t: string) => t.startsWith('What you know about the owner') || t.startsWith('Your memory')
-interface Pin { session: string; blocks: string[] }
+/** `v`: the memory version the blocks were built at; a later change to a line or summary makes the pin stale. */
+interface Pin { session: string; v?: string; blocks: string[] }
 function readPin(ctx: Ctx, agentId: string): Pin | undefined {
   const raw = kvGet(ctx.db, pinKey(agentId))
   if (!raw) return
@@ -23,11 +24,11 @@ function kept(blocks: string[], shared: number, own: number): string[] {
   return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
 }
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
+const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) alongside your first real action, not as a step of its own. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
-const RANGE = S('Block id as shown in your memory, like 16-31 (inclusive)')
-const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = the shared owner memory (facts about the owner, read by every Bot); default bot' }
+const RANGE = S('Block id like 16-31')
+const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = shared owner memory; default bot' }
 const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
 
 /** Editing the shared summaries is trusted only in a clean turn the owner started. */
@@ -39,8 +40,8 @@ const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.sources.size ? 'untrus
 const tools: ToolDef[] = [
   {
     name: 'memory_nap',
-    description: 'Answer a due compression: store the one-line summary (max 280 bytes) of a block, exactly as a memory_note result or your memory asked.',
-    properties: { range: RANGE, text: S('The summary, one line, max 280 bytes'), scope: SCOPE },
+    description: 'Store the one-line summary of a due block (max 280 bytes; longer is cut).',
+    properties: { range: RANGE, text: S('The summary, one line'), scope: SCOPE },
     required: ['range', 'text'],
     parentOnly: true,
     summary: (i) => `Compress #${i.range}`,
@@ -54,9 +55,11 @@ const tools: ToolDef[] = [
         if (m.node(a, lo, hi) !== undefined) return `${idOf(lo, hi)} is already settled.`
         throw new Error(`Wrong block: ${idOf(lo, hi)} is not due. Blocks are built in order; the next is ${idOf(first[0], first[1])}.`)
       }
-      m.putNode(a, lo, hi, oneLine(str(i.text, 'text')))
+      const { text, cut } = fitLine(str(i.text, 'text'))
+      m.putNode(a, lo, hi, text)
       const nap = m.nextNap(a)
-      return `${idOf(lo, hi)} saved.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
+      const note = cut ? `, cut from ${cut.from} to ${Buffer.byteLength(text)} bytes at ${cut.at} (the limit is ${ENTRY_BYTES}). Saved: "${text}". If that lost something, memory_forget {range: "${idOf(lo, hi)}"${scope === 'owner' ? ', scope: "owner"' : ''}} and send a shorter one` : ''
+      return `${idOf(lo, hi)} saved${note}.${nap ? `\n\n${nap}` : '\nNothing left to compress.'}`
     },
   },
   {
@@ -96,11 +99,14 @@ function store(ctx: Ctx): MemoryStore {
   return {
     async note(agentId, text, o = {}) {
       const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
-      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined)
+      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined, !o.keepPin)
+      if (!o.keepPin) m.touch(key)
+      if (o.at !== undefined) scheduleCompress(ctx, [key]) // an import: summarise the backlog on the low model
       const old = o.supersedes ? m.supersede(key, o.supersedes, n) : undefined
       const nap = m.nextNap(key)
       return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
     },
+    check: (text) => { oneLine(text) },
     async recall(agentId, query, o = {}) {
       const own = o.scope === 'owner' ? undefined : m.recall(agentId, query)
       const shared = o.scope === 'bot' ? 'No match.' : m.recall(OWNER, query)
@@ -108,14 +114,14 @@ function store(ctx: Ctx): MemoryStore {
       return shared === 'No match.' ? own : `Shared (owner):\n${shared}\n\nYours:\n${own}`
     },
     // Two blocks: shared owner memory first, then this Bot's own. The owner block is omitted while empty.
-    // ponytail: first user turn of a chat pins the wake. Later turns reuse it so the history cache prefix stays put. A new chat rebuilds it; a stale nap line lasts until then.
+    // ponytail: first user turn of a chat pins the wake. Later turns reuse it so the history cache prefix stays put, until a write to the memory (version) or a new chat rebuilds it.
     async wake(agentId, has, o = {}) {
       const agent = o.agent ?? ctx.agents.get(agentId)
       const c = ctx.settings.contextFor(agent)
       const session = agent?.currentSessionId
       if (session && !(agent && contextPreview in agent)) {
         const pin = readPin(ctx, agentId)
-        if (pin?.session === session) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
+        if (pin?.session === session && pin.v === m.version(agentId)) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
       }
       // 0 lines (only a chat's scope can set it) leaves that block out.
       return [c.sharedWakeLines > 0 && m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
@@ -130,7 +136,9 @@ function store(ctx: Ctx): MemoryStore {
     async purgeSource(src) {
       let n = 0
       for (const l of legacy(ctx).list()) if (l.source === src) n += legacy(ctx).del(l.id) ? 1 : 0
-      return n + m.purgeSource(src)
+      const purged = m.purgeSource(src)
+      if (purged) scheduleCompress(ctx, m.keys()) // the summaries that covered purged lines were dropped
+      return n + purged
     },
     async onAgentDelete(id) {
       legacy(ctx).delByAgent(id)
@@ -146,7 +154,7 @@ const optmem: PluginManifest = {
   version: '1.0.0',
   description: 'Local memory: append-only log with a summary tree',
   tools,
-  hot: [],
+  hot: ['memory_nap'], // always listed: memory_note asks for a nap mid-turn, after the tool list is fixed, and a list that changed with the nap would restart a claude-cli process twice a cycle
   outbound: [],
   hidden: true,
   suggestable: false,
@@ -168,8 +176,9 @@ const optmem: PluginManifest = {
     if (!agent || info.sessionId !== agent.currentSessionId || ctx.slots.chosen('memory', agent) !== 'optmem') return
     const blocks = info.request.system.map((b) => b.text).filter(isWake)
     if (!blocks.length) return
-    if (readPin(ctx, agent.id)?.session === info.sessionId) return
-    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, blocks } satisfies Pin))
+    const v = mem(ctx).version(agent.id), pin = readPin(ctx, agent.id)
+    if (pin?.session === info.sessionId && pin.v === v) return
+    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v, blocks } satisfies Pin))
   },
 }
 export default optmem

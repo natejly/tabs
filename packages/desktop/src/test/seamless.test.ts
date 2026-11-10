@@ -7,8 +7,8 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
-test('everyday settings are General, Autonomy, Appearance, Apps and Devices, each with one plain line', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
+test('everyday settings are the task pages, and the core five keep one plain line each', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy'])
   assert.equal(PLAIN.devSection, 'Advanced')
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint
@@ -26,7 +26,7 @@ test('help me and what is this explain the current screen in one sentence', () =
   assert.equal(showHelp('help me', { view: 'chat' }), helpLine({ view: 'chat' }))
   assert.equal(helpLine({ view: 'chat' }).includes('Hold fn'), false)
   assert.match(helpLine({ view: 'chat' }), /microphone/)
-  assert.match(helpLine({ view: 'settings' }), /Advanced/)
+  assert.match(helpLine({ view: 'settings' }), /Dev mode/)
   assert.equal(JARGON.test(helpLine({ view: 'inbox' })), false)
   assert.equal(showHelp('hello', { view: 'chat' }), null)
   clearHelp()

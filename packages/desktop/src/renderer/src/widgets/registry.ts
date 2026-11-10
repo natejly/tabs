@@ -3,10 +3,10 @@ import type { FC } from 'react'
 import type { ReviewProps } from './kit'
 import type { Renderers } from './WidgetFrame'
 
-// One folder per plugin: widgets/<plugin>/index.ts exports `renderers` keyed by widget type. No edit here to add a plugin.
+// One folder per plugin: plugins/<plugin>/widgets.ts(x) exports `renderers` keyed by widget type. No edit here to add a plugin.
 type Reviews = Record<string, FC<ReviewProps>>
 type Mod = { renderers: Renderers; reviews?: Reviews }
-const loaders = import.meta.glob<Mod>('./*/index.{ts,tsx}')
+const loaders = import.meta.glob<Mod>('../plugins/*/widgets.{ts,tsx}')
 export const renderers: Renderers = {}
 /** Editable approval previews a plugin can show inside an approval card, keyed by `review.type`. */
 export const reviews: Reviews = {}

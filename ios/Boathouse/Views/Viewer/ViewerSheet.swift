@@ -17,6 +17,9 @@ struct ViewerSheet: View {
     let item: ViewerItem
     /// true when pushed into the root NavigationStack (LibraryView, FilesView). No inner nav stack created; system back handles going back.
     var embedded: Bool = false
+    /// true inside the full-screen cover opened by "Pop out": the same viewer with a text Close and no Pop out of its own.
+    var popped: Bool = false
+    @State private var showFull = false
     enum Content { case loading, failed(String), preview(URL), text(String), markdown(String), html(String, live: Bool) }
     @State private var content: Content = .loading
     @State private var draft = ""
@@ -43,6 +46,7 @@ struct ViewerSheet: View {
         Group {
             if embedded { core } else { NavigationStack { core } }
         }
+        .fullScreenCover(isPresented: $showFull) { ViewerSheet(item: item, popped: true) }
         .task { await load() }
         .onChange(of: draft) { _, _ in edited() }
         .onChange(of: state.canvasPush) { _, p in if p.isFor(itemId, have: version) { Task { await pushed() } } }
@@ -85,7 +89,9 @@ struct ViewerSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Close / navigation buttons
-            if !embedded {
+            if popped {
+                ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+            } else if !embedded {
                 ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
             } else if let agentId = item.agentId {
                 ToolbarItem(placement: .topBarTrailing) { Button { state.path = [.files(agentId)] } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
@@ -98,6 +104,9 @@ struct ViewerSheet: View {
                         Text(item.title).font(.headline).lineLimit(1)
                     }
                 }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(collapsed ? "collapsed" : "expanded")
+            }
+            if !popped {
+                ToolbarItem(placement: .topBarTrailing) { Button("Pop out") { showFull = true } }
             }
             if let src = htmlSource {
                 ToolbarItem(placement: .topBarTrailing) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
 import { findCli, parseIp, TAILSCALE_APP } from '../main/tailscale'
-import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards, TAILSCALE_DOWNLOAD } from '../renderer/src/components/onboarding/cards'
+import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards, NO_KEY_NOTE, TAILSCALE_DOWNLOAD } from '../renderer/src/components/onboarding/cards'
 import { chipsFor } from '../renderer/src/components/onboarding/examplePrompts'
 
 const row = (id: string, state: AppRow['state']): AppRow => ({ id, name: id, icon: id, description: '', kind: 'account', version: '1.0.0', enabledGlobally: true, state, usedBy: [], tools: [] })
@@ -56,4 +56,10 @@ test('real iMessage row (needs_connection or error): real card, no Coming soon, 
   assert.equal(imessageComingSoon([row('imessage', 'ready')]), false)
   assert.match(CARD_COPY.imessage!, /texts/)
   assert.doesNotMatch(CARD_COPY.imessage!, /coming soon/i)
+})
+
+test('no-key banner is one short sentence that says where to act', () => {
+  assert.ok(NO_KEY_NOTE.length <= 90, NO_KEY_NOTE)
+  assert.equal((NO_KEY_NOTE.match(/[.!?](\s|$)/g) ?? []).length, 1)
+  assert.match(NO_KEY_NOTE, /Settings › Bots & Models\.$/)
 })

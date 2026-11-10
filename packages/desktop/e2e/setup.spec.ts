@@ -1,5 +1,7 @@
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { isMainUrl } from './mainWindow'
+import { spawnServer } from './serverProc'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -21,6 +23,14 @@ async function freePort(): Promise<number> {
   throw new Error('no free port')
 }
 
+async function mainPage(app: ElectronApplication): Promise<Page> {
+  for (let i = 0; i < 120; i++) {
+    const w = app.windows().find((p) => p.url() !== '' && p.url() !== 'about:blank' && isMainUrl(p.url()))
+    if (w) return w
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  throw new Error('main window did not open')
+}
 const card = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
 
 test('fresh setup: fail a check, skip, pause, resume from the card, finish', async () => {
@@ -28,10 +38,7 @@ test('fresh setup: fail a check, skip, pause, resume from the card, finish', asy
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const data = join(root, 'data')
-  const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
-    cwd: serverDir, stdio: 'ignore',
-    env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' },
-  })
+  const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' })
   let app: ElectronApplication | undefined
   const errors: string[] = []
   try {
@@ -53,14 +60,11 @@ test('fresh setup: fail a check, skip, pause, resume from the card, finish', asy
       args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
       env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' },
     })
-    const page = await app.firstWindow()
+    const page = await mainPage(app) // not firstWindow(): that is sometimes the Quick panel
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     page.on('pageerror', (e) => errors.push(String(e)))
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]!
-      win.setContentSize(1280, 800)
-      win.show()
-    })
+    const win = await app.browserWindow(page)
+    await win.evaluate((b) => { b.setContentSize(1280, 800); b.show() })
     await page.locator('.rail').waitFor()
     const gmail = card(page, 'Connect Gmail')
     await expect(gmail).toBeVisible({ timeout: 20_000 })

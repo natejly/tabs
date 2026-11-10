@@ -55,7 +55,7 @@ export const parse = (s: string): string[][] => {
 
 const ASSIGN = /^[A-Za-z_]\w*=/
 const GLOB = /[*?[]|^\{\}$/
-const WRAP = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nice', 'nohup', 'time', 'timeout', 'ionice', 'xargs', 'busybox'])
+const WRAP = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nice', 'nohup', 'time', 'timeout', 'ionice', 'xargs', 'busybox', 'xcrun'])
 const ARGFLAGS: Record<string, string[]> = {
   sudo: ['-u', '-g', '-h', '-p', '-C', '-r', '-t', '-U', '-D'], doas: ['-u', '-C'], env: ['-u', '-C', '-S'], timeout: ['-s', '-k'],
   nice: ['-n'], ionice: ['-c', '-n', '-p'], xargs: ['-n', '-I', '-P', '-L', '-d', '-s', '-E', '-a'],
@@ -101,7 +101,8 @@ const docker = (a: string[]): boolean => {
   return s === 'rm' && fl('f', '--force')
 }
 
-const check = (argv: string[]): boolean => {
+/** Program and args of one simple command with redirections, VAR=x prefixes and wrappers (sudo, env, xargs...) stripped. */
+export const unwrap = (argv: string[]): { name: string; args: string[] } | undefined => {
   const a: string[] = []
   // ponytail: redirections are dropped by shape, so a quoted '>' operand is dropped too
   for (let k = 0; k < argv.length; k++) {
@@ -117,15 +118,39 @@ const check = (argv: string[]): boolean => {
     while (a.length && (isFlag(a[0]) || (w === 'env' && ASSIGN.test(a[0])))) {
       const f = a.shift()!
       if (f === '--') break
-      if (w === 'command' && /^-[vV]/.test(f)) return false
+      if (w === 'command' && /^-[vV]/.test(f)) return undefined
       if (ARGFLAGS[w]?.includes(f)) a.shift()
     }
     if (w === 'timeout') a.shift()
     if (w === 'xargs') xargs = true
   }
-  if (!a.length) return false
-  const name = base(a[0]), args = a.slice(1)
+  if (!a.length) return undefined
+  const args = a.slice(1)
   if (xargs) args.push('*') // appended paths are unknown and many: treated as a glob
+  return { name: base(a[0]), args }
+}
+
+/** `git push` with a force in any spelling (-f, --force*, an abbreviated --force-w, +refspec) or `git reset --hard`; `args` are the argv after `git`. */
+export const gitForceOrReset = (args: string[]): boolean => {
+  let i = 0
+  while (i < args.length && isFlag(args[i])) i += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1
+  const sub = args[i], r = args.slice(i + 1)
+  if (sub === 'reset') return r.includes('--hard')
+  if (sub !== 'push') return false
+  return r.some((x) => {
+    if (/^-[a-zA-Z]*[fd]/.test(x) && !x.startsWith('--')) return true // -d is --delete
+    if (/^[+:][^\s+:]/.test(x)) return true // +ref forces, :ref deletes the remote ref
+    if (x === '--delete' || x === '--mirror') return true
+    if (!x.startsWith('--')) return false
+    const o = x.split('=')[0]
+    return o.startsWith('--force') || (o.length >= 4 && ['--force', '--force-with-lease', '--force-if-includes'].some((f) => f.startsWith(o)))
+  })
+}
+
+const check = (argv: string[]): boolean => {
+  const u = unwrap(argv)
+  if (!u) return false
+  const { name, args } = u
   if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
     const i = args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
     return i >= 0 && i + 1 < args.length && parse(args[i + 1]).some(check)
@@ -146,7 +171,7 @@ const check = (argv: string[]): boolean => {
   if (['chmod', 'chown', 'chgrp'].includes(name)) return args.some((x) => x === '--recursive' || short(x, 'R')) && args.some((x) => /^(?:\/|~|\$HOME)\/?$/.test(x))
   if (name === 'docker') return docker(args)
   if (name === 'kill') return args.some((x, i) => /^-(?:9|KILL|SIGKILL)$/i.test(x) || ((x === '-s' || x === '-n') && /^(?:9|KILL|SIGKILL)$/i.test(args[i + 1] ?? '')))
-  if (SQL_CLIENTS.has(name) || /^(?:DROP|TRUNCATE|DELETE)$/i.test(name)) return SQL.test(a.join(' '))
+  if (SQL_CLIENTS.has(name) || /^(?:DROP|TRUNCATE|DELETE)$/i.test(name)) return SQL.test([name, ...args].join(' '))
   return false
 }
 

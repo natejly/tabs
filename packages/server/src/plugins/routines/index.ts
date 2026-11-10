@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { routineIntent } from '../../feel.js'
+import { actorOf } from '../../scheduler.js'
+import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -22,11 +23,12 @@ const routines: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   childExcluded: true,
   guide: GUIDE,
   notes: async (ctx, agent, m) => {
     const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
-    if (!intent) return undefined
+    if (intent?.action !== 'create') return undefined // an offer or a statement creates nothing
     if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
     try {
       const trigger = intent.onceAt ? { kind: 'once' as const, at: intent.onceAt } : { kind: 'cron' as const, cron: intent.cron }
@@ -47,7 +49,7 @@ const routines: PluginManifest = {
     app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
       const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional() }).parse(await c.req.json())
-      return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }) as Stored))
+      return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
     })
     app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))
@@ -59,7 +61,7 @@ const routines: PluginManifest = {
       }).parse(await c.req.json())
       if (ctx.agents.get(b.agentId)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
       if (!b.prompt && !b.reminder) throw new HttpError(400, 'A routine needs a prompt or a reminder')
-      return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }) as Stored), 201)
+      return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
     })
     // The secret URL path (owner auth). The desktop prefixes its own server address.
     app.get('/api/routines/:id/webhook', (c) => c.json({ path: webhookPath(ctx, hook(c.req.param('id'))) }))

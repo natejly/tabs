@@ -10,7 +10,9 @@ import { checkZip } from './detect.js'
 import { sanitizeHtml } from './sanitize.js'
 import { readZip } from './zip.js'
 
-export interface Extracted { text: string; pages?: number; sheets?: string[]; warnings: string[] }
+/** Read only pages `from`..`to` (default 1..end), stopping once `budget` chars are in. */
+export interface PdfRead { from?: number; to?: number; budget?: number }
+export interface Extracted { text: string; pages?: number; pageTexts?: string[]; pageFrom?: number; sheets?: string[]; warnings: string[] }
 /** `formulas` is aligned to `rows` (undefined = no formula); present only when the sheet has any. Formulas are text: external links are never resolved. */
 export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string | undefined)[][]; truncated?: boolean }
 export interface Slide { title: string; text: string[]; notes: string }
@@ -22,10 +24,12 @@ let pdfjs: Promise<void> | undefined
 // The serverless pdf.js bundle needs Node 22 iterator helpers; the legacy build runs on Node 20.
 const pdfReady = () => (pdfjs ??= definePDFJSModule(() => import('pdfjs-dist/legacy/build/pdf.mjs')))
 
-async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
+async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS, want?: PdfRead): Promise<Extracted> {
   await pdfReady()
   try {
-    const doc = await getDocumentProxy(new Uint8Array(b))
+    // PDFs can come from strangers and text extraction needs no compiled PostScript functions, so pdf.js may not call new Function.
+    const doc = await getDocumentProxy(new Uint8Array(b), { isEvalSupported: false } as object) // the option is real but missing from pdf.js's typings
+    if (want) return await pdfPages(doc, want)
     const { totalPages, text } = await extractText(doc, { mergePages: false })
     if (text.every((t) => !t.trim())) return { text: '', pages: totalPages, warnings: ['no text layer'] }
     // Whole pages only, up to the text budget; the rest of the pages stay in the original.
@@ -41,6 +45,23 @@ async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
   } catch (e) {
     throw (e as Error).name === 'PasswordException' ? new ExtractError('password', 'This PDF is password-protected') : new ExtractError('corrupt', "Couldn't read that PDF")
   }
+}
+
+type Doc = Awaited<ReturnType<typeof getDocumentProxy>>
+const pageText = async (doc: Doc, n: number) => ((await (await doc.getPage(n)).getTextContent()).items as { str?: string; hasEOL?: boolean }[]).filter((i) => i.str != null).map((i) => i.str! + (i.hasEOL ? '\n' : '')).join('') // as unpdf's extractText
+/** Pages one at a time (same text as extractText), so a page read costs that page, not the book. Blank pages alone say nothing about the file: keep looking past `to` and before `from` for any text before calling it a scan. */
+async function pdfPages(doc: Doc, { from = 1, to = doc.numPages, budget = Infinity }: PdfRead): Promise<Extracted> {
+  const total = doc.numPages, end = Math.min(to, total), pageTexts: string[] = []
+  let chars = 0
+  for (let n = from; n <= end && chars < budget; n++) {
+    pageTexts.push(await pageText(doc, n))
+    chars += pageTexts.at(-1)!.length
+  }
+  let seen = from > total || pageTexts.some((t) => t.trim()) // past the end: the caller names the page count
+  for (let n = end + 1; !seen && n <= total; n++) seen = !!(await pageText(doc, n)).trim()
+  for (let n = 1; !seen && n < from; n++) seen = !!(await pageText(doc, n)).trim() // text before the range counts too: the last pages of a book are often blank
+  if (!seen) return { text: '', pages: total, warnings: ['no text layer'] }
+  return { text: pageTexts.join('\n\n'), pages: total, pageTexts, pageFrom: from, warnings: [] }
 }
 
 /** Macros are never run, only flagged. Not a zip (legacy .xls) = nothing to flag. */
@@ -197,7 +218,7 @@ function pptx(b: Buffer): Extracted {
 }
 
 /** No I/O beyond the buffer in. Images have no text; csv/text are decoded as is. */
-export async function extractNow(kind: UploadKind, b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
-  const r = kind === 'pdf' ? await pdf(b, max) : kind === 'docx' ? await docx(b) : kind === 'xlsx' ? xlsx(b) : kind === 'pptx' ? pptx(b) : { text: kind === 'image' ? '' : b.toString('utf8'), warnings: [] }
+export async function extractNow(kind: UploadKind, b: Buffer, max = MAX_EXTRACT_CHARS, want?: PdfRead): Promise<Extracted> {
+  const r = kind === 'pdf' ? await pdf(b, max, want) : kind === 'docx' ? await docx(b) : kind === 'xlsx' ? xlsx(b) : kind === 'pptx' ? pptx(b) : { text: kind === 'image' ? '' : b.toString('utf8'), warnings: [] }
   return kind === 'pdf' ? r : { ...r, text: cap(r.text, max) } // pdf is already cut at a page boundary, with its note
 }

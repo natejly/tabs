@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, skipNeedsConfirm, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, closeReason, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -28,7 +28,7 @@ test('toRows: user, streaming reply, tool line, error; held replies and nested t
     e('6', 6, 6, { kind: 'error', message: 'boom' }),
   ]);
   assert.deepEqual(rows.map((r) => r.type), ['user', 'tool', 'agent', 'error']);
-  assert.equal(rows[1].text, 'Chrome · navigate');
+  assert.equal(rows[1].text, 'Used the browser · navigate');
   assert.equal(rows[1].running, true);
   assert.equal(rows[2].streaming, true);
 });
@@ -43,7 +43,7 @@ test('approvals: pending card offers Approve/Deny (+ remember, chat scope); reso
   const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
   assert.deepEqual(approvalActions(base).map((a) => a.resolution), ['allow-once', 'deny']);
   assert.deepEqual(approvalActions({ ...base, remember: 'Always allow x.com', chatScope: 'chrome' }).map((a) => a.resolution), ['allow-once', 'deny', 'always', 'always-chat']);
-  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)']);
+  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow']);
   assert.deepEqual(approvalActions({ ...base, strength: 'touchid', remember: 'x' }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, vault: { secret: 's' } }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, status: 'approved' }), []);
@@ -76,9 +76,14 @@ test('approvalsByBot: splits the open Bot from the others and counts the rest', 
 test('controlLabel: off, not connected, stopped, controlling, ready; never an amber tone', () => {
   assert.deepEqual(controlLabel({ enabled: false }), ['off', 'Off']);
   assert.deepEqual(controlLabel({ enabled: true, connected: false }), ['bad', 'Not connected']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: false, lastClose: { code: 1006, reason: '' } }), ['bad', 'Not connected']);
+  assert.match(controlLabel({ enabled: true, connected: false, lastClose: { code: 4401, reason: 'bad token' } })[1], /^Not connected: .*token.*bad token/);
   assert.deepEqual(controlLabel({ enabled: true, connected: true, stopped: true }), ['off', 'Stopped']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true, controlling: true }), ['use', 'Controlling a tab']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true }), ['ok', 'Connected, ready']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: true, granted: true }), ['ok', 'Connected, ready']);
+  assert.deepEqual(controlLabel({ enabled: false, granted: false }), ['off', 'Off']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: true, granted: false }), ['bad', 'Needs permission, turn on the switch']);
 });
 
 test('tabRows: marks the current tab and whether it is in use; falls back to host for the title', () => {
@@ -209,8 +214,13 @@ test('toRows: approval title by tool with the Bot name, fields table, intent not
   assert.equal(r.summary, '');
   assert.deepEqual(r.fields, [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }]);
   assert.equal(r.detail, '');
-  assert.deepEqual(r.actions.map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)', 'Allow in this chat']);
+  assert.deepEqual(r.actions.map((a) => a.label), ['Approve', 'Deny', 'Always allow', 'Allow for this chat']);
   assert.equal(r.actions[3].hint, 'Remembers writing files for this chat only');
+});
+
+test('toRows: field values keep their line breaks', () => {
+  const b = { kind: 'approval', approvalId: 'a', toolName: 'box_write_file', status: 'pending', actionHash: 'h', presentation: { title: 't', fields: [{ label: 'Content', value: 'Day 1\n  Day 2 \n\nx' }] } };
+  assert.equal(toRows([{ entryId: 'e', body: b }])[0].fields[0].value, 'Day 1\nDay 2\n\nx');
 });
 
 test('chatUrl: valid ids deep-link to the chat, junk falls back to open', () => {
@@ -236,4 +246,17 @@ test('toRows: attachments become chips with kind and size or pages, not "(attach
   assert.deepEqual(r.files, [{ id: 'a1', name: 'deck.pptx', label: 'Slides · 12 p', office: true }, { id: 'a2', name: 'x.csv', label: 'CSV · 2.0 KB', office: false }]);
   const [im] = toRows([e('2', 2, 2, { kind: 'user_message', text: '', images: [{}] })]);
   assert.equal(im.text, '(attachment)');
+});
+
+test('closeReason says plainly when another browser is connected', () => {
+  assert.equal(closeReason({ code: 4002, reason: 'x' }), 'Another browser is connected');
+});
+
+test('Shift+Tab from Plan asks before Skip, once per session', () => {
+  const ok = new Set();
+  assert.equal(skipNeedsConfirm(nextMode('plan'), ok, 's1'), true);
+  ok.add('s1');
+  assert.equal(skipNeedsConfirm('skip', ok, 's1'), false);
+  assert.equal(skipNeedsConfirm('skip', ok, 's2'), true);
+  assert.equal(skipNeedsConfirm('plan', ok, 's2'), false);
 });

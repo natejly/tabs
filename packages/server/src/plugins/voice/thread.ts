@@ -3,13 +3,14 @@ import type { Msg, ToolParam } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { cachedModels } from '../../providers/keys.js'
-import { providerOf } from '../../providers/models.js'
+import { FAST, providerOf } from '../../providers/models.js'
 import { log } from '../../log.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
-import { FAST, routeVoiceModel } from '../../voiceRoute.js'
+import { routeVoiceModel } from './route.js'
 import { createAck } from './ack.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 type Ack = ReturnType<typeof createAck>
 
@@ -172,7 +173,7 @@ async function quietRun(ctx: Ctx, agent: Agent, def: ToolDef, input: Record<stri
 export const VOICE_EFFORT = 'low' as const
 const PREFACE_TTL_MS = 30_000
 // ponytail: per-agent, in-memory, 30 s. A snapshot change inside the window (new memory, settings) shows up on the turn after it.
-const prefaceCaches = new WeakMap<Ctx, Map<string, { at: number; p: ReturnType<typeof buildPreface> }>>()
+const prefaceCaches = new CtxWeakMap<Map<string, { at: number; p: ReturnType<typeof buildPreface> }>>()
 const prefaceCache = (ctx: Ctx) => { let m = prefaceCaches.get(ctx); if (!m) prefaceCaches.set(ctx, (m = new Map())); return m }
 async function buildPreface(ctx: Ctx, agent: Agent) {
   const snap = buildSnapshot(ctx, agent)
@@ -213,7 +214,7 @@ export interface VoiceMs { preface: number; ttft?: number; total: number }
 export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean, mode: VoiceModelMode = 'auto'): Promise<{ said: string; handoff: boolean; end: boolean; ms?: VoiceMs; model?: string }> {
   const t0 = Date.now()
   // First, so the timer also covers the preface and history work. The ack is spoken but never kept in `said` or the history.
-  const ack = createAck({ agentId: agent.id, ms: ctx.settings.get().voiceAckMs ?? 1200, timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
+  const ack = createAck({ agentId: agent.id, ms: Number(ctx.settings.pluginSetting('voice', 'voiceAckMs') ?? 1200), timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
   try {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })

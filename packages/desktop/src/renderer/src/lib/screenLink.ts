@@ -1,5 +1,5 @@
 import { getConnection } from '../api'
-import { bearerProtocol, displayWsUrl, paceQuality, retryDelay, winningView, type ViewSize } from './screen'
+import { bearerProtocol, displayWsUrl, paceQuality, retryDelay, winningView, type ViewSize } from '../plugins/computer/screen'
 
 type RfbT = InstanceType<(typeof import('@novnc/novnc/lib/rfb.js'))['default']>
 export type ScreenStatus = 'idle' | 'connecting' | 'live' | 'retrying' | 'failed'

@@ -150,8 +150,7 @@ export const deliverTool: ToolDef = {
     if (!stored.length) throw new Error(`Could not deliver: ${problems.join('; ')}`)
     ctx.audit.log('deliver', t.agent.id, { files: stored.map((f) => ({ name: f.name, size: f.size })), ...(source ? { source } : {}) })
     const note = typeof i.note === 'string' ? i.note.slice(0, 500) : undefined
-    const entryId = c.widget('computer.delivered', { files: stored, ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) }, `Delivered: ${stored.map((f) => f.name).join(', ')}`)
-    if (entryId) ctx.inbox.publish({ id: `file:delivered:${entryId}`, pluginId: 'computer', agentId: t.agent.id, kind: 'file', title: stored.length === 1 ? stored[0]!.name : `${stored.length} files`, summary: 'Delivered to your Library', actionable: false, href: `chat/${t.tAgentId}?entry=${entryId}` })
+    c.widget('computer.delivered', { files: stored, ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) }, `Delivered: ${stored.map((f) => f.name).join(', ')}`)
     return [`Delivered to the owner: ${stored.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}. They are in your Bot files.`, ...problems.map((p) => `Not delivered: ${p}`)].join('\n')
   },
 }

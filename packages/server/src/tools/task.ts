@@ -3,8 +3,9 @@ import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { contextLine } from '../prompt.js'
-import { errMsg } from '../util.js'
-import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
+import { describeApiError } from '../claude.js'
+import { errMsg, regexTest } from '../util.js'
+import { checkOutput, JOB_TYPES, routeJob, tierModel, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
@@ -23,6 +24,9 @@ export function parseTools(v: unknown): string[] | undefined {
 /** A worker made no usable tool call because its tools were misconfigured: not a result, and the owner may Retry. */
 class ConfigError extends Error {}
 const CONFIG_REJECT = /^Unknown tool "|is not available to background workers/
+
+/** A worker's failure as the same readable text the main loop shows; plain errors keep their own message. */
+const failText = (e: unknown): string => { const d = describeApiError(e); return d.code === 'internal' ? errMsg(e) : d.message }
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -74,7 +78,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (late) throw new Error(`ask_bot failed because ${late}`)
   }
   if (asked) ctx.agents.touch(persona.id)
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId })
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -106,6 +110,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
+      if (sig.aborted) return '' // cancelled while queued behind the worker's earlier run: never start
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
       const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
@@ -136,18 +141,31 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
   }
-  if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: JOB_TIERS.general, model: ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
+  // A plain worker (not ask_bot, which is another Bot) runs on the Bot provider's low tier: workers were 47% of spend. Same provider always; one without a low entry (claude-cli, local) keeps the Bot's model.
+  const dflt = asked || i.route ? undefined : tierModel('low', ctx.settings.modelFor(persona))
+  if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: asked ? 'high' : 'low', model: dflt ?? ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
+  // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
+  const detach = (p: Promise<string>) => {
+    p.then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
+      .catch((e) => (done('failed', failText(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', failText(e), true, [...taint], retryOf(e))))
+  }
   if (i.background) {
-    (i.route ? routed(signal, i.route) : run(signal))
-      .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
-      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint], retryOf(e))))
+    detach(i.route ? routed(signal, i.route) : run(signal, dflt))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const sg = AbortSignal.any([c.signal, signal])
-    const text = await run(sg)
+    const p = run(sg, dflt)
+    // L11: an owner message arrived while the Bot waits here: stop waiting, the worker carries on and its result comes as a message.
+    const steered = Symbol('steered')
+    const first = c.steerSignal ? await Promise.race([p, new Promise<symbol>((res) => { if (c.steerSignal!.aborted) res(steered); else c.steerSignal!.addEventListener('abort', () => res(steered), { once: true }) })]) : await p
+    if (first === steered) {
+      detach(p)
+      return `Interrupted by owner message. The worker keeps running in the background (worker ${id}); its result arrives as a message. Answer the owner now.`
+    }
+    const text = first as string
     if (taint.size) { c.turn.tainted = true; for (const s of taint) c.turn.sources.add(s) }
     if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
     done('replied', text)
@@ -155,11 +173,35 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
     return text || '(no output)'
   } catch (e) {
-    done('failed', errMsg(e))
+    done('failed', failText(e))
     finishTrace(c.signal.aborted || signal.aborted ? 'cancelled' : 'failed')
-    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false, undefined, retryOf(e))
-    throw new Error(`task failed because ${errMsg(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
+    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', failText(e), false, undefined, retryOf(e))
+    throw new Error(`task failed because ${failText(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
   }
+}
+
+/** Follow-ups queue behind a worker's current run (chains), so "cancel" sent as a prompt waits; this aborts its running tasks now. */
+function stopWorker(c: ToolCtx, worker: string): string {
+  const { ctx, t } = c
+  const subs = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent')
+  if (!subs.some((x) => x.id === worker || x.worker === worker)) throw new Error(`task failed because there is no worker "${worker}".`)
+  const running = subs.filter((x) => x.status === 'running' && (x.worker ?? x.id) === worker)
+  let n = 0
+  for (const x of running) if (ctx.tasks.cancel(x.id)) n++
+  chains.delete(worker)
+  return n ? `Stopped worker ${worker} (${n} run(s) cancelled).` : `Worker ${worker} is not running; nothing to stop.`
+}
+
+/** Stops every running worker of a Bot at once: aborts the runs (which denies their pending approval cards) and drops queued follow-ups. Returns the worker ids stopped. */
+export function stopAllWorkers(ctx: ToolCtx['ctx'], agentId: string): string[] {
+  const stopped = new Set<string>()
+  for (const x of ctx.tasks.list(agentId)) {
+    if (x.kind !== 'subagent' || x.status !== 'running') continue
+    const w = x.worker ?? x.id
+    if (ctx.tasks.cancel(x.id)) stopped.add(w)
+    chains.delete(w)
+  }
+  return [...stopped]
 }
 
 export const taskTools: ToolDef[] = [
@@ -183,23 +225,32 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
+      stop: { type: 'boolean', description: 'Stop instead of follow-up (no description/prompt needed)' },
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
     },
-    required: ['description', 'prompt'],
+    required: [],
     surface: 'subagent',
     parentOnly: true,
     present: presentTask,
-    summary: (i) => `Start subagent: ${i.description}`,
-    detail: (i) => String(i.prompt),
-    run: (i, c) =>
-      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } }),
+    summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
+    detail: (i) => String(i.prompt ?? ''),
+    run: async (i, c) => {
+      if (i.stop === true) {
+        if (typeof i.worker !== 'string' || !i.worker) {
+          const ids = stopAllWorkers(c.ctx, c.t.tAgentId)
+          return ids.length ? `Stopped ${ids.length} worker(s): ${ids.join(', ')}.` : 'No workers are running; nothing to stop.'
+        }
+        return stopWorker(c, i.worker)
+      }
+      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
+    },
   },
   {
     // Legacy name, kept so existing Bots/prompts keep working: always background.
@@ -236,7 +287,7 @@ export const taskTools: ToolDef[] = [
       if (i.check && typeof i.check === 'object') {
         const k = i.check as Check
         check = { ...(k.json ? { json: true } : {}), ...(Array.isArray(k.contains) && k.contains.length ? { contains: k.contains.map(String) } : {}), ...(typeof k.pattern === 'string' && k.pattern ? { pattern: k.pattern } : {}) }
-        if (check.pattern) try { new RegExp(check.pattern) } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
+        if (check.pattern) try { regexTest(check.pattern, '', '') } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
         if (!Object.keys(check).length) check = undefined
       }
       return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check }, retry: { tool: 'run_in_background', input: i } })

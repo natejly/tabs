@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL } from '@boathouse/protocol'
-import { FAST } from './voiceRoute.js'
-import { OPENAI_DEFAULT, providerOf } from './providers/models.js'
+import { regexTest } from './util.js'
+import { FAST, OPENAI_DEFAULT, providerOf, tierModel as providerTier } from './providers/models.js'
 
 export type Tier = 'low' | 'medium' | 'high'
 /** Fixed by job type: the Bot's prompt text never picks a tier. */
@@ -9,7 +9,7 @@ export type JobType = keyof typeof JOB_TIERS
 export const JOB_TYPES = Object.keys(JOB_TIERS) as JobType[]
 export interface Check { json?: boolean; contains?: string[]; pattern?: string }
 
-const MEDIUM: Record<string, string> = { anthropic: DEFAULT_MODEL, openai: OPENAI_DEFAULT }
+const MEDIUM: Record<string, string> = { anthropic: DEFAULT_MODEL, openai: OPENAI_DEFAULT, fireworks: providerTier('fireworks', 'medium') }
 
 /** Same provider as the Bot always (a cross-provider model would reset its session); a provider without an entry keeps the Bot's model. */
 export function tierModel(tier: Tier, botModel: string): string {
@@ -35,9 +35,7 @@ export function checkOutput(text: string, c: Check): { ok: boolean; why?: string
   const miss = c.contains?.find((s) => !text.includes(s))
   if (miss !== undefined) return { ok: false, why: `missing "${miss}"` }
   if (c.pattern) {
-    let re: RegExp
-    try { re = new RegExp(c.pattern) } catch { return { ok: false, why: 'invalid pattern' } }
-    if (!re.test(text)) return { ok: false, why: 'pattern did not match' }
+    try { if (!regexTest(c.pattern, '', text)) return { ok: false, why: 'pattern did not match' } } catch { return { ok: false, why: 'invalid pattern' } }
   }
   return { ok: true }
 }
