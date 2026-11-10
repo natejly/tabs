@@ -10,7 +10,7 @@ import { renderPdfPage } from '../../uploads/render.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
 const raw = (i: Record<string, unknown>): string =>
@@ -40,7 +40,7 @@ export const hostTools: ToolDef[] = [
   {
     name: 'host_shell',
     description:
-      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
     properties: {
       command: S('Shell command'),
       description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
@@ -61,7 +61,7 @@ export const hostTools: ToolDef[] = [
       blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const out = new Capture()
       const r = await exec(c).exec(command, {
-        cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: optNum(i.timeoutSec) ?? 120, signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
+        cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: Math.min(optNum(i.timeoutSec) ?? 120, SHELL_FG_MAX_SEC), signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
         onChunk: (s) => { out.push(s); c.tail(out.recent()) },
       })
       return `${r.output.trim() ? r.output : '(no output)'}\n[exit code: ${r.exitCode}]`
