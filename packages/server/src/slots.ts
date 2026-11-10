@@ -386,3 +386,9 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
 export const searchHow = (ctx: Ctx): string => {
   try { return ctx.slots.get('retrieval').mode === 'hybrid' ? 'by meaning and words' : 'by words' } catch { return 'by words' }
 }
+
+/** True when a plugin's search engine would make a semantic search wait; it has been told to warm up. First asked, first answered: every registered plugin, enabled or not. */
+export const engineCold = (ctx: Ctx): boolean => {
+  for (const m of ctx.plugins.list()) try { if (m.engineCold?.(ctx)) return true } catch { /* a plugin's check never fails a search */ }
+  return false
+}
