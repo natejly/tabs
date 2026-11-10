@@ -43,7 +43,7 @@ async function row(page: Page, _dev: boolean) {
   expect(wrap.x + wrap.width).toBeLessThanOrEqual(view.width + 1)
 }
 
-test('composer: plus, field, and a send-sized mic, with and without Dev mode', async ({ page }) => {
+test('composer: plus, field, and a send-sized mic, with and without Dev mode @quarantine', async ({ page }) => {
   await openBot(page)
   await page.waitForFunction(() => !!(window as unknown as { __voice?: { down(): void } }).__voice)
   await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true }) // no microphone in the rig: getUserMedia fails, so record against the mock

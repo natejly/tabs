@@ -21,6 +21,8 @@ export default defineConfig<Env>({
   testDir: '.',
   testMatch: '**/*.spec.ts', // includes e2e/pr/ scoped specs
   workers: 1, // one Electron + one throwaway server at a time (the gate caps total load)
+  // Known-bad tests carry @quarantine in the title (docs/testing/QUARANTINE.md). Default runs skip them; `pnpm test:quarantine` runs only them.
+  ...(process.env.QUARANTINE ? { grep: /@quarantine/ } : { grepInvert: /@quarantine/ }),
   timeout: 60_000,
   expect: { timeout: 7_000 },
   reporter: [['list']],

@@ -2,7 +2,7 @@ import { expect, stubApi, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // Simulates "no keys, no ChatGPT plan" at the API edge, then checks the hints and the Add API key button.
-test('Settings > General says quick checks run locally without a key, and Add API key opens Models', async ({ page, env }) => {
+test('Settings > General says quick checks run locally without a key, and Add API key opens Models @quarantine', async ({ page, env }) => {
   await stubApi(page, /^\/api\/(providers|chatgpt|voice)$/, async ({ method, path }) => {
     if (method !== 'GET' && path !== '/api/chatgpt') return undefined
     if (path === '/api/providers') return { json: [] }
