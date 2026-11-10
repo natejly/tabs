@@ -5,6 +5,7 @@ import { kvGet, kvSet } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { offline } from '../../offline.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { splitModel } from '../../providers/models.js'
 import { SlotError } from '../../slots.js'
@@ -81,7 +82,7 @@ function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
   return out
 }
 
-const chains = new WeakMap<Ctx, Map<string, Promise<unknown>>>()
+const chains = new CtxWeakMap<Map<string, Promise<unknown>>>()
 /** One capture at a time per Bot: a live turn end and the boot catch-up never both read the mark. */
 function serial<T>(ctx: Ctx, agentId: string, fn: () => Promise<T>): Promise<T> {
   const m = chains.get(ctx) ?? chains.set(ctx, new Map()).get(ctx)!

@@ -161,7 +161,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(dot).toBeVisible()
   expect(await dot.evaluate((e) => {
     const probe = document.createElement('i')
-    probe.style.background = 'var(--bad)'
+    probe.style.background = 'var(--accent)'
     document.body.appendChild(probe)
     const want = getComputedStyle(probe).backgroundColor
     probe.remove()
