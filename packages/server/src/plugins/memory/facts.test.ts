@@ -4,6 +4,9 @@ import type { ReviewRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import type { Target, TurnState } from '../../tools/types.js'
+import { clearErrors, repeatedErrors } from '../../errors.js'
+import { mem, OWNER } from '../optmem/optmem.js'
+import { decideMemory } from './decide.js'
 import { captureTurn } from './facts.js'
 
 const send = (ctx: Ctx, agentId: string, id: string, msg: string, initiator: 'user' | 'routine' = 'user') =>
@@ -114,4 +117,24 @@ test('small talk is not sent to the extraction model', async () => {
   } finally { cleanup() }
 })
 
+})
+
+test('capture and decide failures reach the repeat counter that feeds Health', async () => {
+  clearErrors()
+  const claude = new FakeClaude([[text('ok')]], (r: ReviewRequest) => { throw new Error(`${r.source} down`) })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const agent = ctx.agents.get(main.id)!
+    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: 'My sister is Ada.', initiator: 'user' }, undefined, 'said')
+    const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source: 'user', messageId: 'said' }
+    for (let i = 0; i < 3; i++) await captureTurn(ctx, t, turn, { finalText: 'ok', startedAt: 0, signal: new AbortController().signal })
+    assert.deepEqual(repeatedErrors().map((r) => [r.scope, r.count]), [['memory', 3]])
+    clearErrors()
+    mem(ctx).append(OWNER, 'Sister is Eve', 'owner', 0, agent.id)
+    ctx.slots.get('retrieval').upsert({ id: 'memory:owner:0', owner: 'owner', kind: 'memory', ref: 'owner:0', title: 'memory', text: 'Sister is Eve', updatedAt: 1 })
+    for (let i = 0; i < 3; i++) await decideMemory(ctx, { agent, text: `Sister is Ada ${i}`, scope: 'owner' })
+    assert.equal(repeatedErrors()[0]?.scope, 'memory')
+  } finally { cleanup() }
 })

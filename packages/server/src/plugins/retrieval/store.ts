@@ -182,6 +182,13 @@ export class RagStore {
     return r > 0
   }
 
+  /** Give docs parked as 'failed' another round (attempts reset). The hourly sweep calls this once, so an outage heals without a hot loop; returns how many. */
+  retryFailed(): number {
+    const n = this.db.prepare("UPDATE rag_docs SET state = 'queued', fails = 0, next_at = NULL WHERE state = 'failed'").run().changes
+    if (n) this.cache.clear()
+    return n
+  }
+
   /** Ids of indexed docs of one kind (the sweep drops the ones whose source is gone). */
   ids(kind: RagDoc['kind']): string[] { return (this.db.prepare('SELECT id FROM rag_docs WHERE kind = ?').all(kind) as { id: string }[]).map((r) => r.id) }
 

@@ -1,3 +1,4 @@
+import { recordError } from '../../errors.js'
 import { log } from '../../log.js';
 import type { Policy } from './power.js'
 
@@ -45,7 +46,7 @@ export class IndexQueue {
         } else this.st = 'running'
         let n: number
         try { n = await this.o.work(16) } catch (e) {
-          if (Date.now() - this.lastLog > 60_000) { this.lastLog = Date.now(); log.warn('retrieval', '[retrieval] index batch failed:', { extra: (e as Error).message }) }
+          if (Date.now() - this.lastLog > 60_000) { this.lastLog = Date.now(); log.warn('retrieval', '[retrieval] index batch failed:', { extra: (e as Error).message }); recordError(e, { source: 'retrieval', scope: 'retrieval' }) }
           await this.sleep(this.o.retryMs ?? 5000)
           continue
         }

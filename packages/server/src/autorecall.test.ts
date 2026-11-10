@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { cachePrefix } from './snapshot.js'
+import { autorecall } from './autorecall.js'
+import type { PluginManifest } from './plugins/types.js'
+import type { Retrieval, RagHit } from './slots.js'
 import { FakeClaude, makeCtx, text } from './testutil.js'
 
 const mem = (id: string, owner: string, body: string, source?: string) =>
@@ -52,5 +55,39 @@ test('an owner turn recalls memory into the user message, outside the cached sys
     await ctx.loop.idle(main.id)
     const hi = [...claude.calls[4]!.messages].reverse().find((m) => m.role === 'user')!
     assert.doesNotMatch(JSON.stringify(hi.content), /<recalled>/)
+  } finally { cleanup() }
+})
+
+test('an owner-sourced memory is recalled; an untrusted-sourced one still is not', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const rag = ctx.slots.get('retrieval')
+    rag.upsert(mem('mine', 'owner', 'The owner favourite colour is teal', 'owner'))
+    rag.upsert(mem('mail', 'owner', 'The owner favourite colour is crimson says an email', 'gmail'))
+    await rag.idle()
+    const r = await autorecall(ctx, main, 'what is my favourite colour exactly?')
+    assert.match(r?.text ?? '', /teal/)
+    assert.doesNotMatch(r?.text ?? '', /crimson/)
+  } finally { cleanup() }
+})
+
+const hit = (chunk: string): RagHit => ({ docId: 'memory:a', owner: 'owner', kind: 'memory', ref: 'a', title: 'memory', chunk, meta: {}, score: 1, strong: true })
+const stub = (search: Retrieval['search']): PluginManifest => ({
+  id: 'ragstub', name: 'Rag stub', icon: 'search', version: '1.0.0', description: 'stub', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false,
+  provides: [{ slot: 'retrieval', id: 'stub', label: 'stub', impl: () => ({ mode: 'hybrid', upsert() {}, remove() {}, removeOwner() {}, search, async idle() {}, stats: () => ({ docs: 0, chunks: 0, queued: 0 }) }) }],
+})
+
+test('a timed-out semantic recall retries once on keyword instead of returning nothing', async () => {
+  const seen: (string | undefined)[] = []
+  const search: Retrieval['search'] = (_q, o) => {
+    seen.push(o.only)
+    return o.only === 'keyword' ? Promise.resolve([hit('Owner is allergic to cashews')]) : new Promise<RagHit[]>((_, rej) => o.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [stub(search)], { retrieval: 'stub' })
+  try {
+    const r = await autorecall(ctx, ctx.agents.ensureMain(), 'what am I allergic to exactly?')
+    assert.match(r?.text ?? '', /cashews/)
+    assert.deepEqual(seen, [undefined, 'keyword'])
   } finally { cleanup() }
 })

@@ -8,8 +8,8 @@ const GUIDE = `- profile_replace {field, old, new}: the Owner profile (name, loc
 const REFUSAL = 'The owner profile can only be edited from a normal chat with the owner, before reading untrusted content.'
 const FIELD = { type: 'string', enum: [...FIELDS], description: 'name, location, people, or preferences' }
 
-/** Same bar as a shared memory write: a clean turn the owner started. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+/** Same bar as a shared memory write: a clean turn the owner started, in a chat that has read nothing untrusted. */
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 
 const replace: ToolDef = {
   name: 'profile_replace',
