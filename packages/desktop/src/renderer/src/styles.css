@@ -1021,19 +1021,19 @@ button.sysline:hover { color: var(--text-2); }
 .pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
 .pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
 .pb .sq { transform-box: fill-box; transform-origin: center; transform: scaleY(.55); }
-/* idle: a slow breathing bob, its period tied to the per-icon blink period so a list never moves in unison */
-.pb[data-status="idle"] .pbm { animation: pb-bob calc(var(--bp, 4.6s) * .85) var(--bd, 0s) ease-in-out infinite; }
+/* idle: breathing squash-and-stretch with a small bob, its period tied to the per-icon blink period so a list never moves in unison */
+.pb[data-status="idle"] { transform-origin: 50% 94%; animation: pb-ease calc(var(--bp, 4.6s) * .85) var(--bd, 0s) ease-in-out infinite; } /* on the HTML box, not the SVG group: scale on an SVG group repaints it every frame (+1.1% of a core with the sidebar open) */
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
-.pb[data-status="thinking"] .pbm { animation: pb-bob 2.4s ease-in-out infinite; }
+.pb[data-status="thinking"] { transform-origin: 50% 94%; animation: pb-sway 3.2s var(--bd, 0s) ease-in-out infinite; }
 /* talking: --lvl (0..1) from the voice playback level scales the icon; with no level yet, a soft rhythmic pulse */
 .pb[data-anim="talk"] .pbm, .bhm[data-anim="talk"] .bhm-body { scale: calc(1 + var(--lvl, 0) * .08); transition: scale 90ms linear; }
 .pb[data-anim="talk"]:not([data-lvl]) .pbm, .bhm[data-anim="talk"]:not([data-lvl]) .bhm-body { animation: pb-talk .9s ease-in-out infinite; }
 .pb[data-anim="talk"][data-lvl] .pbm, .bhm[data-anim="talk"][data-lvl] .bhm-body { animation: none; }
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
 .pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
-.pb[data-off] * { animation-play-state: paused !important; }
+.pb[data-off], .pb[data-off] * { animation-play-state: paused !important; }
 /* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
@@ -1083,6 +1083,8 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes bhm-lean { 0%, 100% { transform: rotate(0) translateY(0); } 45%, 75% { transform: rotate(-4deg) translateY(1.5px) scale(1.03); } }
 @keyframes bhm-ripple { 0% { opacity: .5; transform: scale(1); } 100% { opacity: 0; transform: scale(1.45); } }
 @keyframes pb-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes pb-ease { 0%, 100% { translate: 0 0; scale: 1.02 .975; } 50% { translate: 0 -1.5px; scale: .985 1.025; } }
+@keyframes pb-sway { 0%, 100% { translate: 0 0; rotate: -3deg; } 50% { translate: 0 -1.5px; rotate: 3deg; } }
 @keyframes pb-talk { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
 @keyframes pb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 @keyframes pb-row { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(1.06, .92); } 55% { transform: scale(.97, 1.04); } 75% { transform: scale(1, 1); } }
