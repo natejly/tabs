@@ -1,15 +1,18 @@
-import type { NotchPrefs, NotchRun, NotchState } from '@boathouse/protocol'
+import { BLADE_PATTERNS, type NotchCrewMember, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
 
-/** Notch helper protocol v1. One JSON object per line. Both sides drop anything that fails these checks. */
+/** Notch helper protocol v2. One JSON object per line. Both sides drop anything that fails these checks.
+ *  A v1 helper (or main) never matches `v: 2`, so a mismatch shows nothing instead of garbage. */
 
-export const NOTCH_PROTOCOL = 1
+export const NOTCH_PROTOCOL = 2
 const MAX_TEXT = 400
-const MAX_LEVELS = 8
 const MAX_WINDOWS = 32
 const MAX_FLASH_MS = 120_000
 const MAX_STATUS = 80
+export const MAX_CREW = 6
+export const MAX_PARTIAL = 80
+export const MAX_PHRASE = 60
 
-export type { NotchPrefs, NotchRun, NotchState }
+export type { NotchCrewMember, NotchCrewState, NotchPrefs, NotchState, NotchVoice, NotchVoiceMode }
 
 /** Persisted pill settings. `on` stops the helper without removing the voice widget. */
 export const DEFAULT_NOTCH: NotchPrefs = { on: false, hideFullscreen: true, fallback: false, display: '' }
@@ -17,23 +20,29 @@ export const DEFAULT_NOTCH: NotchPrefs = { on: false, hideFullscreen: true, fall
 export interface NotchDisplay { id: string; label: string }
 
 export type ToHelper =
-  | { v: 1; op: 'state'; voice: NotchState['voice']; meeting: NotchState['meeting']; run?: NotchRun | null }
-  | { v: 1; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
-  | { v: 1; op: 'quit' }
-  | { v: 1; op: 'reply'; text: string }
+  | { v: 2; op: 'state'; voice: NotchVoice; meeting: NotchState['meeting']; crew: NotchCrewMember[] }
+  | { v: 2; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
+  | { v: 2; op: 'quit' }
+  | { v: 2; op: 'reply'; text: string }
   /** A transient pill line. Empty text clears it. */
-  | { v: 1; op: 'flash'; text: string; ms: number }
+  | { v: 2; op: 'flash'; text: string; ms: number }
   /** One short status line next to the pill (dictation). Empty clears it. */
-  | { v: 1; op: 'status'; text: string }
+  | { v: 2; op: 'status'; text: string }
 
 export type FromHelper =
-  | { v: 1; op: 'ready'; sharing: 'none'; windows: number[] }
-  | { v: 1; op: 'mute' }
-  | { v: 1; op: 'end' }
-  | { v: 1; op: 'stop' }
-  | { v: 1; op: 'openQuickChat' }
-  | { v: 1; op: 'submit'; text: string }
-  | { v: 1; op: 'open'; id?: string }
+  | { v: 2; op: 'ready'; sharing: 'none'; windows: number[] }
+  | { v: 2; op: 'mute' }
+  | { v: 2; op: 'end' }
+  | { v: 2; op: 'stop' }
+  | { v: 2; op: 'openQuickChat' }
+  | { v: 2; op: 'submit'; text: string }
+  /** Opens the approval card `id`, or the Inbox when absent. Never approves. */
+  | { v: 2; op: 'open'; id?: string }
+  /** Focus the app on this Bot's chat. */
+  | { v: 2; op: 'openBot'; id: string }
+  /** Stop this Bot's live turn. */
+  | { v: 2; op: 'stopBot'; id: string }
+  | { v: 2; op: 'openInbox' }
 
 export type NotchCommand = Exclude<FromHelper, { op: 'ready' }>
 
@@ -43,36 +52,52 @@ const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 const status = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_STATUS && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
 const displayId = (v: unknown): v is string => typeof v === 'string' && /^\d{0,16}$/.test(v)
 
-function levels(v: unknown): number[] | null {
-  if (!Array.isArray(v) || v.length > MAX_LEVELS) return null
-  const out: number[] = []
-  for (const n of v) {
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1) return null
-    out.push(n)
-  }
-  return out
-}
-
 function startedAt(v: unknown): number | null | undefined {
   if (v === null) return null
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e15) return undefined
   return v
 }
 
-const TOOL = /^[\w.:-]{1,64}$/
 const CARD = /^[\w:-]{1,128}$/
+const BOT = /^[\w:.-]{1,128}$/
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
+const line = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
+const MODES: readonly NotchVoiceMode[] = ['off', 'listening', 'speaking', 'call', 'dictating', 'wake-armed']
+const STATES: readonly NotchCrewState[] = ['needs', 'error', 'running', 'done']
 
 /** undefined = invalid. Rebuilt field by field so unknown fields never pass through. */
-function runOf(v: unknown): NotchRun | undefined {
-  if (!isObj(v)) return undefined
-  const { agentName, tool, step, pendingApprovals, approvalId } = v
+function voiceOf(v: unknown): NotchVoice | undefined {
+  if (!isObj(v) || !MODES.includes(v.mode as NotchVoiceMode)) return undefined
+  const out: NotchVoice = { mode: v.mode as NotchVoiceMode }
+  if (v.muted !== undefined) { if (!bool(v.muted)) return undefined; out.muted = v.muted }
+  if (v.level !== undefined) { if (typeof v.level !== 'number' || !Number.isFinite(v.level) || v.level < 0 || v.level > 1) return undefined; out.level = v.level }
+  if (v.partial !== undefined) { if (!line(v.partial, MAX_PARTIAL)) return undefined; out.partial = v.partial }
+  return out
+}
+
+function memberOf(v: unknown): NotchCrewMember | undefined {
+  if (!isObj(v) || !isObj(v.avatar)) return undefined
+  const { id, name, state, phrase, workers, approvalId, approvals } = v
   const at = startedAt(v.startedAt)
-  if (agentName !== null && !text(agentName)) return undefined
-  if (tool !== null && !(typeof tool === 'string' && TOOL.test(tool))) return undefined
-  if (!count(step) || !count(pendingApprovals) || at === undefined) return undefined
-  if (approvalId !== null && !(typeof approvalId === 'string' && CARD.test(approvalId) && pendingApprovals > 0)) return undefined
-  return { agentName, tool, step, startedAt: at, pendingApprovals, approvalId }
+  const end = startedAt(v.endedAt)
+  const { color, pattern } = v.avatar
+  if (typeof id !== 'string' || !BOT.test(id) || !line(name, MAX_PHRASE) || !STATES.includes(state as NotchCrewState) || !line(phrase, MAX_PHRASE + 20)) return undefined
+  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color) || !BLADE_PATTERNS.includes(pattern as (typeof BLADE_PATTERNS)[number])) return undefined
+  if (at === undefined || end === undefined || !count(workers) || !count(approvals)) return undefined
+  if (approvalId !== null && !(typeof approvalId === 'string' && CARD.test(approvalId) && approvals > 0)) return undefined
+  if (state === 'needs' && approvals === 0) return undefined
+  return { id, name, avatar: { color, pattern: pattern as string }, state: state as NotchCrewState, phrase, startedAt: at, endedAt: end, workers, approvalId, approvals }
+}
+
+function crewOf(v: unknown): NotchCrewMember[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_CREW) return undefined
+  const out: NotchCrewMember[] = []
+  for (const m of v) {
+    const r = memberOf(m)
+    if (!r || out.some((x) => x.id === r.id)) return undefined
+    out.push(r)
+  }
+  return out
 }
 
 function windows(v: unknown): number[] | null {
@@ -98,37 +123,35 @@ function parse(line: string): Record<string, unknown> | null {
 export function decodeTo(line: string): ToHelper | null {
   const v = parse(line)
   if (!v) return null
-  if (v.op === 'quit') return { v: 1, op: 'quit' }
+  if (v.op === 'quit') return { v: 2, op: 'quit' }
   if (v.op === 'flash') {
     if (typeof v.ms !== 'number' || !Number.isFinite(v.ms) || v.ms < 0 || !(v.text === '' || text(v.text))) return null
-    return { v: 1, op: 'flash', text: v.text as string, ms: Math.min(v.ms, MAX_FLASH_MS) }
+    return { v: 2, op: 'flash', text: v.text as string, ms: Math.min(v.ms, MAX_FLASH_MS) }
   }
-  if (v.op === 'reply') return text(v.text) ? { v: 1, op: 'reply', text: v.text } : null
-  if (v.op === 'status') return status(v.text) ? { v: 1, op: 'status', text: v.text } : null
+  if (v.op === 'reply') return text(v.text) ? { v: 2, op: 'reply', text: v.text } : null
+  if (v.op === 'status') return status(v.text) ? { v: 2, op: 'status', text: v.text } : null
   if (v.op === 'settings') {
     if (!bool(v.hideFullscreen) || !bool(v.fallback) || !displayId(v.display)) return null
-    return { v: 1, op: 'settings', hideFullscreen: v.hideFullscreen, fallback: v.fallback, display: v.display }
+    return { v: 2, op: 'settings', hideFullscreen: v.hideFullscreen, fallback: v.fallback, display: v.display }
   }
-  if (v.op !== 'state' || !isObj(v.voice) || !isObj(v.meeting)) return null
-  const level = levels(v.voice.level)
+  if (v.op !== 'state' || !isObj(v.meeting)) return null
+  const voice = voiceOf(v.voice)
+  const crew = crewOf(v.crew)
   const at = startedAt(v.meeting.startedAt)
-  if (!bool(v.voice.active) || !bool(v.voice.muted) || !level || !bool(v.meeting.recording) || !bool(v.meeting.transcribing) || at === undefined) return null
-  const out: ToHelper = { v: 1, op: 'state', voice: { active: v.voice.active, muted: v.voice.muted, level }, meeting: { recording: v.meeting.recording, transcribing: v.meeting.transcribing, startedAt: at } }
-  if (v.run === undefined) return out
-  if (v.run === null) return { ...out, run: null }
-  const run = runOf(v.run)
-  return run ? { ...out, run } : null
+  if (!voice || !crew || !bool(v.meeting.recording) || !bool(v.meeting.transcribing) || at === undefined) return null
+  return { v: 2, op: 'state', voice, meeting: { recording: v.meeting.recording, transcribing: v.meeting.transcribing, startedAt: at }, crew }
 }
 
 export function decodeFrom(line: string): FromHelper | null {
   const v = parse(line)
   if (!v) return null
-  if (v.op === 'open' && v.id !== undefined) return typeof v.id === 'string' && CARD.test(v.id) ? { v: 1, op: 'open', id: v.id } : null
-  if (v.op === 'mute' || v.op === 'end' || v.op === 'stop' || v.op === 'openQuickChat' || v.op === 'open') return { v: 1, op: v.op }
-  if (v.op === 'submit') return text(v.text) ? { v: 1, op: 'submit', text: v.text } : null
+  if (v.op === 'open' && v.id !== undefined) return typeof v.id === 'string' && CARD.test(v.id) ? { v: 2, op: 'open', id: v.id } : null
+  if (v.op === 'openBot' || v.op === 'stopBot') return typeof v.id === 'string' && BOT.test(v.id) ? { v: 2, op: v.op, id: v.id } : null
+  if (v.op === 'mute' || v.op === 'end' || v.op === 'stop' || v.op === 'openQuickChat' || v.op === 'open' || v.op === 'openInbox') return { v: 2, op: v.op }
+  if (v.op === 'submit') return text(v.text) ? { v: 2, op: 'submit', text: v.text } : null
   if (v.op !== 'ready' || v.sharing !== 'none') return null
   const ids = windows(v.windows)
-  return ids ? { v: 1, op: 'ready', sharing: 'none', windows: ids } : null
+  return ids ? { v: 2, op: 'ready', sharing: 'none', windows: ids } : null
 }
 
 export function encodeTo(m: ToHelper): string | null {
@@ -157,25 +180,26 @@ export function oneLine(text: string): string {
   return t.length > 160 ? t.slice(0, 160) : t
 }
 
-export const BAR_COUNT = 5
-/** Five bars, each 0..1, so the closed pill stays inside the notch. */
-export function bars(level: readonly number[]): number[] {
-  const out: number[] = []
-  for (let i = 0; i < BAR_COUNT; i++) {
-    const n = level[i]
-    out.push(typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0)
+/** The voice section's mode from the signals the app already has. Pure so it can be tested. */
+export function voiceFrom(active: boolean, muted: boolean, rawLevel: number, panel: { phase: string; lines: readonly { who: string; text: string }[] }, held: boolean, wakeArmed: boolean): NotchVoice {
+  const level = Math.round(Math.min(1, Math.max(0, rawLevel || 0)) * 10) / 10 // coarse steps: fewer pushes
+  if (active) {
+    const heard = [...panel.lines].reverse().find((l) => l.who === 'user')?.text.replace(/\s+/g, ' ').trim() ?? ''
+    const partial = panel.phase === 'speaking' || !heard ? undefined : heard.length > MAX_PARTIAL ? `${heard.slice(0, MAX_PARTIAL - 1)}…` : heard
+    return { mode: panel.phase === 'speaking' ? 'speaking' : 'call', muted, level, ...(partial ? { partial } : {}) }
   }
-  return out
+  if (held) return { mode: 'listening', level }
+  return { mode: wakeArmed ? 'wake-armed' : 'off' }
 }
 
-export interface Pill { show: boolean; voice: boolean; meeting: boolean; run: boolean }
+export interface Pill { show: boolean; voice: boolean; meeting: boolean; crew: boolean }
 
-/** Idle hides the pill. A call shows the waveform; a meeting shows the recording dot and timer; a run shows the Bot or the approval count. */
-export function pillOf(s: NotchState): Pill {
-  const voice = s.voice.active
+/** Idle hides the pill. wake-armed alone is ambient and never shows it. */
+export function pillOf(s: NotchState, crew: readonly NotchCrewMember[]): Pill {
+  const voice = s.voice.mode !== 'off' && s.voice.mode !== 'wake-armed'
   const meeting = s.meeting.recording || s.meeting.transcribing
-  const run = !!s.run
-  return { show: voice || meeting || run, voice, meeting, run }
+  const has = crew.length > 0
+  return { show: voice || meeting || has, voice, meeting, crew: has }
 }
 
 export interface DisplayIn { id: number; internal?: boolean; bounds: { width: number; height: number } }

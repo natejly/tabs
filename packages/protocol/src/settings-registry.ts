@@ -153,7 +153,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.commands-list', 'Commands', 'general', { g: 'commands', scope: 'mac', cond: true }),
   e('voice.commands-speech', 'Where speech goes', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['privacy'] }),
   e('voice.commands-ax', 'Accessibility (Instant commands)', 'general', { g: 'commands', scope: 'mac', cond: true, kw: ['permission'] }),
-  e('voice.notch', 'Notch', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['pill', 'menu bar'] }),
+  e('voice.notch', 'Show Bots in the notch', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
   e('voice.notch-fullscreen', 'Hide in full screen', 'appearance', { g: 'notch', scope: 'mac', cond: true }),
   e('voice.notch-other', 'Other displays', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['no notch'] }),
   e('voice.notch-display', 'Display', 'appearance', { g: 'notch', scope: 'mac', cond: true, kw: ['screen', 'monitor'] }),

@@ -9,6 +9,9 @@ let package = Package(
     .package(url: "https://github.com/MrKai77/DynamicNotchKit.git", from: "1.1.0"),
   ],
   targets: [
-    .executableTarget(name: "boathouse-notch", dependencies: ["DynamicNotchKit"]),
+    // Pure logic (hover state machine, protocol, layout): no AppKit, so tests need no windows.
+    .target(name: "NotchCore"),
+    .executableTarget(name: "boathouse-notch", dependencies: ["DynamicNotchKit", "NotchCore"]),
+    .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
   ]
 )

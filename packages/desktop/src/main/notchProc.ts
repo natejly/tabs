@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import { decodeFrom, encodeTo, type FromHelper, type ToHelper } from '../renderer/src/lib/notch'
+import { decodeFrom, decodeTo, encodeTo, type FromHelper, type ToHelper } from '../renderer/src/lib/notch'
 import { captureExclusions } from './sck'
 
 let ids: number[] = []
@@ -96,6 +96,12 @@ export function createNotchProc(d: NotchProcDeps) {
     write(m)
   }
 
+  /** An already validated line (the throttle holds the encoded state). */
+  function sendLine(line: string): void {
+    const m = decodeTo(line)
+    if (m) send(m)
+  }
+
   async function stop(): Promise<void> {
     gen++
     tries = 0
@@ -108,14 +114,14 @@ export function createNotchProc(d: NotchProcDeps) {
     let dead = false
     p.once('exit', () => { dead = true })
     const isDead = () => dead
-    try { p.stdin?.write(`${encodeTo({ v: 1, op: 'quit' })}\n`) } catch { /* closed */ }
+    try { p.stdin?.write(`${encodeTo({ v: 2, op: 'quit' })}\n`) } catch { /* closed */ }
     await waitExit(p, d.quitMs ?? 500, isDead)
     if (!isDead()) { try { p.stdin?.end() } catch { /* closed */ } await waitExit(p, d.stdinMs ?? 400, isDead) }
     if (!isDead()) { try { p.kill('SIGTERM') } catch { /* gone */ } await waitExit(p, d.termMs ?? 400, isDead) }
     if (!isDead()) { try { p.kill('SIGKILL') } catch { /* gone */ } await waitExit(p, 200, isDead) }
   }
 
-  return { start, stop, send, running: () => child !== null }
+  return { start, stop, send, sendLine, running: () => child !== null }
 }
 
 export type NotchProc = ReturnType<typeof createNotchProc>
