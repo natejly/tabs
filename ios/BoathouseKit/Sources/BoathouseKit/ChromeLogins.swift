@@ -49,9 +49,11 @@ public enum LoginsModel {
 
     /// Rows grouped by Bot (A-Z), sites A-Z inside.
     public static func groups(_ rows: [ChromeLogin]) -> [Group] {
-        Dictionary(grouping: rows, by: \.agentId).map { id, rs in
-            Group(agentId: id, agentName: rs[0].agentName, rows: rs.sorted { $0.site.localizedCompare($1.site) == .orderedAscending })
-        }.sorted { $0.agentName.localizedCompare($1.agentName) == .orderedAscending }
+        let made: [Group] = Dictionary(grouping: rows, by: \.agentId).map { (id: String, rs: [ChromeLogin]) -> Group in
+            let sortedRows: [ChromeLogin] = rs.sorted { $0.site.localizedCompare($1.site) == .orderedAscending }
+            return Group(agentId: id, agentName: rs[0].agentName, rows: sortedRows)
+        }
+        return made.sorted { $0.agentName.localizedCompare($1.agentName) == .orderedAscending }
     }
 
     public static func sourceLabel(_ l: ChromeLogin) -> String { l.source == "box-signin" ? "Signed in on the Bot's computer" : "From your Mac" }
