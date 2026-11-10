@@ -274,8 +274,8 @@ export class Approvals {
   private steers = new Map<string, { id: string; text: string; session?: string }[]>()
   /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
   private told = new Set<string>()
-  /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
-  private macChats = new Set<string>()
+  /** Chats (by session) where the owner allowed their Mac, with the chat-taint sources they had seen then: in memory, so a restart asks again. */
+  private macChats = new Map<string, Set<string>>()
   /** Routine/heartbeat actions whose card expired unanswered: session -> (rule -> label). A repeat is denied at once (never allowed). Matching uses ruleFor, which ignores `content`, nested values and text past 200 chars, so two actions differing only there count as one; that fails closed (not run, listed as skipped). */
   private expired = new Map<string, Map<string, string>>()
   /** E23: runs with a push out, with the approvals still pending for each. The push (id `approvals:<run>`) clears when the last one settles. */
@@ -290,13 +290,14 @@ export class Approvals {
   chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
   revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
-  allowMac = (sid: string): void => void this.macChats.add(sid)
+  allowMac = (sid: string, seen: Iterable<string> = []): void => void this.macChats.set(sid, new Set(seen))
+  macSeen = (sid: string): ReadonlySet<string> => this.macChats.get(sid) ?? new Set()
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)
   /** An owner message's `whereOverride`: 'mac' counts as the chat's Mac approval, 'box' bars host_* for this turn, anything else resets the turn. */
   noteWhere(sid: string, w: 'mac' | 'box' | undefined): void {
     if (w === 'box') this.boxChats.add(sid)
     else this.boxChats.delete(sid)
-    if (w === 'mac') this.macChats.add(sid)
+    if (w === 'mac') this.macChats.set(sid, this.macChats.get(sid) ?? new Set())
   }
   constructor(private ctx: Ctx) {
     this.coll = new Coll<ApprovalRec>(ctx.db, 'approvals')
