@@ -93,7 +93,7 @@ test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
   await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
 })
 
-test('#246/#284 Bots & Models settings page is visible without Dev mode (Models was merged into Bots by #600)', async ({ page }) => {
+test('#246/#284 Bots & Models settings page is visible without Dev mode (Models was merged into Bots by #600) @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
   await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Bots & Models$/ })).toHaveCount(1) // #284 took Models off Dev mode; #600 folded it into Bots

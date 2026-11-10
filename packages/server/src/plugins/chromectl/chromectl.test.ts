@@ -395,7 +395,7 @@ async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }, probeMs?: n
   return { b, open, ctx, token }
 }
 
-test('real ws: a second connection is refused (4002) and the first keeps its pending command', async () => {
+test('real ws: a second connection is refused (4002) and the first keeps its pending command @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, async () => {
   const { b, open } = await realBroker()
   const a = await open()
   const p = b.send('read_page', {}, { timeoutMs: 3000 }).then(() => 'ok', (e: ChromeError) => e.code)

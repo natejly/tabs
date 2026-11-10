@@ -10,6 +10,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "test": "tsx --test --test-timeout=120000 src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
+    "test:quarantine": "QUARANTINE=1 tsx --test --test-timeout=120000 --test-name-pattern='@quarantine' src/*.test.ts src/*/*.test.ts src/plugins/*/*.test.ts",
     "e2e:deck": "DECK_E2E=1 tsx --test --test-timeout=900000 src/eval/deck/deck.e2e.test.ts",
     "typecheck": "tsc --noEmit",
     "chaos": "tsx --test --test-concurrency=2 --test-timeout=120000 src/chaos/*.chaos.ts",

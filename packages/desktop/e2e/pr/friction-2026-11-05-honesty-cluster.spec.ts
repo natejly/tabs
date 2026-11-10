@@ -21,7 +21,7 @@ async function ask(page: Page, bot: string, text: string) {
   await box.fill(text); await box.press('Enter')
 }
 
-test('plain chat: a failed tool step shows a quiet "1 step failed" footer; a turn that succeeds shows none', async ({ page }) => {
+test('plain chat: a failed tool step shows a quiet "1 step failed" footer; a turn that succeeds shows none @quarantine', async ({ page }) => {
   await ask(page, 'Bot 07', 'honesty fail')
   const foot = page.locator('.failed-steps')
   await expect(foot).toHaveCount(1, { timeout: 30_000 })
