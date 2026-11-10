@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { renderers as google } from '../renderer/src/widgets/google'
-import { AccountChip } from '../renderer/src/widgets/google/accounts'
-import { ACCOUNT_COLORS, colorVar, botsUsing, composeKey, connectLabels, defaultChoices, googleClientError, parseKey, toggleAllowed } from '../renderer/src/lib/googleAccounts'
+import { renderers as google } from '../renderer/src/plugins/google/widgets'
+import { AccountChip } from '../renderer/src/plugins/google/accounts'
+import { ACCOUNT_COLORS, colorVar, botsUsing, composeKey, connectLabels, defaultChoices, googleClientError, parseKey, toggleAllowed } from '../renderer/src/plugins/google/accountsLib'
 
 const chip = (a: object | null | undefined) => renderToStaticMarkup(createElement(AccountChip, { account: a as never }))
 

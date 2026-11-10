@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
-// The extension's local pairing mints a revocable "Chrome side panel" device, shown in Settings > Devices.
+// The extension's local pairing mints a revocable "Chrome side panel" device, shown in Settings > Connections.
 test('pairing the Chrome extension adds a revocable Chrome side panel device whose token reaches chat routes', async ({ page, boot, env }) => {
   const origin = 'chrome-extension://ddhfbohjlpendkdhjjbhkbddcnmmfgik'
   const pair = async () => {
@@ -15,8 +16,6 @@ test('pairing the Chrome extension adds a revocable Chrome side panel device who
   expect(await agents(second)).toBe(200)
 
   await boot()
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const tab = page.getByRole('tab', { name: 'Devices', exact: true })
-  if (await tab.isVisible()) await tab.click(); else await page.getByLabel('Settings page').selectOption({ label: 'Devices' })
+  await openSettingsPage(page, 'devices') // Devices moved under Connections
   await expect(page.locator('.settings-page').getByText('Chrome side panel')).toHaveCount(1)
 })

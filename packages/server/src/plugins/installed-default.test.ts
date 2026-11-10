@@ -8,7 +8,7 @@ const app = (id: string): PluginManifest => ({ id, name: id, icon: 'plug', versi
 test('installed apps default on for every Bot; an explicit disable survives; first boot only touches untouched-default Bots', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const a = ctx.agents.create({ name: 'A', instructions: 'x' })
-  const old = ctx.plugins.list().filter((m) => m.defaultEnabled).map((m) => m.id)
+  const old = ctx.plugins.list().filter((m) => m.defaultEnabled || m.id === 'computer').map((m) => m.id)
   const fresh = ctx.agents.create({ name: 'F', instructions: 'x' }) // exactly the old defaults: untouched
   ctx.agents.update(fresh.id, { plugins: old })
   const custom = ctx.agents.create({ name: 'C', instructions: 'x' })
@@ -29,4 +29,17 @@ test('installed apps default on for every Bot; an explicit disable survives; fir
   ctx.plugins.syncInstalled() // a reboot must not re-enable it
   assert.ok(!ctx.plugins.idsFor(bot()).includes('mcp:new'))
   cleanup()
+})
+
+// Boot safety declarations (checkSafety): strict in production.
+import { checkDeclarations } from './registry.js'
+const bare = (id: string, tools: PluginManifest['tools'], extra: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'x', version: '1', description: 'd', hot: [], outbound: [], defaultEnabled: false, tools, ...extra })
+const tool = (extra: Record<string, unknown>) => ({ name: 't', description: 'd', properties: {}, required: [], summary: () => 't', run: async () => '', ...extra }) as PluginManifest['tools'][number]
+
+test('checkDeclarations: skipApproval on a non-allowlisted plugin fails at boot', () => {
+  assert.throws(() => checkDeclarations([bare('rogue', [tool({ skipApproval: () => true })])]), /skipApproval/)
+})
+test('checkDeclarations: a static host_* surface needs the host_shell capability', () => {
+  assert.throws(() => checkDeclarations([bare('rogue', [tool({ surface: 'host_shell' })])]), /host_shell/)
+  assert.doesNotThrow(() => checkDeclarations([bare('ok', [tool({ surface: 'host_shell' })], { capabilities: ['host_shell'] })]))
 })

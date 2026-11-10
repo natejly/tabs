@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import type { SseChannelMap } from '@boathouse/protocol'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { config, configs, DEFAULT_SERVER, mask, push, saveConfig } from './push.js'
+import { clear, config, configs, DEFAULT_SERVER, mask, push, saveConfig } from './push.js'
 import { open } from '../../secrets.js'
 
 const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a push to the owner's phone. Send a headline only ("Mom emailed"), never private details: the topic is not end-to-end encrypted. Use it sparingly; routine_report {notify: true} is the usual way for a routine to buzz the phone.`
@@ -13,6 +14,7 @@ const notifyTool: ToolDef = {
   description: "Push a short notification to the owner's phone. Send a headline, not private details (\"Mom emailed\", not the email text).",
   properties: { title: S('Short title (80 chars max)'), message: S('The headline (500 chars max)'), urgent: { type: 'boolean', description: 'High priority' } },
   required: ['message'],
+  gateWhenTainted: true, // an injected page must not buzz the phone; not a send (it is his own phone)
   summary: (i) => `Notify phone: ${String(i.message ?? '').slice(0, 80)}`,
   async run(i, c) {
     const title = typeof i.title === 'string' ? i.title.slice(0, 80) : undefined
@@ -40,6 +42,14 @@ const notify: PluginManifest = {
   collections: ['notify_config'],
   guide: GUIDE,
   status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
+  halt: () => 0, // start() only clears already-sent pushes; nothing in flight acts for the owner
+  // Generic inbox signal: once an item is retracted (approval decided anywhere, expiry, routine done) or read/archived, its phone push goes too.
+  start: (ctx) => ctx.hub.subscribe((ch, p) => {
+    if (ch !== 'inbox') return
+    const e = p as SseChannelMap['inbox']
+    const id = e.type === 'remove' ? e.id : e.item.read || e.item.archived ? e.item.id : ''
+    if (id) void clear(ctx, id)
+  }),
   purge: (ctx) => void configs(ctx).del('main'),
   routes: (app, ctx) => {
     app.get('/api/apps/notify', (c) => c.json(view(ctx)))

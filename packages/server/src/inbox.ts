@@ -37,10 +37,12 @@ export class Inbox {
     } catch { return undefined } // no crew plugin: items carry no crew
   }
 
-  /** Upsert by id. A re-publish keeps read/archived/createdAt. */
+  /** Upsert by id. A re-publish keeps read/archived/createdAt/revision, unless it names a different `revision`: then the row is unread, unarchived and new again. */
   publish(p: InboxPublish): InboxItem {
     const prev = this.coll.get(p.id)
     const crewId = p.crewId ?? this.crewOf(p)
+    const bumped = !!prev && p.revision !== undefined && p.revision !== prev.revision
+    const revision = p.revision ?? prev?.revision
     const item: InboxItem = {
       ...p,
       title: clean(redactSecrets(p.title), 120),
@@ -48,9 +50,10 @@ export class Inbox {
       href: HREF.test(p.href) ? p.href : `chat/${p.agentId}`,
       ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),
       ...(crewId ? { crewId } : {}),
-      createdAt: prev?.createdAt ?? p.createdAt ?? Date.now(),
-      read: prev?.read ?? false,
-      archived: prev?.archived ?? false,
+      ...(revision !== undefined ? { revision } : {}),
+      createdAt: bumped ? p.createdAt ?? Date.now() : prev?.createdAt ?? p.createdAt ?? Date.now(),
+      read: bumped ? false : prev?.read ?? false,
+      archived: bumped ? false : prev?.archived ?? false,
     }
     this.coll.put(item)
     this.ctx.hub.publish('inbox', { type: 'upsert', item })
@@ -116,12 +119,13 @@ export class Inbox {
    * Run one inline action through the owning plugin's normal path. Idempotent: an item that is already gone (answered here twice,
    * or on the card, the phone, by expiry) is a no-op and returns false.
    */
-  async act(id: string, actionId: string): Promise<boolean> {
+  async act(id: string, actionId: string, opts?: { owner?: boolean }): Promise<boolean> {
     const item = this.coll.get(id)
     if (!item) return false
     if (!item.actionable) throw new HttpError(409, 'Nothing to do here any more')
     const action: InboxAction | undefined = item.actions?.find((a) => a.id === actionId)
     if (!action) throw new HttpError(400, 'Not an action of this item')
+    if (action.ownerOnly && !opts?.owner) throw new HttpError(403, 'Only the home device can do that') // closed when the caller names no principal
     const act = this.ctx.plugins.get(item.pluginId)?.inbox?.act
     if (!act) throw new HttpError(404, 'The app that posted this cannot act on it')
     await act(this.ctx, item, action)

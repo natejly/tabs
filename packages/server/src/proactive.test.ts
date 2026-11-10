@@ -68,7 +68,7 @@ test('inActiveHours: same-day and overnight windows, timezones, null', () => {
 })
 
 test('P1: an owner message preempts a running routine turn', async () => {
-  const claude = new FakeClaude([[], [text('hi owner')]])
+  const claude = new FakeClaude([[], [text('hi owner')], [text('NO_REPLY')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -78,7 +78,7 @@ test('P1: an owner message preempts a running routine turn', async () => {
     assert.equal(ctx.loop.hasActiveRun(main.id), true)
     assert.equal((await send(ctx, main.id, 'u1', 'hello')).mode, 'started') // routine run was torn down, fresh run started
     await ctx.loop.idle(main.id)
-    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user'])
+    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user', 'routine']) // L7: the preempted routine runs again after the owner's turn
     const texts = bodies(ctx.tx.page(main.id)).flatMap((b) => (b.kind === 'assistant_text' ? [b.text] : []))
     assert.deepEqual(texts, ['hi owner'])
     assert.ok(auditKinds(ctx).includes('preempted'))
@@ -129,22 +129,18 @@ test('P2: owner messages inside the batch window become one Claude message; each
   })
 })
 
-test('P3/P5: routine NO_REPLY is suppressed; other routine output is marked proactive with a why', async () => {
-  await withCtx([[text(' NO_REPLY ')], [text('Rain tomorrow, bring a coat.')]], async ({ ctx, main }) => {
+test('P3/P5: a cron routine is an isolated quiet run: NO_REPLY shows nothing, a routine_report is the result', async () => {
+  await withCtx([[text(' NO_REPLY ')], [toolUse('rr', 'routine_report', { message: 'Rain tomorrow, bring a coat.' })], [text('ok')]], async ({ ctx, main }) => {
     setPro(ctx, main.id, { activeHours: null })
     ctx.scheduler.create(main.id, { name: 'Weather', prompt: 'check weather', cron: '0 9 * * *' })
     const r = ctx.scheduler.list(main.id)[0]
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => ctx.loop.hasActiveRun(main.id))
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.outcome, 'quiet')
     assert.equal(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text').length, 0)
-    assert.ok(auditKinds(ctx).includes('no_reply'))
-    await send(ctx, main.id, 't1', '[task done]', 'task', undefined)
-    await ctx.loop.idle(main.id)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text')
-    assert.deepEqual(a.proactive, { source: 'task', why: 'A background task finished' })
-    assert.equal(a.held, undefined)
+    ctx.scheduler.runNow(r.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult?.outcome === 'reported')
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.text, 'Rain tomorrow, bring a coat.')
   })
 })
 
@@ -160,15 +156,12 @@ test('NO_REPLY never reaches the chat on an owner turn; a trailing token is stri
   })
 })
 
-test('P3: routine prompt reaches the model wrapped as data (H10) and the why names the routine', async () => {
+test('P3: routine prompt reaches the model wrapped as data (H10)', async () => {
   await withCtx([[text('done')]], async ({ ctx, claude, main }) => {
     const r = ctx.scheduler.create(main.id, { name: 'Brief', prompt: 'summarize news', cron: '0 9 * * *' })
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => claude.calls.length === 1)
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
     assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /routine-fire-payload name=\\"Brief\\"/)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text' && /^Routine "Brief" ran at \d\d:\d\d$/.test(a.proactive?.why ?? ''))
   })
 })
 
@@ -485,6 +478,21 @@ test('H3: three consecutive denials stop an owner run', async () => {
   })
 })
 
+test('H3: unanswered (expired) cards are not denials: three of them do not stop an owner run', async () => {
+  const ask = (i: number) => [toolUse(`e${i}`, 'box_shell', { command: `echo ${i}` })]
+  await withCtx([ask(1), ask(2), ask(3), [text('carried on')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents') })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    ctx.approvals.attendedTtlMs = 30
+    const keepAlive = setInterval(() => {}, 50) // an owner card's timer is unref'd
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    clearInterval(keepAlive)
+    assert.equal(claude.calls.length, 4)
+    assert.deepEqual(errors(ctx, main.id), [])
+  })
+})
+
 test('H3: ten total denials stop an owner run even when other calls succeed in between', async () => {
   const script: Script = []
   for (let i = 0; i < 10; i++) {
@@ -504,12 +512,14 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   })
 })
 
-test('H3: an unattended (routine) run stops after the first denial', async () => {
-  await withCtx([[toolUse('d1', 'box_shell', { command: 'echo 1' })], [text('never')]], async ({ ctx, claude, main }) => {
+test('H3/E23: an unattended (routine) run gets a denial it can read and carries on; the third denial stops it', async () => {
+  const script: Script = [1, 2, 3].map((i) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })])
+  script.push([text('never')])
+  await withCtx(script, async ({ ctx, claude, main }) => {
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'r', 'job', 'routine')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 1)
+    assert.equal(claude.calls.length, 3)
     assert.match(errors(ctx, main.id)[0], /^This routine stopped because an approval card was denied or unanswered/)
     assert.doesNotMatch(errors(ctx, main.id)[0], /repeated denials/)
     assert.equal(auditRows(ctx, 'denials_stop')[0].source, 'routine')

@@ -6,8 +6,8 @@ import { webSearchTool } from './tools.js'
 
 const ask = (url: string, o: { sites?: string[]; seen?: string } = {}) => fetchNeedsAsk(url, o)
 
-test('BUILTIN_SITES entries are registrable domains', () => {
-  for (const d of BUILTIN_SITES) assert.equal(registrableDomain(d), d, d)
+test('BUILTIN_SITES entries are registrable domains or host + path prefix', () => {
+  for (const d of BUILTIN_SITES) { const h = d.split('/')[0]!; assert.ok(registrableDomain(h) === h || d.includes('/') || h.endsWith('.google.com'), d) }
 })
 
 test('cleanUrl strips tracking params and fragment, keeps ref, no trailing ?', () => {
@@ -50,8 +50,14 @@ test('web_search asks once per chat, after any approval', () => {
   searchChats.clear()
   const c = (s: string) => ({ ctx: {}, t: { mSessionId: s }, turn: {} }) as never
   assert.equal(webSearchTool.taintGate!({}, c('s1')), true)
-  webSearchTool.approved!({}, { ctx: {} as never, t: { mSessionId: 's1' } as never, always: false })
+  webSearchTool.approved!({}, { ctx: {} as never, t: { mSessionId: 's1' } as never, turn: {} as never, always: false })
   assert.equal(webSearchTool.taintGate!({}, c('s1')), false)
   assert.equal(webSearchTool.taintGate!({}, c('s2')), true)
   searchChats.clear()
+})
+
+test('fetchNeedsAsk: dropped Google/archive trust, path segments and hostname labels (E8)', () => {
+  for (const u of ['https://docs.google.com/forms/d/e/x/formResponse?entry.1=AKIAIOSFODNN7EXAMPLE', 'https://script.google.com/macros/s/x/exec', 'https://web.archive.org/save/https://evil.example/?k=secret', 'https://x.googleusercontent.com/', 'https://sites.google.com/view/x', 'https://translate.google.com/?text=hi',
+    'https://github.com/AKIAIOSFODNN7EXAMPLE', 'https://github.com/sk-abcdefghijklmnop', 'https://github.com/x/9f86d081884c7d659a2feaa0c55ad015', 'https://github.com/x/Ab3dEfGh1jKlMn0pQrSt9u', 'https://9f86d081884c7d659a2feaa0c55ad015.evil.example/']) assert.equal(ask(u), true, u)
+  for (const u of ['https://www.google.com/search?q=weather', 'https://news.google.com/', 'https://web.archive.org/web/2024/https://example.com', 'https://github.com/org/repo/blob/main/x.ts', 'https://en.wikipedia.org/wiki/Python_(programming_language)', 'https://en.wikipedia.org/wiki/2024_United_States_elections', 'https://x.com/user/status/1849123456789012345']) assert.equal(ask(u), false, u)
 })

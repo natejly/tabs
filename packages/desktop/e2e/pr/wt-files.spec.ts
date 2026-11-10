@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('files: browse and recent share a search, and a file opens full screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
@@ -41,8 +42,9 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await expect(main.getByRole('button', { name: 'More for notes.md' })).toBeVisible()
 })
 
-test('settings general keeps long replies', async ({ page }) => {
+test('settings models keeps long replies', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Memory') // sits with the memory lists now
   await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
 })
 

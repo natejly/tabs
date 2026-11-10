@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Block, TurnRequest } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { addMac, FakeClaude, makeCtx, text, toolUse } from './testutil.js'
-import { intentNames, loadedTools, rank } from './toolsearch.js'
+import { intentNames, loadedTools, rank, searchDef } from './toolsearch.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
@@ -31,17 +31,17 @@ test('rank: BM25 prefers name hits, drops non-matches', () => {
 })
 
 test('local search: hot tools + tool_search, matches load for the next call and stay loaded', async () => {
-  await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
+  await withCtx([[toolUse('s1', 'tool_search', { query: 'read_file on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
     ctx.settings.put({ model: 'openai:gpt-5' })
     await run(ctx, id, 'm1', 'run ls on my mac')
     const first = names(claude.calls[0]!)
     assert.ok(first.includes('tool_search') && first.includes('box_shell'))
-    assert.ok(!first.includes('host_shell'))
+    assert.ok(!first.includes('host_read_file'))
     assert.ok(claude.calls[0]!.tools.every((t) => !('defer_loading' in t) && !String((t as { type?: string }).type ?? '').startsWith('tool_search_tool')))
     const second = names(claude.calls[1]!)
     assert.deepEqual(second.slice(0, first.length), first) // cache-friendly: same prefix
-    assert.ok(second.indexOf('host_shell') >= first.length) // loaded tools come after the hot ones
-    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('host_shell'))
+    assert.ok(second.indexOf('host_read_file') >= first.length) // loaded tools come after the hot ones
+    assert.ok(loadedTools(ctx, ctx.agents.get(id)!.currentSessionId).includes('host_read_file'))
     await run(ctx, id, 'm2', 'and again')
     assert.deepEqual(names(claude.calls[2]!), second) // sticky across turns
   })
@@ -92,7 +92,7 @@ test('anthropic auto sends hot tools plus load_tools, not every schema', async (
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
     assert.ok(n.some((t) => t.name === 'load_tools'))
     assert.ok(n.some((t) => t.name === 'box_shell'))
-    assert.ok(!n.some((t) => t.name === 'host_shell' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
+    assert.ok(!n.some((t) => t.name === 'host_read_file' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
   })
 })
 
@@ -116,4 +116,26 @@ test('local search: a routine run keeps its extra tools after tool_search refres
     assert.ok(names(claude.calls[0]!).includes('routine_only'))
     assert.ok(names(claude.calls[1]!).includes('routine_only'))
   })
+})
+
+test('tool_search: exact names load only themselves, report available ones, never fuzzy-search', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const lazy = [{ name: 'file_create', description: 'Create a file with this code' }, { name: 'mail_send', description: 'Send mail' }, { name: 'cal_list', description: 'List events' }]
+  const s = searchDef(lazy, ['claude_code_resume'])
+  const go = async (query: string) => String(await s.run({ query }, { ctx, t: { mSessionId: 's' } } as never))
+  assert.match(await go('+mail_send'), /^Loaded 1 tool; call them now:\n- mail_send: Send mail$/)
+  assert.deepEqual(loadedTools(ctx, 's'), ['mail_send'])
+  assert.equal(await go('+claude_code_resume'), 'claude_code_resume is already available; call it directly.')
+  assert.match(await go('routine_x'), /^No tool named routine_x is available here\. Do not search for it again\. If you are a worker, finish/)
+  const both = await go('+cal_list +claude_code_resume gone_one')
+  assert.match(both, /Loaded 1 tool[^]*- cal_list[^]*claude_code_resume is already available[^]*No tool named gone_one/)
+  assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list'])
+  assert.match(await go('+a_b +c_d'), /No tool named a_b[^]*No tool named c_d/)
+  assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list']) // nothing unrelated loaded
+  // mixed: BM25 over the whole query, exact hit first
+  assert.match(await go('mail_send code'), /Loaded 2 tools[^]*\n- mail_send[^]*\n- file_create/)
+  // plain words unchanged
+  assert.match(await go('zzzqqq'), /^No tools matched/)
+  assert.match(await go('events'), /- cal_list/)
+  cleanup()
 })

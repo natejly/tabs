@@ -1,9 +1,11 @@
 import { test, expect } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 test('Models settings has provider keys and a local backend picker', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Models' }).click()
+  await openSettingsPage(page, 'Models')
+  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // the local backend and quick-check model sit under More
   await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'OpenAI' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Fireworks' })).toBeVisible()
@@ -12,6 +14,5 @@ test('Models settings has provider keys and a local backend picker', async ({ pa
   await expect(backend.locator('option', { hasText: 'Ollama' })).toBeAttached()
   await expect(backend.locator('option', { hasText: 'LM Studio' })).toBeAttached()
   await expect(backend.locator('option', { hasText: 'Other server' })).toBeAttached()
-  await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByLabel('Quick check model').locator('option', { hasText: 'Local model (Qwen3 1.7B)' })).toBeAttached()
 })

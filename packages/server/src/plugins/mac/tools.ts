@@ -4,6 +4,12 @@ import { isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
 import { parsePid } from '../../jobs.js'
+import { extract, ExtractError } from '../../uploads/extract.js'
+import { READ_CHARS } from '../../uploads/limits.js'
+import { renderPdfPage } from '../../uploads/render.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -43,6 +49,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
@@ -74,6 +81,59 @@ export const hostTools: ToolDef[] = [
     },
   },
   {
+    name: 'host_read_pdf',
+    keepImages: true,
+    description: "Read a PDF on the OWNER's computer (one they have or attached): its text by page, or pages as images for figures and scans (the latest 12 page images stay visible for the whole turn, so read each once). Needs their approval, like host_read_file. For a PDF already in your Files use file_read or attachment_read. To make a PDF from a Markdown or HTML file in your Files, use export_pdf.",
+    properties: {
+      path: S('Path of the PDF on the owner computer'),
+      pages: S('Pages to read, 1-based: "3" or "1-5" (default: from page 1 until the output limit)'),
+      mode: { type: 'string', enum: ['text', 'images'], description: 'text (default), or images: each page in the range (at most 4) as a picture' },
+    },
+    required: ['path'],
+    surface: 'host_read',
+    prepare,
+    summary: (i) => `Read PDF ${i.path}`,
+    detail: raw,
+    async run(i, c) {
+      const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(typeof i.pages === 'string' ? i.pages : '1-9999')
+      if (!m) throw new Error('pages looks like "3" or "1-5"')
+      const from = Number(m[1]), to = Number(m[2] ?? m[1])
+      if (from < 1 || to < from) throw new Error('pages looks like "3" or "1-5"')
+      const bytes = await exec(c).readBytes(str(i.path, 'path'), c.authorizedBy, mid(i))
+      if (bytes.subarray(0, 1024).indexOf('%PDF-') < 0) throw new Error('Not a PDF')
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-pdf-'))
+      try {
+        if (i.mode === 'images') {
+          const file = path.join(dir, 'in.pdf')
+          fs.writeFileSync(file, bytes)
+          let n = 0, pages = 0
+          for (let p = from; p <= to && n < 4; p++, n++) {
+            const out = path.join(dir, `${p}.png`)
+            try { pages = (await renderPdfPage(file, p, out)).pages } catch (e) { if (n && /page/.test((e as Error).message)) break; throw e }
+            c.attach?.([{ mediaType: 'image/png', dataBase64: fs.readFileSync(out).toString('base64') }])
+          }
+          return `${i.path} (${pages} pages): showing ${n} page image${n === 1 ? '' : 's'} from page ${from} (attached below)`
+        }
+        let x
+        try { x = await extract('pdf', bytes) } catch (e) { throw e instanceof ExtractError ? new Error(e.message) : e }
+        const total = x.pages ?? 0
+        if (!x.text) return `${i.path} (${total} pages): no text layer; try mode "images"`
+        const parts = x.text.split(/^--- page (\d+) ---$/m) // [pre, n, text, n, text, ...]
+        const body: string[] = []
+        let last = 0, chars = 0
+        for (let k = 1; k < parts.length && chars < READ_CHARS; k += 2) { // whole pages up to the read budget
+          const n = Number(parts[k])
+          if (n < from || n > to) continue
+          const t = `--- page ${n} ---${parts[k + 1]!.trimEnd()}`
+          body.push(t); last = n; chars += t.length
+        }
+        if (!body.length) throw new Error(`This PDF has ${total} page${total === 1 ? '' : 's'}`)
+        const more = last < Math.min(to, total) ? ` (output limit; continue with pages "${last + 1}-${Math.min(to, total)}")` : ''
+        return `${i.path}: showing pages ${from}-${last} of ${total}${more}\n${cap(body.join('\n\n'), READ_CHARS * 2)}`
+      } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    },
+  },
+  {
     name: 'host_list_directory',
     description: "List a directory on the OWNER's computer. Needs their approval.",
     properties: { path: S('Directory path on the owner computer') },
@@ -92,6 +152,7 @@ export const hostTools: ToolDef[] = [
     properties: { path: S('Path on the owner computer'), content: S('Full file contents') },
     required: ['path', 'content'],
     surface: 'host_write',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Write ${i.path}`,
     detail: raw,
@@ -107,6 +168,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
@@ -120,7 +182,7 @@ export const hostTools: ToolDef[] = [
       const pid = parsePid(out)
       const home = typeof i.deviceId === 'string' && c.ctx.bridge.machines.get(i.deviceId)?.home === true
       c.ctx.tasks.start(c.t.tAgentId, 'cli', `Terminal ${target}: ${command.slice(0, 80)}`, undefined, {
-        handle: `tmux:${target}`, sessionId: c.t.tSessionId, pid, logPath: home ? log : undefined, cwd, where: 'host',
+        handle: `tmux:${target}`, sessionId: c.t.tSessionId, homeAgentId: c.t.agent.id, pid, logPath: home ? log : undefined, cwd, where: 'host',
         // ponytail: only the home machine's pid is polled. A remote Mac's pid is a different machine, so kill(0) here would be the wrong process.
         watchPid: !!(home && pid),
       })
@@ -138,6 +200,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['name'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Send to terminal session ${i.name}`,
     detail: raw,
@@ -152,6 +215,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name'), lines: { type: 'number', description: 'Lines of scrollback to include (default 100, max 2000)' } },
     required: ['name'],
     surface: 'host_read',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Read terminal session ${i.name}`,
     detail: raw,
@@ -166,6 +230,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name') },
     required: ['name'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Stop terminal session ${i.name}`,
     detail: raw,

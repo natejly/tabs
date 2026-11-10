@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { evalExpr, makeEnv, MAX_DEPTH, parseBui, type Expr } from '@boathouse/protocol'
-import { GenUi } from '../renderer/src/components/genui/GenUi'
-import { isFileId, isImageType, safeLink } from '../renderer/src/components/genui/logic'
+import { GenUi } from '../renderer/src/plugins/genui/GenUi'
+import { isFileId, isImageType, safeLink } from '../renderer/src/plugins/genui/logic'
 
 const html = (spec: string, data?: unknown, o: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(GenUi, { spec, data, ...o }))
 const HOSTILE = '<img src=x onerror=alert(1)><script>boom()</script>'

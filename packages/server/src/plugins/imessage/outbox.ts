@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { getHost } from './host.js'
+import { CtxWeakSet } from '../../rawctx.js'
 
 export const HOLD_MS = 90_000
 export const STALE_MS = 600_000
@@ -56,7 +57,7 @@ export function holdText(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string; name: s
   return id
 }
 
-const sweeping = new WeakSet<Ctx>()
+const sweeping = new CtxWeakSet()
 /** Send what is due. Never retries. `sending` found here died mid-send: unknown outcome, never auto-resent. */
 export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
   if (sweeping.has(ctx)) return
@@ -109,4 +110,14 @@ export function clearOutbox(ctx: Ctx): void {
     if (h.status === 'held') setStatus(ctx, h, 'cancelled')
     outbox(ctx).del(h.id)
   }
+}
+
+/** Stop all: cancel every held text now, the same way sweep does when halted. Returns how many. */
+export function haltOutbox(ctx: Ctx): number {
+  let n = 0
+  for (const h of outbox(ctx).list()) {
+    if (h.status !== 'held') continue
+    setStatus(ctx, h, 'cancelled'); ctx.audit.log('imessage_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); n++
+  }
+  return n
 }

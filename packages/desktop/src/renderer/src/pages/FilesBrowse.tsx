@@ -2,6 +2,7 @@ import type { Agent, FileTree } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { FileMenu } from '../components/FileMenu'
+import { PopOutButton } from '../components/PopOutButton'
 import { FileThumb } from '../components/FileThumb'
 import { FullView } from '../components/FullView'
 import { Viewer } from '../components/Viewer'
@@ -105,9 +106,9 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
           <span className="truncate item-title grow">{owner.name}</span>
         </button>
       </div>
-      {open && (err ? <p className="hint pad">{err}</p> : tree && rows.length > 0 && (
+      {open && (err ? <p className="hint pad">{err}</p> : tree && (rows.length > 0 ? (
         <ul className="ftree">{rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth + 1) : fileRow(node, depth + 1)))}</ul>
-      ))}
+      ) : <p className="hint pad">No files yet</p>))}
     </li>
   )
 }
@@ -129,7 +130,7 @@ export function FilesBrowse({ q }: { q: string }) {
   const needle = q.trim().toLowerCase()
   const shown = [...bots, ...shared]
 
-  const actions: ReactNode = selected && <FileMenu f={{ type: selected.item.type as 'file', id: selected.item.id, name: selected.item.title, version: selected.item.version, agentId: selected.agentId, kind: selected.item.kind }} hide={['open']} onChanged={() => setRev((n) => n + 1)} onDeleted={() => setFull(false)} onRenamed={(name) => setSelected((x) => x && { ...x, item: { ...x.item, title: name } })} />
+  const actions: ReactNode = selected && <><PopOutButton item={selected.item} inFull /><FileMenu f={{ type: selected.item.type as 'file', id: selected.item.id, name: selected.item.title, version: selected.item.version, agentId: selected.agentId, kind: selected.item.kind }} hide={['open', 'popout']} onChanged={() => setRev((n) => n + 1)} onDeleted={() => setFull(false)} onRenamed={(name) => setSelected((x) => x && { ...x, item: { ...x.item, title: name } })} /></>
 
   return (
     <>

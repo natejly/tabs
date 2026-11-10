@@ -1,15 +1,20 @@
 import { ApiError, errText } from '../api'
 import type { Settings } from '@boathouse/protocol'
-import type { ReactNode } from 'react'
+import { useState, type FC, type ReactNode } from 'react'
+import type { SettingsPage } from '../lib/nav'
 import { useDevMode } from '../lib/devMode'
 import { shownError } from '../lib/visibility'
+import { Icon } from '../components/icons'
 import { Banner } from '../ui'
 
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
-export function Sec({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+/** A plugin's contribution to a Settings page: plugins/<id>/settings.tsx exports `settingsPages` of these; the page renders them after its own sections. */
+export type SettingsBlock = { page: SettingsPage; Page: FC<{ save: Save; devMode: boolean }> }
+
+export function Sec({ title, children, actions, setting }: { title: string; children: ReactNode; actions?: ReactNode; /** Registry id of the whole section (the marker sits on the element the page CSS styles, never on a wrapper). */ setting?: string }) {
   return (
-    <section className="sec" aria-label={title}>
+    <section className="sec" aria-label={title} data-setting={setting}>
       {actions
         ? <div className="sec-head row" style={{ justifyContent: 'space-between' }}><h2 className="sec-title">{title}</h2><div className="row">{actions}</div></div>
         : <h2 className="sec-title">{title}</h2>}
@@ -29,3 +34,25 @@ export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onR
 }
 
 export const isUnavailable = (e: unknown) => e instanceof ApiError && e.notImplemented
+
+/** The page's one collapsed "More" group: power settings that stay available without Dev mode. The toggle is the section title and the rows are its direct children, so the page card styles apply (no wrapper under .sec). */
+export function MoreSec({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="sec" aria-label="More" data-more>
+      <h2 className="sec-title"><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>More<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></h2>
+      {open && children}
+    </section>
+  )
+}
+
+/** The same fold inside a section that is not a page's own (a plugin's Voice section): a toggle row, then the rows as flat siblings. */
+export function MoreRows({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <div className="set-row" data-more><button type="button" className="more-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>More<span className={open ? 'chev open' : 'chev'} aria-hidden="true"><Icon name="chevron" size={11} /></span></button></div>
+      {open && children}
+    </>
+  )
+}

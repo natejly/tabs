@@ -245,19 +245,8 @@ public enum ChatParity {
         return t.count > max ? String(t.prefix(max - 1)) + "…" : t
     }
 
-    /// Stop buttons only when two or more turns are streaming at once. The id passed to interrupt is `replyTo`.
-    public static func stoppable(_ entries: [Entry]) -> Set<String> {
-        let live: [(String, String)] = entries.compactMap {
-            if case .assistantText(let m) = $0.body, m.streaming == true, let reply = m.replyTo, !reply.isEmpty { return ($0.entryId, reply) }
-            return nil
-        }
-        guard Set(live.map(\.1)).count > 1 else { return [] }
-        return Set(live.map(\.0))
-    }
-
     public static func wantsHaptic(_ entry: Entry) -> Bool {
         if case .approval(let a) = entry.body, a.status == .pending { return true }
-        if case .widget(let w) = entry.body, w.type == "computer.delivered" { return true }
         return false
     }
 }

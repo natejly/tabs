@@ -1,11 +1,12 @@
 import type { WidgetActionResponse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import type { Principal } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
-import { runOwnerTool, targetOf } from '../../toolpipeline.js'
+import { targetOf } from '../../gateapi.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { HttpError, errMsg, uid } from '../../util.js'
-import type { WidgetAction, WidgetEntry, WidgetType } from '../types.js'
+import type { PluginManifest, WidgetAction, WidgetEntry, WidgetType } from '../types.js'
 import { createFile, freePath } from '../files/tools.js'
 
 const clip = (v: unknown, name: string, max: number): string => {
@@ -32,10 +33,17 @@ const parseChoice = (v: unknown): Choice => {
 }
 const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
 
+const ENDED = { state: 'done', note: 'This conversation ended. Nothing was sent' } as const // closes the card instead of a 409 that leaves it stuck
+const SKIPPED = 'Skipped. You replied in chat'
+// A crew thread isn't in ctx.agents, so the session check can't say it ended: it keeps its 409 rather than claiming so.
+const ended = (ctx: Ctx, w: WidgetEntry, agentId = w.agentId): boolean => {
+  if (ctx.plugins.threadDriver(w.agentId)) throw new HttpError(409, 'Conversation closed')
+  return ctx.agents.get(agentId)?.currentSessionId !== w.sessionId
+}
+
 /** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
 async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promise<{ state: 'done'; note: string }> {
-  const agent = ctx.agents.get(w.agentId)
-  if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+  if (ended(ctx, w)) return ENDED
   const title = (w.body.data as { title: string }).title
   await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"]${sep}${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
   return { state: 'done', note: label.replace(/\s+/g, ' ').slice(0, 200) }
@@ -174,16 +182,15 @@ export const coreWidgets: Record<string, WidgetType> = {
   'core.plan': {
     parse: parsePlan,
     actions: {
-      // Revise is client-only: any chat reply is feedback (skipCards closes the card).
+      // Revise is client-only: any chat reply is feedback, and a typed reply closes the card (skipCards / closeOnTypedReply).
       build: {
         async run(ctx, w, _input, runTool) {
           const agentId = w.authorAgentId ?? w.agentId
-          const agent = ctx.agents.get(agentId)
-          if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+          if (ended(ctx, w, agentId)) return ENDED
           ctx.agents.update(agentId, { planMode: false })
           const steps = (w.body.data as Plan).steps
           await runTool('todo_write', { todos: steps.map((content, i) => ({ id: `s${i + 1}`, content, status: 'pending' })) })
-          await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: 'Plan approved, implement it', replyTo: w.entryId, initiator: 'user', queue: true })
+          await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: 'Plan approved, implement it', replyTo: w.entryId, initiator: 'user', queue: true, keepPlan: true })
           return { state: 'done', note: 'Building' }
         },
       },
@@ -202,7 +209,15 @@ export const coreWidgets: Record<string, WidgetType> = {
 /** The owner answered in chat instead: open confirm/choice cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
 export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; since: number }): void {
   for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
-    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
+    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: SKIPPED })
+}
+
+/** An idle typed reply closes the open cards of its session: after ask_owner/submit_plan the turn has usually ended, so skipCards never ran. Queue excludes card taps, plan Build, genui and screen handback; hidden excludes reactions and voice handoff; a busy turn is skipCards' (onSteer). Never answers or messages anyone. */
+export const closeOnTypedReply: NonNullable<PluginManifest['turnRoute']> = (ctx, { agent, req, busy: turnLive }) => {
+  if (turnLive || req.queue || (req as { hidden?: boolean }).hidden || agent.kind !== 'bot') return undefined
+  for (const e of ctx.tx.activeWidgets('core', agent.id, agent.currentSessionId))
+    if (e.body.kind === 'widget' && Object.hasOwn(coreWidgets, e.body.type) && !busy.has(e.entryId)) ctx.tx.update(e.entryId, { state: 'done', note: SKIPPED })
+  return undefined
 }
 
 const REVERSIBLE_VERB = /^\s*(archive|trash|label|mark|move|clean|file|save|create|schedule|update|add|remove|delete)\b/i
@@ -213,10 +228,13 @@ export function isReversibleConfirm(i: { title?: unknown; body?: unknown }): boo
   return REVERSIBLE_VERB.test(title) && !KEEP_ASK.test(`${title} ${typeof i.body === 'string' ? i.body : ''}`)
 }
 
+const ASKED = 'Asked'
+
 export const askOwner: ToolDef = {
   name: 'ask_owner',
   readOnly: true, // it only posts a card for the owner
-  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. The answer arrives as their next message; end your turn after asking.',
+  awaitsOwner: (out) => out.startsWith(ASKED),
+  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
@@ -233,7 +251,7 @@ export const askOwner: ToolDef = {
   required: ['title'],
   summary: (i) => `Ask the owner: ${i.title}`,
   async run(i, c) {
-    if (c.ctx.settings.get().autonomy === 'high' && isReversibleConfirm(i)) throw new Error('Reversible and in scope: do it now, then say what you did in one line.')
+    if (c.ctx.settings.get().autonomy === 'high' && isReversibleConfirm(i)) return 'Reversible and in scope: do it now, then say what you did in one line.' // not an error (no failed-step footer) and not "Asked" (awaitsOwner stays false)
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
@@ -243,7 +261,7 @@ export const askOwner: ToolDef = {
       ? c.widget('core.choice', { ...base, options: opts, ...(i.multi === true ? { multi: true } : {}), ...(i.other === false ? { other: false } : {}) }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
       : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
     if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'
-    return 'Asked; the answer arrives as the next message.'
+    return `${ASKED}; the answer arrives as the next message.`
   },
 }
 
@@ -267,7 +285,7 @@ export function cleanInput(decl: WidgetAction['input'], raw: Record<string, unkn
 
 /** The one path for a widget button, from the card route or the inbox: policy, tool_call card, busy guard and audit all apply. */
 export const WIDGET_DONE = 'Already done'
-export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>): Promise<WidgetEntry> {
+export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>, by?: Principal): Promise<WidgetEntry> {
   const e = ctx.tx.get(id)
   if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
   const w = e as WidgetEntry
@@ -278,6 +296,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
   if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
   const act = Object.hasOwn(wt.actions, action) ? wt.actions[action]! : undefined
   if (!act) throw new HttpError(404, 'No such action')
+  if (act.ownerOnly && by?.kind !== 'owner') throw new HttpError(403, 'Only the home device can do that') // fail closed; before busy/try so no note lands on the card
   if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, WIDGET_DONE)
   busy.add(id)
   let ok = false
@@ -285,7 +304,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
     const input = cleanInput(act.input, rawInput)
     const data = wt.parse(w.body.data)
     const t = targetOf(ctx, w)
-    const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp, trusted })
+    const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => ctx.gate.runOwnerTool({ t, plugin: m.id, tool, input: inp, trusted })
     let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
     if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
     else if (act.tool) {
@@ -307,6 +326,6 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
 export function widgetRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/widgets/:entryId/action', async (c) => {
     const b = body.parse(await c.req.json())
-    return c.json({ entry: await runWidgetAction(ctx, c.req.param('entryId'), b.action, b.input) } satisfies WidgetActionResponse)
+    return c.json({ entry: await runWidgetAction(ctx, c.req.param('entryId'), b.action, b.input, (c as unknown as { get(k: string): Principal | undefined }).get('principal')) } satisfies WidgetActionResponse)
   })
 }

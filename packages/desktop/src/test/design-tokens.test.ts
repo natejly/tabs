@@ -6,7 +6,7 @@ const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url),
 const decls = css.split(/[;{}]/).map((d) => d.trim())
 
 test('gradients only in the functional allow-list', () => {
-  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg)/ // select chevron, skeleton, shimmer text
+  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg|mask-image: linear-gradient\(to right)/ // select chevron, skeleton, shimmer text, scroll-edge fade
   for (const d of decls.filter((d) => /(linear|radial)-gradient/.test(d))) assert.match(d, allowed, d)
 })
 
@@ -27,4 +27,13 @@ test('literal durations are <=120ms except progress and ambient animations', () 
 test('radius tokens are 4px and 8px', () => {
   assert.match(css, /--radius-sm:\s*4px/)
   assert.match(css, /--radius-lg:\s*8px/)
+})
+
+test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
+  assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /:is\(\.md:not\(\.bubbles [^)]*\), \.viewer-doc\),\s*\[data-theme='light'\]\s*\{\s*--bg:/ /* a dark chat bubble's .md is excluded: it keeps the dark tokens */)
+})
+
+test('a long doc in the clipping .file-body can still shrink and scroll', () => {
+  assert.match(css, /\.file-body > \.viewer-doc\s*\{\s*flex-shrink:\s*1/)
 })

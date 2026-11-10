@@ -69,8 +69,8 @@ export const genuiTools: ToolDef[] = [
   },
   {
     name: 'ui_edit',
-    description: `Edit a generated UI in place with up to ${MAX_OPS} ops, applied all-or-nothing: str_replace {old,new} (old must match exactly once), set_title {title}, replace_all {spec}. baseVersion is the version you last saw; if it is stale, unique str_replace ops still apply.`,
-    properties: { id: S('UI id'), baseVersion: { type: 'number', description: 'Version you based the edit on' }, ops: { type: 'array', description: 'Ops in order', items: { type: 'object' } } },
+    description: `Edit a generated UI in place with up to ${MAX_OPS} ops, applied all-or-nothing: str_replace needs a unique old; set_title; replace_all. Stale baseVersion: unique str_replace still applies.`,
+    properties: { id: S('UI id'), baseVersion: { type: 'number', description: 'Version you based the edit on' }, ops: { type: 'array', description: 'Ops in order, e.g. {"op":"str_replace","old":"a","new":"b"}, {"op":"set_title","title":"t"}, {"op":"replace_all","spec":".."}', items: { type: 'object' } } },
     required: ['id', 'baseVersion', 'ops'],
     auditRedact: ['ops'],
     summary: (i) => `Edit UI ${i.id}`,

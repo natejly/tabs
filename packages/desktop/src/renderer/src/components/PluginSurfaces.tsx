@@ -1,29 +1,15 @@
 import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
-import { VoiceAdvanced, VoiceSection } from '../pages/SettingsVoice'
-import { ChromeLogins } from './ChromeLogins'
-import { CodeDockHost } from './code/CodeDockHost'
-import { MeetingHost } from './meetings/MeetingHost'
+import { MoreRows, Sec } from '../pages/common'
 import { TalkProvider } from './TalkProvider'
-import { NotchHost, NotchSettings } from './Notch'
-import { VoiceHost } from './VoiceHost'
-import { VoicePanel } from './VoicePanel'
 
-const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
-  voice: {
-    host: VoiceHost,
-    widget: ({ agentId }) => (agentId ? <VoicePanel agentId={agentId} /> : null),
-  },
-  meetings: { host: MeetingHost },
-  notch: { host: NotchHost },
-  coding: { host: CodeDockHost },
-}
-const SETTING: Record<string, Record<string, FC>> = {
-  voice: { voice: VoiceSection, engines: VoiceAdvanced },
-  notch: { notch: NotchSettings },
-  chromeimport: { logins: ChromeLogins },
-}
+type PanelProps = { agentId?: string }
+type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC> }
+// plugins/<id>/surfaces.tsx exports `panels` / `settingsSections`; no edit here to add a plugin's.
+const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.tsx', { eager: true })).map(([path, m]) => [/plugins\/([^/]+)\/surfaces\.tsx$/.exec(path)![1]!, m] as const)
+const PANEL: Record<string, Record<string, FC<PanelProps>>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.panels ? [[id, m.panels]] : [])))
+const SETTING: Record<string, Record<string, FC>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.settingsSections ? [[id, m.settingsSections]] : [])))
 
 /** Wraps the shell so voice can mount and unmount without remounting the chat. */
 export function VoiceGate({ children }: { children: ReactNode }) {
@@ -33,11 +19,12 @@ export function VoiceGate({ children }: { children: ReactNode }) {
 }
 
 /** Every enabled panel in the slot. A notch pill is another slot; it does not replace the voice widget. */
-export function PluginPanels({ slot, agentId }: { slot: string; agentId?: string }) {
-  const panels = panelsIn(useDesktopPlugins(), slot)
+export function PluginPanels({ slot, agentId, fallback }: { slot: string; agentId?: string; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode }) {
+  const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id])
+  if (!panels.length) return <>{fallback}</>
   return <>{panels.map((s) => {
-    const C = PANEL[s.pluginId]?.[s.id]
-    return C ? <C key={`${s.pluginId}:${s.id}`} agentId={agentId} /> : null
+    const C = PANEL[s.pluginId]![s.id]!
+    return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} />
   })}</>
 }
 
@@ -47,4 +34,13 @@ export function PluginSettings({ place }: { place: string }) {
     const C = SETTING[s.pluginId]?.[s.id]
     return C ? <C key={`${s.pluginId}:${s.id}`} /> : null
   })}</>
+}
+
+/** A titled Settings section for a place, hidden while no enabled plugin contributes to it. Surfaces in `morePlace` come last, under the section's one collapsed More toggle (it is always the card's final row, whatever other plugins add above it). */
+export function Placed({ title, place, setting, morePlace }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string; morePlace?: string }) {
+  const settings = useDesktopPlugins().settings
+  const n = settings.filter((s) => s.place === place).length
+  const more = morePlace ? settings.filter((s) => s.place === morePlace).length : 0
+  if (n + more === 0) return null
+  return <Sec title={title} setting={setting}><PluginSettings place={place} />{more > 0 && <MoreRows><PluginSettings place={morePlace!} /></MoreRows>}</Sec>
 }

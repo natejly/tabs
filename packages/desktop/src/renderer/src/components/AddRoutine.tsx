@@ -12,7 +12,7 @@ type Kind = 'schedule' | 'once' | 'webhook' | string // string: "<pluginId>|<eve
 const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
 /** Owner-made routine. Optional: the common path is asking the Bot. Everything with a known set of values is a select. */
-export function AddRoutine({ agentId }: { agentId?: string }) {
+export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: string }) {
   const { agents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [open, setOpen] = useState(false)
@@ -55,9 +55,9 @@ export function AddRoutine({ agentId }: { agentId?: string }) {
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
 
-  if (!open) return <div className="row add-routine-btn"><button className="btn sm" onClick={() => setOpen(true)}>Add routine</button></div>
+  if (!open) return <div className="row add-routine-btn" data-setting={setting}><button className="btn sm" onClick={() => setOpen(true)}>Add routine</button></div>
   return (
-    <form className="card stack add-routine" aria-label="Add routine" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <form className="card stack add-routine" aria-label="Add routine" data-setting={setting} onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
         <Field label="Bot">{(id) => <select id={id} value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>

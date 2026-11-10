@@ -56,10 +56,17 @@ test('moreEntries: installed plugins, then New bot and New crew', () => {
   assert.ok(labels('off', true).includes('Offpack'))
   assert.deepEqual(moreEntries(rows, '', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['memory', 'new-bot', 'new-crew', 'routines', 'new-routine'])
   assert.deepEqual(moreEntries(rows, 'voi', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['voice'])
+  assert.equal(moreEntries(rows).find((e) => e.id === 'memory')?.to, 'settings:memory')
+  assert.equal(moreEntries([row({ id: 'voice', name: 'Voice' })], 'voi', false, [{ id: 'voice', label: 'Voice', to: 'settings:voice' }])[0]?.to, 'settings:voice') // the app row inherits the plugin's target
   assert.deepEqual(labels('meet'), ['Meetings'])
   assert.deepEqual(labels('new'), ['New bot', 'New crew', 'New routine'])
   assert.deepEqual(moreEntries([]).map((e) => e.id), ['new-bot', 'new-crew', 'routines', 'new-routine'])
   assert.equal(moreEntries(rows, 'meet').find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
+})
+
+test('moreEntries: crews=false drops New crew', () => {
+  assert.deepEqual(moreEntries([], '', false, [], false).map((e) => e.id), ['new-bot', 'routines', 'new-routine'])
+  assert.deepEqual(moreEntries([], 'new', false, [], false).map((e) => e.id), ['new-bot', 'new-routine'])
 })
 
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {

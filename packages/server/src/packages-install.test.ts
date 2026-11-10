@@ -121,7 +121,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   const row = (await t.json<AppRow[]>('GET', '/api/apps')).find((x) => x.id === ID)!
   assert.equal(row.enabledGlobally, false)
   assert.equal(row.state, 'needs_connection')
-  assert.equal(row.hint, 'Turned off in Settings > Plugins.')
+  assert.equal(row.hint, 'Turned off in Settings › Connections.')
   // back on, then per-Bot off reverses the fan-out
   await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })
   assert.match(await system(t), /prefer the summarize-papers skill/)
@@ -138,14 +138,16 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   t.cleanup()
 })
 
-test('global disable also works for built-ins (web): tools gone, "not connected" index drops it', async () => {
+test('global disable also works for built-ins (code; web is part of Core and refuses): tools gone, "not connected" index drops it', async () => {
   const t = mk()
   const names = (t: M) => [...buildSnapshot(t.ctx, t.ctx.agents.get(t.main.id)!).owner.keys()]
+  const tool = t.ctx.plugins.get('code')!.tools[0]!.name
   const before = names(t)
-  await t.call('PUT', '/api/plugins/web/enabled', { enabled: false })
+  assert.equal((await t.call('PUT', '/api/plugins/web/enabled', { enabled: false })).status, 400)
+  await t.call('PUT', '/api/plugins/code/enabled', { enabled: false })
   const after = names(t)
-  assert.ok(before.includes('web_fetch') && !after.includes('web_fetch'))
-  assert.ok(!t.ctx.plugins.notEnabled(t.ctx.agents.get(t.main.id)!).some((n) => n.includes('(web)')))
+  assert.ok(before.includes(tool) && !after.includes(tool))
+  assert.ok(!t.ctx.plugins.notEnabled(t.ctx.agents.get(t.main.id)!).some((n) => n.includes('(code)')))
   assert.ok(t.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='plugin_disabled'").get())
   t.cleanup()
 })

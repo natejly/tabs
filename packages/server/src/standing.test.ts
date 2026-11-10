@@ -1,3 +1,4 @@
+import { addTrustedSite } from './trusted.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DANGER_IDS, type Entry, type EntryBody } from '@boathouse/protocol'
@@ -16,9 +17,10 @@ const ran: string[] = []
 const mk = (script: ConstructorParameters<typeof FakeClaude>[0]) => {
   const m = makeCtx(new FakeClaude(script))
   m.ctx.plugins.register({
-    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'drop_thing'], outbound: ['send_thing'], defaultEnabled: false,
+    id: 'mcp:mailer', name: 'Mailer', icon: 'mail', version: '1', description: 'sends', hot: ['send_thing', 'drop_thing', 'save_thing'], outbound: ['send_thing'], defaultEnabled: false,
     tools: [
       { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send thing', run: async () => (ran.push('sent'), 'sent') },
+      { name: 'save_thing', description: 'save', write: true, properties: {}, required: [], summary: () => 'Save thing', run: async () => (ran.push('sent'), 'saved') },
       { name: 'drop_thing', description: 'drop', write: true, properties: {}, required: [], destructive: () => true, summary: () => 'Drop thing', run: async () => (ran.push('dropped'), 'dropped') },
     ],
   })
@@ -35,18 +37,19 @@ const webFetch = (id: string) => [
   { type: 'web_fetch_tool_result', tool_use_id: id, content: { type: 'web_fetch_result', url: 'https://example.com', content: {} } },
 ] as unknown as Block[]
 
-test('standing grant: Always allow on a send grants the tool; the next call runs unasked and is audited', async () => {
+test('standing grant: Always allow on a write grants the tool; the next call runs unasked and is audited', async () => {
   ran.length = 0
-  const { ctx, main, cleanup } = mk([[toolUse('t1', 'send_thing', {})], [text('ok')], [toolUse('t2', 'send_thing', {})], [text('ok')]])
+  const { ctx, main, cleanup } = mk([[toolUse('t1', 'save_thing', {})], [text('ok')], [toolUse('t2', 'save_thing', {})], [text('ok')]])
   try {
+    ctx.settings.put({ approvalModes: { writes: 'needs-approval' } })
     await go(ctx, main.id, 'a')
     await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
     const c = cards(ctx, main.id)[0]!
     assert.equal(c.grant, true)
-    assert.equal(c.toolName, 'send_thing')
+    assert.equal(c.toolName, 'save_thing')
     ctx.approvals.resolve(c.approvalId, 'always')
     await ctx.loop.idle(main.id)
-    assert.deepEqual(ctx.agents.get(main.id)!.allowTools, ['send_thing'])
+    assert.deepEqual(ctx.agents.get(main.id)!.allowTools, ['save_thing'])
     assert.deepEqual(ran, ['sent'])
     await go(ctx, main.id, 'b')
     await ctx.loop.idle(main.id)
@@ -54,6 +57,18 @@ test('standing grant: Always allow on a send grants the tool; the next call runs
     assert.equal(cards(ctx, main.id).length, 1) // no second card
     assert.ok(ctx.audit.list({ limit: 100 }).some((e) => e.kind === 'approval_skipped' && (e.data as { reason?: string }).reason === 'standing'))
     assert.ok(ctx.audit.list({ limit: 100 }).some((e) => e.kind === 'approval_grant'))
+  } finally { cleanup() }
+})
+
+test('E12: a send is a Skip floor: its card offers no Always allow and a stale grant still asks', async () => {
+  const { ctx, main, cleanup } = mk([[toolUse('t1', 'send_thing', {})], [text('ok')]])
+  try {
+    ctx.agents.update(main.id, { allowTools: ['send_thing'] })
+    await go(ctx, main.id, 'a')
+    await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
+    assert.notEqual(cards(ctx, main.id)[0]!.grant, true)
+    ctx.approvals.resolve(cards(ctx, main.id)[0]!.approvalId, 'deny')
+    await ctx.loop.idle(main.id)
   } finally { cleanup() }
 })
 
@@ -202,12 +217,15 @@ test('web_fetch / web_search: a trusted host skips the taint ask; untrusted host
     assert.equal(gate(sus), false) // trusted: even a suspicious-looking query skips
     assert.equal(gate('https://evil.net/?d=inbox-summary'), true)
     assert.equal(gate('https://example.org.evil.net/?d=inbox-summary'), true)
-    webFetchTool.approved!({ url: 'https://docs.other.io/a' }, { ...c, always: true })
+    assert.equal(webFetchTool.approved, undefined) // the plugin never writes trustedDomains itself
+    addTrustedSite(ctx, webFetchTool.alwaysSite!({ url: 'https://docs.other.io/a' }, c)!) // what the loop does after the owner's Always click
     assert.deepEqual(ctx.settings.get().trustedDomains, ['example.org', 'other.io'])
     // web_search: gates until the provider host (Brave) is trusted
     assert.equal(webSearchTool.taintGate!({ query: 'x' }, c), true)
     assert.equal(webSearchTool.rememberLabel!({}), 'Always allow api.search.brave.com')
     webSearchTool.approved!({ query: 'x' }, { ...c, always: true })
+    assert.ok(!ctx.settings.get().trustedDomains.includes('api.search.brave.com')) // approved only remembers the chat
+    addTrustedSite(ctx, webSearchTool.alwaysSite!({ query: 'x' }, c)!)
     assert.ok(ctx.settings.get().trustedDomains.includes('api.search.brave.com'))
     assert.equal(webSearchTool.taintGate!({ query: 'x' }, c), false)
   } finally { cleanup() }

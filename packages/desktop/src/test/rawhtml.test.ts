@@ -14,7 +14,7 @@ import { Markdown, mdRehype } from '../renderer/src/components/Markdown'
 const md = (text: string, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(Markdown, { text, ...props }))
 
 test('allowed raw html survives', () => {
-  const h = md('<details open><summary>More</summary>hidden</details>\n\nPress <kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>2</sup> <mark>hi</mark>a<br>b\n\n<img src="https://x.test/a.png" alt="A" width="120" height="80">\n\n<div><span>in</span></div>')
+  const h = md('<details open><summary>More</summary>hidden</details>\n\nPress <kbd>Ctrl</kbd> H<sub>2</sub>O x<sup>2</sup> <mark>hi</mark>a<br>b\n\n<img src="a.png" alt="A" width="120" height="80">\n\n<div><span>in</span></div>')
   for (const s of ['<details open=""', '<summary>', '<kbd>Ctrl</kbd>', '<sub>2</sub>', '<sup>2</sup>', '<mark>hi</mark>', '<br/>', 'width="120"', 'height="80"', 'alt="A"', '<span>in</span>'])
     assert.ok(h.includes(s), `${s} in ${h}`)
 })

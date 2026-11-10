@@ -5,6 +5,7 @@ import { skillTools } from '../../tools/skills.js'
 import { suggestTools } from '../../tools/suggest.js'
 import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from './ctxindex.js'
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
+import { migrateFold } from './fold.js'
 import { migrateOfficeSkills } from './office-skills.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from './library.js'
@@ -15,7 +16,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
-import { askOwner, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
+import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
 import { reactTools } from './react.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
@@ -27,6 +28,7 @@ If the owner says "just do it" or similar, call submit_plan right away instead o
 /** Always on: plan, long-output reader, skills, suggestions. */
 const core: PluginManifest = {
   id: 'core',
+  halt: () => 0, // start() only sweeps summaries and mirrors widget events (no agent work); Stop all's turn/approval halt is the kernel's
   name: 'Core',
   icon: 'brain',
   version: '1.0.0',
@@ -36,7 +38,7 @@ const core: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   guide: CORE_GUIDE,
-  migrate: (ctx) => { migrateGuide(ctx); migrateOfficeSkills(ctx) },
+  migrate: (ctx) => { migrateGuide(ctx); migrateOfficeSkills(ctx); migrateFold(ctx) },
   // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
@@ -73,5 +75,6 @@ const core: PluginManifest = {
   },
   widgets: coreWidgets,
   onSteer: skipCards,
+  turnRoute: closeOnTypedReply,
 }
 export default core

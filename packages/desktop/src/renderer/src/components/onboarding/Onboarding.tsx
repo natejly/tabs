@@ -16,7 +16,7 @@ const TITLES: Record<Step, string> = {
 }
 const allGranted = (s: PermsStatus | null): boolean => !s || (s.mic === 'granted' && s.notifications === 'granted' && s.files === 'granted')
 
-/** First-run wizard for everyone (also reopened from Settings > General and Cmd-K). The server keeps the position; closing pauses, Skip setup ends it. */
+/** First-run wizard for everyone (also reopened from Settings > General and Cmd-K). The server keeps the position; closing pauses, Skip setup (Welcome only) ends it. */
 export function Onboarding() {
   const { agents, refreshAgents, navigate, setSwitcherOpen } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
@@ -39,13 +39,15 @@ export function Onboarding() {
   /** Reads what is already set up once, so steps do not vanish under the user mid-wizard. */
   const open = useCallback(async () => {
     made.current = null; setBot(DEFAULT_BOT); setErr(null)
-    const [st, lines, apps, p] = await Promise.all([
+    const [st, lines, apps, p, ts] = await Promise.all([
       api.onboarding(),
       api.memories(undefined, 'owner').catch(() => []),
       api.apps().catch(() => [] as AppRow[]),
       window.desktop.perms?.status().then(withNotif).catch(() => null) ?? Promise.resolve(null),
+      window.desktop.tailscaleIp?.().catch(() => null) ?? Promise.resolve(null), // same signal as the Devices row: an address means Tailscale is signed in
     ])
     const detected: Detected = { models: false, google: false, phone: false, bot: false, ...st.detected, permissions: allGranted(p) }
+    if (!ts?.ip) detected.phone = true // nothing to pair over without Tailscale; Settings > Devices still has it
     const vis = wizardSteps(detected)
     const texts = lines.map((l) => l.text)
     setHave(texts); setAbout(parseOwnerNotes(texts)); setRows(apps); setPerms(p); setTemplates(st.templates ?? [])
@@ -77,6 +79,12 @@ export function Onboarding() {
     void api.completeOnboarding().catch(notifyError)
     if (land) navigate('chat')
   }, [navigate])
+  // Next disables itself while saving and the browser drops focus to body; land on the new step's first control.
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = body.current
+    if (mode === 'open' && el && !el.closest('[role="dialog"]')?.contains(document.activeElement)) el.querySelector<HTMLElement>('input,select,textarea,button:not(:disabled)')?.focus()
+  }, [mode, step])
   const pause = () => setMode('closed') // position is already saved server-side
 
   const goto = (to: Step | 'done', sk: Step[] = skipped) => {
@@ -131,7 +139,7 @@ export function Onboarding() {
           <button className="btn primary" onClick={primary[1]} disabled={primary[2]}>{primary[0]}</button>
         </>
       }>
-      <div className="ob" onKeyDown={(e) => { if (e.key === 'Enter' && step === 'welcome' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
+      <div className="ob" ref={body} onKeyDown={(e) => { if (e.key === 'Enter' && step === 'welcome' && !primary[2] && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); primary[1]() } }}>
         {step === 'welcome' && <div className="ob-hero"><MarkOnWater size={96} /></div>}
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {step === 'welcome' && (
@@ -146,7 +154,7 @@ export function Onboarding() {
         {step === 'phone' && <PhoneStep />}
         {step === 'bot' && <BotStep bot={bot} set={setBot} templates={templates} made={made.current?.name ?? null} pickTemplate={pickTemplate} busy={busy} />}
         {step === 'tour' && <TourStep show={show} />}
-        <div><button className="btn ghost sm" onClick={() => finish(false)}>Skip setup</button></div>
+        {step === 'welcome' && <div><button className="btn ghost sm" onClick={() => finish(false)}>Skip setup</button></div>}
       </div>
     </Modal>
   )

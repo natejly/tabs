@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { canRetry, workerState } from '../lib/tasks'
 import { useNow } from '../ui'
 
-const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }
+const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }
+
+const STATE_LABEL: Record<string, string> = { stalled: 'Stalled', idle: 'Idle', 'needs you': 'Needs you' }
 
 export function elapsed(started: number, now: number): string {
   const s = Math.max(0, Math.floor((now - started) / 1000))
@@ -16,7 +19,7 @@ export function elapsed(started: number, now: number): string {
   return `${s}s`
 }
 
-export const canRetry = (t: Task): boolean => t.status === 'failed' && !!t.retryable && !t.retriedAt
+export { canRetry }
 
 export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onStop, onLog, onRetry }: {
   tasks: Task[]
@@ -55,7 +58,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
                 <span className="badge">{KIND[t.kind]}</span>
               </div>
               <div className="row gap">
-                <span className="spinner sm" role="img" aria-label="Running" />
+                {workerState(t) === 'running' ? <span className="spinner sm" role="img" aria-label="Running" /> : <span className="hint">{STATE_LABEL[workerState(t)]}</span>}
                 <span className="hint tnum">{elapsed(t.startedAt, now)}</span>
                 {taskWhere(t) && <span className="hint">{WHERE_LABEL[taskWhere(t)!]}</span>}
               </div>
@@ -69,7 +72,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
   const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
-        const status = canRetry(t) ? 'failed' : t.stalledAt ? 'stalled' : t.status
+        const status = workerState(t)
         const open = logId === t.id
         return (
           <li key={t.id} className="stack gap-1">

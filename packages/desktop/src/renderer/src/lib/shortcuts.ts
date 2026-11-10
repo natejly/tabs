@@ -33,7 +33,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [
-    ['Mod N', 'New chat'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Mod Shift M', 'Switch Normal and Plan mode'], ['Mod .', 'Stop the current run'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod N', 'New chat'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
   { group: 'Panels', rows: [['Mod B', 'Show or hide the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [

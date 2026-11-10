@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
-import { daemonBackoffMs } from './logic'
-import { app } from 'electron'
+import { bestEffort, daemonBackoffMs } from './logic'
+import { app, powerMonitor } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
@@ -24,9 +24,10 @@ export function machineId(): string {
 
 let beat: NodeJS.Timeout | null = null
 
-function writeSupervisor() {
-  writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 })
-}
+const writeSupervisor = bestEffort(
+  () => writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 }),
+  (e) => console.error('[desktop] supervisor heartbeat:', redact(String(e))),
+)
 
 let current: { kill(): unknown } | null = null
 
@@ -62,7 +63,12 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
 
 /** Starts the daemon and respawns it whenever it exits (2 s -> 60 s backoff; exit 3 = credential rejected, retry fast). */
 export function startDaemon(): void {
-  beat ??= setInterval(writeSupervisor, 30_000)
+  if (!beat) {
+    beat = setInterval(writeSupervisor, 30_000)
+    // After sleep the daemon's check can run before this interval; beat right away on wake.
+    powerMonitor.on('resume', () => writeSupervisor())
+    powerMonitor.on('unlock-screen', () => writeSupervisor())
+  }
   const run = async (attempt: number): Promise<void> => {
     if (lifecycle.isQuitting) return
     const startedAt = Date.now()

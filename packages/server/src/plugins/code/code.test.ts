@@ -7,6 +7,7 @@ import type { Sandbox } from '../../slots.js'
 import { createDockerBox, type BoxSpawnOpts } from '../computer/docker.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { useSandbox } from '../computer/sandbox.js'
+import type { PluginManifest } from '../types.js'
 import vault from '../vault/index.js'
 import { upsert } from '../vault/store.js'
 import codePlugin, { callable, stubOf, tsType } from './index.js'
@@ -557,21 +558,63 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
   } finally { s.cleanup() }
 })
 
-test('code mode is on for new Bots and granted once to existing ones; loop.codeMode hides execute', async () => {
-  assert.equal(codePlugin.defaultEnabled, true)
+test('code mode is off for new Bots, granted once to existing Bots that have computers; loop.codeMode hides execute', async () => {
+  assert.ok(!codePlugin.defaultEnabled)
   const s = setup([[text('hi')]], () => {})
   try {
-    assert.ok(s.main.plugins!.includes('code'))
-    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core'] })
-    assert.ok(!old.plugins!.includes('code'))
+    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core', 'computer'] })
+    const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core'] })
     await codePlugin.migrate!(s.ctx)
     assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
-    s.ctx.agents.update(old.id, { plugins: ['core'] })
+    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core']) // no computer, no Code mode
+    s.ctx.agents.update(old.id, { plugins: ['core', 'computer'] })
     await codePlugin.migrate!(s.ctx)
-    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core'])
+    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core', 'computer'])
     const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
     assert.ok(snap().defs.some((d) => d.name === 'execute'))
     s.ctx.settings.put({ loop: { codeMode: false } })
     assert.ok(!snap().defs.some((d) => d.name === 'execute'))
   } finally { s.cleanup() }
+})
+
+test('no ready sandbox: execute is not offered and the Bot is told Code mode needs connecting', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'missing' })
+  try {
+    const a = ctx.agents.ensureMain()
+    assert.equal(ctx.plugins.status(codePlugin).state, 'needs_connection')
+    assert.ok(!buildSnapshot(ctx, a, { all: true }).defs.some((t) => t.name === 'execute'))
+    assert.ok(ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode')))
+  } finally { cleanup() }
+})
+
+test('a tool hidden by a setting is called: the error names the setting, not "ask the owner to enable it"', async () => {
+  const claude = new FakeClaude([[toolUse('c1', 'execute', { code: 'return 1', description: 'x' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.settings.put({ loop: { ...ctx.settings.get().loop, codeMode: false } })
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    const b = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
+    const out = b.kind === 'tool_call' ? (b.output ?? '') : ''
+    assert.match(out, /Code mode is turned off in Settings/)
+    assert.doesNotMatch(out, /ask the owner to enable/)
+  } finally { cleanup() }
+})
+
+test('code on, computer off: no computer tools leak into the Bot', () => {
+  // Mirrors computer: a plugin that provides the sandbox slot and also owns tools, resolved as the sandbox but not enabled for the Bot.
+  const prov: PluginManifest = {
+    id: 'sbprov', name: 'Sandbox provider', icon: 'terminal', version: '1.0.0', description: 'x', hot: [], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'sb_tool', description: 'x', properties: {}, required: [], summary: () => 'x', async run() { return 'ok' } }],
+    provides: [{ slot: 'sandbox', id: 'sb', label: 'SB', impl: new ScriptBox() as unknown as Sandbox }],
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [prov], { sandbox: 'sb' })
+  try {
+    const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ctx.agents.ensureMain().plugins!.filter((p) => p !== 'sbprov' && p !== 'computer') })
+    assert.ok(a.plugins!.includes('code'))
+    const names = buildSnapshot(ctx, a, { all: true }).defs.map((t) => t.name)
+    assert.ok(names.includes('execute'))
+    assert.ok(!names.includes('sb_tool'), 'provider tools leaked')
+  } finally { cleanup() }
 })

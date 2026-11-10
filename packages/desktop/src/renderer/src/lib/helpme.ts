@@ -9,7 +9,7 @@ export function isHelpAsk(text: string): boolean {
 
 /** One sentence for the screen the owner is on. */
 export function helpLine(where: { view: string; page?: string }): string {
-  if (where.view === 'settings') return 'Settings is where you set phone alerts, how it looks, accounts, and a paired phone. Advanced is on General, if you ever need it.'
+  if (where.view === 'settings') return 'Settings is where you set phone alerts, how it looks, accounts, and a paired phone. Dev mode is on General, if you ever need it.'
   if (where.view === 'library') return 'Files is where notes and documents you have saved show up.'
   if (where.view === 'inbox') return 'This is the list of things waiting for you.'
   return 'This is your chat. Tap the microphone to keep talking.'

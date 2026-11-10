@@ -157,12 +157,34 @@ test('listModels filters non-chat models', async () => {
   assert.deepEqual((await listOpenAI('k', f)).map((m) => m.id), ['openai:gpt-5', 'openai:gpt-5-mini'])
 })
 
-test('plan path: a 429 is one request (no retries) before the key fallback; the key path still retries', async () => {
+test('plan path: a 429 is one request (no retries) before the key fallback; the key path makes one request per attempt too (withGuards owns retries)', async () => {
   const auth: string[] = []
   const f = (async (_u: string, init: any) => { auth.push(init.headers.authorization); return new Response('{"error":{"message":"usage limit"}}', { status: 429 }) }) as unknown as typeof fetch
   const plan = { planOnly: () => false, serves: async () => true, token: async () => ({ token: 'plan-tok' }), allowFallback: () => true, apiKey: () => 'sk-key', note: () => {}, needsSignIn: () => {} }
   const c = createOpenAI({ key: () => 'sk-key', fetch: f, plan: () => plan as never })
   await assert.rejects(c.stream(req(), { start() {}, delta() {} }))
   assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
-  assert.ok(auth.filter((a) => a === 'Bearer sk-key').length > 1) // API key keeps the 429 retries
+  assert.equal(auth.filter((a) => a === 'Bearer sk-key').length, 1) // no fetch-layer retries on the key path either
+})
+
+const parallel = (): TurnRequest => req({ messages: [
+  { role: 'user', content: 'go' },
+  { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'computer', input: {} }, { type: 'tool_use', id: 'b', name: 'box_shell', input: {} }] },
+  { role: 'user', content: [
+    { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] },
+    { type: 'tool_result', tool_use_id: 'b', content: 'out' },
+  ] },
+] as TurnRequest['messages'] })
+
+test('Responses: result images follow the last function_call_output as one user item', () => {
+  const r: any = toResponsesRequest(parallel(), 'gpt-5')
+  assert.deepEqual(r.input.map((m: any) => m.type ?? m.role), ['user', 'function_call', 'function_call', 'function_call_output', 'function_call_output', 'user'])
+  assert.equal(r.input.at(-1).content.length, 1)
+})
+
+test('review passes a timeout signal to fetch', async () => {
+  let signal: AbortSignal | undefined
+  const f = (async (_u: string, init: any) => { signal = init.signal; return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch
+  await createOpenAI({ key: () => 'k', fetch: f }).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {} })
+  assert.ok(signal instanceof AbortSignal && !signal.aborted)
 })

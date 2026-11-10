@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody } from '@boathouse/protocol'
-import { approvalOf, askBadge, fieldsBody, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/lib/vault'
+import { approvalOf } from '../renderer/src/lib/vault'
+import { askBadge, fieldsBody, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/plugins/vault/lib'
 
 type Ap = Extract<EntryBody, { kind: 'approval' }>
 const ap = (o: Partial<Ap>): Ap => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'outbound', title: 'x', summary: '', detail: '', status: 'pending', ...o })

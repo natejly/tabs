@@ -6,10 +6,13 @@ import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { disk } from '../../uploads/blobs.js'
+import { GB } from '../../uploads/limits.js'
 import { keychain, seal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
 import { deps, sweepStaleTmp, tick } from './index.js'
 
+disk.free = () => Infinity // a nearly-full dev machine must not skip the scheduler tests
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
 const auth = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 
@@ -226,6 +229,33 @@ test('off by default: status asks to turn on, runs refuse, and the scheduler doe
     await tick(s.ctx) // not due again for a day
     assert.equal(snapshots(s.local).length, 1)
   } finally { s.cleanup() }
+})
+
+test('tick skips under 2 GB without touching runs, then runs on the very next tick; manual run is not gated', async () => {
+  const s = setup()
+  try {
+    await s.enable()
+    const store = s.ctx.store<{ id: string }>('backup_config')
+    const before = JSON.stringify(store.get('runs'))
+    disk.free = () => 2 * GB - 1
+    await tick(s.ctx); await tick(s.ctx)
+    assert.equal(snapshots(s.local).length, 0)
+    assert.equal(JSON.stringify(store.get('runs')), before)
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok') // the owner asked
+  } finally { disk.free = () => Infinity; s.cleanup() }
+})
+
+test('tick under low disk leaves runs alone and runs as soon as there is room', async () => {
+  const s = setup()
+  try {
+    await s.enable()
+    disk.free = () => 1 * GB
+    await tick(s.ctx)
+    assert.equal(snapshots(s.local).length, 0)
+    disk.free = () => 2 * GB
+    await tick(s.ctx)
+    assert.equal(snapshots(s.local).length, 1)
+  } finally { disk.free = () => Infinity; s.cleanup() }
 })
 
 test('switching modes keeps old keychain-mode snapshots verifiable (separate keychain accounts)', async () => {

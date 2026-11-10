@@ -7,7 +7,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { newRec } from './fakesdk.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { autoAllowed, canUseToolFor, dangerous, detailOf, surfaceFor } from './perms.js'
+import { autoAllowed, canUseToolFor, cardDetail, dangerous, detailOf, surfaceFor } from './perms.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 type Push = { agentId: string; title?: string; message: string; urgent?: boolean; click?: string }
@@ -64,11 +64,12 @@ t('an ask creates an approval card in the owning Bot chat, an inbox item and one
   assert.equal(cards[0]!.body.surface, 'host_shell')
   assert.equal(cards[0]!.body.status, 'pending')
   assert.equal(cards[0]!.body.title, 'Claude Code: Bash')
-  assert.equal(cards[0]!.body.detail, 'echo hunter2 && make deploy')
+  assert.equal(cards[0]!.body.detail, 'In /tmp\necho hunter2 && make deploy\n\nSteps:\n1. echo hunter2\n2. make deploy')
   assert.ok(x.ctx.inbox.list().some((i) => i.id === `approval:${id}`))
+  await new Promise((r) => setTimeout(r, 0)) // the push waits a tick to see the inbox item
   assert.equal(x.pushes.length, 1)
   assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
-  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://inbox/approval:${id}` })
+  assert.deepEqual(x.pushes[0], { agentId: x.agentId, title: 'Claude Code needs approval', message: 'Claude Code: Bash needs your approval', urgent: true, click: `boathouse://inbox/approval:${id}`, id: `approval:${id}` })
   assert.ok(events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && e.text === 'Waiting for approval: Bash'))
   x.ctx.approvals.resolve(id, 'deny')
   await p
@@ -140,13 +141,14 @@ t('reads inside the session folder run without a card in every mode', async (x) 
   assert.equal(x.pushes.length, 0)
 })
 
-t('skipPermissions allows everything, but a force push still asks (strict, flagged)', async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: true } })
-  assert.equal((await x.use('Bash', { command: 'rm -rf build' })).behavior, 'allow')
-  assert.equal(x.approvals().length, 0)
+t('E16: a stored Coding-config skipPermissions: true allows nothing; the force push still asks', async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: false } })
+  const q = x.use('Bash', { command: 'python3 gen.py' })
+  x.ctx.approvals.resolve(await pending(x), 'deny')
+  assert.equal((await q).behavior, 'deny')
   const p = x.use('Bash', { command: 'git push --force origin main' })
   const id = await pending(x)
-  assert.equal(x.approvals()[0]!.body.title, 'Claude Code: Bash (force-push/hard reset)')
+  assert.equal(x.approvals().at(-1)!.body.title, 'Claude Code: Bash (force-push/hard reset)')
   x.ctx.approvals.resolve(id, 'deny')
   assert.equal((await p).behavior, 'deny')
 })
@@ -297,4 +299,47 @@ t('always-chat: offered for gray-free calls, remembered for this chat; secrets a
     x.ctx.approvals.resolve(qid, 'deny')
     await q
   }
+})
+
+// ---- Skip limits (audit C4, C9): the Coding-config switch and the Bot's Skip share the floors ----
+async function outcome(x: X, tool: string, input: Record<string, unknown>): Promise<'ALLOW' | 'CARD' | 'DENY'> {
+  const p = x.use(tool, input)
+  const r = await Promise.race([p, new Promise<'pending'>((res) => setTimeout(() => res('pending'), 150))])
+  if (r !== 'pending') return r.behavior === 'allow' ? 'ALLOW' : 'DENY'
+  const card = !!x.rec.waiting?.approvalId
+  if (card) x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  await p.catch(() => {})
+  return card ? 'CARD' : 'DENY'
+}
+const cfgSkip = (x: X) => saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: false } })
+const FLOORED: [string, Record<string, unknown>][] = [
+  ['Bash', { command: 'mail -s hi a@b.com < notes.txt' }],
+  ['mcp__gmail__send_email', { to: 'x@y.com', body: 'hi' }],
+  ['mcp__stripe__create_charge', { amount: 5000 }],
+]
+
+t('E16: Coding-config skipPermissions is ignored: sends and payments card, and so does pnpm test (attended)', async (x) => {
+  cfgSkip(x)
+  for (const [tool, input] of FLOORED) assert.equal(await outcome(x, tool, input), 'CARD', tool)
+  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'CARD')
+})
+
+t('Coding-config skipPermissions: a routine-started session gets a card for every gated call', async (x) => {
+  cfgSkip(x)
+  for (const [tool, input] of [...FLOORED, ['Bash', { command: 'pnpm test' }] as [string, Record<string, unknown>]]) assert.equal(await outcome(x, tool, input), 'CARD', tool)
+}, { source: 'routine' })
+
+t('Bot Skip: reading server.json / the data root is a vault floor card, other host work stays allowed', async (x) => {
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  assert.equal(await outcome(x, 'Bash', { command: 'cat ~/.boathouse/server.json' }), 'CARD')
+  assert.equal(await outcome(x, 'Bash', { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }), 'CARD')
+  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
+})
+
+test('cardDetail: exact command, cwd, one line per step; Read shows its exact path', () => {
+  const d = cardDetail('/repo', 'Bash', { command: 'which pandoc && pandoc --version; ls ~/Downloads' })
+  assert.ok(d.startsWith('In /repo\nwhich pandoc && pandoc --version; ls ~/Downloads'))
+  assert.ok(d.includes('1. which pandoc\n2. pandoc --version\n3. ls ~/Downloads'))
+  assert.equal(cardDetail('/repo', 'Bash', { command: 'ls' }), 'In /repo\nls')
+  assert.equal(detailOf('Read', { file_path: '/Users/me/Downloads/a.pdf' }), '/Users/me/Downloads/a.pdf')
 })

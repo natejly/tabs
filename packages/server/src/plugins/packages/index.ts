@@ -3,6 +3,7 @@ import type { PackageInfo, PackageOrigin } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { appRows } from '../../apps.js'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -40,11 +41,13 @@ function routes(app: Hono, ctx: Ctx): void {
   })))
 
   app.put('/api/plugins/:id/enabled', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json())
     const id = c.req.param('id')
     const m = ctx.plugins.get(id)
     if (!m) throw new HttpError(404, 'No such plugin')
     if (id === CORE_PLUGIN || id === 'packages') throw new HttpError(400, `${m.name} cannot be turned off`)
+    if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
     setOff(ctx, id, !enabled)
     const row = id.startsWith('pkg:') ? installed(ctx).get(id.slice(4)) : undefined
     ctx.audit.log(enabled ? 'plugin_enabled' : 'plugin_disabled', undefined, { id, version: m.version, ...(row ? { sha256: row.sha256 } : {}) })
@@ -93,7 +96,7 @@ function routes(app: Hono, ctx: Ctx): void {
     if (row.origin.kind === 'local') throw new HttpError(400, 'This package was installed from your computer. Pick the folder or zip again to compare it.')
     return c.json(await stageOrigin(ctx, row.origin, row.id))
   })
-  app.delete('/api/pkgs/:id', async (c) => (await remove(ctx, rowOf(ctx, c.req.param('id')).id), c.json({ ok: true })))
+  app.delete('/api/pkgs/:id', async (c) => { const no = denyNonOwner(c); if (no) return no; await remove(ctx, rowOf(ctx, c.req.param('id')).id); return c.json({ ok: true }) })
 }
 
 /** Declarative plugin packages (skills, remote MCP definitions, guide text; never code) and the Settings > Plugins manager. */

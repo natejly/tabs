@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 
@@ -14,7 +15,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.agents.setStatus(main.id, 'working')
     ctx.hub.activityViewers = 1 // a simple-chat client is subscribed
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
-    assert.equal(got[0], 'Reading email')
+    assert.equal(got[0], 'Searching inbox')
     await waitFor(() => got.includes('Searching your inbox for the Acme invoice'))
     assert.equal(claude.reviews[0]!.model, 'anthropic:claude-haiku-5-5')
     assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
@@ -101,4 +102,51 @@ test('/events?activity=1 counts as a viewer and is the only stream that gets act
   } finally {
     cleanup()
   }
+})
+
+test('Stop all aborts the in-flight activity summary: no line, no unhandled rejection, no new call while halted', async () => {
+  let seen: AbortSignal | undefined
+  const claude = new FakeClaude([], (r) => new Promise((_, no) => { seen = r.signal; r.signal?.addEventListener('abort', () => no(new Error('aborted'))) }))
+  const { ctx, root, cleanup } = makeCtx(claude)
+  const got: (string | null)[] = []
+  ctx.hub.subscribe((ch, p) => { if (ch === 'activity') got.push((p as { line: string | null }).line) })
+  const unhandled: unknown[] = []
+  const onUnhandled = (e: unknown) => unhandled.push(e)
+  process.on('unhandledRejection', onUnhandled)
+  ctx.plugins.start()
+  try {
+    const token = ensureToken(root)
+    const app = createApp(ctx, token)
+    const main = ctx.agents.ensureMain()
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.hub.activityViewers = 1
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme' }, status: 'running', startedAt: 1 })
+    await waitFor(() => !!seen)
+    assert.equal(seen!.aborted, false)
+    const res = await app.request('/api/stop-all', { method: 'POST', headers: { authorization: `Bearer ${token}` } })
+    assert.equal(res.status, 200)
+    assert.equal(seen!.aborted, true)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(got, ['Searching inbox']) // the static label only; the summary never published
+    assert.deepEqual(unhandled, [])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+    ctx.plugins.stop()
+    cleanup()
+  }
+})
+
+test('activity: while halted a new summary makes no review call', async () => {
+  const claude = new FakeClaude([], () => ({ line: 'x' }))
+  const { ctx, cleanup } = makeCtx(claude)
+  ctx.plugins.start()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.settings.setHalted(true)
+    ctx.agents.setStatus(main.id, 'working')
+    ctx.hub.activityViewers = 1
+    ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: {}, status: 'running', startedAt: 1 })
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(claude.reviews.length, 0)
+  } finally { ctx.plugins.stop(); cleanup() }
 })

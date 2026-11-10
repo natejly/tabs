@@ -25,7 +25,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 
 ## Working on this repo
 
-- The owner's dev app runs from the `build` worktree on `localhost:4000` with data in `~/.boathouse`, or `~/.grokbot-clone` when that folder already has data. Never use that port or those data dirs for tests. Give every throwaway server or Electron run its own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir`.
+- The owner's app, installed or run with `pnpm dev` from a checkout of `build`, uses `localhost:4000` with data in `~/.boathouse`, or `~/.grokbot-clone` when that folder already has data. Never use that port or those data dirs for tests. Give every throwaway server or Electron run its own `PORT`, `BOATHOUSE_DATA_ROOT` and `--user-data-dir`.
 - Kill only processes you started (by PID). Never use pattern kills like `pkill -f`.
 - QA per change: write a scoped spec at `packages/desktop/e2e/pr/<branch-slug>.spec.ts` for your changes and run `pnpm typecheck && pnpm test:scoped`. Do NOT run the full suite (`pnpm e2e`, `pnpm test`, `pnpm test:full`) per PR; it runs nightly and before rebuilds. See `docs/testing.md`.
 
@@ -37,6 +37,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 - `pnpm --filter @boathouse/<pkg> test`: that package's unit tests (`node:test` through `tsx`). Server tests are slow.
 - `pnpm test:scoped`: unit tests for files changed against `origin/build`, plus your `e2e/pr/` spec (`--no-e2e`, `--dry-run`). This is the per-PR check.
 - `pnpm smoke`: build the desktop app and run the four smoke tests, before merging into `build`. `pnpm e2e` and `pnpm test:full` are the full suite: nightly or before a release, not per PR (`docs/testing.md`).
+- `pnpm wt:prune`: list worktrees merged into build/main; dry run by default, `-- --delete` removes clean, idle ones (never forced).
 - `pnpm package`: builds `Boathouse.app` with electron-builder. Owner-only; do not run it from a task. Signing and release plan: `docs/shipping.md`.
 - iOS: `swift test --package-path ios/BoathouseKit`; `xcodebuild build -project ios/Boathouse.xcodeproj -scheme Boathouse -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`. Device install: `ios/SETUP.md`.
 

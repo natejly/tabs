@@ -1,11 +1,12 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainUrl } from './mainWindow'
+import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
@@ -69,10 +70,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
-    const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
-      cwd: serverDir, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
-    })
+    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' })
     let app: ElectronApplication | undefined
     try {
       for (let i = 0; ; i++) {
@@ -101,8 +99,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
       await use({ url, token, app, throwaway, errors: [], root, fakeScript })
     } finally {
-      await app?.close().catch(() => {})
-      server.kill()
+      server.kill() // first: a hung app.close() must not keep the server alive (dieWithParent covers a killed worker)
+      await Promise.race([app?.close().catch(() => {}), new Promise((r) => setTimeout(r, 15_000))])
       rmSync(root, { recursive: true, force: true })
     }
   }, { scope: 'worker', timeout: 120_000 }],
@@ -110,8 +108,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   page: async ({ env, theme }, use, testInfo) => {
     const page = await mainWindow(env.app)
     const errors: string[] = []
-    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault.
-    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(m.location().url.endsWith('/api/voice') && m.text().includes('404'))) errors.push(m.text()) }
+    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault. Same for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(voice$|thumb\/)/.test(m.location().url) && m.text().includes('404'))) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)
@@ -119,9 +117,31 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     await page.evaluate(async () => { try { localStorage.clear(); sessionStorage.clear() } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
     await page.reload()
     await page.locator('.rail').waitFor()
+    // The page lives for the whole worker and Playwright cannot remove an init script, so a spec's page.addInitScript (a transcript or fetch stub) would stay live for every later spec: u1's stub of the Throwaway's transcript broke Z3's "Show previous conversation". Gate each script on a marker only this test sets; the clear above removed the last test's marker, so stale scripts are inert from here on.
+    const testId = testInfo.testId
+    await page.evaluate((t) => localStorage.setItem('__e2e_test', t), testId)
+    const addInitScript = page.addInitScript
+    rawAddInitScript.set(page, addInitScript)
+    page.addInitScript = (async (script: unknown, arg?: unknown) => {
+      if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
+      return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
+    }) as typeof page.addInitScript
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
+    const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const modes = new Map<string, { planMode: boolean; skipPermissions: boolean; autoMode: boolean }>()
+    for (const b of await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]) modes.set(b.id, { planMode: !!b.planMode, skipPermissions: !!b.skipPermissions, autoMode: !!b.autoMode })
     await use(page)
+    page.addInitScript = addInitScript
+    // Composer mode (Auto / Plan / Skip / Normal) is per Bot on the server and every spec shares the seeded Bots: fix-design-qa left Bot 01 in Normal, and fix-qa-1026 then found no "Auto" label. Put back what this test changed.
+    try {
+      const bots = await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]
+      for (const b of bots) {
+        const was = modes.get(b.id)
+        if (was && (!!b.planMode !== was.planMode || !!b.skipPermissions !== was.skipPermissions || !!b.autoMode !== was.autoMode)) await fetch(`${env.url}/api/agents/${b.id}`, { method: 'PATCH', headers: auth, body: JSON.stringify(was) })
+      }
+    } catch { /* the server may be gone when a spec killed it on purpose */ }
+    stubs.delete(page)
     await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
     page.off('pageerror', onErr)
@@ -130,6 +150,18 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   boot: async ({ page }, use) => { await use(async () => { await page.reload(); await page.locator('.rail').waitFor() }) },
 })
 export { expect }
+
+/**
+ * Call in a spec file that creates Bots (UI or API): every Bot made while its tests ran is deleted afterwards, because the seeded roster is shared by the whole worker
+ * and a leaked 'Inbox Pilot' broke name matches in later specs (feat-keyboard-nav) while a leaked reply broke first-Bot clicks (wt-mem-eventlines).
+ */
+export function deleteBotsItCreates(): void {
+  let before = new Set<string>()
+  const h = (env: { token: string }) => ({ authorization: `Bearer ${env.token}`, 'content-type': 'application/json' })
+  const list = async (env: { url: string; token: string }) => (await (await fetch(`${env.url}/api/agents`, { headers: h(env) })).json() as { id: string }[]).map((b) => b.id)
+  test.beforeAll(async ({ env }) => { before = new Set(await list(env)) })
+  test.afterAll(async ({ env }) => { for (const id of await list(env)) if (!before.has(id)) await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h(env) }).catch(() => {}) })
+}
 
 export type Box = { x: number; y: number; width: number; height: number }
 /** True when `inner` lies fully inside `outer` (1px tolerance for borders and rounding). */
@@ -147,3 +179,44 @@ export const expectInside = (inner: ReturnType<Page['locator']>, outer: ReturnTy
     const o = 'viewportSize' in outer ? await viewport(outer) : await boxOf(outer)
     return inside(await boxOf(inner), o)
   }, { message: msg }).toBe(true)
+
+type StubReply = { status?: number; json: unknown } | undefined
+type StubHandler = (req: { method: string; path: string; body: any }) => Promise<StubReply> | StubReply
+/** The page's own addInitScript, before the fixture scopes it to one test (stubApi wires once per page and gates itself on a localStorage flag). */
+const rawAddInitScript = new WeakMap<Page, Page['addInitScript']>()
+const stubs = new WeakMap<Page, { pattern: RegExp; handler: StubHandler }[]>()
+const wired = new WeakSet<Page>()
+
+/**
+ * Stub renderer fetches to the server. page.route fulfils cross-origin fetches as opaque (status 0, ok false) in this Electron,
+ * so the app's api() throws on a stubbed body. This wraps window.fetch instead: `handler` runs in Node and returns a reply,
+ * or undefined to let the request through. Call before boot(); the page fixture clears stubs after each test.
+ */
+export async function stubApi(page: Page, pattern: RegExp, handler: StubHandler): Promise<void> {
+  stubs.set(page, [...(stubs.get(page) ?? []), { pattern, handler }])
+  if (!wired.has(page)) {
+    wired.add(page)
+    await page.exposeFunction('__stubApi', async (method: string, path: string, body: string | null) => {
+      const s = stubs.get(page)?.find((x) => x.pattern.test(path))
+      return (await s?.handler({ method, path, body: body ? JSON.parse(body) : undefined })) ?? null
+    })
+    await (rawAddInitScript.get(page) ?? page.addInitScript).call(page, () => {
+      const real = window.fetch.bind(window)
+      window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => { // the flag lives in localStorage, which the page fixture clears per test
+        let on = false
+        try { on = !!localStorage.getItem('__stubApi') } catch { /* */ }
+        if (!on) return real(input, init)
+        const u = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url)
+        const reply = await (window as any).__stubApi((init?.method ?? 'GET').toUpperCase(), u.pathname, typeof init?.body === 'string' ? init.body : null)
+        return reply ? new Response(JSON.stringify(reply.json), { status: reply.status ?? 200, headers: { 'content-type': 'application/json' } }) : real(input, init)
+      }
+    })
+  }
+  await page.evaluate(() => localStorage.setItem('__stubApi', '1'))
+}
+
+/** Resize the main window. BrowserWindow.getAllWindows()[0] is sometimes the Quick panel (see mainWindow.ts), so ask Playwright for the page's own window. */
+export const setMainSize = async (app: ElectronApplication, page: Page, w: number, h: number): Promise<void> => {
+  const win = await app.browserWindow(page)
+  await win.evaluate((b, [cw, ch]) => b.setContentSize(cw!, ch!), [w, h])
+}

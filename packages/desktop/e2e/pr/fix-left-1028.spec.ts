@@ -11,21 +11,29 @@ const openBot = async (page: Page, name: string) => {
 }
 
 test.describe('timestamps + short-chat message nav', () => {
-  test('messages show a time, and Option+Up/Down works when the transcript does not overflow', async ({ page }) => {
-    await openBot(page, 'Bot 03')
-    await send(page, 'short chat ts')
-    await expect(page.locator('.assistant .md', { hasText: 'short chat ts' }).last()).toBeVisible({ timeout: 20_000 })
-    // a time under both the owner message and the reply
-    await expect(page.locator('.msg-time.user').last()).toHaveText(/\d{1,2}:\d{2}/)
-    await expect(page.locator('.msg-time:not(.user)').last()).toHaveText(/\d{1,2}:\d{2}/)
-    // short chat: nothing scrolls
-    expect(await page.evaluate(() => { const t = document.querySelector<HTMLElement>('.transcript')!; return t.scrollHeight <= t.clientHeight + 1 })).toBe(true)
-    await composer(page).click(); await composer(page).fill('')
-    await page.keyboard.press('Alt+ArrowUp')
-    await expect(page.locator('.msg-flash')).toHaveCount(1)
-    await page.waitForTimeout(1300)
-    await page.keyboard.press('Alt+ArrowDown')
-    await expect(page.locator('.msg-flash')).toHaveCount(1)
+  test('messages show no time but keep a tooltip, and Option+Up/Down works when the transcript does not overflow', async ({ page, env }) => {
+    // No Bot is named 'Bot 03' (the seed gives #3 a long title), so the palette fell through to the main chat, whose transcript depends on every earlier spec. Own a fresh Bot: a short chat by construction.
+    const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const id = (await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Short Chat Bot' }) })).json() as { id: string }).id
+    try {
+      await openBot(page, 'Short Chat Bot')
+      await send(page, 'short chat ts')
+      await expect(page.locator('.assistant .md', { hasText: 'short chat ts' }).last()).toBeVisible({ timeout: 20_000 })
+      // no visible time; each message keeps it as a tooltip
+      await expect(page.locator('.msg-time')).toHaveCount(0)
+      for (const row of [page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).first(), page.locator('[data-nav-msg]').filter({ hasText: 'short chat ts' }).last()]) {
+        await expect(row).toHaveAttribute('title', /\d{1,2}:\d{2}/)
+        await expect(row.locator('time')).toHaveCount(0) // the fake reply echoes a clock in its body, so check for the element, not text
+      }
+      // short chat: nothing scrolls
+      expect(await page.evaluate(() => { const t = document.querySelector<HTMLElement>('.transcript')!; return t.scrollHeight <= t.clientHeight + 1 })).toBe(true)
+      await composer(page).click(); await composer(page).fill('')
+      await page.keyboard.press('Alt+ArrowUp')
+      await expect(page.locator('.msg-flash')).toHaveCount(1)
+      await page.waitForTimeout(1300)
+      await page.keyboard.press('Alt+ArrowDown')
+      await expect(page.locator('.msg-flash')).toHaveCount(1)
+    } finally { await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h }) }
   })
 })
 test.describe('approvals', () => {

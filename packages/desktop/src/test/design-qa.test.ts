@@ -11,7 +11,7 @@ const rules = (c: string) => [...c.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => 
 
 test('composer border is neutral in every state', () => {
   for (const r of rules(css).filter((r) => /\.composer(?![\w-])/.test(r.sel) && /(^|;)\s*border-color:/.test(r.body) && !/dragging/.test(r.sel)))
-    assert.match(r.body, /border-color:\s*var\(--border(-strong)?\)/, r.sel)
+    assert.match(r.body, /border-color:\s*var\(--(border(-strong)?|control-border)\)/, r.sel)
   assert.doesNotMatch(css, /\.composer[^{]*:focus-within/)
   assert.doesNotMatch(css, /\.composer\.mode-(plan|skip)[^{]*\{[^}]*border-color/)
 })
@@ -49,16 +49,17 @@ test('plain Shift+Tab and Mod+Shift+M are the mode chords', () => {
   assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), true), false)
 })
 
-test('the mode cycle is normal -> plan -> skip -> normal', () => {
-  let m: ComposerMode = 'normal'
-  const seen = [1, 2, 3].map(() => (m = nextComposerMode(m)))
-  assert.deepEqual(seen, ['plan', 'skip', 'normal'])
+test('the mode cycle is auto -> plan -> skip -> normal -> auto', () => {
+  let m: ComposerMode = 'auto'
+  const seen = [1, 2, 3, 4].map(() => (m = nextComposerMode(m)))
+  assert.deepEqual(seen, ['plan', 'skip', 'normal', 'auto'])
 })
 
-test('mode label is a pill badge with no glow', () => {
+test('mode label is plain text, no pill, no glow', () => {
   const r = rules(css).find((r) => r.sel === '.mode-label')!
-  assert.match(r.body, /border:\s*1px solid currentColor/)
-  assert.doesNotMatch(r.body, /box-shadow|background/)
+  assert.doesNotMatch(r.body, /border-radius|border:\s*1px|box-shadow|accent/)
+  assert.doesNotMatch(r.body, /background:(?!\s*none)/)
+  assert.match(r.body, /font-weight:\s*600/)
 })
 
 test('bot reactions carry no robot mark', () => {

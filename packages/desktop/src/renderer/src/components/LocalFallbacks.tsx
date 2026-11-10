@@ -4,6 +4,7 @@ import { api, voiceInfo, errText } from '../api'
 import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
 import { Banner } from '../ui'
+import { NO_KEY_NOTE } from './onboarding/cards'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
 const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '1' } catch { return false } }
@@ -43,7 +44,7 @@ export function useLocalFallbacks(): LocalFallback[] {
   return list
 }
 
-const openModels = () => emit('navigate', 'models')
+const openModels = () => emit('navigate', 'settings:models')
 
 /** The note for one feature, with a way to fix it. Nothing when a key is saved. */
 export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature'] }) {
@@ -65,14 +66,14 @@ export function LocalFallbackBanner() {
   const dismiss = () => { try { localStorage.setItem(DISMISSED, '1') } catch { /* private mode */ } setGone(true) }
   return (
     <Banner onDismiss={dismiss}>
-      No API key: {list.map((f) => f.title.toLowerCase()).join(', ')} run on this computer or are off, with lower quality.{' '}
+      {NO_KEY_NOTE}{' '}
       <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
     </Banner>
   )
 }
 
 /** "Downloading the search model, 42%" while the embedding model downloads on first use; its error when that failed. Polls only while active. */
-export function SearchModelStatus() {
+export function SearchModelStatus({ setting }: { setting?: string } = {}) {
   const [s, setS] = useState<Awaited<ReturnType<typeof api.retrievalStatus>> | null>(null)
   useEffect(() => {
     let live = true, t: ReturnType<typeof setTimeout> | undefined
@@ -82,7 +83,7 @@ export function SearchModelStatus() {
   }, [])
   if (s?.download) {
     const pct = s.download.total ? Math.round((s.download.received / s.download.total) * 100) : null
-    return <p className="hint" role="status">Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
+    return <p className="hint" role="status" data-setting={setting}>Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
   }
-  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert">{errText(s.error)}</p> : null
+  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert" data-setting={setting}>{errText(s.error)}</p> : null
 }

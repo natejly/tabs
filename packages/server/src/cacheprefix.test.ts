@@ -120,16 +120,13 @@ test('earlier messages stay a byte-identical prefix when the clock jumps days', 
 test('a computerless Bot never sees the box in its system prompt or guides; a computer Bot still does', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const sys = async (plugins: string[], taskLocation?: 'host' | 'box') => {
-      ctx.settings.put({ taskLocation })
+    const sys = async (plugins: string[]) => {
       const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
       return (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
     }
-    for (const loc of [undefined, 'host', 'box'] as const) {
-      const none = await sys(['core', 'files', 'mac'], loc)
-      assert.ok(!/home\/box|box_|your own computer/.test(none), `${loc}: ${none.match(/.{40}(home\/box|box_|your own computer).{20}/)?.[0]}`)
-    }
-    const withBox = await sys(['core', 'files', 'computer'], 'box')
+    const none = await sys(['core', 'files', 'mac'])
+    assert.ok(!/home\/box|box_|your own computer/.test(none), none.match(/.{40}(home\/box|box_|your own computer).{20}/)?.[0])
+    const withBox = await sys(['core', 'files', 'computer'])
     assert.ok(withBox.includes('box_shell') && withBox.includes('/home/box/files'))
   } finally { cleanup() }
 })

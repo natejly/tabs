@@ -1,5 +1,5 @@
 import type { AmbitionPlanData } from '@boathouse/protocol'
-import { looksVerified } from '../../feel.js'
+import { looksVerified } from '../../gateapi.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'

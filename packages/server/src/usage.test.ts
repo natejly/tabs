@@ -49,3 +49,31 @@ test('breakdown respects the range', () => {
   assert.equal(u.report(7).breakdown!.day.length, 0)
   assert.equal(u.report(30).breakdown!.day.length, 1)
 })
+
+test('A10: an unpriced model counts at a fallback price while a hard-stop cap is set', () => {
+  const settings = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01 } }
+  const u = new Usage(new Database(':memory:') as never, () => settings)
+  u.now = () => Date.parse('2026-10-26T12:00:00Z')
+  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
+  assert.ok(u.spentToday().total > 0.01)
+  assert.equal(u.check('x', { source: 'routine', model: 'openai:some-new-model-2027' })?.scope, 'total')
+  u.record({ agentId: 'y', source: 'routine', model: 'local:llama', tokens: t(50_000_000) }) // local stays free
+  assert.equal(u.spentToday().perBot.y, 0)
+})
+
+test('#609: a row recorded at $0 before its model had a price stays unpriced; a new row is priced', () => {
+  const u = make()
+  const model = 'fireworks:accounts/fireworks/routers/glm-5p3-fast'
+  u.record({ agentId: 'a', source: 'user', model, tokens: t(1000, 100) })
+  const db = (u as any).db
+  db.prepare('UPDATE usage SET usd=0').run() // what the old table-less build stored
+  db.prepare('UPDATE usage_calls SET usd=0').run()
+  const old = u.report(7)
+  assert.equal(old.rows[0].priced, false)
+  assert.equal(old.breakdown!.model[0].priced, false)
+  u.now = () => Date.parse('2026-10-27T12:00:00Z')
+  u.record({ agentId: 'a', source: 'user', model, tokens: t(1000, 100) })
+  const r = u.report(7)
+  assert.equal(r.rows.find((x) => x.day === '2026-10-27')!.priced, true)
+  assert.equal(r.breakdown!.day.find((x) => x.key === '2026-10-27')!.priced, true)
+})

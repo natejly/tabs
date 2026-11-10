@@ -63,7 +63,7 @@ export function PluginAdmin({ r, onBack, reload, onStage }: { r: AppRow; onBack(
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {note && <Banner kind="info" onDismiss={() => setNote(null)}>{note}</Banner>}
       {r.package?.needsReview && <Banner kind="warn">Its files on this computer no longer match what you approved, so it is switched off for every Bot. Check for updates to compare and restore it.</Banner>}
-      <Sec title="Availability">
+      <Sec title="Availability" setting="apps.plugin-admin">
         {r.alwaysOn ? <p className="hint">Always on.</p> : (
           <div className="row gap-3"><span className="grow">On for the whole app</span>
             <Switch label={`${r.name} on for the whole app`} checked={r.enabledGlobally} disabled={busy} onChange={(v) => act(async () => { await api.setPluginEnabled(r.id, v); reload() })} /></div>
@@ -112,7 +112,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
     return confirmText(slot.id, from, next) ? setAsk({ slot, to }) : set(slot, to)
   }
   return (
-    <section className="stack gap" aria-label="Engines">
+    <section className="stack gap" aria-label="Engines" data-setting="apps.engines">
       <h3 className="sec-title">Engines</h3>
       <p className="hint desc">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
       <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {

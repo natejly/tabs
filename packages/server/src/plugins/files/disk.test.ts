@@ -364,12 +364,8 @@ test('the folder tree route lists files and empty folders; folders can be made a
   assert.equal((await app.request('/api/files/move', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a, id: top.id, to: 'a/top.md' }) })).status, 200)
   assert.equal(files(ctx).get(top.id)!.path, 'a/top.md')
   assert.equal((await app.request('/api/files/move', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a, id: top.id, to: '../x.md' }) })).status, 400)
-  assert.equal((await app.request('/api/files/folder/move', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a, from: 'a', to: 'b/renamed' }) })).status, 200)
-  assert.deepEqual(files(ctx).meta(a).map((f) => f.path).sort(), ['b/renamed/one.md', 'b/renamed/top.md'])
-  const bad = await app.request('/api/files/folder/move', { method: 'POST', headers: J, body: JSON.stringify({ agentId: a, from: 'b', to: 'b/inside' }) })
-  assert.equal(bad.status, 400)
   const loc = await (await app.request(`/api/files/${top.id}/location`, { headers: A })).json() as { dir: string; file: string }
-  assert.ok(loc.file.endsWith(path.join('b', 'renamed', 'top.md')) && loc.dir === path.dirname(loc.file))
+  assert.ok(loc.file.endsWith(path.join('a', 'top.md')) && loc.dir === path.dirname(loc.file))
   // another Bot's id through this Bot's folder route is refused
   const other = ctx.agents.create({ name: 'O' }).id
   assert.equal((await app.request('/api/files/move', { method: 'POST', headers: J, body: JSON.stringify({ agentId: other, id: top.id, to: 'x.md' }) })).status, 404)

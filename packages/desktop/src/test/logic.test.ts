@@ -61,6 +61,8 @@ test('formatCountdown', () => {
   assert.equal(formatCountdown(581_000), '9:41')
   assert.equal(formatCountdown(5_000), '0:05')
   assert.equal(formatCountdown(4_100), '0:05')
+  assert.equal(formatCountdown(11 * 3_600_000 + 59 * 60_000), '11 h')
+  assert.equal(formatCountdown(3_599_000), '59:59')
   assert.equal(formatCountdown(0), 'expired')
   assert.equal(formatCountdown(-5), 'expired')
 })
@@ -194,7 +196,7 @@ test('fuzzy matching and agent ranking', () => {
   assert.deepEqual(rankAgents('mail cal', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('al', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('ZE', list).map((a) => a.name), ['Zed'])
-  assert.equal(agentStatusLabel('waiting'), 'Waiting for you')
+  assert.equal(agentStatusLabel('waiting'), 'Needs your OK')
 })
 
 test('summarizeUsage', () => {

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppleSttEvent, DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import { parsePopItem } from '../renderer/src/lib/popout'
+import type { AppleSttEvent, CommandPrefs, DesktopApi, DictationPrefs, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -77,6 +78,11 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  dictation: {
+    getSettings: () => ipcRenderer.invoke('dictation:getSettings'),
+    setSettings: (patch: Partial<DictationPrefs>) => ipcRenderer.invoke('dictation:setSettings', patch),
+    openAccessibility: () => ipcRenderer.invoke('dictation:openAccessibility'),
+  },
   notch: {
     getSettings: () => ipcRenderer.invoke('notch:getSettings'),
     setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),
@@ -84,6 +90,13 @@ const api: DesktopApi = {
     state: (s: NotchState) => ipcRenderer.invoke('notch:state', s),
     reply: (text: string) => ipcRenderer.invoke('notch:reply', text),
     onCommand: (cb: (c: NotchCommand) => void) => sub('notch:cmd', (c: NotchCommand) => { if (c && typeof c === 'object' && typeof c.op === 'string') cb(c) }),
+  },
+  commands: {
+    getSettings: () => ipcRenderer.invoke('commands:getSettings'),
+    setSettings: (patch: Partial<CommandPrefs>) => ipcRenderer.invoke('commands:setSettings', patch),
+    status: () => ipcRenderer.invoke('commands:status'),
+    openAccessibility: () => ipcRenderer.invoke('commands:openAccessibility'),
+    callActive: (active: boolean) => ipcRenderer.invoke('commands:callActive', active),
   },
   voice: {
     getSettings: () => ipcRenderer.invoke('voice:getSettings'),
@@ -99,7 +112,7 @@ const api: DesktopApi = {
     appleSttSend: (kind, payload) => ipcRenderer.send('voice:appleSttSend', kind, payload),
     appleSttClose: () => ipcRenderer.invoke('voice:appleSttClose'),
     onAppleStt: (cb) => sub('voice:appleStt', (e: AppleSttEvent) => { if (e && typeof e === 'object' && typeof e.t === 'string') cb(e) }),
-    onPtt: (cb) => sub('voice:ptt', (p: 'down' | 'up') => cb(p === 'up' ? 'up' : 'down')),
+    onPtt: (cb) => sub('voice:ptt', (p: unknown) => cb(p === 'up' ? 'up' : p === 'cancel' ? 'cancel' : 'down')),
     pttMode: () => ipcRenderer.invoke('voice:pttMode'),
     openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
     onWake: (cb) => sub('voice:wake', () => cb()),
@@ -110,6 +123,9 @@ const api: DesktopApi = {
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
     },
   },
+  popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
+  dock: (item) => ipcRenderer.invoke('desktop:dock', item),
+  onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },

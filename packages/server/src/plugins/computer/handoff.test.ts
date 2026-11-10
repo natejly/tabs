@@ -5,7 +5,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { widgetPoster } from '../../toolpipeline.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
-import { controlFor } from './control.js'
+import { Control, controlFor } from './control.js'
 import { notify } from './handoff.js'
 import computer from './index.js'
 import { useSandbox, type Sandbox } from './sandbox.js'
@@ -64,12 +64,12 @@ test('request_handoff: cancel ends the wait and the card', async () => {
   } finally { notify.send = orig; s.cleanup() }
 })
 
-test('request_handoff: the push carries a screenshot, except for a payment; a screenshot failure still sends the text', async () => {
+test('request_handoff: the push never carries a screenshot, for any reason (E25)', async () => {
   const sent: { message: string; image?: Buffer }[] = []
   const orig = notify.send
   notify.send = async (_ctx, _id, m) => { sent.push(m); return 'sent' }
-  let broken = false
-  const s = setup(async () => { if (broken) throw new Error('no screen'); return { jpegBase64: Buffer.from('jpeg').toString('base64'), width: 1, height: 1 } })
+  let shots = 0
+  const s = setup(async () => { shots++; return { jpegBase64: Buffer.from('jpeg').toString('base64'), width: 1, height: 1 } })
   const handoff = async (reason: string) => {
     const n = sent.length
     const p = tool.run({ reason, message: `Need ${reason}` }, s.c)
@@ -80,11 +80,51 @@ test('request_handoff: the push carries a screenshot, except for a payment; a sc
     return sent[n]!
   }
   try {
-    assert.equal((await handoff('login')).image?.toString(), 'jpeg')
-    assert.equal((await handoff('payment')).image, undefined)
-    broken = true
-    const m = await handoff('help')
-    assert.equal(m.image, undefined)
-    assert.equal(m.message, 'Need help')
+    for (const r of ['login', '2fa', 'payment', 'captcha', 'help']) assert.equal((await handoff(r)).image, undefined)
+    assert.equal(shots, 0)
+    assert.equal(sent[sent.length - 1]!.message, 'Need help')
+  } finally { notify.send = orig; s.cleanup() }
+})
+
+test('request_handoff: a quiet (routine) run returns at once with no card, nothing pending', async () => {
+  const s = setup()
+  const turn: TurnState = { quiet: true, tainted: false, sources: new Set(), source: 'routine' }
+  const c = { ...s.c, turn, source: 'routine', widget: widgetPoster(s.ctx, 'computer', s.c.t, turn, 'u') } as unknown as ToolCtx
+  try {
+    const t0 = Date.now()
+    const r = await tool.run({ reason: 'captcha', message: 'solve the captcha' }, c)
+    assert.ok(Date.now() - t0 < 1000)
+    assert.match(String(r), /^No owner view here/)
+    assert.equal(s.ctx.tx.page(s.agent.id).filter((e) => e.body.kind === 'widget').length, 0)
+    assert.equal(controlFor(s.ctx).handoffPending(s.agent.id), false)
+    assert.equal(controlFor(s.ctx).blocksBot(s.agent.id), false)
+  } finally { s.cleanup() }
+})
+
+test('waitHandoff: times out, releasing the Bot; Stop still cancels', async () => {
+  const ctl = new Control()
+  const r = await ctl.waitHandoff('a', new AbortController().signal, 20)
+  assert.deepEqual(r, { kind: 'timeout' })
+  assert.equal(ctl.handoffPending('a'), false)
+  assert.equal(ctl.blocksBot('a'), false)
+  const ac = new AbortController()
+  const p = ctl.waitHandoff('a', ac.signal, 60_000)
+  ac.abort()
+  assert.deepEqual(await p, { kind: 'cancel' })
+})
+
+test('request_handoff: an attended handoff that times out tells the Bot and closes the card', async () => {
+  const orig = notify.send
+  notify.send = async () => 'unconfigured'
+  const s = setup()
+  const ctl = controlFor(s.ctx)
+  const wait = ctl.waitHandoff.bind(ctl)
+  ctl.waitHandoff = (id, sig) => wait(id, sig, 30)
+  try {
+    const r = await tool.run({ reason: 'help', message: 'stuck' }, s.c)
+    assert.match(String(r), /did not answer/)
+    const w = s.ctx.tx.page(s.agent.id).find((e) => e.body.kind === 'widget')!
+    assert.equal((w.body as { state: string }).state, 'done')
+    assert.equal(ctl.blocksBot(s.agent.id), false)
   } finally { notify.send = orig; s.cleanup() }
 })

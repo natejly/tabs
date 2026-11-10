@@ -30,8 +30,7 @@ test('a web-page context may only stop', () => {
 
 test('extension pages: bad shapes rejected', () => {
   const bad = [
-    { type: 'control:sites', sites: 'a.com' }, { type: 'control:sites', sites: Array(501).fill('a.com') }, { type: 'control:sites', sites: ['a.com', 5] },
-    { type: 'control:sites', sites: ['x'.repeat(256)] }, { type: 'control:stop', on: 'yes' }, { type: 'control:stop' },
+    { type: 'control:sites', sites: ['a.com'] }, { type: 'control:stop', on: 'yes' }, { type: 'control:stop' },
     { type: 'send', mode: 'all' }, { type: 'send', mode: 'page', note: 'x'.repeat(5001) }, { type: 'send', mode: 'page', note: 5 },
     { type: 'approve', id: 5, ok: true }, { type: 'approve', id: 'x', ok: 'true' }, { type: 'approve', id: 'x', ok: true, allowSite: 1 },
     { type: 'nope' }, { type: 5 }, {}, null, 'stop', [],
@@ -41,7 +40,7 @@ test('extension pages: bad shapes rejected', () => {
 
 test('extension pages: valid messages pass', () => {
   const ok = [
-    { type: 'control:sites', sites: ['a.com'] }, { type: 'control:sites', sites: Array(500).fill('a.com') }, { type: 'control:stop', on: true },
+    { type: 'control:stop', on: true },
     { type: 'send', mode: 'selection', note: 'hi' }, { type: 'send', mode: 'page', note: 'x'.repeat(5000) }, { type: 'send', mode: 'page' }, { type: 'test' }, { type: 'stop' },
     { type: 'approve', id: 'abc', ok: false, allowSite: false }, { type: 'control:status' }, { type: 'control:pair' }, { type: 'control:pair-panel' }, { type: 'control:enable' }, { type: 'control:disable' },
   ];
@@ -53,7 +52,7 @@ test('server commands: allowlist and field types', () => {
   const ok = [
     ['navigate', { url: 'https://example.com/a?b=1', tabId: 4 }], ['navigate', { url: 'http://x.test' }], ['tab_new', {}], ['tab_new', { url: 'https://a.test' }], ['tabs_list'],
     ['click', { ref: '12' }], ['click', { coordinate: [10.5, 20] }], ['type', { ref: '3', text: 'hello' }], ['key', { keys: 'ctrl+a' }],
-    ['scroll', { direction: 'down', amount: 2 }], ['info', { tabId: 1, ref: null }], ['screenshot', {}], ['read_page', { tabId: 2 }], ['get_text', {}],
+    ['scroll', { direction: 'down', amount: 2 }], ['info', { tabId: 1, ref: null }], ['screenshot', {}], ['read_page', { tabId: 2 }], ['read_page', { offset: 300, viewport_only: true, query: 'Sign in' }], ['type', { ref: '2', text: 'x', append: true }], ['get_text', {}],
     ['confirm', { text: 'Click on x.com', site: 'x.com', offerAllowSite: true }], ['tab_close', { tabId: 1 }], ['tab_switch', { tabId: 1 }],
   ];
   for (const [cmd, args] of ok) assert.equal(ctx.c(cmd, args), null, cmd);
@@ -62,6 +61,7 @@ test('server commands: allowlist and field types', () => {
     ['navigate', { url: 5 }], ['navigate', { url: 'https://a.test', tabId: '4' }], ['navigate', { tabId: 1.5 }], ['type', { text: 'x'.repeat(100001) }], ['type', { text: 5 }], ['click', { ref: 'x'.repeat(17) }],
     ['click', { coordinate: [1] }], ['click', { coordinate: [1, NaN] }], ['click', { coordinate: ['1', 2] }], ['click', { coordinate: [Infinity, 2] }], ['key', { keys: 'x'.repeat(65) }], ['key', {}],
     ['scroll', { direction: 'sideways' }], ['scroll', { amount: NaN }], ['scroll', { amount: '2' }], ['confirm', { text: 5 }],
+    ['read_page', { offset: -1 }], ['read_page', { offset: 1.5 }], ['read_page', { viewport_only: 'yes' }], ['read_page', { query: 'x'.repeat(201) }], ['read_page', { query: 5 }], ['type', { text: 'x', append: 'yes' }],
   ];
   for (const [cmd, args] of bad) assert.ok(ctx.c(cmd, args), `${cmd} ${JSON.stringify(args)?.slice(0, 40)}`);
   assert.equal(ctx.c('tabs_list', undefined), null);
@@ -69,7 +69,7 @@ test('server commands: allowlist and field types', () => {
 
 test('every command run() handles is in the validator, and every permission request uses the shared set', () => {
   const cases = [...read('control.js').matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]);
-  const known = ['confirm', 'navigate', 'tab_new', 'tabs_list', 'tab_close', 'tab_switch', 'info', 'read_page', 'get_text', 'screenshot', 'click', 'type', 'key', 'scroll'];
+  const known = ['confirm', 'navigate', 'tab_new', 'tabs_list', 'tab_close', 'tab_switch', 'info', 'read_page', 'get_text', 'screenshot', 'click', 'type', 'key', 'scroll', 'handoff', 'detect_gate'];
   for (const c of known) assert.ok(cases.includes(c), c);
   for (const c of cases.filter((x) => known.includes(x))) assert.equal(ctx.c(c, {}) === 'unknown command', false, c);
   for (const f of ['options.js', 'onboarding.js', 'sidepanel.js']) assert.doesNotMatch(read(f), /permissions\.request\(\{[^)]*all_urls/, f);
@@ -82,7 +82,7 @@ test('every command run() handles is in the validator, and every permission requ
 test('manifest: minimal, locked down, no external connections', () => {
   const m = JSON.parse(read('manifest.json'));
   assert.equal(m.version, '0.4.0');
-  assert.deepEqual(m.permissions.sort(), ['activeTab', 'contextMenus', 'scripting', 'sidePanel', 'storage', 'tabs']);
+  assert.deepEqual(m.permissions.sort(), ['activeTab', 'alarms', 'contextMenus', 'scripting', 'sidePanel', 'storage', 'tabs']);
   assert.deepEqual(m.optional_permissions.sort(), ['debugger', 'tabGroups']);
   assert.deepEqual(m.externally_connectable, { ids: [], matches: [] });
   assert.match(m.content_security_policy.extension_pages, /script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'/);
@@ -107,7 +107,7 @@ function boot() {
     permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     sidePanel: { setPanelBehavior: async () => {} }, commands: { onCommand: ev() }, contextMenus: { onClicked: ev(), create() {} },
-    tabs: { onUpdated: ev(), query: async () => [] }, scripting: {},
+    tabs: { onUpdated: ev(), onCreated: ev(), query: async () => [] }, scripting: {},
   };
   const sb = { chrome, navigator: { userAgent: 'Chrome' }, console, setTimeout, clearTimeout, setInterval, crypto, fetch: async () => { calls.fetch++; return { ok: true, status: 200 }; }, WebSocket: class { constructor() { calls.ws++; } } };
   sb.importScripts = (...fs) => fs.forEach((f) => vm.runInContext(read(f), sb, { filename: f }));

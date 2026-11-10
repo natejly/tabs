@@ -11,6 +11,7 @@ import {
   baseFor, cachedStatus, completionRows, chatAt, detectRuntime, embedAt, listAt, localQuickReady, logprobsAt,
   pickRuntime, QUICK_GGUF, quickModelCached, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
 } from './runtime.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 interface Saved { url: string; enc?: string; last4?: string }
 const saved = (ctx: Ctx): Saved => {
@@ -87,7 +88,7 @@ export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   return rt
 }
 
-const forced = new WeakMap<Ctx, LocalRuntime | null>()
+const forced = new CtxWeakMap<LocalRuntime | null>()
 /** Test hook. `undefined` clears it; `null` forces "no runtime" for this ctx only. */
 export function setRuntimeForTest(ctx: Ctx, rt: LocalRuntime | null | undefined): void {
   if (rt === undefined) forced.delete(ctx)
@@ -161,6 +162,7 @@ function statusFor(ctx: Ctx, id: RuntimeId) {
 
 const local: PluginManifest = {
   id: 'local',
+  halt: () => 0, // start() only installs the low-tier fallback hook; no in-flight work
   name: 'Local models',
   icon: 'terminal',
   version: '1.0.0',

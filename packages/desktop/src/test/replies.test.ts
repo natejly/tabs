@@ -2,7 +2,7 @@ import type { Entry } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { on, reportChatError } from '../renderer/src/lib/bus'
-import { answerText, quoteOf, showsQuote, stoppable } from '../renderer/src/lib/replies'
+import { answerText, quoteOf, showsQuote } from '../renderer/src/lib/replies'
 
 const a = (entryId: string, streaming: boolean, replyTo?: string) => ({ entryId, body: { kind: 'assistant_text', text: 'hi\n  there '.repeat(30), streaming, replyTo } }) as unknown as Entry
 const u = (entryId: string) => ({ entryId, body: { kind: 'user_message', text: 'hello', initiator: 'user' } }) as unknown as Entry
@@ -26,12 +26,6 @@ test('reportChatError: reaches chat-error listeners as agentId + message', () =>
   reportChatError('a1', 'plain')
   off()
   assert.deepEqual(got, [{ agentId: 'a1', message: 'boom' }, { agentId: 'a1', message: 'plain' }])
-})
-
-test('stoppable: only 2+ live turns with different replyTo', () => {
-  assert.deepEqual([...stoppable([a('x', true, '1')])], [])
-  assert.deepEqual([...stoppable([a('x', true, '1'), a('y', true, '1')])], [])
-  assert.deepEqual([...stoppable([a('x', true, '1'), a('y', true, '2'), a('z', false, '3')])].sort(), ['x', 'y'])
 })
 
 test('answerText: drops the card-answer prefix, leaves other text alone', () => {

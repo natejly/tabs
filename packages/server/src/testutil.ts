@@ -12,6 +12,12 @@ import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
 
+// readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
+const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
+fs.writeFileSync(path.join(pmsetDir, 'pmset'), "#!/bin/sh\necho \"Now drawing from 'AC Power'\"\n", { mode: 0o755 })
+process.env.PATH = `${pmsetDir}${path.delimiter}${process.env.PATH ?? ''}`
+process.on('exit', () => fs.rmSync(pmsetDir, { recursive: true, force: true }))
+
 /** Scripted Claude: stream() pops the next scripted message; review() uses `reviewer`. */
 export class FakeClaude implements ClaudeClient {
   calls: TurnRequest[] = []
@@ -65,19 +71,24 @@ export class FakeBox implements Sandbox {
   stop = async () => {}
 }
 
+// A test that never calls cleanup() (or throws first) used to leave its root in $TMPDIR for good (tens of thousands of them by 2026-11-07); one exit hook sweeps what is left.
+const roots = new Set<string>()
+process.once('exit', () => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }) })
+
 export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plugins?: PluginManifest[], slotDefaults?: Partial<Record<SlotId, string>>): { ctx: Ctx; root: string; cleanup(): void } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-test-'))
+  roots.add(root)
   const fakebox: PluginManifest = {
     id: 'fakebox', name: 'Fake box', icon: 'terminal', version: '1.0.0', description: 'Test sandbox', tools: [], hot: [], outbound: [],
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
-  ctx.agents.ensureMain()
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer', 'code'] /* the suite's Bots keep them; default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, quickChecks: { enabled: false } }) // production defaults are on; tests opt in
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId }) // no triage model call from the script; tests of it use `triageDefault`
-  return { ctx, root, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }
+  return { ctx, root, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true }), roots.delete(root)) }
 }
 
 export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {

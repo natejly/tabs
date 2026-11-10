@@ -1,6 +1,7 @@
 import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
+import { makeGate, type Gate } from './gatectx.js'
 import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
@@ -44,6 +45,8 @@ export interface Ctx {
   claude: ClaudeClient
   bridge: Bridge
   approvals: Approvals
+  /** Narrow gate slice for plugins declaring the 'gate' capability (gatectx.ts); `approvals` itself is kernel-only. */
+  gate: Gate
   tasks: Tasks
   scheduler: Scheduler
   /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
@@ -62,7 +65,7 @@ export interface Ctx {
   store<T extends object>(name: string): Coll<T>
 }
 
-export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>> }): Ctx {
+export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: PluginManifest[]; slotDefaults?: Partial<Record<SlotId, string>>; /** Test seam: plugin ids added to every new Bot's defaults (production has Bot computers and Code mode off by default). */ extraDefaults?: string[] }): Ctx {
   const cfg = o.cfg ?? loadConfig()
   initLog(cfg.dataRoot)
   initErrors(cfg.dataRoot)
@@ -86,10 +89,8 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
       settings: () => settings.get(),
       audit: (k, a, d) => audit.log(k, a, d),
       trace: (row) => trace.event(row),
-      // Pause routines of the Bot (or all Bots when the total cap is hit). Heartbeats read usage.isPaused().
-      onBudgetRefusal: (scope, agentId) => {
-        for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
-      },
+      // Nothing is persisted: routines and heartbeats read usage.isPaused(), so the next day's runs fire again.
+      onBudgetRefusal: () => {},
     }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
@@ -100,7 +101,10 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
     },
   } as Ctx
   ctx.plugins = new Plugins(ctx)
+  ctx.plugins.extraDefaults = o.extraDefaults ?? []
+  tx.cardOf = (pluginId, type, data, state) => ctx.plugins.get(pluginId)?.cards?.[type]?.model(data, state)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
+  settings.registerPluginSchemas(ctx.plugins.list()) // before any plugin migrate
   settings.keyed = (p) => !!resolveKey(ctx, p)
   settings.onChange = (s) => ctx.hub.publish('settings', s)
   ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
@@ -110,8 +114,10 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.inbox = new Inbox(ctx)
   wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
+  settings.lockedOn = () => ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
+  ctx.gate = makeGate(ctx)
   ctx.tasks = new Tasks(ctx)
   ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)
@@ -128,11 +134,15 @@ export async function recover(ctx: Ctx): Promise<void> {
     if (a) ctx.tx.add(a.id, main, { kind: 'assistant_text', text: 'A side request was interrupted by a restart. Send it again if you still need it.', streaming: false })
   }
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
-  ctx.tx.closeStreaming()
-  ctx.approvals.recover()
-  ctx.tasks.recover()
+  // Each step guarded: one bad row (a disk-full day) must not crash-loop the server before it can serve /health.
+  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
+  step('closeStreaming', () => ctx.tx.closeStreaming())
+  step('approvals', () => ctx.approvals.recover())
+  step('loop.resume', () => ctx.loop.resume()) // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
+  step('tasks', () => ctx.tasks.recover())
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
+  ctx.agents.migrateAutoMode()
   ctx.agents.migrateModels()
   ctx.settings.migrateOpenAiModels()
   for (const p of ctx.plugins.list()) {
@@ -151,5 +161,4 @@ export async function recover(ctx: Ctx): Promise<void> {
   }
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
-  ctx.loop.resume() // P6
 }

@@ -38,7 +38,7 @@ test('H1: pricing table', () => {
   assert.equal(estimateUsd('claude-haiku-5-5', t), 0.1 + 0.5 + 0.01 + 0.125)
 })
 
-test('H1: caps refuse before the call, usage is recorded, routines pause, other Bots unaffected', async () => {
+test('H1: caps refuse before the call, usage is recorded, routines stay active, other Bots unaffected', async () => {
   const inner = new MeteredClaude()
   const { ctx, cleanup } = makeCtx(inner)
   try {
@@ -54,7 +54,7 @@ test('H1: caps refuse before the call, usage is recorded, routines pause, other 
       message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings → Usage or wait until tomorrow.',
     })
     assert.equal(inner.calls, 2) // refused before reaching the model
-    assert.equal(ctx.scheduler.get(routine.id)!.paused, true)
+    assert.equal(ctx.scheduler.get(routine.id)!.paused, false) // A12: a refusal pauses no routine
     assert.equal(ctx.usage.isPaused(a.id), true)
     assert.equal(ctx.usage.isPaused(b.id), false)
     assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_refusal' && e.agentId === a.id))
@@ -149,7 +149,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
     await assert.rejects(ctx.bridge.request({ type: 'read', requestId: 'r', path: '/x', authorizedBy: 'approval' }, { timeoutMs: 100 }), /stopped/)
 
     const res = await (await call('POST', '/api/resume')).json()
-    assert.deepEqual(res, { halted: false, pausedRoutineIds: [routine.id] }) // routines stay paused
+    assert.deepEqual(res, { halted: false, pausedRoutineIds: [routine.id], haltPausedRoutineIds: [routine.id] }) // routines stay paused
     assert.equal(ctx.settings.get().halted, false)
     await ctx.claude.stream(sonnet(main.id), h.handlers)
 

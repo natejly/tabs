@@ -10,7 +10,7 @@ function setup() {
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast)
   const main = ctx.agents.ensureMain()
-  const budget = ctx.agents.create({ name: 'Budget', instructions: 'Tracks spending and invoices.\nMore detail.', plugins: ['core', 'files'] })
+  const budget = ctx.agents.create({ name: 'Budget', instructions: 'Tracks spending and invoices.\nMore detail.', plugins: ['core', 'files', 'computer'] })
   const mail = ctx.agents.create({ name: 'Mail', instructions: 'Triages email.' })
   const sys = async (): Promise<string> => (await buildSystem(ctx, ctx.agents.get(main.id)!, buildSnapshot(ctx, ctx.agents.get(main.id)!))).map((b) => b.text).join('\n')
   const log = (id: string): Entry[] => ctx.tx.page(id)
@@ -21,7 +21,7 @@ const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => 
 test('concierge: the main Bot gets a directory of role lines and capabilities; others do not; Off removes it', run(async (s) => {
   const text = (await s.sys())
   assert.match(text, /front door of Boathouse/)
-  assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Files`))
+  assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Bot computers \\(containers\\)`))
   assert.match(text, /- Mail \[[^\]]+\]: Triages email\./)
   assert.match(text, /replyTo: "chat"/)
   assert.doesNotMatch((await buildSystem(s.ctx, s.budget, buildSnapshot(s.ctx, s.budget))).map((b) => b.text).join('\n'), /front door/)

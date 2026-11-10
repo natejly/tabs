@@ -1,3 +1,4 @@
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
@@ -59,17 +60,55 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string; approvalId?: string }
+export interface DeskNote { agentId: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
 
-/** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; approvalId?: string }[] {
+/** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
+export function handledKeys(entry: Entry): string[] {
+  const b = entry.body
+  return b.kind === 'approval' && b.status !== 'pending' ? [`${entry.entryId}:pending`] : []
+}
+
+/** Inbox ids are `<kind>:<entryId>` for entry-backed items (`result:`, `widget:`); read/archived/removed ones retire that entry's notifications. */
+export const inboxKeys = (id: string, known: Iterable<string>): string[] => {
+  const entryId = id.slice(id.indexOf(':') + 1)
+  return [...known].filter((k) => k.startsWith(`${entryId}:`))
+}
+
+/** Remembered keys survive restarts so an SSE replay never re-notifies. Bounded: oldest drop first. */
+export const SEEN_MAX = 500
+export function parseSeen(raw: string | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string').slice(-SEEN_MAX) : []
+  } catch { return [] }
+}
+export function remember(seen: Set<string>, key: string): void {
+  seen.delete(key)
+  seen.add(key)
+  while (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string)
+}
+
+/** Removes `dead` keys from live groups; returns the groups left with nothing to show (their notification should close). */
+export function dropKeys<T extends { keys: Set<string> }>(groups: T[], dead: string[]): T[] {
+  const gone: T[] = []
+  for (const g of groups) {
+    if (!dead.some((k) => g.keys.delete(k))) continue
+    if (!g.keys.size) gone.push(g)
+  }
+  return gone
+}
+
+const keysOf = (g: DeskNote[]): string[] => g.flatMap((x) => (x.key ? [x.key] : []))
+
+/** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. `keys` are what the notification covers, so a handled item can close it. */
+export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
   const groups = new Map<string, DeskNote[]>()
   for (const n of notes) if (!n.approvalId) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
   return [
-    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, approvalId: n.approvalId })),
+    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
     ...[...groups].map(([agentId, g]) => g.length === 1
-      ? { agentId, title: g[0]!.title, body: g[0]!.body }
-      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) }),
+      ? { agentId, title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
+      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
   ]
 }
 
@@ -93,6 +132,9 @@ export function parseApprovals(body: unknown): string[] | null {
 
 /** Daemon respawn delay: 2 s doubling to 60 s. */
 export const daemonBackoffMs = (attempt: number): number => Math.min(60_000, 2000 * 2 ** Math.max(0, attempt))
+
+/** For writes fired from timers: a throw there reaches uncaughtException and its crash dialog. Warns once per outage. */
+export function bestEffort(write: () => void, warn: (e: unknown) => void): () => void { let failing = false; return () => { try { write(); failing = false } catch (e) { if (!failing) warn(e); failing = true } } }
 
 /** SSE reconnect delay: 1 s doubling to 15 s. */
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
@@ -122,4 +164,20 @@ export function redactLines(): Transform {
     },
     flush(cb) { cb(null, rest ? redact(rest) : '') },
   })
+}
+
+/** Rotate `file` -> `.1` -> `.2` once over `max` bytes (same scheme and cap as the server's log.ts, which skips its own append under the desktop). Best effort. */
+export function rotateLog(file: string, max = 5 * 1024 * 1024): void {
+  try {
+    if (!existsSync(file) || statSync(file).size <= max) return
+    rmSync(`${file}.2`, { force: true })
+    if (existsSync(`${file}.1`)) renameSync(`${file}.1`, `${file}.2`)
+    renameSync(file, `${file}.1`)
+  } catch { /* rotation must not block startup */ }
+}
+
+/** Whether to adopt the server already answering on our port: it must serve the data root we expect. An old server (no id) is adopted with a warning. */
+export function attachDecision(expected: string, served: string | undefined): 'attach' | 'refuse' | 'attach-unverified' {
+  if (served === undefined) return 'attach-unverified'
+  return served === expected ? 'attach' : 'refuse'
 }

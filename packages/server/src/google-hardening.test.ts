@@ -412,7 +412,7 @@ test('isolation (trigger): new mail in B wakes only routines of Bots allowed to 
   const rOther = s.ctx.scheduler.create(other.id, { name: 'O', prompt: 'p', trigger: trig() })
   const rMainB = s.ctx.scheduler.create(s.main.id, { name: 'MB', prompt: 'p', trigger: trig('@b') }) // names an account its Bot may not use
   const woke: string[] = []
-  s.ctx.triggers.fireRoutine = (async (id: string) => { woke.push(id) }) as never
+  s.ctx.triggers.admit = ((id: string) => (woke.push(id), Promise.resolve())) as never
   assert.deepEqual([...watched(s.ctx)].sort(), ['a', 'b'])
   cursors(s.ctx).put({ id: 'a', historyId: '1' }); cursors(s.ctx).put({ id: 'b', historyId: '1' })
   apiFor = (auth, url) => {

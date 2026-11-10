@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { describeModel, migrateOpenAi, normModel, priceOf, splitModel } from './models.js'
+import { FAST, FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -47,4 +47,30 @@ test('migrateOpenAi: removed ids -> gpt-6.1-sol, old cheap slots -> gpt-6-luna, 
   assert.equal(migrateOpenAi('fireworks:x', true), 'fireworks:x')
   assert.equal(migrateOpenAi('anthropic:claude-haiku-5-5', true), 'anthropic:claude-haiku-5-5')
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))
+})
+
+test('fireworks tiers and FAST point at live models, not the retired llama ids', () => {
+  assert.equal(FAST.fireworks, FIREWORKS_LOW)
+  assert.equal(tierModel('fireworks', 'low'), FIREWORKS_LOW)
+  assert.equal(tierModel('fireworks', 'medium'), 'fireworks:accounts/fireworks/models/glm-5p3')
+  assert.equal(FIREWORKS_LOW, 'fireworks:accounts/fireworks/models/glm-5p3-flash') // low must be cheaper than medium (the -fast router was 1.5x)
+  assert.ok(priceOf(FIREWORKS_LOW)!.in < priceOf(tierModel('fireworks', 'medium'))!.in)
+  assert.equal(describeModel('fireworks', 'accounts/fireworks/models/glm-5p3-flash')?.label, 'glm-5p3-flash')
+})
+
+test('fireworks prices: three exact ids incl. cache read; unknown ids stay unpriced', () => {
+  const fw = (id: string) => `fireworks:accounts/fireworks/${id}`
+  const near = (a: number | undefined, b: number) => assert.ok(a !== undefined && Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
+  for (const [id, i, o, cached] of [['models/glm-5p3', 1.4, 4.4, 0.26], ['routers/glm-5p3-fast', 2.1, 6.6, 0.39], ['models/glm-5p3-flash', 0.15, 0.5, 0.03]] as const) {
+    const p = priceOf(fw(id))
+    assert.deepEqual([p?.in, p?.out, p?.cw], [i, o, 1])
+    near(p && p.cr * p.in, cached)
+  }
+  assert.equal(priceOf(fw('routers/deepseek-v4p1-flash-1017-spot')), undefined)
+  assert.equal(priceOf(fw('models/glm-6')), undefined)
+  assert.equal(estimateUsd(fw('models/glm-6'), t), 0)
+  // glm-5p3-fast: (10000*2.10 + 50000*0.39 + 1000*6.60) / 1e6 = $0.0471
+  near(estimateUsd(fw('routers/glm-5p3-fast'), { input: 10_000, output: 1_000, cacheRead: 50_000, cacheWrite: 0, serverTools: 0 }), 0.0471)
+  assert.equal(describeModel('fireworks', 'accounts/fireworks/models/glm-5p3')?.price, '$1.4 / $4.4 per 1M')
+  assert.equal(describeModel('fireworks', 'accounts/fireworks/models/llama')?.price, undefined)
 })

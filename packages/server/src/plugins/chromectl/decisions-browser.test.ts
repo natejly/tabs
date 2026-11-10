@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { getSites, setSites } from './policy.js'
+import { getSites, grantSite, hasGrant, setSites } from './policy.js'
 import { browseTool, browserTools, MAX_STEPS, NO_KEY, readV1, runBrowse, SKIPPED } from './decisions-browser.js'
 import { FakeWeb, mkChrome } from './fake-ext.js'
+import { waitFor } from '../../testutil.js'
+import { ntfyNotifier } from '../notify/push.js'
 
 const KEY = 'sk-test-SECRET-1234567890'
 const cleanups: (() => unknown)[] = []
@@ -67,7 +69,7 @@ test('read_page lines parse into BrowserReadV1', () => {
 
 test('navigate, read, click on a trusted site runs end to end without asking', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const { fetch, reqs } = scripted([[fc('navigate', { url: 'https://shop.example.com/', tab_id: null }, 'c1'), fc('read_page', T({ filter: 'all' }), 'c2')], [fc('click', T({ target: '1' }), 'c3')], [fc('get_page_text', T(), 'c4')], [say('The widget costs $5.')]])
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 'How much is a widget?', fetch, source: 'user' })
   assert.deepEqual([r.text, r.steps, r.error], ['The widget costs $5.', 4, undefined])
@@ -106,7 +108,7 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.equal(s.web.log.length, 0)
 
   // trusted site, but "Buy now" is a payment control: still forced
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const b = scripted([[fc('click', T({ target: '2' }), 'c1')], [say('done')]])
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: b.fetch, source: 'user' })
   assert.equal(s.gates.at(-1).force, true)
@@ -121,10 +123,19 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.deepEqual([s.gates.length, s.gates.at(-1).force], [n + 1, false])
   // "Always allow <site>" on a card trusts it
   setSites(s.ctx, [])
-  ;(s.ctx.approvals as any).gate = async (p: any) => (s.gates.push(p), { ok: true, authorizedBy: 'approval', always: true })
+  ;(s.ctx.approvals as any).gate = async (p: any) => (s.gates.push(p), { ok: true, authorizedBy: 'approval', always: true, ownerAlways: true })
   s.web.url = 'https://shop.example.com/'
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]]).fetch, source: 'user' })
-  assert.deepEqual(getSites(s.ctx), ['example.com'])
+  assert.deepEqual(getSites(s.ctx), ['shop.example.com'])
+})
+
+test('Bot Skip permissions: the gate gets skip=true, and a payment control is a payment input', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['shop.example.com'])
+  s.ctx.agents.update(s.t.agent.id, { skipPermissions: true })
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '2' }), 'c1')], [say('done')]]).fetch, source: 'user' })
+  assert.equal(s.gates.at(-1).skip, true)
+  assert.equal(s.gates.at(-1).input._sensitive, 'payment') // gate derives the payment floor from the input
 })
 
 test('typed text never reaches the audit input of the card', async () => {
@@ -172,7 +183,7 @@ test('no OpenAI key: a clear error and no request', async () => {
 
 test('after one failed call in a step the rest are skipped', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const f = scripted([[fc('click', T({ target: '99' }), 'c1'), fc('read_page', T({ filter: 'all' }), 'c2'), fc('list_tabs', {}, 'c3')], [say('recovered')]])
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(r.text, 'recovered')
@@ -208,7 +219,7 @@ test('wait_for polls the page text; bad arguments are errors, not crashes', asyn
 
 test('the step limit ends the loop, and the last request cannot call tools', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const f = scripted(Array.from({ length: MAX_STEPS }, (_, i) => [fc('list_tabs', {}, `c${i}`)]))
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(r.steps, MAX_STEPS)
@@ -241,7 +252,7 @@ test('unavailable: no key, or no reachable model', async () => {
 test('browse run: implicit default falls back to chrome text, explicit Decisions throws', async () => {
   const s = await setup()
   const orig = globalThis.fetch
-  globalThis.fetch = scripted([gone, gone]).fetch
+  globalThis.fetch = scripted([gone, gone, gone]).fetch // implicit = Ultrafast: its Decisions 404, then the Responses loop's two
   try {
     assert.match(String(await runTool(s, null)), /chrome tool/)
     s.t.agent = { ...s.t.agent, browserAgent: 'openai-decisions' }
@@ -255,4 +266,161 @@ test('an implicit-default Bot still gets an approval gate on a non-allowed site'
   const f = scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]])
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(s.gates.length, 1)
+})
+
+test('runBrowse keeps only the last 2 page observations in full; earlier ones become a stub', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['shop.example.com'])
+  const rp = (id: string) => fc('read_page', T({ filter: 'all' }), id)
+  const { fetch, reqs } = scripted([[rp('c1')], [rp('c2')], [rp('c3')], [rp('c4')], [say('done')]])
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch, source: 'user' })
+  const outs = reqs[4]!.body.input.filter((i: any) => i.type === 'function_call_output')
+  assert.deepEqual(outs.map((o: any) => o.call_id), ['c1', 'c2', 'c3', 'c4'])
+  assert.deepEqual(outs.map((o: any) => o.output === '[earlier page observation omitted]'), [true, true, false, false])
+  assert.ok(!JSON.stringify(reqs[4]!.body.input).includes('Buy now') || outs[3].output[0].text.includes('Buy now'))
+})
+
+test('runBrowse: a Chrome disconnect ends the run at once, without another model request', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['shop.example.com'])
+  const send = s.ext.send.bind(s.ext)
+  s.ext.send = (d: string) => { if (JSON.parse(d).cmd === 'navigate') s.ext.close(); else send(d) } // socket dies mid-command
+  const a = scripted([[fc('navigate', T({ url: 'https://shop.example.com/widgets' }), 'c1')], [say('should never be asked')]])
+  const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: a.fetch, source: 'user' })
+  assert.match(r.error!, /Chrome disconnected/)
+  assert.equal(a.reqs.length, 1)
+})
+
+test('browse run: an implicit agent shows the fallback note in the tool text, with the key scrubbed', async () => {
+  const s = await setup()
+  const orig = globalThis.fetch
+  globalThis.fetch = scripted([{ status: 404, body: { error: { message: `no access for ${KEY}`, code: 'model_not_found' } } }, [say('answer')]]).fetch
+  try {
+    const out = String(await runTool(s, null))
+    assert.match(out, /ultrafast fell back to the slower browser agent/)
+    assert.ok(!out.includes(KEY), 'key leaked')
+  } finally { globalThis.fetch = orig }
+})
+
+// Real approval gate (setup() stubs it): cards fold per run + site, and `run` is what enables folding and the one-per-run push.
+async function real(source: 'user' | 'routine' = 'user') {
+  const web = new FakeWeb(SHOP); web.url = 'https://shop.example.com/'
+  const c = await mkChrome(web)
+  cleanups.push(c.cleanup)
+  process.env.OPENAI_API_KEY = KEY
+  const cards = () => c.ctx.tx.page(c.main.id).filter((e) => e.body.kind === 'approval')
+  const seen: string[] = []
+  const next = async (i: number) => { // wait for a NEW pending card; resolve gets its id
+    await waitFor(() => cards().some((e) => e.body.kind === 'approval' && e.body.status === 'pending' && !seen.includes(e.body.approvalId)))
+    const b = cards().map((e) => e.body).find((x) => x.kind === 'approval' && x.status === 'pending')! as any
+    seen.push(b.approvalId); return { id: b.approvalId as string, body: b, ran: c.ext.sent.filter((m) => m.cmd === 'scroll' || m.cmd === 'key').length, i }
+  }
+  const go = (steps: any[], run?: string) => runBrowse({ ctx: c.ctx, t: c.t, task: 't', fetch: scripted(steps).fetch, source, run })
+  return { ...c, web, cards, next, go, seen }
+}
+const scroll = (id: string) => fc('scroll', T({ direction: 'down', amount: 1 }), id)
+const keyp = (id: string) => fc('key', T({ keys: ['Escape'] }), id)
+
+test('browse with run folds same-site cards into one entry; each call still waits for its own approval and no grant is honored', async () => {
+  const s = await real()
+  const p = s.go([[scroll('c1')], [scroll('c2')], [keyp('c3')], [say('done')]], 'r1')
+  const ids: string[] = []
+  for (let i = 0; i < 3; i++) {
+    const n = await s.next(i)
+    assert.equal(n.ran, i, 'the call has not run before its own approval') // an honored grant would have run it without a new pending card
+    ids.push(n.id)
+    assert.equal(s.ctx.approvals.resolve(n.id, 'allow-once'), true)
+  }
+  assert.equal((await p).text, 'done')
+  assert.equal(new Set(ids).size, 3)
+  assert.equal(s.cards().length, 1)
+  assert.equal((s.cards()[0]!.body as any).history.length, 2)
+  assert.equal(s.ext.sent.filter((m) => m.cmd === 'scroll' || m.cmd === 'key').length, 3)
+  assert.deepEqual(getSites(s.ctx), [])
+})
+
+test('browse without run: every card stands alone', async () => {
+  const s = await real()
+  const p = s.go([[scroll('c1')], [scroll('c2')], [keyp('c3')], [say('done')]])
+  for (let i = 0; i < 3; i++) assert.equal(s.ctx.approvals.resolve((await s.next(i)).id, 'allow-once'), true)
+  await p
+  assert.equal(s.cards().length, 3)
+})
+
+test('gate gets run and the chrome fold key but no grant or chat rule, and the input is not granted', async () => {
+  const s = await setup()
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('scroll', T({ direction: 'down', amount: 1 }), 'c1')], [say('ok')]]).fetch, source: 'user', run: 'r1' })
+  const g = s.gates[0]
+  assert.deepEqual([g.run, g.coalesce, g.grant, g.chatRule, g.input._granted], ['r1', 'chrome/shop.example.com', undefined, undefined, false])
+})
+
+test('a sensitive action still asks after folded approvals, and a denial never reaches the page', async () => {
+  const s = await real()
+  const p = s.go([[scroll('c1')], [fc('click', T({ target: '2' }), 'c2')], [say('done')]], 'r1')
+  const a = await s.next(0)
+  assert.match(a.body.remember, /Always allow shop.example.com/) // the first card is rememberable
+  s.ctx.approvals.resolve(a.id, 'allow-once')
+  const b = await s.next(1) // Buy now: forced, a new pending card even though the site's card was just approved
+  assert.equal(s.ctx.approvals.resolve(b.id, 'deny'), true)
+  await p
+  assert.equal(s.web.log.includes('click Buy now'), false)
+  assert.deepEqual(getSites(s.ctx), [])
+})
+
+test('unattended: one live "needs you" push per run, a new one once the previous cleared, none without a run id', async () => {
+  const orig = ntfyNotifier.push
+  const pushes: unknown[] = []
+  ntfyNotifier.push = (async (_c: unknown, _a: string, m: unknown) => (pushes.push(m), 'sent')) as never
+  try {
+    for (const run of ['rA', undefined]) {
+      const s = await real('routine')
+      s.ctx.approvals.ttlMs = 30 // nobody answers: the card expires and the call is denied
+      pushes.length = 0
+      await s.go([[scroll('c1')], [keyp('c2')], [say('done')]], run)
+      assert.equal(s.cards().length, 2)
+      // c1's card expires before c2's arrives, so the run's push cleared and c2 gets a fresh one (#627)
+      assert.equal(pushes.length, run ? 2 : 0, String(run))
+    }
+  } finally { ntfyNotifier.push = orig }
+})
+
+test('browseTool.run forwards the tool ctx turnId as the gate run', async () => {
+  const s = await setup()
+  const orig = globalThis.fetch
+  globalThis.fetch = scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]]).fetch
+  try {
+    await browseTool.run({ task: 't' }, { ctx: s.ctx, t: { ...s.t, agent: { ...s.t.agent, browserAgent: 'openai-decisions' } }, signal: new AbortController().signal, source: 'user', isChild: false, turn: { quiet: true }, turnId: 'tX' } as any)
+  } finally { globalThis.fetch = orig }
+  assert.equal(s.gates[0].run, 'tX')
+})
+
+test('browse neither honors nor mints a chrome task grant', async () => {
+  const s = await real()
+  const inputs: any[] = []
+  const gate = s.ctx.approvals.gate.bind(s.ctx.approvals)
+  s.ctx.approvals.gate = ((p: any) => (inputs.push(p.input), gate(p))) as never
+  const sent = () => s.ext.sent.filter((m) => m.cmd === 'scroll').length
+  const orig = globalThis.fetch
+  const browse = (turn: any) => {
+    globalThis.fetch = scripted([[scroll('c1')], [say('ok')]]).fetch
+    return browseTool.run({ task: 't' }, { ctx: s.ctx, t: { ...s.t, agent: { ...s.t.agent, browserAgent: 'openai-decisions' } }, signal: new AbortController().signal, source: 'user', isChild: false, turn, turnId: 'tG' } as any)
+  }
+  try {
+    const granted = { quiet: true, source: 'user' }
+    grantSite(granted as any, 'shop.example.com') // what an approved chrome card leaves on the turn
+    assert.equal(hasGrant(granted as any, 'shop.example.com'), true)
+    const p1 = browse(granted)
+    const n = await s.next(0) // still asks: the grant is not honored
+    assert.equal(sent(), 0)
+    assert.equal(inputs[0]._granted, false)
+    s.ctx.approvals.resolve(n.id, 'deny')
+    await p1.catch(() => {})
+    const fresh = { quiet: true, source: 'user' }
+    const p2 = browse(fresh)
+    s.ctx.approvals.resolve((await s.next(1)).id, 'allow-once')
+    await p2
+    assert.equal(sent(), 1)
+    assert.equal(hasGrant(fresh as any, 'shop.example.com'), false) // approving a browse card mints nothing
+    assert.deepEqual(getSites(s.ctx), [])
+  } finally { globalThis.fetch = orig }
 })

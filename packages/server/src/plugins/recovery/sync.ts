@@ -50,7 +50,8 @@ export function sync(ctx: Ctx, j: Journal, now = Date.now()): void {
     seen.add(e.id)
     const cur = j.get(e.id)
     // A turn's inflight row outlives a crash; only an active run (what `running` checks) revives it.
-    j.upsert({ ...e, status: 'running', ...(cur?.interruptedAt ? { interruptedAt: cur.interruptedAt } : {}), startedAt: cur?.status === 'running' ? cur.startedAt : e.startedAt }, now)
+    const resumes = e.kind === 'turn' && cur && cur.status !== 'finished' && cur.status !== 'dismissed' ? cur.data.resumes : undefined // A14: survive the crash that re-runs the turn
+    j.upsert({ ...e, ...(resumes ? { data: { ...e.data, resumes } } : {}), status: 'running', ...(cur?.interruptedAt ? { interruptedAt: cur.interruptedAt } : {}), startedAt: cur?.status === 'running' ? cur.startedAt : e.startedAt }, now)
   }
   for (const e of j.entries.values()) if (e.status === 'running' && !seen.has(e.id)) j.setStatus(e.id, 'finished', now)
   j.prune(now)

@@ -10,7 +10,8 @@
     "contextMenus",
     "storage",
     "sidePanel",
-    "tabs"
+    "tabs",
+    "alarms"
   ],
   "optional_permissions": [
     "debugger",
