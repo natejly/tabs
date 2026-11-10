@@ -1,8 +1,9 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { activityFor, livePresence, mergeAgent, workingState, skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
+import { CLOCK_TICK_MS } from './display.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const skipOk = new Set(); // chat sessions where the owner already confirmed Skip
@@ -15,7 +16,7 @@ const toDom = (nodes) => nodes.map((n) => { if (typeof n === 'string') return do
 const wide = matchMedia('(min-width: 760px)');
 const dark = matchMedia('(prefers-color-scheme: dark)');
 
-const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null, settings: {}, dark: true, screen: 'list' };
+const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null, settings: {}, dark: true, screen: 'list', activity: null, offline: false, lastEvent: undefined, shownAt: 0 };
 const bot = () => S.agents.find((a) => a.id === S.botId);
 
 // ---- server calls ----
@@ -115,9 +116,10 @@ function drawList() {
 
 function drawHeader() {
   const a = bot();
+  const live = livePresence(a, S.entries); // follows the stream (agent frames, entries), not only the poll
   $('name').textContent = a?.name || '';
-  $('presence').textContent = statusLabel(a);
-  setAvatar($('avatar'), a);
+  $('presence').textContent = statusLabel(live);
+  setAvatar($('avatar'), live);
   const m = agentMode(a);
   $('mode').hidden = m === 'normal'; $('mode').className = 'mode ' + m; $('mode').textContent = MODE_LABEL[m]; $('mode').title = 'Shift+Tab cycles Normal, Plan, Skip permissions';
 }
@@ -145,6 +147,8 @@ function select(id, user) {
 // ---- thread ----
 async function openChat() {
   S.entries = [];
+  S.activity = null;
+  S.offline = false;
   drawList();
   drawHeader();
   drawThread(true);
@@ -181,12 +185,14 @@ async function connectEvents() {
   };
   // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
   const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
-  es.onopen = () => { S.retry = 0; arm(); };
+  es.onopen = () => { S.retry = 0; arm(); clearTimeout(S.offTimer); S.offline = false; drawWorking(); };
   es.addEventListener('ping', arm);
   es.addEventListener('entry', (ev) => {
     arm();
     if (botId !== S.botId) return;
     try { S.entries = mergeEntry(S.entries, JSON.parse(ev.data)); } catch { return; }
+    S.lastEvent = Date.now();
+    drawHeader();
     drawThread();
     pollApprovals();
   });
@@ -194,13 +200,22 @@ async function connectEvents() {
     arm();
     try { const st = JSON.parse(ev.data); S.settings = { theme: st.theme, accent: st.accent }; applyTheme(); } catch { /* ignore */ }
   });
-  es.onerror = reconnect;
+  es.addEventListener('activity', (ev) => { // the narrated status line, only sent because eventsUrl asks for activity=1
+    arm();
+    try { const line = activityFor(JSON.parse(ev.data), botId); if (line === undefined) return; S.activity = line; S.lastEvent = Date.now(); drawWorking(); } catch { /* ignore */ }
+  });
+  es.addEventListener('agent', (ev) => { // every Bot's status rides this stream: presence and the badge in the list stay live between polls
+    arm();
+    try { S.agents = mergeAgent(S.agents, JSON.parse(ev.data)); } catch { return; }
+    drawList(); drawHeader(); drawWorking();
+  });
+  es.onerror = () => { clearTimeout(S.offTimer); S.offTimer = setTimeout(() => { S.offline = true; drawWorking(); }, 3000); reconnect(); }; // desktop waits 3 s too: a blip is not "Waiting for connection"
 }
 
 const rendered = new Map(); // row id -> [signature, element]
 function drawThread(reset = false) {
   const el = $('thread');
-  if (reset) { rendered.clear(); el.replaceChildren($('empty')); }
+  if (reset) { rendered.clear(); el.replaceChildren($('empty')); workKey = ''; }
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   const rows = toRows(S.entries, bot()?.name);
   const tone = bubbleTone(bot()?.color, S.dark); // the owner's own bubbles only; null falls back to the theme's accent-over-surface
@@ -223,8 +238,39 @@ function drawThread(reset = false) {
   $('empty').hidden = rows.length > 0;
   $('empty').textContent = rows.length ? '' : `No messages yet. Say hi to ${bot()?.name || 'your Bot'}.`;
   drawButtons();
+  drawWorking(true);
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
+
+// ---- working indicator (desktop simple mode): one status line or the typing dots, last in the thread, with the Bot's mini avatar ----
+const work = $('working');
+let workKey = '';
+function drawWorking(inThread) {
+  const w = workingState({ agent: bot(), entries: S.entries, activity: S.activity, offline: S.offline, lastEvent: S.lastEvent, shownAt: S.shownAt });
+  const kind = w.typing ? 'typing' : w.status ? 'status' : '';
+  if (!kind) { workKey = ''; S.shownAt = 0; work.hidden = true; return; }
+  const thread = $('thread'), near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  if (!S.shownAt) S.shownAt = Date.now(); // floor for "No update": a turn that starts long after the last entry must not open on "No update for 3h"
+  const key = kind + '|' + (kind === 'status' ? w.label + '|' + w.offline : '') + '|' + w.mood + '|' + bot()?.id;
+  const name = bot()?.name || 'Bot';
+  if (key !== workKey) {
+    workKey = key;
+    const ava = h('span', { className: 'ava-mini', ariaHidden: 'true' });
+    ava.innerHTML = avatarSvg(bot(), { status: w.mood, detail: false }); // our own SVG fragments and validated colors only
+    work.replaceChildren(ava, kind === 'typing'
+      ? h('div', { className: 'typing-bubble', role: 'status', ariaLabel: `${name} is typing` }, h('i'), h('i'), h('i'))
+      // The role=status wrap stays put; the keyed inner line is new for each label so the flip replays. The clock suffix is aria-hidden: only the label and "No update" are read.
+      : h('div', { className: 'status-wrap', role: 'status' }, h('div', { className: `activity-line ${w.offline ? 'status-offline' : 'shimmer'} status-flip` }, h('span', { className: 'lbl', textContent: w.label }), h('span', { className: 'sfx', ariaHidden: 'true' }))));
+  }
+  if (kind === 'status') {
+    work.querySelector('.sfx').textContent = w.suffix;
+    work.querySelector('.status-wrap').setAttribute('aria-label', `${name}: ${w.spoken}`);
+  }
+  work.hidden = false;
+  if (thread.lastElementChild !== work) thread.append(work);
+  if (near && !inThread) thread.scrollTop = thread.scrollHeight;
+}
+setInterval(drawWorking, CLOCK_TICK_MS); // the clock text moves in 5 s steps
 
 const thumbs = new Map(); // attachment id -> object URL, or '' when the server has none
 /** A chat attachment chip: name + kind/size, the Quick Look picture when the server has one (404 elsewhere: no picture). Opens the chat in the app. */
@@ -254,8 +300,7 @@ function rowEl(r, tone) {
       else el.append(...toDom(parseMarkdown(r.text)));
       return el;
     }
-    case 'status': return h('div', { className: 'note', textContent: r.text });
-    case 'tool': return h('div', { className: 'note', textContent: (r.running ? '… ' : '') + r.text });
+    case 'tool': return h('div', { className: 'note error', textContent: `Couldn't finish: ${r.text}` });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });
     case 'approval': return approvalEl(r);
     case 'card': return h('div', { className: 'card-row' }, h('span', { className: 'card-title', textContent: r.title }), h('a', { href: chatUrl(S.botId), textContent: 'Open in Boathouse' }));
@@ -408,7 +453,8 @@ async function drawChrome() {
 api.tabs.onUpdated.addListener(() => S.sheet && drawChrome());
 api.tabs.onRemoved.addListener(() => S.sheet && drawChrome());
 setInterval(drawChrome, 2500); // control state lives in the service worker; poll it like the popup did
-setInterval(() => S.deviceToken && refresh().catch(() => {}), 5000); // presence, badges and theme follow the server; errors here stay quiet
+let polls = 0; // the open stream carries agent and settings frames, so the poll only backs it up (15 s); without a stream it stays 5 s
+setInterval(() => { if (S.deviceToken && (S.es?.readyState !== 1 || ++polls % 3 === 0)) refresh().catch(() => {}); }, 5000); // approvals, badges and theme follow the server; errors here stay quiet
 
 async function start() {
   banner('');

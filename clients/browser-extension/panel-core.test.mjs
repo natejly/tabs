@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, skipNeedsConfirm, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, closeReason, statusLabel, tabRows, toRows } from './panel-core.js';
+import { activityFor, activityLabel, livePresence, mergeAgent, workingState, accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, skipNeedsConfirm, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, closeReason, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -22,14 +22,16 @@ test('toRows: user, streaming reply, tool line, error; held replies and nested t
   const rows = toRows([
     e('1', 1, 1, { kind: 'user_message', text: 'go' }),
     e('2', 2, 2, { kind: 'tool_call', name: 'chrome', input: { action: 'navigate' }, status: 'running' }),
-    e('3', 3, 3, { kind: 'tool_call', name: 'x', input: {}, status: 'done', via: 'p' }),
+    e('3', 3, 3, { kind: 'tool_call', name: 'x', input: {}, status: 'error', via: 'p' }),
+    e('3b', 3, 3, { kind: 'tool_call', name: 'chrome', input: { action: 'navigate' }, status: 'error' }),
+    e('3c', 3, 3, { kind: 'thinking', streaming: true }),
     e('4', 4, 4, { kind: 'assistant_text', text: 'secret', streaming: false, held: true }),
     e('5', 5, 5, text('on it', true)),
     e('6', 6, 6, { kind: 'error', message: 'boom' }),
   ]);
   assert.deepEqual(rows.map((r) => r.type), ['user', 'tool', 'agent', 'error']);
-  assert.equal(rows[1].text, 'Used the browser · navigate');
-  assert.equal(rows[1].running, true);
+  assert.equal(rows[1].text, 'Used the browser · navigate'); // only the failed step stays; running and nested ones are the status line's job
+  assert.equal(rows[1].failed, true);
   assert.equal(rows[2].streaming, true);
 });
 
@@ -95,7 +97,7 @@ test('pickerBots: main first, hidden and archived out unless open; eventsUrl enc
   const a = [{ id: 'z', kind: 'bot', name: 'Zed' }, { id: 'm', kind: 'bot', name: 'Main', isMain: true }, { id: 'h', kind: 'bot', name: 'Hid', hidden: true }, { id: 'c', kind: 'bot', name: 'Arc', archived: true }];
   assert.deepEqual(pickerBots(a, '').map((x) => x.id), ['m', 'z']);
   assert.deepEqual(pickerBots(a, 'h').map((x) => x.id), ['m', 'h', 'z']);
-  assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&ticket=t%20k');
+  assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&activity=1&ticket=t%20k');
 });
 
 test('pendingCounts and statusLabel: per-Bot badge counts, one-word presence', () => {
@@ -196,13 +198,13 @@ test('toRows: widget/artifact entries are slim cards, tools use human labels, te
     e('1', 1, 1, { kind: 'widget', pluginId: 'ambition', type: 'ambition.plan', data: {}, fallback: 'Plan: ship it', state: 'open' }),
     e('2', 2, 2, { kind: 'artifact', type: 'canvas', id: 'c', title: 'Sales dashboard' }),
     e('3', 3, 3, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'x', state: 'open' }),
-    e('4', 4, 4, { kind: 'tool_call', name: 'box_write_file', input: { path: 'qa.txt' }, status: 'done' }),
-    e('5', 5, 5, { kind: 'tool_call', name: 'canvas_create', input: {}, status: 'done' }),
+    e('4', 4, 4, { kind: 'tool_call', name: 'box_write_file', input: { path: 'qa.txt' }, status: 'error' }),
+    e('5', 5, 5, { kind: 'tool_call', name: 'canvas_create', input: {}, status: 'error' }),
     e('6', 6, 6, text('<msg id="m9"/>Hello<ambition>plan</ambition>')),
     e('7', 7, 7, { kind: 'user_message', text: '<msg id="m1"/>hi\n<excerpts>Passages' }),
   ]);
   assert.deepEqual(rows.filter((r) => r.type === 'card').map((r) => r.title), ['Plan: ship it', 'Sales dashboard']);
-  assert.deepEqual(rows.filter((r) => r.type === 'tool').map((r) => r.text), ['Wrote qa.txt', 'Made a canvas']);
+  assert.deepEqual(rows.filter((r) => r.type === 'tool').map((r) => r.text), ['Wrote qa.txt', 'Made a canvas']); // failed steps keep their human label
   assert.equal(rows.find((r) => r.type === 'agent').text, 'Hello');
   assert.equal(rows.find((r) => r.type === 'user').text, 'hi');
 });
@@ -259,4 +261,59 @@ test('Shift+Tab from Plan asks before Skip, once per session', () => {
   assert.equal(skipNeedsConfirm('skip', ok, 's1'), false);
   assert.equal(skipNeedsConfirm('skip', ok, 's2'), true);
   assert.equal(skipNeedsConfirm('plan', ok, 's2'), false);
+});
+
+// ---- working indicator (parity with desktop typing.ts / TypingIndicator / statusClock) ----
+const bot = { id: 'b', status: 'thinking' };
+const ent = (id, body) => ({ entryId: id, seq: 1, updatedSeq: 1, createdAt: 1000, agentId: 'b', body });
+const user = ent('u', { kind: 'user_message', text: 'hi' });
+const W = (o) => workingState({ agent: bot, entries: [user], now: 2000, ...o });
+
+test('workingState: shimmer status before the first token, falls back to Thinking, typing dots only while text streams', () => {
+  assert.deepEqual([W({}).status, W({}).typing, W({}).label], [true, false, 'Thinking']);
+  const empty = W({ entries: [user, ent('a', { kind: 'assistant_text', text: '', streaming: true })] });
+  assert.deepEqual([empty.status, empty.typing], [true, false]); // stream open, no text yet
+  const typing = W({ entries: [user, ent('a', { kind: 'assistant_text', text: 'Hel', streaming: true })] });
+  assert.deepEqual([typing.status, typing.typing], [false, true]);
+  const done = W({ entries: [user, ent('a', { kind: 'assistant_text', text: 'Hello', streaming: false })] });
+  assert.deepEqual([done.status, done.typing], [false, false]); // reply finished: nothing stale
+  assert.deepEqual([W({ agent: { id: 'b', status: 'idle' } }).status, W({ agent: undefined }).typing], [false, false]);
+});
+
+test('workingState: the activity line is the label; stock acknowledgements fall back; mood follows the status', () => {
+  assert.equal(W({ activity: 'Reading your calendar…' }).label, 'Reading your calendar');
+  assert.equal(W({ activity: 'On it.' }).label, 'Thinking');
+  assert.equal(W({ activity: null }).label, 'Thinking');
+  assert.equal(activityLabel('  Checking the weather '), 'Checking the weather');
+  assert.deepEqual([W({}).mood, W({ agent: { ...bot, status: 'working' } }).mood], ['thinking', 'working']);
+});
+
+test('workingState: a pending approval pauses the status line (the card is the thing to look at)', () => {
+  const appr = ent('p', { kind: 'approval', status: 'pending', approvalId: 'x' });
+  assert.equal(W({ entries: [user, appr] }).status, false);
+  assert.equal(W({ entries: [user, { ...appr, body: { ...appr.body, status: 'approved' } }] }).status, true);
+});
+
+test('workingState: elapsed time after 10 s, No update after 60 s, Waiting for connection when the stream is down', () => {
+  const t = (now, extra = {}) => W({ now, shownAt: 0, lastEvent: now, agent: { ...bot, answering: ['u'] }, ...extra });
+  assert.equal(t(1000 + 9000).suffix, '');
+  assert.equal(t(1000 + 40_000).suffix, ' · 40s');
+  assert.equal(t(1000 + 120_000, { lastEvent: 1000 }).suffix, ' · 2m · No update for 2m');
+  assert.match(t(1000 + 120_000, { lastEvent: 1000 }).spoken, /No update for over a minute/);
+  const off = t(5000, { offline: true, entries: [user, ent('a', { kind: 'assistant_text', text: 'Hel', streaming: true })] });
+  assert.deepEqual([off.label, off.offline, off.status, off.typing, off.suffix], ['Waiting for connection', true, true, false, '']); // dots collapse into the one line
+  assert.equal(t(5000, { offline: true }).label, 'Waiting for connection');
+});
+
+test('activityFor / mergeAgent / livePresence: frames for the open Bot only; agent frames replace; drafting reads Thinking', () => {
+  assert.equal(activityFor({ agentId: 'b', line: 'Searching' }, 'b'), 'Searching');
+  assert.equal(activityFor({ agentId: 'b', line: null }, 'b'), null);
+  assert.equal(activityFor({ agentId: 'z', line: 'x' }, 'b'), undefined);
+  assert.equal(activityFor(null, 'b'), undefined);
+  const list = [{ id: 'a', status: 'idle' }, { id: 'b', status: 'idle' }];
+  assert.deepEqual(mergeAgent(list, { id: 'b', status: 'working' }).map((x) => x.status), ['idle', 'working']);
+  assert.equal(mergeAgent(list, { id: 'c' }).length, 3);
+  assert.equal(mergeAgent(list, { nope: 1 }), list);
+  assert.equal(statusLabel(livePresence({ id: 'b', status: 'idle' }, [ent('a', { kind: 'assistant_text', text: 'x', streaming: true })])), 'Thinking');
+  assert.equal(statusLabel(livePresence({ id: 'b', status: 'working' }, [])), 'Working');
 });
