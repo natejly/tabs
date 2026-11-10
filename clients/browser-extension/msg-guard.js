@@ -13,6 +13,7 @@ function bhCheckMessage(msg, sender, extId, extBase) {
   switch (msg.type) {
     case 'control:stop': return typeof msg.on === 'boolean' ? null : 'bad message';
     // note cap matches the server capture schema (plugins/capture/index.ts)
+    case 'control:offer': case 'control:unoffer': return Number.isInteger(msg.tabId) && msg.tabId >= 0 ? null : 'bad message';
     case 'send': return (msg.mode === 'page' || msg.mode === 'selection') && (msg.note === undefined || BH_STR(msg.note, 5000)) ? null : 'bad message';
     case 'approve': return BH_STR(msg.id, 64) && typeof msg.ok === 'boolean' && (msg.allowSite === undefined || typeof msg.allowSite === 'boolean') ? null : 'bad message';
     default: return BH_NO_FIELDS.has(msg.type) ? null : 'unknown message';

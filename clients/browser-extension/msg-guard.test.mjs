@@ -81,7 +81,7 @@ test('every command run() handles is in the validator, and every permission requ
 
 test('manifest: minimal, locked down, no external connections', () => {
   const m = JSON.parse(read('manifest.json'));
-  assert.equal(m.version, '0.4.2');
+  assert.equal(m.version, '0.4.3');
   assert.deepEqual(m.permissions.sort(), ['activeTab', 'alarms', 'contextMenus', 'debugger', 'scripting', 'sidePanel', 'storage', 'tabs']); // Chrome forbids debugger in optional_permissions
   assert.deepEqual(m.optional_permissions.sort(), ['tabGroups']);
   assert.deepEqual(m.externally_connectable, { ids: [], matches: [] });
@@ -107,7 +107,7 @@ function boot() {
     permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     sidePanel: { setPanelBehavior: async () => {} }, commands: { onCommand: ev() }, contextMenus: { onClicked: ev(), create() {} },
-    tabs: { onUpdated: ev(), onCreated: ev(), query: async () => [] }, scripting: {},
+    tabs: { onUpdated: ev(), onRemoved: ev(), onCreated: ev(), query: async () => [] }, scripting: {},
   };
   const sb = { chrome, navigator: { userAgent: 'Chrome' }, console, setTimeout, clearTimeout, setInterval, crypto, fetch: async () => { calls.fetch++; return { ok: true, status: 200 }; }, WebSocket: class { constructor() { calls.ws++; } } };
   sb.importScripts = (...fs) => fs.forEach((f) => vm.runInContext(read(f), sb, { filename: f }));
@@ -131,4 +131,17 @@ test('background.js: spoofed messages get ok:false and never reach storage, fetc
   const stop = await send({ type: 'stop' }, { id: ID, url: 'https://evil.example/', tab: { id: 1 } });
   assert.equal(stop.ok, true); // fail-safe path still works from a page
   assert.equal((await send({ type: 'control:stop', on: 'yes' }, { id: ID, url: BASE + 'sidepanel.html' })).ok, false);
+});
+
+test('control:offer / unoffer: panel only, integer tab id; a web page or another extension cannot offer a tab', () => {
+  for (const type of ['control:offer', 'control:unoffer']) {
+    assert.equal(chk({ type, tabId: 7 }, panel), null);
+    assert.equal(chk({ type, tabId: 0 }, optionsTab), null);
+    for (const bad of [{}, { tabId: '7' }, { tabId: 1.5 }, { tabId: -1 }, { tabId: null }, { tabId: [7] }, { tabId: NaN }]) assert.ok(chk({ type, ...bad }, panel), JSON.stringify(bad));
+    assert.ok(chk({ type, tabId: 7 }, web), 'web-page context'); // pill world in a page
+    assert.ok(chk({ type, tabId: 7 }, { ...web, url: 'https://evil.example/' + BASE }), 'lookalike url');
+    assert.ok(chk({ type, tabId: 7 }, { ...panel, id: 'otherextension' }), 'other extension');
+    assert.ok(chk({ type, tabId: 7 }, { ...panel, origin: 'https://evil.example' }), 'spoofed origin');
+    assert.ok(chk({ type, tabId: 7 }, undefined));
+  }
 });

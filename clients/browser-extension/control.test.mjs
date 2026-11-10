@@ -76,7 +76,7 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
     runtime: { onStartup: ev() },
     tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
     tabs: {
-      onUpdated: { addListener(f) { chrome.tabs.fireUpdated = f; } }, onCreated: ev(), query: async () => tabs,
+      onUpdated: { addListener(f) { chrome.tabs.fireUpdated = f; } }, onRemoved: ev(), onCreated: ev(), query: async () => tabs,
       get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
       update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
       group: async () => 1, create: async (o) => { chrome.tabs.createdWith = o; return { id: 77 }; },
