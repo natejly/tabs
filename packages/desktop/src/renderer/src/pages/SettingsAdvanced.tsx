@@ -1,6 +1,7 @@
 import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
+import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
@@ -103,7 +104,8 @@ export function ProvidersSec() {
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
         <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => (p.custom ? <CustomProviderCard key={p.id} p={p} reload={reload} /> : <ProviderCard key={p.id} p={p} reload={reload} />))}
+        {list && <AddProvider reload={reload} />}
         {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}

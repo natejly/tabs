@@ -23,7 +23,7 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
   }
   for (const p of list) for (const m of p.models) if (m.pays === 'plan') take(m.id, m.label, p.id === 'claude-cli' ? 'claude' : 'plan', m.price)
   for (const p of list) {
-    if (p.id !== 'local' && !p.connected) continue
+    if (p.id !== 'local' && !p.connected && !p.custom) continue // a custom provider's hand-added models stay pickable when its list cannot be read
     if (p.id === 'local' && !p.connected) continue
     for (const m of p.models) {
       if (m.pays === 'plan') continue
@@ -58,11 +58,19 @@ export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOp
   return groupModels(list, price).flatMap((g) => g.options)
 }
 
+const PROVIDERS_CHANGED = 'boathouse:providers-changed'
 /** Providers + their models from the server; `list` is null until loaded and stays null if the server can't say. */
 export function useProviders() {
   const [list, setList] = useState<ProviderInfo[] | null>(null)
-  const reload = useCallback(() => api.providers().then(setList).catch(() => setList(null)), [])
-  useEffect(() => { void reload() }, [reload])
+  const refresh = useCallback(() => api.providers().then(setList).catch(() => setList(null)), [])
+  // Every picker on the page shares one truth: whoever changes a provider (add, edit, remove, key) tells the others to refetch.
+  const reload = useCallback(() => refresh().then(() => { window.dispatchEvent(new Event(PROVIDERS_CHANGED)) }), [refresh])
+  useEffect(() => {
+    void refresh()
+    const h = () => void refresh()
+    window.addEventListener(PROVIDERS_CHANGED, h)
+    return () => window.removeEventListener(PROVIDERS_CHANGED, h)
+  }, [refresh])
   return { list, reload }
 }
 

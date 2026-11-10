@@ -26,7 +26,7 @@ rememberEnvSecrets()
 const cfg = loadConfig()
 // Keys come from Settings (encrypted) or the server's .env, looked up per call.
 let ctx!: Ctx
-ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : resolveKey(ctx, p)?.key), undefined, () => activeBase(ctx), () => planFor(ctx), cliClient) })
+ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : resolveKey(ctx, p)?.key), undefined, () => activeBase(ctx), () => planFor(ctx), cliClient, (id) => ctx.settings.get().customProviders.find((c) => c.id === id)) })
 if (!resolveKey(ctx, 'anthropic')) log.warn('server', `[server] No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env, or add a key in Settings. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 await recover(ctx)
 const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)

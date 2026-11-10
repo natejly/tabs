@@ -693,3 +693,7 @@ sequenceDiagram
 ```
 
 The chat message route is `POST /api/sendPrompt` (`http.ts:191`), which calls `ctx.loop.sendPrompt` (`loop.ts:315`).
+
+## Custom providers
+
+- **Custom providers** (`Settings.customProviders`, owner-only routes in `plugins/providers`): any OpenAI-compatible Chat Completions endpoint, reached through the same client as Fireworks and Local. Model ids are `<providerId>:<model>`. A bare id is Anthropic; a slug prefix that is neither built in nor configured is refused by the router with a `ConfigError` naming it. The key is sealed in `provider_keys` under `custom:<id>` (never in settings, never returned; only its last 4 characters are).
