@@ -87,6 +87,24 @@ test('P1: an owner message preempts a running routine turn', async () => {
   }
 })
 
+test('P1: an owner send whose attachments are refused fails before it preempts anything', async () => {
+  const claude = new FakeClaude([[], [text('routine done')]])
+  hangFirst(claude)
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'r1', 'routine job', 'routine')
+    await waitFor(() => claude.calls.length === 1)
+    await assert.rejects(ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u1', text: 'with a bad file', attachments: ['nope'] }), /Unknown attachment/)
+    assert.ok(!auditKinds(ctx).includes('preempted'), 'the running turn was aborted before the send failed')
+    assert.equal(ctx.loop.hasActiveRun(main.id), true)
+    ctx.loop.interrupt(main.id)
+    await ctx.loop.idle(main.id)
+  } finally {
+    cleanup()
+  }
+})
+
 test('P1: a user message behind a running user turn stays queued; queue orders by priority', async () => {
   const claude = new FakeClaude([[text('1')], [text('2')], [text('3')]])
   const orig = claude.stream.bind(claude)
