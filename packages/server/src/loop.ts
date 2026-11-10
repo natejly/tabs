@@ -1574,7 +1574,7 @@ export class Loop {
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })
-      const steers = (await o.steer?.()) ?? []
+      const steers = signal.aborted ? [] : (await o.steer?.()) ?? [] // a stopped turn leaves a steered message queued: it runs as the next turn instead of vanishing into this one
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...steers] }) // the owner's steers ride in after the tool results
       awaiting = !steers.length && uses.some((u, i) => !results[i]!.is_error && snap.defs.find((d) => d.name === u.name)?.awaitsOwner?.(textOf(results[i]!.content)))
       ctx.msgs.pruneToolImages(t.mSessionId, 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)
