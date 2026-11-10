@@ -27,11 +27,10 @@ import { EntryView } from './entries/EntryView'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
-import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { FailedSteps, SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
-import { StatusIndicator, StopReply, TypingIndicator } from './TypingIndicator'
+import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
 import { childStatus } from '../lib/childStatus'
@@ -346,7 +345,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const runs = useMemo(() => bubbleRuns(items), [items])
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
-  const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
+  const shared = useMemo(() => ({ entries }), [entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
   // Opening a chat jumps once to its newest waiting card, overriding a restored scroll. Waits for the fresh fetch and the TAIL prepend (it assigns scrollTop and would cancel a smooth scroll).
@@ -390,8 +389,6 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
-  const turnId = crew ? undefined : agent?.answering?.at(-1)
-  const stop = turnId && agent ? <StopReply key={turnId} agentId={agent.id} messageId={turnId} /> : undefined
   const typingNow = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const statusNow = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   // Stream down: the dots and phrase are stale, so every active Bot shows "Waiting for connection" instead.
@@ -489,9 +486,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && devMode && <Presence agent={presence} stop={stop} turnStart={turnStart} entryAt={entryAt} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} stop={stop} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} stop={stop} />)}
+          {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>

@@ -214,7 +214,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
 export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
   const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
-  const { entries, stopIds } = useContext(ChatEntries)
+  const { entries } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
@@ -273,9 +273,6 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
           {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
-          {b.streaming && stopIds.has(entry.entryId) && (
-            <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch((e) => reportChatError(entry.agentId, e))}><Icon name="stop" size={12} /></button>
-          )}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'
             ? devMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
