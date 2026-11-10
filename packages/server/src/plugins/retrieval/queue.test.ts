@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { clearErrors, recentErrors } from '../../errors.js'
 import { IndexQueue } from './queue.js'
 
 test('drains, then idle resolves and onDrain fires', async () => {
@@ -61,4 +62,13 @@ test('a batch in flight when the policy flips to paused finishes; no next batch 
   assert.equal(batches, 1); assert.equal(left, 84); assert.equal(q.state(), 'paused')
   paused = false; q.kick(); await q.idle() // resume: the next kick runs another batch
   assert.ok(batches >= 2)
+})
+
+test('a failing index batch is recorded for Health, not only logged', async () => {
+  clearErrors()
+  let calls = 0
+  const q = new IndexQueue({ work: async () => { if (++calls < 2) throw new Error('embed down'); return 0 }, queued: () => 0, power: () => 'full', retryMs: 5 })
+  const w = console.warn; console.warn = () => {}
+  q.kick(); await q.idle(); console.warn = w
+  assert.deepEqual(recentErrors().map((r) => [r.scope, r.msg]), [['retrieval', 'embed down']])
 })
