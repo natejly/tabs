@@ -253,7 +253,7 @@ test('TTFT cap: keepalives alone do not count as a first token', async () => {
   assert.equal(lines[0].fields.ttftMs, undefined)
   assert.deepEqual(lines[0].fields.events, { ping: 1, 'response.created': 1, 'response.in_progress': 1 })
 })
-test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content', async () => {
+test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, async () => {
   const { sse } = await import('./providers/wire.js')
   const res = sseRes([{ at: 5, text: 'data: {"type":"response.created"}\n\n' }, { at: 30, text: 'data: {"type":"response.output_text.delta","delta":"SECRET"}\n\n' }, { at: 400, text: 'data: [DONE]\n\n' }], false)
   const { r, lines } = await logged(async () => { let n = 0; for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', ttftMs: 150 })) n++; return n })

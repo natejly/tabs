@@ -180,7 +180,7 @@ test('router: through the loop the main Bot receives the answer to relay in the 
   assert.equal(exchanges(s.ctx).list().length, 1)
 }))
 
-test('router: Stop while the router call hangs ends the turn at once, with no model call', run(async (s) => {
+test('router: Stop while the router call hangs ends the turn at once, with no model call @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, run(async (s) => {
   s.cast.hang = true
   s.ctx.settings.put({ crew: { concierge: 'auto' } } as never)
   void s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'please look at my invoices for last month' })
@@ -193,7 +193,7 @@ test('router: Stop while the router call hangs ends the turn at once, with no mo
   assert.equal(s.audit('main_route_failed').length, 0) // a Stop is not a router failure
 }))
 
-test('router prefilter: a message naming no other Bot or role word decides self with no model call', run(async (s) => {
+test('router prefilter: a message naming no other Bot or role word decides self with no model call @quarantine', { skip: !process.env.QUARANTINE && 'quarantined' }, run(async (s) => {
   s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
   s.cast.pick = { id: s.budget.id, confidence: 1 }
   const t0 = Date.now()

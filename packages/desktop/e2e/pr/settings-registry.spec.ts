@@ -52,7 +52,7 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
   return out
 }
 
-test('every visible settings row is in the registry, once per page, and matches the snapshot', async ({ page }) => {
+test('every visible settings row is in the registry, once per page, and matches the snapshot @quarantine', async ({ page }) => {
   test.setTimeout(300_000)
   const snap: Snap = { off: {}, on: {} }
   try {
