@@ -91,8 +91,8 @@ test('pill mapping: idle hidden, voice waveform, meeting timer, both', () => {
   assert.equal(oneLine(''), '')
 })
 
-test('notch settings default on, hide in full screen, and a display id', () => {
-  assert.deepEqual(notchPrefs(undefined), { on: true, hideFullscreen: true, fallback: false, display: '' })
+test('notch settings default off, hide in full screen, and a display id', () => {
+  assert.deepEqual(notchPrefs(undefined), { on: false, hideFullscreen: true, fallback: false, display: '' })
   assert.deepEqual(notchPrefs({ on: false, hideFullscreen: false, fallback: true, display: '9' }), { on: false, hideFullscreen: false, fallback: true, display: '9' })
   assert.equal(notchPrefs({ display: 'main' }).display, '')
   assert.deepEqual(displayChoices([
@@ -274,4 +274,38 @@ test('the notch never answers an approval card', () => {
     const src = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
     for (const bad of [/"approve"/, /"deny"/, /\/resolve/, /actionHash/]) assert.doesNotMatch(src, bad, `${f} ${bad}`)
   }
+})
+
+test('notch is off by default: nothing spawns until start, and a saved on survives', async () => {
+  assert.equal(notchPrefs(undefined).on, false)
+  assert.equal(notchPrefs({ on: true }).on, true)
+  let spawned = 0
+  const f = new Fake()
+  const proc = createNotchProc({ spawn: () => { spawned++; return f as unknown as ChildProcess }, binary: async () => '/bin/notch', onCmd: () => {} })
+  assert.equal(spawned, 0)
+  assert.equal(proc.running(), false)
+  await proc.start()
+  assert.equal(spawned, 1)
+  assert.equal(proc.running(), true)
+  await proc.stop()
+})
+
+test('a helper that crashes is restarted with backoff; stop cancels the restart', async () => {
+  let spawned = 0
+  let restarted = 0
+  const make = () => { spawned++; return new Fake() }
+  const procs: Fake[] = []
+  const proc = createNotchProc({ spawn: () => { const f = make(); procs.push(f); return f as unknown as ChildProcess }, binary: async () => '/bin/notch', onCmd: () => {}, restartMs: 10, onRestart: () => { restarted++ }, quitMs: 10, stdinMs: 10, termMs: 10 })
+  await proc.start()
+  procs[0]!.emit('exit', 1)
+  assert.equal(proc.running(), false)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(spawned, 2)
+  assert.equal(restarted, 1)
+  assert.equal(proc.running(), true)
+  procs[1]!.emit('exit', 1)
+  await proc.stop()
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(spawned, 2)
+  assert.equal(proc.running(), false)
 })
