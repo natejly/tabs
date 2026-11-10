@@ -76,7 +76,7 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
     runtime: { onStartup: ev() },
     tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
     tabs: {
-      onUpdated: ev(), onCreated: ev(), query: async () => tabs,
+      onUpdated: { addListener(f) { chrome.tabs.fireUpdated = f; } }, onCreated: ev(), query: async () => tabs,
       get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
       update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
       group: async () => 1, create: async (o) => { chrome.tabs.createdWith = o; return { id: 77 }; },
@@ -494,4 +494,184 @@ test('scroll falls back to window.scrollBy when the debugger cannot attach; type
   c.doc.activeElement = c.doc.root.children[1];
   c.doc.root.children[1].select = () => {};
   await assert.rejects(c.sb.run('type', { text: 'hi' }), /Chrome's debugger is not attached/);
+});
+
+// ---- PDF text: fetch the tab's own url, upload to the server's slot ----
+const PDF_URL = 'https://school.test/course/week1.pdf';
+const pdfBytes = (n = 100) => { const u = new Uint8Array(n); u.set(Buffer.from('%PDF-1.4\n')); return u; };
+function resp({ status = 200, headers = {}, chunks = [pdfBytes()], url = PDF_URL } = {}) {
+  let i = 0, cancelled = false;
+  return { ok: status >= 200 && status < 300, status, url, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, body: { cancel() { cancelled = true; }, getReader: () => ({ read: async () => (i < chunks.length && !cancelled ? { done: false, value: chunks[i++] } : { done: true }), cancel() { cancelled = true; } }) } };
+}
+function pdfBoot(serve) {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: PDF_URL, title: 'Week 1' }];
+  const b = boot({ tabs });
+  const calls = [];
+  b.sb.fetch = async (u, o) => { calls.push([u, o]); return u.startsWith('http://localhost:4000/') ? { ok: true, status: 200 } : serve(u, o); };
+  b.sb.Blob = Blob; b.sb.TextDecoder = TextDecoder;
+  return Object.assign(b, { tabs, calls });
+}
+const SLOT = { pdfUpload: 'slot-0123456789', expectUrl: PDF_URL };
+
+test('pdf: get_text on a PDF tab fetches exactly the tab url with credentials and posts the bytes to the slot with the control token', async () => {
+  const b = pdfBoot(() => resp());
+  const r = await b.sb.run('get_text', { ...SLOT });
+  assert.equal(r.pdf, true);
+  assert.equal(b.calls.length, 2);
+  assert.equal(b.calls[0][0], PDF_URL);
+  assert.equal(b.calls[0][1].credentials, 'include');
+  assert.equal(b.calls[1][0], 'http://localhost:4000/api/chromectl/pdf/slot-0123456789');
+  assert.equal(b.calls[1][1].method, 'POST');
+  assert.equal(b.calls[1][1].headers.Authorization, 'Bearer old');
+  assert.equal(b.calls[1][1].body.size, 100);
+  assert.equal((await b.sb.run('read_page', { ...SLOT })).pdf, true); // read_page too
+});
+
+test('pdf: without a slot (old server, find) the stub points at get_text and nothing is fetched', async () => {
+  const b = pdfBoot(() => resp());
+  assert.match((await b.sb.run('get_text', {})).text, /Use get_text/);
+  assert.match((await b.sb.run('read_page', { ...SLOT, query: 'x' })).text, /find does not work/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: refuses when the tab is no longer on the url the server checked, and never fetches another url', async () => {
+  const b = pdfBoot(() => resp());
+  await assert.rejects(b.sb.run('get_text', { ...SLOT, expectUrl: 'https://other.test/x.pdf' }), /moved to another page/);
+  b.tabs[0].url = 'https://evil.test/steal.pdf'; // navigated after the check
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /moved to another page/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: only http(s) tabs', async () => {
+  const b = pdfBoot(() => resp());
+  b.tabs[0].url = 'file:///Users/me/a.pdf';
+  await assert.rejects(b.sb.run('get_text', { ...SLOT, expectUrl: 'file:///Users/me/a.pdf' }), /Only http\(s\)/);
+  assert.equal(b.calls.length, 0);
+});
+
+test('pdf: size cap by Content-Length and by the stream itself', async () => {
+  const big = 20 * 1024 * 1024;
+  const b = pdfBoot(() => resp({ headers: { 'content-length': String(big + 1) } }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /larger than 20 MB/);
+  assert.equal(b.calls.length, 1); // never uploaded
+  const s = pdfBoot(() => resp({ chunks: [pdfBytes(big / 2), new Uint8Array(big / 2), new Uint8Array(1)] })); // no header
+  await assert.rejects(s.sb.run('get_text', { ...SLOT }), /larger than 20 MB/);
+  assert.equal(s.calls.length, 1);
+  const ok = pdfBoot(() => resp({ chunks: [pdfBytes(big / 2), new Uint8Array(big / 2)] })); // exactly the cap
+  assert.equal((await ok.sb.run('get_text', { ...SLOT })).pdf, true);
+});
+
+test('pdf: a response that is not a PDF is refused and not uploaded', async () => {
+  const b = pdfBoot(() => resp({ headers: { 'content-type': 'text/html' }, chunks: [Buffer.from('<html>Sign in</html>')] }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /did not return a PDF/);
+  assert.equal(b.calls.length, 1);
+});
+
+test('pdf: 401/403 say the owner must sign in; other errors and network failures are actionable', async () => {
+  for (const status of [401, 403]) await assert.rejects(pdfBoot(() => resp({ status })).sb.run('get_text', { ...SLOT }), /needs owner sign-in: call handoff/);
+  await assert.rejects(pdfBoot(() => resp({ status: 500 })).sb.run('get_text', { ...SLOT }), /HTTP 500/);
+  await assert.rejects(pdfBoot(() => { throw new TypeError('Failed to fetch'); }).sb.run('get_text', { ...SLOT }), /network error/);
+});
+
+test('pdf: a redirect to another origin is refused', async () => {
+  const b = pdfBoot(() => resp({ url: 'https://login.other.test/sso' }));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /redirected to another site/);
+  assert.equal(b.calls.length, 1);
+});
+
+test('pdf: the server rejecting the upload is reported', async () => {
+  const b = pdfBoot(() => resp());
+  const f = b.sb.fetch;
+  b.sb.fetch = async (u, o) => (u.startsWith('http://localhost') ? { ok: false, status: 404 } : f(u, o));
+  await assert.rejects(b.sb.run('get_text', { ...SLOT }), /did not accept the PDF \(HTTP 404\)/);
+});
+
+test('pdf: the command guard only lets a well-formed slot and an http(s) expectUrl through', () => {
+  const ck = (a) => vm.runInContext('bhCheckCmd', boot().sb)('get_text', a);
+  assert.equal(ck({ ...SLOT }), null);
+  assert.ok(ck({ pdfUpload: 'x', expectUrl: PDF_URL })); // too short
+  assert.ok(ck({ pdfUpload: '../../etc/passwd-aaaa', expectUrl: PDF_URL }));
+  assert.ok(ck({ pdfUpload: 'slot-0123456789' })); // no url
+  assert.ok(ck({ pdfUpload: 'slot-0123456789', expectUrl: 'file:///x.pdf' }));
+});
+
+// ---- the "Boathouse is using this tab" pill follows the working tab and never outlives the work ----
+function pillBoot() {
+  const tabs = [10, 11].map((id) => ({ id, windowId: 5, status: 'complete', url: `https://a.test/${id}`, title: 'A' })); // the Boathouse group; the owner's own tab 99 is not in it
+  const b = boot({ tabs });
+  const on = new Set(); const ever = new Set();
+  b.chrome.scripting.executeScript = async ({ target, func, args }) => { if (func.name === 'pillScript') { (args[0] ? on.add(target.tabId) : on.delete(target.tabId)); ever.add(target.tabId); } return [{ result: undefined }]; };
+  return Object.assign(b, { tabs, on, ever });
+}
+
+test('pill: only the working tab has it; moving to another tab takes it off the old one; the owner\'s other tabs never get one', async () => {
+  const b = pillBoot();
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  await b.sb.run('get_text', { tabId: 11 });
+  await tick();
+  assert.deepEqual([...b.on], [11]);
+  await assert.rejects(b.sb.run('get_text', { tabId: 99 }), /not in the Boathouse group/);
+  assert.equal(b.ever.has(99), false);
+});
+
+test('pill: gone when the connection drops, and after the run has been quiet for a minute', async () => {
+  const b = pillBoot();
+  await tick();
+  open(b.socks[0]);
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  b.socks[0].onclose({ code: 1006, reason: '' });
+  await tick();
+  assert.deepEqual([...b.on], []);
+  // quiet: a command from the server arms the idle timer; when it fires the pill is removed
+  await b.sb.run('get_text', { tabId: 10 });
+  assert.deepEqual([...b.on], [10]);
+  b.sb.onServer({ send() {} }, { id: '1', cmd: 'tabs_list', args: {} });
+  await tick();
+  const t = b.timers.at(-1);
+  assert.equal(t.ms, 60000);
+  t.f();
+  await tick();
+  assert.deepEqual([...b.on], []);
+});
+
+test('pill: Stop and turning control off remove it from every Boathouse tab', async () => {
+  const b = pillBoot();
+  await b.sb.run('get_text', { tabId: 10 });
+  b.on.add(11); // left on an earlier tab by an older version
+  await b.sb.setStopped(true);
+  await tick();
+  assert.deepEqual([...b.on], []);
+  const c = pillBoot();
+  await c.sb.run('get_text', { tabId: 10 });
+  await c.sb.disable();
+  await tick();
+  assert.deepEqual([...c.on], []);
+});
+
+test('pill: a tab the owner drags out of the group loses it; a reload re-adds it only on the working tab while the agent is active', async () => {
+  const b = pillBoot();
+  await tick();
+  open(b.socks[0]);
+  await b.sb.run('get_text', { tabId: 10 });
+  b.ev('lastCmd = Date.now()');
+  b.on.clear();
+  await b.chrome.tabs.fireUpdated(11, { status: 'complete' }); // not the working tab
+  assert.deepEqual([...b.on], []);
+  await b.chrome.tabs.fireUpdated(10, { status: 'complete' }); // reload of the working tab
+  assert.deepEqual([...b.on], [10]);
+  b.tabs.splice(0, 1); // the owner drags tab 10 out of the group
+  await b.chrome.tabs.fireUpdated(10, { groupId: -1 });
+  assert.deepEqual([...b.on], []);
+  await b.chrome.tabs.fireUpdated(10, { status: 'complete' }); // no longer ours: never re-marked
+  assert.deepEqual([...b.on], []);
+  const q = pillBoot(); // an agent that has been quiet for over a minute: a reload by the owner gets no pill
+  await tick();
+  open(q.socks[0]);
+  await q.sb.run('get_text', { tabId: 10 });
+  q.ev('lastCmd = Date.now() - 61000');
+  q.on.clear();
+  await q.chrome.tabs.fireUpdated(10, { status: 'complete' });
+  assert.deepEqual([...q.on], []);
 });
