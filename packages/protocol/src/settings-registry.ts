@@ -162,6 +162,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('routines.recovery', 'Interrupted work', 'bots', { cond: true, kw: ['resume', 'crash'] }),
   e('routines.add', 'Add a routine', 'bots', { kw: ['schedule', 'cron', 'repeat'] }),
   e('routines.list', 'Routines', 'bots', { scope: 'bot', kw: ['scheduled', 'tasks'], was: ['Tasks'] }),
+  e('insight.jobs', 'Saved jobs', 'bots', { kw: ['jobs', 'saved prompts', 'run', 'rerun'] }),
   e('routines.proactive', 'Proactive check-ins', 'notifications', { kw: ['inbox', 'mail', 'calendar'] }),
   e('routines.proactive-every', 'Check every', 'notifications', { kw: ['hours', 'interval'] }),
   e('routines.proactive-schema', 'Check-in options', 'notifications', { cond: true }),
