@@ -85,7 +85,7 @@
       },
       {
         "name": "ambition_plan",
-        "description": "Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass without a real check shows unverified.",
+        "description": "Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass shows unverified unless the turn ran a test, a clean build or lint, a verifier worker, or read back what it wrote or created; an unrelated tool call is not a check.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -205,7 +205,7 @@
       },
       {
         "name": "box_shell",
-        "description": "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false.",
+        "description": "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes; a foreground command is stopped after at most 9 minutes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -637,7 +637,7 @@
       },
       {
         "name": "host_shell",
-        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -843,7 +843,7 @@
       },
       {
         "name": "ambition_plan",
-        "description": "Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass without a real check shows unverified.",
+        "description": "Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass shows unverified unless the turn ran a test, a clean build or lint, a verifier worker, or read back what it wrote or created; an unrelated tool call is not a check.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -953,7 +953,7 @@
       },
       {
         "name": "box_shell",
-        "description": "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes.",
+        "description": "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes; a foreground command is stopped after at most 9 minutes.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1369,7 +1369,7 @@
       },
       {
         "name": "host_shell",
-        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code.",
+        "description": "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1489,6 +1489,10 @@
             "pages": {
               "type": "string",
               "description": "PDF pages \"3\" or \"1-4\""
+            },
+            "offset": {
+              "type": "integer",
+              "description": "Start at this character of a long page; a cut page says which offset to ask for next"
             }
           },
           "required": [

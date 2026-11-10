@@ -164,10 +164,20 @@ test('the daemon deny guard lets the command through, and still blocks the data 
 })
 
 // ---- the real loop ----
-const cards = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e) => e.body).filter((b) => b.kind === 'approval') as unknown as { approvalId: string; status: string; title: string; toolName?: string }[]
+const cards = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e) => e.body).filter((b) => b.kind === 'approval') as unknown as { approvalId: string; status: string; title: string; toolName?: string; summary?: string }[]
 const pending = (ctx: Ctx, id: string) => cards(ctx, id).filter((c) => c.status === 'pending')
 const execFrames = (s: S) => s.frames.filter((f) => f.type === 'exec') as (RequestFrame & { type: 'exec'; command: string; authorizedBy?: string })[]
 const go = (s: S, initiator: 'user' | 'task' = 'user') => s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm' + Math.random(), text: 'go', initiator })
+/** Answers cards (the snapshot's read card may come first) until the click's own card is the pending one; returns it. */
+async function clickCard(s: S) {
+  for (let n = 0; n < 40; n++) {
+    const c = pending(s.ctx, s.main.id)[0]
+    if (c && /Click/.test(c.summary ?? '')) return c
+    if (c) s.ctx.approvals.resolve(c.approvalId, 'allow-once')
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error('no click card')
+}
 const AD = (id: string, i: Record<string, unknown>) => [toolUse(id, 'agent_desktop', i)]
 
 test('loop: an acting call waits for approval under default modes; exec runs only after, with the kernel authorizedBy', mac, async () => {
@@ -211,7 +221,7 @@ test('loop: after a snapshot a click on Send still gets a card with the per-chat
   }
 })
 
-test('loop: action send keeps its card under Skip and all-always-allow with Decisions on; a plain click under Skip does not hang', mac, async () => {
+test('loop: action send keeps its card under Skip and all-always-allow with Decisions on; a plain click under Skip asks once (Mac taint floor)', mac, async () => {
   const s = setup([AD('s', { action: 'send', keys: 'cmd+return', app: 'Mail' }), [text('done')]])
   try {
     s.ctx.agents.update(s.main.id, { skipPermissions: true, approvalModes: { host_read: 'always-allow', host_shell: 'always-allow', outbound: 'always-allow' } })
@@ -223,14 +233,17 @@ test('loop: action send keeps its card under Skip and all-always-allow with Deci
     s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
-  // a non-button after a snapshot, Skip on: no floor, so it runs (the daemon's per-chat Mac card may be raised once; answer it)
+  // a non-button after a snapshot, Skip on: asks once (Mac taint floor), approved it runs
   const p = setup([AD('s', { action: 'snapshot' }), AD('c', { action: 'click', ref: '@s1:e4' }), [text('done')]])
   try {
     p.ctx.agents.update(p.main.id, { skipPermissions: true })
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
+    const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
+    assert.equal(execFrames(p).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
     await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
-    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging')
+    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
     assert.deepEqual(execFrames(p).map((f) => /'click' '@s1:e4'$/.test(f.command)), [false, true])
   } finally { p.cleanup() }
 })
@@ -243,9 +256,9 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
     s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } })
     s.ctx.approvals.allowMac(s.main.currentSessionId)
     await go(s)
-    await waitFor(() => pending(s.ctx, s.main.id).length === 1)
+    const cc = await clickCard(s)
     assert.equal(execFrames(s).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
-    s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
+    s.ctx.approvals.resolve(cc.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
   const p = setup([AD('s', { action: 'snapshot' }), AD('c', { action: 'click', ref: '@s1:e4' }), [text('done')]])
@@ -253,8 +266,11 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
     p.ctx.agents.update(p.main.id, { skipPermissions: true })
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
+    const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
+    assert.equal(execFrames(p).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
     await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
-    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging')
+    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
     assert.deepEqual(execFrames(p).map((f) => /'click' '@s1:e4'$/.test(f.command)), [false, true])
   } finally { p.cleanup() }
 })
