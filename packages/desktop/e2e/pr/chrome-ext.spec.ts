@@ -105,7 +105,7 @@ test.describe.serial('Chrome extension control (headless Chromium, fake broker)'
     mf.host_permissions.push('<all_urls>'); delete mf.optional_host_permissions
     writeFileSync(join(ext, 'manifest.json'), JSON.stringify(mf))
     try {
-      ctx = await chromium.launchPersistentContext(join(tmp, 'profile'), { headless: false, channel: 'chromium', args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-first-run'], ignoreDefaultArgs: ['--disable-extensions'] })
+      ctx = await chromium.launchPersistentContext(join(tmp, 'profile'), { headless: false, ...(process.env.BH_CHROMIUM ? { executablePath: process.env.BH_CHROMIUM } : { channel: 'chromium' }), args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-first-run'], ignoreDefaultArgs: ['--disable-extensions'] })
     } catch (e) {
       test.skip(true, 'Chromium with extension support is not available here: ' + String(e).split('\n')[0])
     }
