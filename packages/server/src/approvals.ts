@@ -329,6 +329,8 @@ export class Approvals {
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
     floor?: SkipFloor
+    /** Untrusted content forced this card: a floor Skip does not waive. */
+    taint?: boolean
     /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
     force?: boolean
     /** Skip the surface mode entirely (always-allow, auto-review, blocked cannot bypass): always ask the owner. 'Always' never flips a mode. */
@@ -367,8 +369,8 @@ export class Approvals {
     const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
-      // Skip waives every card except the floors; force/strict (taint, Ask, destructive, danger list) are waived too. Name/command/secret checks run even when the caller named a floor.
-      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor
+      // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor. Name/command/secret checks run even when the caller named a floor.
+      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor ?? (p.taint ? 'taint' : undefined)
       if (!floor) {
         ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
         return { ok: true, authorizedBy: 'standing' }
@@ -415,6 +417,7 @@ export class Approvals {
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
+    if (floor === 'taint' && !note) note = 'Asked because this chat read outside content.'
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'

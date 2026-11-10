@@ -423,8 +423,8 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
   try { ctx.scheduler.remove(id) } catch { /* already gone */ }
 }
 
-/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments. Everything else is waived. */
-export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault'
+/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a call forced by untrusted content (taint). Everything else is waived. */
+export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
