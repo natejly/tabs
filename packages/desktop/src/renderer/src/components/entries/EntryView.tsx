@@ -374,5 +374,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
       return null
+    default: // a kind from a newer server
+      return <div className="sysline" role="status">This item needs a newer version of Boathouse.</div>
   }
 }

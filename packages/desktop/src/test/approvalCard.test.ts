@@ -49,7 +49,7 @@ test('long lists and values offer show more', () => {
 
 test('no presentation falls back to the old card', () => {
   const h = html(mk(undefined, { detail: 'cmd: ls' }))
-  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && !h.includes('Technical details'))
+  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && h.includes('Technical details') && h.includes('Old summary'))
   assert.ok(html(mk(undefined, { detail: '' })).includes('Old summary'))
 })
 

@@ -21,13 +21,14 @@ export function installErrorReporting(): void {
   window.addEventListener('unhandledrejection', (ev) => reportError(ev.reason))
 }
 
-export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; /** Quiet replacement for a local boundary; the root keeps the full-page Reload card. */ fallback?: (error: Error) => ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
   static getDerivedStateFromError(error: Error) { return { error } }
   componentDidCatch(error: Error) { reportError(error) }
   render() {
     const { error } = this.state
     if (!error) return this.props.children
+    if (this.props.fallback) return this.props.fallback(error)
     return (
       <div className="empty-state" role="alert">
         <div className="empty-title">Something went wrong</div>

@@ -129,8 +129,8 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
       {open && (
         <div className="tool-body">
           <div className="tool-sect">Input</div>
-          <pre>{JSON.stringify(tool.input, null, 2)}</pre>
-          {out ? (<><div className="tool-sect">Output</div><pre>{out}</pre></>) : null}
+          <pre>{scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')}</pre>
+          {out ? (<><div className="tool-sect">Output</div><pre>{scrubSecrets(out)}</pre></>) : null}
         </div>
       )}
     </div>
