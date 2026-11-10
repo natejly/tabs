@@ -12,7 +12,7 @@ const MAX_STATUS = 80
 export type { NotchPrefs, NotchRun, NotchState }
 
 /** Persisted pill settings. `on` stops the helper without removing the voice widget. */
-export const DEFAULT_NOTCH: NotchPrefs = { on: true, hideFullscreen: true, fallback: false, display: '' }
+export const DEFAULT_NOTCH: NotchPrefs = { on: false, hideFullscreen: true, fallback: false, display: '' }
 
 export interface NotchDisplay { id: string; label: string }
 
