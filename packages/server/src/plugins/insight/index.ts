@@ -92,7 +92,8 @@ const insight: PluginManifest = {
     app.get('/api/insight/marks/for', (c) => {
       const no = denyNonOwner(c); if (no) return no
       const q = target.parse({ agentId: c.req.query('agentId'), at: c.req.query('at') ? Number(c.req.query('at')) : undefined })
-      const t = resolveTurn(ctx, q.agentId, { at: q.at })
+      let t: ReturnType<typeof resolveTurn>
+      try { t = resolveTurn(ctx, q.agentId, { at: q.at }) } catch (e) { if (e instanceof HttpError && e.status === 404) return c.json({ turnId: '' }); throw e } // no Bot or no owner turn to mark: no marks, not an error for a read
       const m = marks.list().find((x) => x.botId === q.agentId && x.turnId === t.user.entryId)
       return c.json({ turnId: t.user.entryId, ...(m ? { mark: { id: m.id, note: m.note ?? '' } } : {}) })
     })
