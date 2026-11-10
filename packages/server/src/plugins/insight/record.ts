@@ -1,10 +1,14 @@
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
 import type { TurnDone } from '../types.js'
-import type { MarkRow, TurnRow } from './rows.js'
+import { isNudge } from './classify.js'
+import type { MarkRow, RunRow, TurnRow } from './rows.js'
 
+export const NUDGE_WINDOW_MS = 10 * 60_000
+export const RETENTION_MS = 90 * 86_400_000
 
 export const turnsOf = (ctx: Ctx) => ctx.store<TurnRow>('insight_turns')
+export const runsOf = (ctx: Ctx) => ctx.store<RunRow>('insight_runs')
 export const marksOf = (ctx: Ctx) => ctx.store<MarkRow & Record<string, unknown>>('insight_marks')
 
 /**
@@ -21,17 +25,31 @@ export function errorReason(output: string): string {
     .replace(/\s+/g, ' ').trim().slice(0, 100)
 }
 
+/** The row of this Bot that ended just before a nudge at `at`, if it was within ten minutes. */
+const before = <T extends { botId: string }>(rows: T[], botId: string, at: number, end: (r: T) => number | undefined): T | undefined =>
+  rows.filter((r) => r.botId === botId && (end(r) ?? Infinity) <= at && at - end(r)! <= NUDGE_WINDOW_MS).sort((a, b) => end(b)! - end(a)!)[0]
+
 /**
- * `turnDone` recorder: one compact row per working turn.
+ * `turnDone` recorder: one compact row per working turn, the run record of a saved job, and the re-prompt link.
  * No message text, no tool input, no tool output is stored: only names, statuses, counts, times and scrubbed error reasons.
  */
 export function recordTurn(ctx: Ctx, e: TurnDone): void {
-  const turns = turnsOf(ctx)
+  const turns = turnsOf(ctx), runs = runsOf(ctx)
   const user = ctx.tx.get(e.messageId)
   const startedAt = user?.createdAt ?? Date.now()
   const endedAt = Date.now()
   const sessionId = user?.sessionId ?? ctx.agents.get(e.agentId)?.currentSessionId ?? ''
 
+  // A short nudge right after a turn means that turn did not give the owner what they wanted. Only a yes/no is kept, never the text.
+  if (e.source === 'user' && isNudge(e.messageText)) {
+    const t = before(turns.list().filter((r) => r.botId === e.agentId), e.agentId, startedAt, (r) => r.endedAt)
+    if (t) turns.put({ ...t, reprompted: true })
+    const r = before(runs.list().filter((x) => x.botId === e.agentId), e.agentId, startedAt, (x) => x.endedAt)
+    if (r) runs.put({ ...r, reprompted: true })
+  }
+
+  const run = runs.get(e.messageId)
+  if (run) runs.put({ ...run, endedAt, outcome: e.outcome ?? 'done', reasons: e.outcomeReasons ?? [], ...(marksOf(ctx).list().some((m) => m.turnId === e.messageId) ? { marked: true } : {}) })
   if (!e.outcome) return // plain chat: nothing to measure
 
   // ponytail: everything after the owner's message; a side turn running in parallel would add its calls here.
