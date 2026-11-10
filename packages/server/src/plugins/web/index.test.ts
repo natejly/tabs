@@ -63,7 +63,23 @@ test('fetchPage: a corrupt, a scanned and a password-protected PDF give plain er
 test('fetchPage: a PDF over the ceiling is refused without parsing; other types keep the old cap', async () => {
   await serve('application/pdf', Buffer.alloc(21 * 1_048_576, 1), (u) => assert.rejects(fetchPage(u, local), /too large to read here \(over 20 MB\)/))
   await serve('image/png', Buffer.from('x'), (u) => assert.rejects(fetchPage(u, local), /Can't read this kind of content \(image\/png\)/))
-  await serve('text/plain', 'a'.repeat(1_500_000), async (u) => assert.equal((await fetchPage(u, local)).length, 20_000))
+  await serve('text/plain', 'a'.repeat(1_500_000), async (u) => assert.ok((await fetchPage(u, local)).startsWith('a'.repeat(20_000) + '\n')))
+})
+test('fetchPage: a cut page says so and offset returns the next window', async () => {
+  const body = Array.from({ length: 5000 }, (_, i) => `w${String(i).padStart(4, '0')}`).join(' ') // 5000 words, 29 999 chars
+  await serve('text/plain', body, async (u) => {
+    const a = await fetchPage(u, local)
+    assert.match(a, /\n\[truncated: showing characters 0-20000 of 29999\. Call again with offset=20000 for more\.\]$/)
+    assert.equal(a.replace(/\n\[truncated:.*$/, ''), body.slice(0, 20_000))
+    const b = await fetchPage(u, { ...local, offset: 20_000 })
+    assert.equal(b, body.slice(20_000)) // last window: no marker
+    assert.match(await fetchPage(u, { ...local, offset: 99_999 }), /past the end/)
+  })
+  await serve('text/plain', 'short', async (u) => assert.equal(await fetchPage(u, local), 'short'))
+})
+test('web_fetch: offset is an optional integer; run passes it through', () => {
+  assert.equal((webFetchTool.properties.offset as { type: string }).type, 'integer')
+  assert.deepEqual(webFetchTool.required, ['url'])
 })
 
 const book = pdf(Array.from({ length: 400 }, (_, i) => `Chapter note on page ${i + 1} ${'lorem ipsum '.repeat(10)}`))
@@ -117,7 +133,7 @@ test('web_fetch page/pages: same forms as attachment_read, bad ones refused befo
   assert.throws(() => pagesOf({ pages: 'abc' }), /pages looks like "3" or "1-5"/)
   assert.throws(() => pagesOf({ page: 0 }), /page is a PDF page number/)
   await assert.rejects(webFetchTool.run({ url: 'http://example.test/x.pdf', pages: '9-2' }, { signal: new AbortController().signal } as never), /pages looks like/)
-  assert.deepEqual(Object.keys(webFetchTool.properties), ['url', 'page', 'pages'])
+  assert.deepEqual(Object.keys(webFetchTool.properties), ['url', 'page', 'pages', 'offset'])
   assert.deepEqual(webFetchTool.required, ['url'])
 })
 

@@ -214,5 +214,9 @@ export const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string') throw new Error(`"${name}" must be a string`)
   return v
 }
+/** T2: no tool call holds a turn longer than this (the loop aborts it). */
+export const TOOL_DEADLINE_MS = 10 * 60_000
+/** A foreground shell's own timeout stays under the deadline so the command times out first and its partial output reaches the model. */
+export const SHELL_FG_MAX_SEC = TOOL_DEADLINE_MS / 1000 - 30
 export const optNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 export const S = (description: string) => ({ type: 'string', description })
