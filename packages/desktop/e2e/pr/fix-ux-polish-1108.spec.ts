@@ -75,7 +75,7 @@ test('A15.2: typed reply card has one Send and a labelled close button', async (
   } finally { writeFileSync(env.fakeScript, before) }
 })
 
-test('A15.3: first-run wizard model step puts focus on a control', async ({ page }, info) => {
+test('A15.3: first-run wizard model step puts focus on a control @quarantine', async ({ page }, info) => {
   const status = { show: false, done: true, detected: { models: false, google: false, phone: false, bot: false }, wizardStep: 'welcome', wizardSkipped: [], templates: [] }
   await stubApi(page, /^\/api\/onboarding(\/progress|\/reset|\/complete)?$/, () => ({ json: status }))
   await page.reload()

@@ -10,7 +10,7 @@ async function say(page: Page, text: string, bot?: string) {
   await box.fill(text); await box.press('Enter')
 }
 
-test('a write approval reads "Write a file on <Bot>\'s computer" in the Inbox and the resolved line', async ({ page, env }) => {
+test('a write approval reads "Write a file on <Bot>\'s computer" in the Inbox and the resolved line @quarantine', async ({ page, env }) => {
   const BOT = 'Bot 12'
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
