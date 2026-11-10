@@ -118,13 +118,13 @@ export function withoutToolSearch(tools: ToolParam[]): ToolParam[] {
     })
 }
 
-/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty text (all come from other providers). */
+/** History for Anthropic: drops thinking without a signature, server_tool_use without a result and empty or whitespace-only text (all come from other providers). */
 export function forAnthropic(msgs: Msg[]): Msg[] {
   return msgs.flatMap((m) => {
     if (typeof m.content === 'string') return [m]
     const bs = m.content as unknown as { type: string; id?: string; signature?: string; tool_use_id?: string; text?: string }[]
     const keep = bs.filter((b) =>
-      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
+      b.type === 'thinking' ? !!b.signature : b.type === 'redacted_thinking' ? true : b.type === 'text' ? !!b.text?.trim() : b.type === 'server_tool_use' ? bs.some((r) => r.tool_use_id === b.id) : true)
     return keep.length ? [{ ...m, content: keep } as unknown as Msg] : []
   })
 }

@@ -59,7 +59,7 @@ export function fromChat(c: { id?: string; model?: string; text: string; reasoni
   const content: any[] = []
   // Reasoning text is display-only: history replay drops thinking blocks (wire.ts), so the empty signature never reaches the API.
   if (c.reasoning) content.push({ type: 'thinking', thinking: c.reasoning, signature: '' })
-  if (c.text) content.push({ type: 'text', text: c.text, citations: null })
+  if (c.text.trim()) content.push({ type: 'text', text: c.text, citations: null }) // Anthropic rejects whitespace-only text on replay
   for (const t of c.calls) content.push({ type: 'tool_use', id: t.id, name: t.name, input: safeJson(t.args) })
   const cached = c.usage?.prompt_tokens_details?.cached_tokens ?? 0
   const stop_reason = c.finish === 'length' ? 'max_tokens' : c.finish === 'content_filter' ? 'refusal' : c.calls.length ? 'tool_use' : 'end_turn'
