@@ -10,7 +10,7 @@ import type { PluginManifest, PluginStatus } from '../types.js'
 import { chunkKindOf } from './chunk.js'
 import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
-import { localEmbedCold, runtimeFor } from '../local/index.js'
+import { localEmbedCold, runtimeFor, warmLocalEmbed } from '../local/index.js'
 import { DIMS, truncateNormalize } from './embedder.js'
 import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir, warmLlamaInfo } from './llama.js'
 import path from 'node:path'
@@ -180,6 +180,7 @@ const retrieval: PluginManifest = {
     provision('keyword', 'Keyword only', 'Full-text search, no model'),
   ],
   notes: (ctx, agent, m) => notes(ctx, agent, m),
+  engineCold: (ctx) => ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx) && (warmLocalEmbed(ctx), true),
   onAgentDelete: (ctx, id) => engine(ctx).removeOwner(id),
   purgeSource: (ctx, src) => engine(ctx).removeSource(src),
   turnEnd: async (ctx, t) => {
