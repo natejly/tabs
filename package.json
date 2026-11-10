@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "box:build": "pnpm --filter @boathouse/server box:build",
     "package": "node scripts/package.mjs",
+    "install-local": "node scripts/install-local.mjs",
     "wt:prune": "node scripts/wt-prune.mjs",
     "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
     "e2e": "pnpm --filter @boathouse/desktop e2e",
