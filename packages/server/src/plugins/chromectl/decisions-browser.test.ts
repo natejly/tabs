@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { getSites, grantSite, hasGrant, setSites } from './policy.js'
-import { browseTool, browserTools, MAX_STEPS, NO_KEY, readV1, runBrowse, SKIPPED } from './decisions-browser.js'
+import { browseTool, browserTools, MAX_STEPS, NO_KEY, PROMPT, readV1, runBrowse, SKIPPED, sleep } from './decisions-browser.js'
+import { RULES } from './ultrafast-browser.js'
+import { chromeTool } from './tool.js'
+import { getEventListeners } from 'node:events'
 import { FakeWeb, mkChrome } from './fake-ext.js'
 import { waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
@@ -423,4 +426,25 @@ test('browse neither honors nor mints a chrome task grant', async () => {
     assert.equal(hasGrant(fresh as any, 'shop.example.com'), false) // approving a browse card mints nothing
     assert.deepEqual(getSites(s.ctx), [])
   } finally { globalThis.fetch = orig }
+})
+
+test('sub-agent guidance: it has no handoff tool, so it stops and reports; browse and chrome descriptions agree', () => {
+  for (const text of [PROMPT, RULES]) {
+    assert.doesNotMatch(text, /call chrome handoff|chrome handoff action/i)
+    assert.match(text, /needs owner sign-in at <url>/)
+  }
+  assert.doesNotMatch(browseTool.description, /instead of the chrome tool for any browsing/i)
+  assert.match(browseTool.description, /multi-step/i)
+  assert.match(browseTool.description, /chrome tool.*single|single.*chrome tool/i)
+  assert.match(chromeTool.description, /multi-step.*browse|browse.*multi-step/i)
+})
+
+test('sleep leaves no abort listener behind, on a timer fire or an abort', async () => {
+  const ac = new AbortController()
+  for (let i = 0; i < 5; i++) await sleep(1, ac.signal)
+  assert.equal(getEventListeners(ac.signal, 'abort').length, 0)
+  const p = sleep(5000, ac.signal)
+  ac.abort()
+  await p
+  assert.equal(getEventListeners(ac.signal, 'abort').length, 0)
 })
