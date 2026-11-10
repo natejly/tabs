@@ -21,7 +21,7 @@ export function MarkGallery() {
   return (
     <div className="mark-page">
     <div className="mark-gallery">
-      {MOODS.map((s) => <button key={s} className="rail-tile rail-mark" aria-label={s}><BoathouseMark status={s} />{s === 'waiting' && <span className="rail-dot" />}</button>)}
+      {MOODS.map((s) => <button key={s} className="rail-tile rail-mark" aria-label={s}><BoathouseMark status={s} />{s === 'waiting' && <span className="rail-dot needs-you" />}</button>)}
       {MOODS.map((s) => <BoathouseMark key={s} size={24} status={s} />)}
       {MOODS.map((s) => <Pebble key={s} agent={{ id: 'scout', name: s }} status={s} size={28} />)}
     </div>
