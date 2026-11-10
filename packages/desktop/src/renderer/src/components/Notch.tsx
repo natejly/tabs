@@ -2,7 +2,7 @@ import type { NotchDisplay, NotchPrefs, NotchState } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { voiceTurn, errText } from '../api'
 import { useApp } from '../context'
-import { bars, oneLine } from '../lib/notch'
+import { oneLine, voiceFrom } from '../lib/notch'
 import { recorder } from '../plugins/meetings/lib/recorder'
 import { getPanel, usePanel } from '../lib/talk/panel'
 import { Switch } from '../ui'
@@ -18,7 +18,8 @@ export function NotchHost() {
   talkRef.current = talk
   const agent = useRef<string | null>(null)
   agent.current = talk.agentId ?? panel.agentId ?? selected?.id ?? null
-  const ring = useRef<number[]>([0, 0, 0, 0, 0])
+  const ptt = useRef(false)
+  const wake = useRef(false)
   const last = useRef('')
 
   useEffect(() => {
@@ -39,16 +40,21 @@ export function NotchHost() {
   }, [])
 
   useEffect(() => {
+    const v = window.desktop.voice
+    const offs = [v?.onPtt?.((p) => { ptt.current = p === 'down' }), v?.onWakeState?.((s) => { wake.current = s.armed })]
+    return () => { for (const o of offs) o?.() }
+  }, [])
+
+  useEffect(() => {
     const id = setInterval(() => {
       const t = talkRef.current
       const p = getPanel()
       const active = t.active || p.active
-      ring.current = active ? [...ring.current.slice(1), Math.min(1, Math.max(0, t.level.current || 0))] : [0, 0, 0, 0, 0]
       const rec = recorder.getSnapshot()
       const recording = rec.phase === 'recording' || rec.phase === 'starting'
       const transcribing = rec.phase === 'recording' || rec.phase === 'processing'
       const state: NotchState = {
-        voice: { active, muted: t.active ? t.muted : p.muted, level: bars(ring.current) },
+        voice: voiceFrom(active, t.active ? t.muted : p.muted, t.level.current, p, ptt.current, wake.current),
         meeting: { recording, transcribing, startedAt: recording || transcribing ? (rec.localStart || null) : null },
       }
       const line = JSON.stringify(state)
@@ -76,8 +82,8 @@ export function NotchSettings() {
   const known = displays.some((d) => d.id === s.display)
   return (
     <>
-      <SettingRow setting="voice.notch" label="Show status in the notch" desc="Off by default. Shows a pill in the menu bar during a call or a meeting, while a Bot works, and when approvals wait.">
-        <Switch checked={s.on} label="Show status in the notch" onChange={(v) => save({ on: v })} />
+      <SettingRow setting="voice.notch" label="Show Bots in the notch" desc="Little rowers on the built-in display's notch show who is working, who needs you and who just finished.">
+        <Switch checked={s.on} label="Show Bots in the notch" onChange={(v) => save({ on: v })} />
       </SettingRow>
       <SettingRow setting="voice.notch-fullscreen" label="Hide in full screen" desc="Hides the pill while an app is full screen.">
         <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />

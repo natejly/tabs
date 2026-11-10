@@ -1,0 +1,20 @@
+{
+  "name": "voice-listening-partial",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "call",
+      "muted": false,
+      "level": 0.6,
+      "partial": "what is on my calendar tomorrow afternoon"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": []
+  }
+}
