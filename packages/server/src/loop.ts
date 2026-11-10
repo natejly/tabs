@@ -38,6 +38,7 @@ import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
+import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
@@ -205,6 +206,8 @@ class Guard {
   nudges = 0
   emptied = false
   toolCalls = 0
+  /** Every finished tool call, in order (turn outcome). */
+  calls: CallRec[] = []
   /** Current round, for trace events raised outside converse's loop. */
   round = 0
   turnId = randomUUID().slice(0, 8)
@@ -413,6 +416,8 @@ export class Loop {
   private aux = new Map<string, Set<AbortController>>()
   /** Untrusted sources a finished turn had read, by model session, until a caller takes them (see `takeSources`). */
   private turnSources = new Map<string, string[]>()
+  /** The last turn's outcome per model session, read by afterTurn for `turnDone`. */
+  private outcomes = new Map<string, { outcome: Outcome; reasons: string[] }>()
   private sides = new Map<string, Set<Side>>()
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
@@ -676,7 +681,7 @@ export class Loop {
       try {
         seed.forEach((m) => ctx.msgs.append(side.sid, m))
         final = await this.runTurn(t, { ...q, parallel }, side.ac.signal, 'user', { steer: () => { ctx.approvals.clearSteers(agent.id, side.sid); return this.steerContent(t, side.steers.splice(0)) } })
-        if (!side.ac.signal.aborted) this.afterTurn(agent, q, final, this.takeSources(side.sid))
+        if (!side.ac.signal.aborted) this.afterTurn(agent, q, final, this.takeSources(side.sid), side.sid)
       } finally {
         const user = ctx.msgs.load(side.sid)[seed.length]
         ctx.msgs.clear(side.sid)
@@ -1022,7 +1027,7 @@ export class Loop {
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
-            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
+            if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId), t.mSessionId)
             // An owner message answered in an older chat (New chat came first): the reply is out of sight, so say where it is, once per chat.
             const here = ctx.agents.get(agentId)?.currentSessionId
             if (m.initiator === 'user' && !ac.signal.aborted && text.trim() && here && sid !== here && run.lateNoted !== sid) {
@@ -1053,9 +1058,11 @@ export class Loop {
   }
 
   /** Plugins hear that a Bot finished a turn in its own chat (replies to Bot-to-Bot messages, @mention invites). */
-  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[]): void {
+  private afterTurn(agent: Agent, m: Queued, text: string, sources: string[], mSessionId: string): void {
+    const oc = this.outcomes.get(mSessionId)
+    this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -1252,7 +1259,8 @@ export class Loop {
   async runConversation(o: ConversationOpts): Promise<string> {
     const seen: Seen = {}
     const startedAt = Date.now()
-    let finalText: string
+    let finalText = ''
+    let oc: ReturnType<Loop['outcomeOf']> | undefined
     try {
       finalText = stripNoReply(await this.converse(o, seen))
     } catch (e) {
@@ -1270,13 +1278,15 @@ export class Loop {
         } catch (e) { log.error('loop', `[loop] close sweep failed: ${errMsg(e)}`) }
       }
       if (seen.end && o.outcome) o.outcome.reason = seen.end.reason
-      if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
+      oc = seen.end && seen.turn ? this.outcomeOf(o, seen.turn, seen.end, finalText) : undefined
+      if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) })
+      if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons }); else this.outcomes.delete(o.t.mSessionId)
       if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
     }
     // L5: after the reply, off the critical path: a slow hook (a model call) must not hold the Bot "thinking" or make the next message wait.
-    if (seen.turn && !seen.turn.quiet && !o.child && !o.signal.aborted) void this.turnEnd(o, seen.turn, finalText, startedAt)
+    if (seen.turn && !seen.turn.quiet && !o.child && !o.signal.aborted) void this.turnEnd(o, seen.turn, finalText, startedAt, oc)
     return finalText
   }
 
@@ -1288,10 +1298,16 @@ export class Loop {
   }
 
   /** Plugin `turnEnd` hooks, for the Bot that ran the turn. */
-  private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number): Promise<void> {
+  /** How the turn ended (see outcome.ts); plugins add what only they know through `outcomeHints`. */
+  private outcomeOf(o: ConversationOpts, turn: TurnState, end: NonNullable<Seen['end']>, finalText: string): { outcome: Outcome | undefined; reasons: string[] } {
+    const hints = this.ctx.plugins.activeFor(o.t.agent).flatMap((m) => { try { const h = m.outcomeHints?.(this.ctx, o.t, turn); return h ? [h] : [] } catch (e) { log.error('plugin', `[plugin ${m.id}] outcomeHints failed: ${errMsg(e)}`); return [] } })
+    return turnOutcome({ reason: end.reason, calls: end.guard.calls, finalText, hints })
+  }
+
+  private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number, oc?: { outcome: Outcome | undefined; reasons: string[] }): Promise<void> {
     try {
       await Promise.allSettled(this.ctx.plugins.activeFor(o.t.agent).map(async (m) => {
-        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal }) } catch (e) { log.error('plugin', `[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
       }))
     } catch (e) { log.error('turnEnd', `[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
   }
@@ -1670,6 +1686,7 @@ export class Loop {
         guard.denied++
         guard.consecutiveDenied++
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
+      guard.calls.push({ name: u.name, input, output: output.slice(0, 4000), isError, status: s, wrote: s === 'done' && wroteBy(u.name, surface, input, def?.readOnly), ...(output === EXPIRED_REASON ? { expired: true } : {}) }) // ponytail: output cut at 4 kB, so a verifier that greps past it misses
       if (s === 'done') {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
       }

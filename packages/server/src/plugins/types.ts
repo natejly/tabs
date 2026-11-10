@@ -9,6 +9,7 @@ import type { Provision } from '../slots.js'
 import type { SlotId, SettingsSchema, CardSpec } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 import type { SkipFloor } from '../gateapi.js'
+import type { Outcome, OutcomeHints } from '../outcome.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -216,7 +217,9 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
-  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<void>
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
+  /** Sync, just before the turn's outcome is fixed: what only this plugin knows (open plan items, a passed check). Errors are logged and ignored. */
+  outcomeHints?(ctx: Ctx, t: Target, turn: TurnState): OutcomeHints | undefined
   /**
    * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
    * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
@@ -259,6 +262,9 @@ export interface TurnDone {
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
   sources?: string[]
+  /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */
+  outcome?: Outcome
+  outcomeReasons?: string[]
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */
