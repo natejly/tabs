@@ -2200,8 +2200,8 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-heading { margin: 0 0 var(--s-2); font-size: var(--fs-2); font-weight: 600; color: var(--text); }
 .canvas-row { list-style: none; margin: 0; padding: 0 0 var(--s-2); display: flex; gap: var(--s-3); overflow-x: auto; }
 .canvas-row > li { flex: none; width: 176px; }
-.canvas-card { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
-.canvas-card:hover .file-thumb { border-color: var(--text-3); }
+.canvas-tile { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.canvas-tile:hover .file-thumb { border-color: var(--text-3); }
 
 /* Compact document cards (Claude-style): page picture over title and type. Neutral tokens only, no accent glow. */
 .doc-cards { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0; align-items: flex-start; }

@@ -1,14 +1,29 @@
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { canvasUrl } from '../../lib/canvasUrl'
-import { useCanvasHost } from '../../lib/canvasState'
+import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
+import { AUTO_MIN_H, autoCanvasHeight } from '../../lib/embedSize'
 import { Icon } from '../../components/icons'
 import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
 
-function CanvasFrame({ id, title, version }: { id: string; title: string; version: number }) {
+function CanvasFrame({ id, title, version, onHeight }: { id: string; title: string; version: number; onHeight(h: number): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   useCanvasHost(frame, id)
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return
+      const m = parseCanvasMsg(e.data)
+      if (m?.t === 'canvas-height') onHeight(m.h)
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [onHeight])
   return <iframe ref={frame} title={title} loading="lazy" sandbox="allow-scripts allow-downloads" src={canvasUrl(id, version)} />
+}
+
+function CanvasBody({ id, title, version }: { id: string; title: string; version: number }) {
+  const [h, setH] = useState(AUTO_MIN_H) // a frame never reports under its own height, so start small and grow
+  return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} onHeight={setH} /></ResizableEmbed>
 }
 
 /** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it beside the chat. */
@@ -22,7 +37,7 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         <PopOutButton item={{ type: 'canvas', id, title, version }} />
         <button className="btn sm ghost icon" aria-label="Open in panel" title="Open in panel" onClick={onOpen}><Icon name="panel" size={13} /></button>
       </div>
-      {version && <ResizableEmbed id={id}><CanvasFrame id={id} title={title} version={version} /></ResizableEmbed>}
+      {version && <CanvasBody id={id} title={title} version={version} />}
     </div>
   )
 }
