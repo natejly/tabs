@@ -1,16 +1,18 @@
 import type { CodeCardData } from '@boathouse/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
+import { openEventLine } from '../../lib/eventline'
 import { stateLabel, usd } from './text'
 import { Questions } from '../core/widgets'
 import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
 
 const SHOWN = 5
 
-/** Status only. The agent runs the session; this card has no controls. */
-const CodingCard: FC<WidgetProps> = ({ data }) => {
+/** Status, plus Open (the session page beside the chat) and Stop while it is live or queued. The frame disables the card while an action is in flight. */
+const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   const d = data as CodeCardData
-  const { devMode } = useApp()
+  const { devMode, navigate, openBeside, tasks } = useApp()
+  const open = () => openEventLine({ kind: 'code', id: d.sessionId }, navigate, undefined, (id) => openBeside({ type: 'code', id, title: d.title, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }))
   const tone = d.state === 'failed' ? 'bad' : d.state === 'running' ? 'ok' : undefined
   const more = d.filesCount - Math.min(d.files.length, SHOWN)
   return (
@@ -20,9 +22,14 @@ const CodingCard: FC<WidgetProps> = ({ data }) => {
       {d.step && <Row><Meta>{d.step}</Meta></Row>}
       {d.filesCount > 0 && <Row><Meta>{d.files.slice(0, SHOWN).join(', ')}{more > 0 ? ` +${more}` : ''}</Meta></Row>}
       {devMode && <Row><Meta>{usd(d.costUsd)} · {d.turns} {d.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
+      <Actions>
+        {(d.live || d.state === 'queued') && <button type="button" className="btn sm" onClick={() => void act('stop')}>Stop</button>}
+        <button type="button" className="btn sm primary" onClick={open}>Open</button>
+      </Actions>
     </Card>
   )
 }
+;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true // Open still works once the card is done
 
 interface PickData { brief: { prompt: string; title?: string }; asked?: string; choices: { path: string; label: string; configured: boolean }[]; result?: { sessionId: string; repo: string; title: string } }
 
