@@ -1484,13 +1484,30 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
-/** A working Bot and the approval queue. Tool name and step only, never arguments: the pill is on screen in public. */
-export interface NotchRun { agentName: string | null; tool: string | null; step: number; startedAt: number | null; pendingApprovals: number; approvalId: string | null }
-/** What the notch pill is showing. Idle (no voice, no meeting, no `run`) hides it. */
+/** One Bot in the notch crew. Plain words only: `phrase` is never a raw tool id. */
+export type NotchCrewState = 'needs' | 'error' | 'running' | 'done'
+export interface NotchAvatar { color: string; pattern: string }
+export interface NotchCrewMember {
+  id: string
+  name: string
+  avatar: NotchAvatar
+  state: NotchCrewState
+  phrase: string
+  /** Start of the live run (ms), or of the oldest running worker; null when not running. */
+  startedAt: number | null
+  /** When a done or error run ended (ms); null otherwise. */
+  endedAt: number | null
+  /** Running subagent, shell and CLI tasks of this Bot. */
+  workers: number
+  approvalId: string | null
+  approvals: number
+}
+export type NotchVoiceMode = 'off' | 'listening' | 'speaking' | 'call' | 'dictating' | 'wake-armed'
+export interface NotchVoice { mode: NotchVoiceMode; muted?: boolean; /** Mic level 0..1. */ level?: number; /** Live transcript, max 80 chars. */ partial?: string }
+/** What the renderer reports (voice and meeting); main adds the crew. Idle everywhere hides the notch. */
 export interface NotchState {
-  voice: { active: boolean; muted: boolean; level: number[] }
+  voice: NotchVoice
   meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
-  run?: NotchRun | null
 }
 /** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
 export interface NotchPrefs {

@@ -4,34 +4,41 @@ import { test } from 'node:test'
 import type { ChildProcess } from 'node:child_process'
 import { captureExclusions, createSck } from '../main/sck'
 import { readFileSync } from 'node:fs'
-import { notchRun, trackStatus, trackTool, type RunTrack } from '../main/runs'
+import { trackStatus, trackTool, type RunTrack } from '../main/runs'
 import { createNotchProc, notchWindowIds } from '../main/notchProc'
 import { createPluginHost, panelsIn } from '../renderer/src/lib/pluginHost'
 import { notchDesktop } from '../renderer/src/plugins/notch'
 import { voiceDesktop } from '../renderer/src/plugins/voice'
 import {
-  bars, decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf,
-  type FromHelper, type NotchState, type ToHelper,
+  decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf, voiceFrom,
+  type FromHelper, type NotchCrewMember, type NotchState, type ToHelper,
 } from '../renderer/src/lib/notch'
 
-const state = (over: Partial<NotchState> = {}): ToHelper => ({
-  v: 1, op: 'state',
-  voice: { active: false, muted: false, level: [], ...over.voice },
+const member = (over: Partial<NotchCrewMember> = {}): NotchCrewMember => ({
+  id: 'b1', name: 'Ada', avatar: { color: '#6fa8dc', pattern: 'stripes' }, state: 'running', phrase: 'Reading the web',
+  startedAt: 1_700_000_000_000, endedAt: null, workers: 1, approvalId: null, approvals: 0, ...over,
+})
+const state = (over: Partial<NotchState> & { crew?: NotchCrewMember[] } = {}): ToHelper => ({
+  v: 2, op: 'state',
+  voice: { mode: 'off', ...over.voice },
   meeting: { recording: false, transcribing: false, startedAt: null, ...over.meeting },
+  crew: over.crew ?? [],
 })
 
-test('protocol v1 round-trips and drops bad messages', () => {
+test('protocol v2 round-trips and drops bad messages', () => {
   const samples: ToHelper[] = [
-    state({ voice: { active: true, muted: true, level: [0, 0.5, 1] } }),
+    state({ voice: { mode: 'call', muted: true, level: 0.5, partial: 'turn it up' } }),
+    state({ voice: { mode: 'dictating' } }),
+    state({ crew: [member(), member({ id: 'b2', state: 'needs', approvalId: 'ap:1', approvals: 2, phrase: 'Send an email', startedAt: null }), member({ id: 'b3', state: 'done', phrase: 'Finished', startedAt: null, endedAt: 5 })] }),
     state({ meeting: { recording: true, transcribing: true, startedAt: 1_700_000_000_000 } }),
-    { v: 1, op: 'settings', hideFullscreen: true, fallback: false, display: '' },
-    { v: 1, op: 'settings', hideFullscreen: false, fallback: true, display: '12' },
-    { v: 1, op: 'quit' },
-    { v: 1, op: 'reply', text: 'On it.' },
-    { v: 1, op: 'flash', text: 'Opened Calendar', ms: 3000 },
-    { v: 1, op: 'flash', text: '', ms: 0 },
-    { v: 1, op: 'status', text: 'Listening' },
-    { v: 1, op: 'status', text: '' },
+    { v: 2, op: 'settings', hideFullscreen: true, fallback: false, display: '' },
+    { v: 2, op: 'settings', hideFullscreen: false, fallback: true, display: '12' },
+    { v: 2, op: 'quit' },
+    { v: 2, op: 'reply', text: 'On it.' },
+    { v: 2, op: 'flash', text: 'Opened Calendar', ms: 3000 },
+    { v: 2, op: 'flash', text: '', ms: 0 },
+    { v: 2, op: 'status', text: 'Listening' },
+    { v: 2, op: 'status', text: '' },
   ]
   for (const m of samples) {
     const line = encodeTo(m)
@@ -39,39 +46,46 @@ test('protocol v1 round-trips and drops bad messages', () => {
     assert.deepEqual(decodeTo(line!), m)
   }
   const back: FromHelper[] = [
-    { v: 1, op: 'ready', sharing: 'none', windows: [42] },
-    { v: 1, op: 'mute' },
-    { v: 1, op: 'end' },
-    { v: 1, op: 'stop' },
-    { v: 1, op: 'openQuickChat' },
-    { v: 1, op: 'submit', text: 'What time is it?' },
-    { v: 1, op: 'open' },
+    { v: 2, op: 'ready', sharing: 'none', windows: [42] },
+    { v: 2, op: 'mute' },
+    { v: 2, op: 'end' },
+    { v: 2, op: 'stop' },
+    { v: 2, op: 'openQuickChat' },
+    { v: 2, op: 'openBot', id: 'b1' },
+    { v: 2, op: 'stopBot', id: 'b1' },
+    { v: 2, op: 'openInbox' },
+    { v: 2, op: 'submit', text: 'What time is it?' },
+    { v: 2, op: 'open' },
   ]
   for (const m of back) assert.deepEqual(decodeFrom(encodeFrom(m)!), m)
-  assert.equal(decodeTo('{"v":2,"op":"quit"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"nope"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"state"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"state","voice":{"active":true,"muted":false,"level":[2]},"meeting":{"recording":false,"transcribing":false,"startedAt":null}}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"reply","text":""}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi","ms":-1}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi","ms":"3"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"flash","text":"a\\nb","ms":5}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"flash","text":7,"ms":5}'), null)
-  assert.deepEqual(decodeTo('{"v":1,"op":"flash","text":"hi","ms":9999999}'), { v: 1, op: 'flash', text: 'hi', ms: 120_000 })
-  assert.equal(encodeTo({ v: 1, op: 'flash', text: 'x', ms: Number.NaN }), null)
-  assert.equal(decodeTo('{"v":1,"op":"status","text":"a\\nb"}'), null)
-  assert.equal(decodeTo('{"v":1,"op":"status","text":"a\\u2028b"}'), null)
-  assert.equal(decodeTo(`{"v":1,"op":"status","text":"${'x'.repeat(81)}"}`), null)
-  assert.equal(decodeTo(`{"v":1,"op":"status","text":"${'x'.repeat(80)}"}`)?.op, 'status')
-  assert.equal(decodeTo('{"v":1,"op":"status"}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"quit"}'), null) // a v1 peer is dropped, never half-understood
+  assert.equal(decodeTo('{"v":2,"op":"nope"}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"state"}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"state","voice":{"active":false,"muted":false,"level":[]},"meeting":{"recording":false,"transcribing":false,"startedAt":null}}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"state","voice":{"mode":"off"},"meeting":{"recording":false,"transcribing":false,"startedAt":null}}'), null) // no crew
+  assert.equal(decodeTo('{"v":2,"op":"state","voice":{"mode":"shout"},"meeting":{"recording":false,"transcribing":false,"startedAt":null},"crew":[]}'), null)
+  assert.equal(decodeTo(JSON.stringify({ ...JSON.parse(encodeTo(state())!), voice: { mode: 'call', level: 2 } })), null)
+  assert.equal(decodeTo(JSON.stringify({ ...JSON.parse(encodeTo(state())!), voice: { mode: 'call', partial: 'x'.repeat(81) } })), null)
+  assert.equal(decodeTo('{"v":2,"op":"reply","text":""}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"flash","text":"hi"}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"flash","text":"hi","ms":-1}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"flash","text":"hi","ms":"3"}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"flash","text":"a\\nb","ms":5}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"flash","text":7,"ms":5}'), null)
+  assert.deepEqual(decodeTo('{"v":2,"op":"flash","text":"hi","ms":9999999}'), { v: 2, op: 'flash', text: 'hi', ms: 120_000 })
+  assert.equal(encodeTo({ v: 2, op: 'flash', text: 'x', ms: Number.NaN }), null)
+  assert.equal(decodeTo('{"v":2,"op":"status","text":"a\\nb"}'), null)
+  assert.equal(decodeTo('{"v":2,"op":"status","text":"a\\u2028b"}'), null)
+  assert.equal(decodeTo(`{"v":2,"op":"status","text":"${'x'.repeat(81)}"}`), null)
+  assert.equal(decodeTo(`{"v":2,"op":"status","text":"${'x'.repeat(80)}"}`)?.op, 'status')
+  assert.equal(decodeTo('{"v":2,"op":"status"}'), null)
   assert.equal(decodeFrom('not json'), null)
-  assert.equal(decodeFrom('{"v":1,"op":"ready","sharing":"readOnly","windows":[7]}'), null)
-  assert.equal(decodeFrom('{"v":1,"op":"submit","text":"hi\\nthere"}'), null)
+  assert.equal(decodeFrom('{"v":2,"op":"ready","sharing":"readOnly","windows":[7]}'), null)
+  assert.equal(decodeFrom('{"v":2,"op":"submit","text":"hi\\nthere"}'), null)
 })
 
 test('ready sharing none is the capture exclusion list', () => {
-  const m = decodeFrom('{"v":1,"op":"ready","sharing":"none","windows":[42,42,7]}')
+  const m = decodeFrom('{"v":2,"op":"ready","sharing":"none","windows":[42,42,7]}')
   assert.equal(m?.op, 'ready')
   if (m?.op !== 'ready') return
   assert.equal(m.sharing, 'none')
@@ -79,14 +93,14 @@ test('ready sharing none is the capture exclusion list', () => {
   assert.deepEqual(captureExclusions([42, 0, -3, 42, 1.5]), [42])
 })
 
-test('pill mapping: idle hidden, voice waveform, meeting timer, both', () => {
-  const idle: NotchState = { voice: { active: false, muted: false, level: [] }, meeting: { recording: false, transcribing: false, startedAt: null } }
-  assert.deepEqual(pillOf(idle), { show: false, voice: false, meeting: false, run: false })
-  assert.deepEqual(pillOf({ ...idle, voice: { active: true, muted: false, level: [0.2] } }), { show: true, voice: true, meeting: false, run: false })
-  assert.deepEqual(pillOf({ ...idle, meeting: { recording: true, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true, run: false })
-  assert.deepEqual(pillOf({ ...idle, meeting: { recording: false, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true, run: false })
-  assert.deepEqual(pillOf({ voice: { active: true, muted: true, level: [] }, meeting: { recording: true, transcribing: false, startedAt: 5 } }), { show: true, voice: true, meeting: true, run: false })
-  assert.deepEqual(bars([2, -1, 0.25]), [1, 0, 0.25, 0, 0])
+test('pill mapping: idle hidden, wake-armed alone hidden, voice, meeting, crew', () => {
+  const idle: NotchState = { voice: { mode: 'off' }, meeting: { recording: false, transcribing: false, startedAt: null } }
+  assert.deepEqual(pillOf(idle, []), { show: false, voice: false, meeting: false, crew: false })
+  assert.equal(pillOf({ ...idle, voice: { mode: 'wake-armed' } }, []).show, false)
+  assert.deepEqual(pillOf({ ...idle, voice: { mode: 'call', level: 0.2 } }, []), { show: true, voice: true, meeting: false, crew: false })
+  assert.equal(pillOf({ ...idle, voice: { mode: 'dictating' } }, []).show, true)
+  assert.deepEqual(pillOf({ ...idle, meeting: { recording: false, transcribing: true, startedAt: 5 } }, []), { show: true, voice: false, meeting: true, crew: false })
+  assert.deepEqual(pillOf(idle, [member()]), { show: true, voice: false, meeting: false, crew: true })
   assert.equal(oneLine('  hello\nthere  '), 'hello there')
   assert.equal(oneLine(''), '')
 })
@@ -147,7 +161,7 @@ test('helper lifecycle: quit, stdin close, kill, and capture exclusion', async (
   const cmds: FromHelper[] = []
   const proc = createNotchProc({ spawn: () => (quit as unknown as ChildProcess), binary: async () => '/bin/notch', onCmd: (m) => cmds.push(m), quitMs: 20, stdinMs: 20, termMs: 20 })
   await proc.start()
-  quit.stdout.emit('data', Buffer.from('{"v":1,"op":"ready","sharing":"none","win'))
+  quit.stdout.emit('data', Buffer.from('{"v":2,"op":"ready","sharing":"none","win'))
   quit.stdout.emit('data', Buffer.from('dows":[42]}\n{"v":9,"op":"mute"}\n'))
   await tick()
   assert.deepEqual(notchWindowIds(), [42])
@@ -194,8 +208,8 @@ test('helper lifecycle: quit, stdin close, kill, and capture exclusion', async (
 test('status before the helper starts replays only the latest, and not after a restart', async () => {
   const f = new Fake()
   const proc = createNotchProc({ spawn: () => (f as unknown as ChildProcess), binary: async () => '/bin/notch', onCmd: () => {} })
-  proc.send({ v: 1, op: 'status', text: 'Listening' })
-  proc.send({ v: 1, op: 'status', text: 'Finishing' })
+  proc.send({ v: 2, op: 'status', text: 'Listening' })
+  proc.send({ v: 2, op: 'status', text: 'Finishing' })
   await proc.start()
   const sent = f.written.filter((s) => s.includes('"status"'))
   assert.equal(sent.length, 1)
@@ -203,22 +217,52 @@ test('status before the helper starts replays only the latest, and not after a r
   assert.equal(proc.running(), true)
 })
 
-const RUN = { agentName: 'Ada', tool: 'web_search', step: 2, startedAt: 1_700_000_000_000, pendingApprovals: 1, approvalId: 'appr:1' }
-const withRun = (run: unknown) => JSON.stringify({ ...JSON.parse(encodeTo(state())!), run })
+const crewOnly = (crew: unknown) => JSON.stringify({ ...JSON.parse(encodeTo(state())!), crew })
 
-test('notch run state and open id round-trip; bad runs drop the whole message', () => {
-  for (const m of [{ ...state(), run: RUN }, { ...state(), run: null }, { ...state(), run: { ...RUN, agentName: null, tool: null, pendingApprovals: 0, approvalId: null, startedAt: null } }] as ToHelper[]) assert.deepEqual(decodeTo(encodeTo(m)!), m)
-  assert.ok(!('run' in decodeTo(encodeTo(state())!)!))
-  assert.deepEqual(decodeFrom(encodeFrom({ v: 1, op: 'open', id: 'inbox:a-1' })!), { v: 1, op: 'open', id: 'inbox:a-1' })
-  assert.deepEqual(decodeFrom('{"v":1,"op":"open"}'), { v: 1, op: 'open' })
-  for (const bad of [
-    { ...RUN, agentName: 'a\u0007b' }, { ...RUN, tool: 'two words' }, { ...RUN, tool: 'a/b' }, { ...RUN, step: -1 }, { ...RUN, step: 1.5 },
-    { ...RUN, pendingApprovals: '1' }, { ...RUN, pendingApprovals: 0, approvalId: 'x' }, { ...RUN, approvalId: 'a/b' }, 'run', [],
-  ]) assert.equal(decodeTo(withRun(bad)), null, JSON.stringify(bad))
-  for (const id of ['a/b', 'a\nb', '', 5]) assert.equal(decodeFrom(JSON.stringify({ v: 1, op: 'open', id })), null)
-  for (const op of ['approve', 'deny']) assert.equal(decodeFrom(`{"v":1,"op":"${op}","id":"x"}`), null)
-  const m = decodeTo(withRun({ ...RUN, input: { q: 'SECRET' }, extra: 1 })) as Extract<ToHelper, { op: 'state' }>
-  assert.deepEqual(m.run, RUN)
+test('crew members round-trip; bad members drop the whole message; unknown fields never pass', () => {
+  const ok = state({ crew: [member(), member({ id: 'b2', state: 'needs', approvalId: 'ap:1', approvals: 1, startedAt: null })] })
+  assert.deepEqual(decodeTo(encodeTo(ok)!), ok)
+  const bad: unknown[] = [
+    [member({ id: 'a/b' })], [member({ name: '' })], [member({ name: 'x'.repeat(61) })], [member({ phrase: 'a\nb' })],
+    [member({ avatar: { color: 'red', pattern: 'solid' } })], [member({ avatar: { color: '#6fa8dc', pattern: 'plaid' } })],
+    [member({ state: 'napping' as never })], [member({ workers: -1 })], [member({ workers: 1.5 })],
+    [member({ state: 'needs', approvals: 0 })], [member({ approvalId: 'a/b', approvals: 1 })], [member({ approvalId: 'ap', approvals: 0 })],
+    [member(), member()], Array.from({ length: 7 }, (_, i) => member({ id: `b${i}` })), 'crew', [null],
+  ]
+  for (const b of bad) assert.equal(decodeTo(crewOnly(b)), null, JSON.stringify(b))
+  assert.equal(decodeTo(crewOnly(Array.from({ length: 6 }, (_, i) => member({ id: `b${i}` }))))?.op, 'state')
+  const m = decodeTo(crewOnly([{ ...member(), input: { q: 'SECRET' }, extra: 1 }])) as Extract<ToHelper, { op: 'state' }>
+  assert.deepEqual(m.crew[0], member())
+})
+
+test('openBot, stopBot and open ids are validated; the notch never approves or denies', () => {
+  assert.deepEqual(decodeFrom(encodeFrom({ v: 2, op: 'open', id: 'inbox:a-1' })!), { v: 2, op: 'open', id: 'inbox:a-1' })
+  assert.deepEqual(decodeFrom('{"v":2,"op":"open"}'), { v: 2, op: 'open' })
+  for (const op of ['openBot', 'stopBot']) {
+    assert.deepEqual(decodeFrom(`{"v":2,"op":"${op}","id":"agent-1"}`), { v: 2, op, id: 'agent-1' })
+    for (const id of ['a/b', 'a\nb', '', 5, undefined]) assert.equal(decodeFrom(JSON.stringify({ v: 2, op, id })), null)
+  }
+  for (const id of ['a/b', 'a\nb', '', 5]) assert.equal(decodeFrom(JSON.stringify({ v: 2, op: 'open', id })), null)
+  for (const op of ['approve', 'deny']) assert.equal(decodeFrom(`{"v":2,"op":"${op}","id":"x"}`), null)
+})
+
+test('voice mode comes from the signals the app has', () => {
+  const panel = (phase: string, lines: { who: string; text: string }[] = []) => ({ phase, lines })
+  assert.deepEqual(voiceFrom(false, false, 0.9, panel('listening'), false, false), { mode: 'off' })
+  assert.deepEqual(voiceFrom(false, false, 0.4, panel('listening'), true, false), { mode: 'listening', level: 0.4 })
+  assert.deepEqual(voiceFrom(false, false, 0, panel('listening'), false, true), { mode: 'wake-armed' })
+  assert.deepEqual(voiceFrom(true, true, 0.44, panel('listening'), false, true), { mode: 'call', muted: true, level: 0.4 })
+  assert.deepEqual(voiceFrom(true, false, 2, panel('speaking', [{ who: 'user', text: 'hi' }]), false, false), { mode: 'speaking', muted: false, level: 1 })
+  const said = voiceFrom(true, false, 0, panel('thinking', [{ who: 'user', text: 'old' }, { who: 'assistant', text: 'x' }, { who: 'user', text: ` ${'w '.repeat(60)}` }]), false, false)
+  assert.equal(said.mode, 'call')
+  assert.ok(said.partial && said.partial.length === 80 && said.partial.endsWith('…'))
+  for (const v of [voiceFrom(true, false, 0.2, panel('thinking', [{ who: 'user', text: 'what is next' }]), false, false), voiceFrom(false, false, 0, panel('x'), false, false)]) assert.ok(encodeTo({ v: 2, op: 'state', voice: v, meeting: { recording: false, transcribing: false, startedAt: null }, crew: [] }))
+})
+
+test('a v1 helper or a v2 message it cannot read stays hidden: main drops v1 lines, v2 drops v1', () => {
+  assert.equal(decodeFrom('{"v":1,"op":"ready","sharing":"none","windows":[7]}'), null)
+  assert.equal(decodeFrom('{"v":1,"op":"mute"}'), null)
+  assert.equal(JSON.parse(encodeTo(state())!).v, 2)
 })
 
 test('run tracking: steps, idle, late tools', () => {
@@ -237,48 +281,22 @@ test('run tracking: steps, idle, late tools', () => {
   assert.equal(runs.size, 0)
 })
 
-test('notchRun picks one Bot, gates on live and halted, and never carries arguments', () => {
-  const agents = new Map([['a', { name: 'Ada', status: 'working' as const }], ['b', { name: 'Bo', status: 'working' as const }]])
-  const runs = new Map<string, RunTrack>()
-  const w = { live: true, halted: false, agents, runs, approvals: new Set<string>() }
-  assert.equal(notchRun(w), null)
-  trackStatus(runs, 'a', 'working', 100); trackStatus(runs, 'b', 'working', 200)
-  trackTool(runs, 'a', 't', 'bash', 1)
-  assert.equal(notchRun(w)!.agentName, 'Bo')
-  assert.equal(notchRun({ ...w, live: false }), null)
-  assert.equal(notchRun({ ...w, halted: true }), null)
-  const pend = notchRun({ ...w, runs: new Map(), approvals: new Set(['x:1', 'y']) })
-  assert.deepEqual(pend, { agentName: null, tool: null, step: 0, startedAt: null, pendingApprovals: 2, approvalId: 'x:1' })
-  runs.get('b')!.tool = 'bad name/!'
-  agents.set('b', { name: ' Bo\nthe\u0007  Bot ', status: 'working' })
-  const r = notchRun(w)!
-  assert.equal(r.tool, null)
-  assert.equal(r.agentName, 'Bo the Bot')
-  agents.set('b', { name: 'a'.repeat(59) + '😀😀', status: 'working' })
-  const cp = notchRun(w)!.agentName!
-  assert.ok(cp.endsWith('😀') && !cp.endsWith('😀😀') && Array.from(cp).length === 60)
-  assert.ok(!JSON.stringify(cp).includes('\\ud'))
-  agents.set('b', { name: ' Bo\nthe\u0007  Bot ', status: 'working' })
-  // same path as events.ts: a tool entry whose input holds a secret
-  const e = { body: { kind: 'tool_call', toolUseId: 'u', name: 'bash', input: { cmd: 'SECRET-ARG' }, output: 'SECRET-ARG' } } as any
-  trackTool(runs, 'a', e.body.toolUseId, e.body.name, 2)
-  runs.get('a')!.startedAt = 500
-  const out = notchRun(w)!
-  assert.equal(out.tool, 'bash')
-  assert.ok(!JSON.stringify(out).includes('SECRET-ARG'))
-  assert.ok(encodeTo({ ...state(), run: out } as ToHelper))
-})
-
 test('the notch never answers an approval card', () => {
-  for (const f of ['native/notch/Sources/boathouse-notch/main.swift', 'src/main/notchPlugin.ts']) {
+  for (const f of ['native/notch/Sources/boathouse-notch/Model.swift', 'native/notch/Sources/boathouse-notch/Views.swift', 'native/notch/Sources/NotchCore/Wire.swift', 'src/main/notchPlugin.ts']) {
     const src = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
-    for (const bad of [/"approve"/, /"deny"/, /\/resolve/, /actionHash/]) assert.doesNotMatch(src, bad, `${f} ${bad}`)
+    for (const bad of [/"approve"/, /"deny"/, /\/resolve/, /actionHash/, /allow-once/]) assert.doesNotMatch(src, bad, `${f} ${bad}`)
   }
 })
 
-test('notch is off by default: nothing spawns until start, and a saved on survives', async () => {
+test('notch is off by default: nothing spawns until start, and a saved on or off survives', async () => {
   assert.equal(notchPrefs(undefined).on, false)
+  assert.equal(notchPrefs(null).on, false)
+  assert.equal(notchPrefs({}).on, false)
+  assert.equal(notchPrefs({ on: 'yes' }).on, false) // junk never turns it on
   assert.equal(notchPrefs({ on: true }).on, true)
+  assert.equal(notchPrefs({ on: false, fallback: true }).on, false)
+  // setNotch merges a patch over what is stored: a patch without `on` must not flip it either way
+  for (const stored of [true, false]) assert.equal(notchPrefs({ ...notchPrefs({ on: stored, display: '3' }), ...{ hideFullscreen: false } }).on, stored)
   let spawned = 0
   const f = new Fake()
   const proc = createNotchProc({ spawn: () => { spawned++; return f as unknown as ChildProcess }, binary: async () => '/bin/notch', onCmd: () => {} })
