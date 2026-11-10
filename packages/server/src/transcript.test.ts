@@ -119,3 +119,12 @@ test('closeStreaming closes a reply left streaming by a crash: updatedSeq bumps 
   assert.equal(tx.search('a', 'zebra', 0).length, 1)
   assert.equal(tx.closeStreaming(), 0)
 })
+
+test('messages.trim keeps the last N turns; 0 clears the session instead of throwing', () => {
+  const msgs = new Messages(openDb(':memory:'))
+  for (const t of ['a', 'b', 'c']) { msgs.append('s', { role: 'user', content: t }); msgs.append('s', { role: 'assistant', content: [{ type: 'text', text: `re ${t}` }] as never }) }
+  msgs.trim('s', 2)
+  assert.equal(msgs.load('s').length, 4)
+  assert.doesNotThrow(() => msgs.trim('s', 0))
+  assert.deepEqual(msgs.load('s'), [])
+})
