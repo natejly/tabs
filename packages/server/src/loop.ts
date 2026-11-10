@@ -31,7 +31,7 @@ import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
-import type { Target, ToolDef, TurnState } from './tools/types.js'
+import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
 import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
@@ -57,7 +57,6 @@ const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
 const PREWARM_MS = 240_000 // P8
 const UNWIND_MS = 10_000 // L10: longest wait for a stopped run to unwind before it is detached
-const TOOL_DEADLINE_MS = 10 * 60_000 // T2: no tool call holds a turn longer than this
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))

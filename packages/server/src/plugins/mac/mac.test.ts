@@ -5,7 +5,7 @@ import { LEGACY_PLUGINS } from '../builtin.js'
 import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
-import type { ToolCtx } from '../../tools/types.js'
+import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
 import { zshExec } from './exec.js'
 import { hostTools } from './tools.js'
 
@@ -44,6 +44,17 @@ test('mac: host_shell description names no shell; the exec frame carries shell z
   assert.match(await tool('host_shell').run({ command: 'echo hi' }, c), /^hi\n\n?\[exit code: 0\]$/)
   const f = d.frames[0]!
   assert.deepEqual([f.type, f.type === 'exec' && f.shell, f.type === 'exec' && f.authorizedBy], ['exec', 'zsh', 'approval'])
+  d.cleanup()
+})
+
+test('mac: host_shell clamps timeoutSec under the loop tool deadline', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_shell').run({ command: 'sleep 900', timeoutSec: 3600 }, c)
+  const f = d.frames[0]!
+  assert.equal(f.type === 'exec' && f.timeoutSec, SHELL_FG_MAX_SEC)
   d.cleanup()
 })
 

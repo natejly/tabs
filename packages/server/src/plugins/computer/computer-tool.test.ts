@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Thumb } from '@boathouse/protocol'
 import { buildSnapshot } from '../../snapshot.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
+import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
-import { toolSurface } from '../../tools/types.js'
+import { SHELL_FG_MAX_SEC, TOOL_DEADLINE_MS, toolSurface } from '../../tools/types.js'
 import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
@@ -292,6 +292,24 @@ test('box_shell: refused while the owner controls the screen and during the hand
     now += HANDBACK_GRACE_MS + 1
     assert.match(await shell.run({ command: 'ls' }, s.c), /exit code: 0/)
   } finally { s.cleanup() }
+})
+
+test('box_shell: a foreground timeoutSec is clamped under the loop tool deadline so the command times out first', async () => {
+  const seen: (number | undefined)[] = []
+  const box = new FakeBox()
+  box.exec = (async (_a: string, cmd: string, o?: { timeoutSec?: number }) => { if (/sleep 900|^ls$/.test(cmd)) seen.push(o?.timeoutSec); return { output: 'x', exitCode: 0 } }) as never
+  const m = makeCtx(new FakeClaude([]), box)
+  const agent = m.ctx.agents.ensureMain()
+  const c = { ctx: m.ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, signal: new AbortController().signal, toolUseId: 'u', toolEntryId: '', authorizedBy: 'standing', tail() {}, source: 'user', isChild: false, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' }, widget: () => '' } as unknown as ToolCtx
+  const shell = computer.tools.find((t) => t.name === 'box_shell')!
+  try {
+    await shell.run({ command: 'sleep 900', timeoutSec: 3600 }, c)
+    await shell.run({ command: 'ls', timeoutSec: 30 }, c)
+    assert.equal(seen[0], SHELL_FG_MAX_SEC)
+    assert.ok(SHELL_FG_MAX_SEC * 1000 < TOOL_DEADLINE_MS)
+    assert.equal(seen[1], 30)
+    assert.match(shell.description, /background/)
+  } finally { m.cleanup() }
 })
 
 // Step feedback: a stubbed screen whose window title is what the "browser" shows.
