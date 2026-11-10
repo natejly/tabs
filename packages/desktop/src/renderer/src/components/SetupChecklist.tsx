@@ -25,7 +25,8 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const { r: rt, act: rtAct } = runtimeRow(s)
   const img = s.image
   const ready = rt.ok
-  const rows: RowT[] = [
+  const off = s.enabled === false // Bot computers are off by default: one gray row, no runtime or image nagging
+  const rows: RowT[] = off ? [{ title: 'Bot computers (containers)', line: 'Off. Turn them on in Connections (Apps) to give a Bot its own Linux computer; the runtime and image are set up only then.', ok: false, action: { label: 'Open', run: async () => navigate('settings:connections') } }] : [
     { ...rt, ...(rtAct ? { action: { label: rtAct === 'start' ? 'Start' : s.install.label, run: act(rtAct) } } : {}) },
     img.state === 'building'
       ? { title: 'Bot computer image', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }

@@ -21,7 +21,7 @@ const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => 
 test('concierge: the main Bot gets a directory of role lines and capabilities; others do not; Off removes it', run(async (s) => {
   const text = (await s.sys())
   assert.match(text, /front door of Boathouse/)
-  assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Bot's computer`))
+  assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Bot computers \\(containers\\)`))
   assert.match(text, /- Mail \[[^\]]+\]: Triages email\./)
   assert.match(text, /replyTo: "chat"/)
   assert.doesNotMatch((await buildSystem(s.ctx, s.budget, buildSnapshot(s.ctx, s.budget))).map((b) => b.text).join('\n'), /front door/)

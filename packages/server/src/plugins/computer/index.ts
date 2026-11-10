@@ -11,7 +11,7 @@ import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend
 import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { sandboxFor } from './sandbox.js'
-import { buildImageSoon, runSetup, setupRoutes, underTest } from './setup.js'
+import { buildImageSoon, computerWanted, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
 import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
@@ -51,7 +51,7 @@ const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join
 const computer: PluginManifest = {
   id: 'computer',
   capabilities: ['box', 'host_shell'], // host_shell: agent_desktop is a host_* surface (per-chat Mac card, Skip re-ask); the box tools' surfaces are not
-  name: "Bot's computer",
+  name: 'Bot computers (containers)',
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
@@ -62,7 +62,8 @@ const computer: PluginManifest = {
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
   untrusted: ['computer', 'agent_desktop'],
-  defaultEnabled: true,
+  // Off by default: no container runtime, image build or box tools until the owner turns it on (per Bot, Settings › Connections). Saved Bot lists are never rewritten, so Bots that already have it keep it.
+  defaultEnabled: false,
   requires: 'box',
   collections: ['computer_boxes'],
   consumes: ['sandbox'],
@@ -81,7 +82,7 @@ const computer: PluginManifest = {
   // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
   start: (ctx) => {
     if (underTest()) return () => {}
-    const t = setTimeout(() => void runSetup(ctx), 5_000)
+    const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
     t.unref()
     return () => clearTimeout(t)
   },

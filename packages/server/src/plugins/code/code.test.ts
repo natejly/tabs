@@ -558,18 +558,18 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
   } finally { s.cleanup() }
 })
 
-test('code mode is on for new Bots and granted once to existing ones; loop.codeMode hides execute', async () => {
-  assert.equal(codePlugin.defaultEnabled, true)
+test('code mode is off for new Bots, granted once to existing Bots that have computers; loop.codeMode hides execute', async () => {
+  assert.ok(!codePlugin.defaultEnabled)
   const s = setup([[text('hi')]], () => {})
   try {
-    assert.ok(s.main.plugins!.includes('code'))
-    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core'] })
-    assert.ok(!old.plugins!.includes('code'))
+    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core', 'computer'] })
+    const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core'] })
     await codePlugin.migrate!(s.ctx)
     assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
-    s.ctx.agents.update(old.id, { plugins: ['core'] })
+    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core']) // no computer, no Code mode
+    s.ctx.agents.update(old.id, { plugins: ['core', 'computer'] })
     await codePlugin.migrate!(s.ctx)
-    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core'])
+    assert.deepEqual(s.ctx.agents.get(old.id)!.plugins, ['core', 'computer'])
     const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
     assert.ok(snap().defs.some((d) => d.name === 'execute'))
     s.ctx.settings.put({ loop: { codeMode: false } })

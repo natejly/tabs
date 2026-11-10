@@ -8,7 +8,7 @@ const app = (id: string): PluginManifest => ({ id, name: id, icon: 'plug', versi
 test('installed apps default on for every Bot; an explicit disable survives; first boot only touches untouched-default Bots', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const a = ctx.agents.create({ name: 'A', instructions: 'x' })
-  const old = ctx.plugins.list().filter((m) => m.defaultEnabled).map((m) => m.id)
+  const old = ctx.plugins.list().filter((m) => m.defaultEnabled || m.id === 'computer').map((m) => m.id)
   const fresh = ctx.agents.create({ name: 'F', instructions: 'x' }) // exactly the old defaults: untouched
   ctx.agents.update(fresh.id, { plugins: old })
   const custom = ctx.agents.create({ name: 'C', instructions: 'x' })

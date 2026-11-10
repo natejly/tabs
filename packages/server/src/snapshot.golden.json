@@ -3,7 +3,7 @@
     "params": [
       {
         "name": "load_tools",
-        "description": "Load one tool namespace for the rest of this chat. Namespaces: agents (Subagents), botintro (Bot setup), canvas (Canvas), computer (Bot's computer), core (Core), ctxtree (Conversation tree), docs (Docs), files (Files), mac (Your computer), optmem (OptMem), routines (Routines).",
+        "description": "Load one tool namespace for the rest of this chat. Namespaces: agents (Subagents), botintro (Bot setup), canvas (Canvas), computer (Bot computers (containers)), core (Core), ctxtree (Conversation tree), docs (Docs), files (Files), mac (Your computer), optmem (OptMem), routines (Routines).",
         "input_schema": {
           "type": "object",
           "properties": {

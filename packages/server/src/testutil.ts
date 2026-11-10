@@ -83,7 +83,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer', 'code'] /* the suite's Bots keep them; default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, quickChecks: { enabled: false } }) // production defaults are on; tests opt in
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
