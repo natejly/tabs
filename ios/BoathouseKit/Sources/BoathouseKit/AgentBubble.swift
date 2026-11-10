@@ -2,7 +2,13 @@ import Foundation
 
 /// Port of protocol botid.ts bubbleTone: the owner's bubble fill from a Bot color (OKLab L clamped per theme) plus AA text on it.
 public enum AgentBubble {
-    static func lin(_ h: UInt32) -> [Double] { [16, 8, 0].map { Double((h >> UInt32($0)) & 0xff) / 255 }.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) } }
+    static func lin(_ h: UInt32) -> [Double] {
+        let shifts: [UInt32] = [16, 8, 0]
+        return shifts.map { (sh: UInt32) -> Double in
+            let v: Double = Double((h >> sh) & 0xff) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+    }
     static func lum(_ h: UInt32) -> Double { let c = lin(h); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
     public static func contrast(_ a: UInt32, _ b: UInt32) -> Double { let (x, y) = (max(lum(a), lum(b)), min(lum(a), lum(b))); return (x + 0.05) / (y + 0.05) }
 
@@ -18,9 +24,15 @@ public enum AgentBubble {
         var k = 1.0
         while true {
             let l = pow(L + 0.3963377774 * a * k + 0.2158037573 * b * k, 3), m = pow(L - 0.1055613458 * a * k - 0.0638541728 * b * k, 3), s = pow(L - 0.0894841775 * a * k - 1.291485548 * b * k, 3)
-            let c = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+            let r: Double = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+            let g: Double = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+            let bl: Double = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+            let c: [Double] = [r, g, bl]
             if k > 0.001 && c.contains(where: { $0 < -0.0005 || $0 > 1.0005 }) { k -= 0.02; continue }
-            let q = c.map { UInt32(max(0, min(255, (255 * ($0 <= 0.0031308 ? 12.92 * $0 : 1.055 * pow(max($0, 0), 1 / 2.4) - 0.055)).rounded()))) }
+            let q: [UInt32] = c.map { (x: Double) -> UInt32 in
+                let e: Double = x <= 0.0031308 ? 12.92 * x : 1.055 * pow(max(x, 0), 1 / 2.4) - 0.055
+                return UInt32(max(0, min(255, (255 * e).rounded())))
+            }
             return q[0] << 16 | q[1] << 8 | q[2]
         }
     }
