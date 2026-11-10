@@ -142,11 +142,12 @@ public enum InboxModel {
     public static func sections(_ items: [InboxItem], agentId: String? = nil, showArchived: Bool = false) -> [(title: String, items: [InboxItem])] {
         let list = items.filter { (showArchived || !$0.archived) && (agentId == nil || $0.agentId == agentId) }
         let needs: Set<String> = ["approval", "question", "held"]
-        return [
-            ("Needs you", list.filter { needs.contains($0.kind) }),
-            ("Results", list.filter { $0.kind == "result" || $0.kind == "info" }),
-            ("Files", list.filter { $0.kind == "file" }),
-        ].filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
+        let all: [(title: String, items: [InboxItem])] = [
+            (title: "Needs you", items: list.filter { needs.contains($0.kind) }),
+            (title: "Results", items: list.filter { $0.kind == "result" || $0.kind == "info" }),
+            (title: "Files", items: list.filter { $0.kind == "file" }),
+        ]
+        return all.filter { !$0.items.isEmpty }
     }
 
     public enum ActionRoute: Equatable { case open(URL), call, hidden }
