@@ -121,6 +121,10 @@ a control. Every limit below is enforced in code, outside the model.
     (find|dump|export)-`, `dump-keychain`, `csrutil`, `diskutil (erase|zero|secureErase)`, `mkfs`, `dd .*of=/dev/`,
     `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*(grokbot|boathouse)`,
     `osascript .*(System Events|keystroke)`, `sudo `. (This is a tripwire, not a sandbox — say so in a comment.)
+- **D1b Undo for file writes.** Before an `upload` overwrites or creates a file, the daemon saves the old bytes (or a "did not exist"
+  marker), path, mode and mtime in `<data root>/undo/<id>/` (dir 0700, files 0600) and returns the id; a `restore` frame puts it back only
+  if the file's hash still equals what that write produced. Both use the same `resolveScoped` + deny checks and the same permission as the write.
+  Files over 50 MB get no backup (the result says so). Kept: 200 entries, 500 MB, 7 days, pruned at write time and at start.
 - **D2 Env scrubbing.** The daemon strips from its own env, and from every shell it spawns, variables matching
   `/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i` plus `BOATHOUSE_UC_CREDENTIAL`; shells get `BOATHOUSE_AGENT=1`.
 - **D3 Local audit log** `local-exec-audit.jsonl` (0600): every frame received, the permission decision and

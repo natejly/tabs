@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { boxOf, expect, test, viewport, type Box } from '../fixtures'
 
 const mid = (b: Box) => b.y + b.height / 2
+const bottom = (b: Box) => b.y + b.height
 
 async function openBot(page: Page) {
   await page.keyboard.press('ControlOrMeta+k')
@@ -29,21 +30,24 @@ async function row(page: Page, _dev: boolean) {
   expect(s.x - (m.x + m.width)).toBeLessThan(20)
   expect(Math.abs(m.width - s.width)).toBeLessThan(2)
   expect(Math.abs(m.height - s.height)).toBeLessThan(2)
-  expect(Math.abs(mid(p) - mid(t))).toBeLessThan(8)
+  // The row is bottom-aligned (owner decision, align-items: flex-end): the controls sit on the field's bottom edge as it grows.
+  expect(Math.abs(bottom(p) - bottom(t))).toBeLessThan(8)
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
-  expect(Math.abs(mid(m) - mid(t))).toBeLessThan(8)
+  expect(Math.abs(bottom(m) - bottom(t))).toBeLessThan(8)
+  expect(Math.abs(bottom(s) - bottom(t))).toBeLessThan(8)
   // The model picker is shown in plain mode too since 6a52a00d; `dev` only changes what else the row holds.
   await expect(composer.getByLabel('Model')).toBeVisible() // it mounts once the model list has loaded
   const model = await boxOf(composer.getByLabel('Model'))
   expect(model.x).toBeGreaterThan(p.x + p.width) // right of the plus; the field box runs under the model, mic and send
   expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
+  expect(Math.abs(bottom(model) - bottom(t))).toBeLessThan(8)
   const wrap = await boxOf(page.locator('.composer-wrap'))
   const view = await viewport(page)
   expect(wrap.x).toBeGreaterThanOrEqual(-1)
   expect(wrap.x + wrap.width).toBeLessThanOrEqual(view.width + 1)
 }
 
-test('composer: plus, field, and a send-sized mic, with and without Dev mode @quarantine', async ({ page }) => {
+test('composer: plus, field, and a send-sized mic, with and without Dev mode ', async ({ page }) => {
   await openBot(page)
   await page.waitForFunction(() => !!(window as unknown as { __voice?: { down(): void } }).__voice)
   await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true }) // no microphone in the rig: getUserMedia fails, so record against the mock

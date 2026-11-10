@@ -147,6 +147,7 @@ const known = (name: string, input: unknown): string | undefined => {
     case 'box_view_image': return `Looked at ${str(input, 'path')}`.trim()
     case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
+    case 'host_undo_write': return 'Undid a file write'
     case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
     case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
     case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
@@ -197,6 +198,7 @@ const TOOLS: Record<string, [string, string]> = {
   host_read_pdf: ['Read a PDF on your computer', 'reading files'],
   host_list_directory: ['List a folder on your computer', 'listing folders'],
   host_write_file: ['Write a file on your computer', 'writing files'],
+  host_undo_write: ['Undo a file write on your computer', 'writing files'],
   host_session_start: ['Start a terminal session on your computer', 'terminal sessions'],
   host_session_send: ['Type into a terminal session on your computer', 'terminal sessions'],
   host_session_read: ['Read a terminal session on your computer', 'reading terminal sessions'],

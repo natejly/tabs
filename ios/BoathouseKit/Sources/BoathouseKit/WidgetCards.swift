@@ -161,6 +161,7 @@ public enum WidgetCards {
         case "claude-code.session":
             var m = WidgetCardModel(title: s(d?["title"]) ?? "Coding", chip: s(d?["state"])?.capitalized)
             m.lines = [[s(d?["repo"]), s(d?["branch"])].compactMap { $0 }.joined(separator: " · "), s(d?["step"]) ?? ""].filter { !$0.isEmpty }
+            if active, d?["live"]?.boolValue == true || s(d?["state"]) == "queued" { m.actions = [.init(label: "Stop", action: "stop")] } // no session page on the phone, so no Open
             return m
         case "ambition.plan":
             let verdicts = ["pass": "Verified", "fail": "Failed", "unverified": "Not verified"]

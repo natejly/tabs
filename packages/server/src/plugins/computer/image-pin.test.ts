@@ -57,3 +57,10 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   assert.ok(!/sudo|usermod|addgroup|adduser/.test(code), 'no sudo, and the two users share no group')
   assert.match(code, /chmod 700 \/home\/box \/home\/chrome/)
 })
+
+test('box-display image: Word and Excel tooling sits beside Impress, pinned, with components only', () => {
+  const code = read('Dockerfile').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
+  for (const p of ['libreoffice-impress-nogui', 'libreoffice-writer-nogui', 'libreoffice-calc-nogui']) assert.match(code, new RegExp(`^\\s+${p} \\\\$`, 'm'), p)
+  assert.ok(!/^\s+libreoffice(-nogui)? \\$/m.test(code), 'no libreoffice meta-package')
+  assert.match(code, /pip3 install[^&]*python-pptx==1\.0\.2 python-docx==\d+\.\d+\.\d+ openpyxl==\d+\.\d+\.\d+/)
+})

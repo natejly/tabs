@@ -1,8 +1,8 @@
 import type { Agent, ManifestItem } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { localEmbedCold, warmLocalEmbed } from './plugins/local/index.js'
 import { log } from './log.js'
 import { errMsg } from './util.js'
+import { engineCold } from './slots.js'
 import { injected } from './plugins/manifest.js'
 
 const K = 5
@@ -16,8 +16,7 @@ export async function autorecall(ctx: Ctx, agent: Agent, text: string): Promise<
   let hits
   try {
     const r = ctx.slots.get('retrieval', { agent })
-    const cold = ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx)
-    if (cold) warmLocalEmbed(ctx)
+    const cold = engineCold(ctx)
     const go = async (only: 'keyword' | undefined, ms: number) => {
       const ac = new AbortController()
       let timer: ReturnType<typeof setTimeout> | undefined

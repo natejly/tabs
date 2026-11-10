@@ -3,9 +3,9 @@ export type CodeView = 'summary' | 'terminal'
 const KEY = 'boathouse.codingView'
 const subs = new Set<() => void>()
 
-/** Terminal by default; only a per-session switch picks Summary. The old global setting is gone and ignored. */
+/** Summary by default; only a per-session switch picks Terminal. The old global setting is gone and ignored. */
 export function pickView(_global: string | null, over: string | null): CodeView {
-  return over === 'summary' ? 'summary' : 'terminal'
+  return over === 'terminal' ? 'terminal' : 'summary'
 }
 
 const read = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
