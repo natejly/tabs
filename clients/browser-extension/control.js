@@ -153,8 +153,16 @@ async function groupTabs() {
   return (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
 }
 
+// "not allowed yet" must stay: the server's isEnvError matches it to stop retries.
+const INACTIVE = `Chrome control is not allowed yet: Chrome's debugger access is inactive, so click, type, scroll and screenshot can't run, though reading pages still works. Ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel (or reload the extension); don't retry.`;
+// The server only fails fast on granted === false, and we report granted just at hello/onAdded, so tell it when an API turns out absent.
+function inactive() {
+  if (granted !== false) { granted = false; send(ws, { type: 'state', stopped, granted }); }
+  return new Error(INACTIVE);
+}
+
 async function addToGroup(tabId) {
-  if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!chrome.tabGroups) throw inactive();
   const { windowId } = await chrome.tabs.get(tabId);
   const [g] = await chrome.tabGroups.query({ title: GROUP, windowId }); // this tab's own window: a groupId from another window would move the tab there
   const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId], createProperties: { windowId } });
@@ -503,6 +511,7 @@ function detachAll() {
 const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
   if (!(await isEnabled()) || !(await hasControl())) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!chrome.debugger) throw inactive();
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw noDebugger(e); }
     attached.add(tabId);
