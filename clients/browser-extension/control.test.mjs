@@ -17,7 +17,18 @@ class El {
   }
   add(c) { c.parentNode = this; this.children.push(c); return c; }
   getAttribute(n) { return this.attrs[n] ?? null; }
-  matches() { const t = this.tagName; return (t === 'A' && !!this.attrs.href) || ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(t) || 'role' in this.attrs || 'onclick' in this.attrs; }
+  // The real selector list, parsed just far enough: tag, [attr], [attr="v"], :not([tabindex="-1"]).
+  matches(sel) {
+    return sel.split(',').some((one) => {
+      const m = one.match(/^([a-z]*)(?:\[([a-z-]+)(?:="([^"]*)")?\])?(:not\(\[tabindex="-1"\]\))?$/i);
+      if (!m) return false;
+      const [, tag, attr, val, not] = m;
+      if (tag && this.tagName !== tag.toUpperCase()) return false;
+      if (attr && !(attr in this.attrs && (val === undefined || this.attrs[attr] === val))) return false;
+      if (not && this.attrs.tabindex === '-1') return false;
+      return true;
+    });
+  }
   closest() { for (let n = this; n; n = n.parentNode) if (n.attrs?.['aria-hidden'] === 'true') return n; return null; }
   getBoundingClientRect() { return { left: 0, top: this.y, x: 0, y: this.y, width: 100, height: 20 }; }
   scrollIntoView() {}
@@ -30,6 +41,7 @@ function makeDoc(frameElement = null) {
   doc.root = new El('html', {}, [], doc);
   doc.defaultView = { frameElement, parent: null, getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }) };
   doc.querySelectorAll = () => doc.root.querySelectorAll();
+  doc.querySelector = (sel) => doc.root.querySelectorAll().find((e) => sel.split(',').some((x) => (x.trim() === 'main' && e.tagName === 'MAIN') || (x.trim() === '[role="main"]' && e.attrs.role === 'main') || (x.trim() === 'article' && e.tagName === 'ARTICLE'))) || null;
   doc.elementFromPoint = () => doc.hit;
   doc.getSelection = () => ({});
   doc.activeElement = null;
@@ -225,7 +237,7 @@ test('click is refused when something else covers the target; info classifies wh
   const btn = p.doc.root.children[0];
   p.doc.hit = p.doc.cover;
   const r = p.sb.pageScript('point', { ref: '1', check: true });
-  assert.match(r.error, /^covered by We use cookies/);
+  assert.match(r.error, /^That element is covered by We use cookies\./);
   assert.equal(p.sb.pageScript('info', { ref: '1' }).target.text, 'We use cookies');
   p.doc.hit = btn;
   assert.equal(typeof p.sb.pageScript('point', { ref: '1', check: true }).x, 'number');
@@ -341,4 +353,145 @@ test('a socket opened while the grant is off says granted false in hello', async
   assert.equal(b.socks.length, 1); // an explicit controlEnabled wins over the missing grant
   open(b.socks[0]);
   assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
+});
+
+test('read_page lists labels, summaries, tabindex and role widgets, but not tabindex=-1 or plain divs', () => {
+  const p = page((d) => {
+    d.el('label', { text: 'Remember me' });
+    d.el('summary', { text: 'More details' });
+    d.el('div', { tabindex: '0', text: 'focusable div' });
+    d.el('div', { tabindex: '-1', text: 'not focusable' });
+    d.el('div', { role: 'menuitem', text: 'Open' });
+    d.el('div', { text: 'plain' });
+  });
+  const out = p.read();
+  for (const n of ['Remember me', 'More details', 'focusable div', 'Open']) assert.match(out, new RegExp(`"${n}"`), n);
+  assert.doesNotMatch(out, /not focusable|plain/);
+  assert.match(out, /showing 4 of 4/);
+});
+
+test('get_text prefers main over a first article, and falls back to the body', () => {
+  const feed = page((d) => { d.el('main', { text: 'whole feed: A B C' }, [new El('article', { text: 'A' }, [], d)]); });
+  feed.sb.document.body = { innerText: 'BODY' };
+  assert.match(feed.sb.getTextScript(), /whole feed: A B C/);
+  const bare = page((d) => { d.el('article', { text: 'only A' }); });
+  bare.sb.document.body = { innerText: 'BODY TEXT' };
+  assert.match(bare.sb.getTextScript(), /BODY TEXT/); // no main: the body, not one article
+  assert.doesNotMatch(bare.sb.getTextScript(), /only A/);
+});
+
+test('type with nothing editable focused is an error, not Typed.; a focused field or ref still works', () => {
+  const p = page((d) => { d.el('input', { value: 'x' }); d.el('button', { text: 'go' }); });
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, false); // body focused
+  p.doc.activeElement = p.doc.root.children[1];
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, false); // a button is not editable
+  p.doc.activeElement = p.doc.root.children[0];
+  p.doc.root.children[0].select = () => {};
+  assert.equal(p.sb.pageScript('focus', { ref: null, append: false }).ok, true);
+});
+
+test('type into a native select sets the option by value or label and fires input and change', () => {
+  const p = page((d) => {
+    const sel = d.el('select', {}, []);
+    sel.options = [{ value: 'us', text: 'United States' }, { value: 'ca', text: 'Canada' }];
+    sel.dispatched = [];
+    sel.dispatchEvent = (e) => sel.dispatched.push(e.type);
+  });
+  p.sb.Event = class { constructor(type) { this.type = type; } };
+  p.read();
+  const sel = p.doc.root.children[0];
+  assert.equal(p.sb.pageScript('focus', { ref: '1', append: false }).select, true);
+  assert.equal(p.sb.pageScript('select', { ref: '1', text: 'canada' }).label, 'Canada');
+  assert.equal(sel.value, 'ca');
+  assert.deepEqual(sel.dispatched, ['input', 'change']);
+  assert.equal(p.sb.pageScript('select', { ref: '1', text: 'us' }).label, 'United States');
+  assert.match(p.sb.pageScript('select', { ref: '1', text: 'France' }).error, /No option "France".*United States \| Canada/);
+});
+
+// ---- keys ----
+function keyBoot() {
+  const b = boot({ dbg: true });
+  const events = [];
+  b.chrome.debugger.sendCommand = async (_t, method, params) => { if (method === 'Input.dispatchKeyEvent') events.push(params); return {}; };
+  return { ...b, events };
+}
+test('key names: aliases map to real keys; unknown multi-character names are an error, never typed', async () => {
+  const k = keyBoot();
+  for (const [spec, key, vk] of [['Return', 'Enter', 13], ['esc', 'Escape', 27], ['Up', 'ArrowUp', 38], ['Down', 'ArrowDown', 40], ['F5', 'F5', 116], ['PageDown', 'PageDown', 34], ['pgdn', 'PageDown', 34], ['Del', 'Delete', 46]]) {
+    k.events.length = 0;
+    await k.sb.pressKey(1, spec);
+    assert.equal(k.events[0].key, key, spec);
+    assert.equal(k.events[0].windowsVirtualKeyCode, vk, spec);
+    assert.equal(k.events[0].text === undefined || key === 'Enter', true, spec); // no literal text for named keys
+  }
+  k.events.length = 0;
+  await k.sb.pressKey(1, 'Cmd+A');
+  assert.deepEqual([k.events[0].modifiers, [...k.events[0].commands]], [4, ['selectAll']]);
+  await k.sb.pressKey(1, 'x');
+  assert.equal(k.events.at(-2).text, 'x'); // a single character is still typed
+  k.events.length = 0;
+  await assert.rejects(k.sb.pressKey(1, 'Retrun'), /Unknown key "Retrun".*Enter.*Escape.*ArrowDown.*F1/);
+  assert.equal(k.events.length, 0);
+});
+
+// ---- after click / key: wait for load, say what happened ----
+function clickBoot({ attach } = {}) {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: 'https://a.test/', title: 'A' }];
+  const b = boot({ tabs, dbg: true });
+  const doc = makeDoc();
+  doc.el('button', { text: 'Next' });
+  doc.el('input', { value: 'v' });
+  b.sb.document = doc;
+  b.sb.Event = class { constructor(type) { this.type = type; } };
+  b.chrome.scripting.executeScript = async ({ func, args }) => [{ result: func(...(args || [])) }];
+  b.sb.pageScript('read', {});
+  doc.hit = doc.root.children[0];
+  const calls = [];
+  b.chrome.debugger.sendCommand = async (_t, method, params) => { calls.push(method); if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased' && b.nav) b.nav(tabs[0]); return {}; };
+  if (attach) b.chrome.debugger.attach = attach;
+  return Object.assign(b, { tabs, doc, calls }); // same object: tests set b.nav
+}
+test('click waits for a navigation to finish and says the URL changed; a click that does nothing says Same page', async () => {
+  const c = clickBoot();
+  c.nav = (t) => { t.status = 'loading'; setTimeout(() => { t.status = 'complete'; t.url = 'https://b.test/next'; t.title = 'B'; }, 700); };
+  const r = await c.sb.run('click', { ref: '1' });
+  assert.match(r.text, /URL changed to https:\/\/b\.test\/next/);
+  assert.doesNotMatch(r.text, /still loading/); // it waited for load
+  c.nav = undefined;
+  const r2 = await c.sb.run('click', { ref: '1' });
+  assert.match(r2.text, /Same page/);
+});
+
+test('key waits for the load it started and reports the URL change', async () => {
+  const c = clickBoot();
+  c.chrome.debugger.sendCommand = async (_t, method, params) => { if (params?.type === 'keyUp') { c.tabs[0].status = 'loading'; setTimeout(() => { c.tabs[0].status = 'complete'; c.tabs[0].url = 'https://a.test/search?q=1'; }, 600); } return {}; };
+  const r = await c.sb.run('key', { keys: 'Enter' });
+  assert.match(r.text, /^Pressed Enter\./);
+  assert.match(r.text, /URL changed to https:\/\/a\.test\/search\?q=1/);
+});
+
+// ---- debugger granted but not attachable ----
+test('click with a ref falls back to element.click() when the debugger cannot attach, and says so', async () => {
+  const c = clickBoot({ attach: async () => { throw new Error('Cannot attach to this target.'); } });
+  let clicked = 0;
+  c.doc.root.children[0].click = () => clicked++;
+  const r = await c.sb.run('click', { ref: '1' });
+  assert.equal(clicked, 1);
+  assert.match(r.text, /fallback/i);
+  assert.match(r.text, /debugger/i);
+  await assert.rejects(c.sb.run('click', { coordinate: [5, 5] }), /debugger is not attached.*side panel/is); // no ref: no fallback
+});
+
+test('scroll falls back to window.scrollBy when the debugger cannot attach; type, key and screenshot give an actionable error', async () => {
+  const c = clickBoot({ attach: async () => { throw new Error('Cannot attach to this target.'); } });
+  const by = [];
+  c.sb.window.scrollBy = (x, y) => by.push([x, y]);
+  c.sb.innerHeight = 600; c.sb.innerWidth = 1000;
+  const r = await c.sb.run('scroll', { direction: 'down' });
+  assert.deepEqual(by, [[0, 480]]);
+  assert.match(r.text, /fallback/i);
+  for (const [cmd, a] of [['key', { keys: 'Enter' }], ['screenshot', {}]]) await assert.rejects(c.sb.run(cmd, a), /Chrome's debugger is not attached.*Close DevTools.*side panel/s, cmd);
+  c.doc.activeElement = c.doc.root.children[1];
+  c.doc.root.children[1].select = () => {};
+  await assert.rejects(c.sb.run('type', { text: 'hi' }), /Chrome's debugger is not attached/);
 });
