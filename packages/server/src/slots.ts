@@ -160,7 +160,10 @@ export interface LocalExec {
   /** The file's raw bytes (a PDF), through the same daemon `read` frame and its path checks. */
   readBytes(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<Buffer>
   ls(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<DirEntry[]>
-  write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<void>
+  /** `undoId`: the old file was saved and `restore` can put it back; `note`: why not ("no undo: file too large"). */
+  write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<{ undoId?: string; note?: string } | void>
+  /** Put back what the `write` that returned `undoId` replaced. Returns a plain message; refuses when the file changed since. */
+  restore?(undoId: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
 }
 /** Cookies of the browser on the owner's own computer (Chrome import). Reading values asks the OS for the browser's key, which the owner sees as a prompt. */
 export interface BrowserLogins {
