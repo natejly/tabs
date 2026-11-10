@@ -227,6 +227,8 @@ export interface ConversationOpts {
   signal: AbortSignal
   /** Subagent child: reduced toolset, no subagents. */
   child?: boolean
+  /** Filled in when the run ends: why it stopped (round_limit, loop_detected, ...), so a caller can tell a limit from a finish. */
+  outcome?: { reason?: string }
   effort?: Effort
   /** Run on this model instead of the Bot's (callers keep it on the Bot's provider so the session stays valid). */
   model?: string
@@ -1257,6 +1259,7 @@ export class Loop {
           s.close()
         } catch (e) { log.error('loop', `[loop] close sweep failed: ${errMsg(e)}`) }
       }
+      if (seen.end && o.outcome) o.outcome.reason = seen.end.reason
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)

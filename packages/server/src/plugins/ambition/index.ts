@@ -31,17 +31,18 @@ function calls(ctx: Ctx, agentId: string, sessionId: string, since: number) {
 /** Did the turn run a real check that backs a verdict from `judge`? */
 function checked(ctx: Ctx, c: ToolCtx, since: number, judge?: string): boolean {
   const cs = calls(ctx, c.t.tAgentId, c.t.tSessionId, since)
-  if (cs.some((b) => looksVerified(b.name, (b.input ?? {}) as Record<string, unknown>, b.output ?? '', b.status === 'error'))) return true
+  const prior = cs.map((b) => ({ name: b.name, input: (b.input ?? {}) as Record<string, unknown>, output: b.output ?? '', isError: b.status === 'error' }))
+  // An unrelated finished tool call proves nothing: 'tests' and 'tool' both pass only on a read-back or real check.
+  if (prior.some((b, n) => looksVerified(b.name, b.input, b.output, b.isError, prior.slice(0, n)))) return true
   if (judge === 'verifier') return cs.some((b) => WORKERS.includes(b.name) && b.status === 'done')
-  if (judge === 'tool') return cs.some((b) => b.status === 'done')
-  return false // 'tests' passes only via looksVerified above
+  return false
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 300) : '')
 
 const planTool: ToolDef = {
   name: 'ambition_plan',
-  description: 'Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass without a real check shows unverified.',
+  description: 'Plan card. Call once with altitude, depth, range, verify beside your first tool calls; again at the end with verdict, evidence, judge. A pass shows unverified unless the turn ran a test, a clean build or lint, a verifier worker, or read back what it wrote or created; an unrelated tool call is not a check.',
   properties: {
     altitude: S('The goal behind the goal'), depth: S('Expert method or raw data you will use'), range: S('Another field\'s method that applies'), verify: S('What will prove it right'),
     verdict: { type: 'string', enum: ['pass', 'fail'], description: 'Set when the work is finished' }, evidence: S('What showed it'),
