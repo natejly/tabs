@@ -1,6 +1,6 @@
 // Pure logic for sidepanel.js (no DOM, no chrome.*), so node:test can run it. Entries are full snapshots: SSE and the transcript send the whole body each time.
 import { ACCENTS, THEMES } from './themes.js';
-import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, stripInjected, toolLabel } from './display.js';
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, answeringStartedAt, approvalTitle, chatScopeHint, grantHint, lastActivityAt, statusBots, statusClock, statusPaused, stripInjected, toolLabel, typingBots } from './display.js';
 
 export { APPROVAL_WAITING };
 /** Opens the desktop app on whatever it showed. */
@@ -63,14 +63,13 @@ export function toRows(entries, bot = '', now = Date.now()) {
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
-        rows.push({ id: e.entryId, type: 'agent', text: stripInjected(b.text), plain: !!b.plain, streaming: !!b.streaming, tag: b.tag });
-        break;
-      case 'thinking':
-        if (b.streaming) rows.push({ id: e.entryId, type: 'status', text: 'Thinking…' });
+        { const text = stripInjected(b.text); if (b.streaming && !text.trim()) break; // an empty bubble would sit above the status line
+          rows.push({ id: e.entryId, type: 'agent', text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag }); }
         break;
       case 'tool_call':
-        if (b.via) break; // ran inside another Bot's card
-        rows.push({ id: e.entryId, type: 'tool', text: short(toolLabel(b.name, b.input) + (b.input?.action ? ' · ' + b.input.action : ''), 80), running: b.status === 'running' });
+        // Simple mode (desktop Chat.tsx): a running or finished step is the status line's job, so only a failed one stays as a row.
+        if (b.via || b.status !== 'error') break; // via: ran inside another Bot's card
+        rows.push({ id: e.entryId, type: 'tool', failed: true, text: short(toolLabel(b.name, b.input) + (b.input?.action ? ' · ' + b.input.action : ''), 80) });
         break;
       case 'approval': {
         const intent = short(b.intent, 400);
@@ -166,13 +165,42 @@ export function retrying({ probe, live, onOk, onErr, isAuth, next, wait = setTim
   go();
 }
 
+// activity=1 opts in to the `activity` channel (the narrated status line); the server only sends it to clients that ask.
 export const eventsUrl = (server, ticket, agentId, since) =>
-  `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&ticket=${encodeURIComponent(ticket)}`;
+  `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&activity=1&ticket=${encodeURIComponent(ticket)}`;
 
 export const uuid = () => (globalThis.crypto?.randomUUID?.() ?? `m${Date.now()}${Math.random().toString(16).slice(2)}`);
 
 /** Pending approvals per Bot id (every Bot, for the list's badge). */
 export const pendingCounts = (pending) => pending.reduce((m, a) => { const id = a.botId || a.agentId; return id ? { ...m, [id]: (m[id] || 0) + 1 } : m; }, {});
+
+/** An `agent` frame replaces that Bot in the list (every Bot's frame rides the open stream); an unknown id is added. */
+export const mergeAgent = (list, a) => (a && typeof a.id === 'string' ? (list.some((x) => x.id === a.id) ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a]) : list);
+
+/** An `activity` frame ({agentId, line|null}) -> the open Bot's line: undefined = not for this Bot (keep the current one). */
+export const activityFor = (frame, botId) => (frame && frame.agentId === botId ? (typeof frame.line === 'string' ? frame.line : null) : undefined);
+
+/** Port of desktop lib/visibility.ts presenceLine/isStockAck: a stock "On it" line says nothing, so the label falls back to "Thinking". */
+const STOCK_ACK = new Set(['on it', 'on it, checking now', 'working on it', 'working on it in the main chat', 'checking now']);
+const isStockAck = (t) => { const parts = t.replace(/\s+/g, ' ').trim().split(/(?<=[.!])\s+/).map((x) => x.replace(/[.!…]+$/u, '').trim().toLowerCase()).filter(Boolean); return parts.length > 0 && parts.every((x) => STOCK_ACK.has(x)); };
+export const activityLabel = (line) => { const l = typeof line === 'string' ? line.trim() : ''; return !l || isStockAck(l) ? '' : l.replace(/[.…]{3}$|…$/u, '').trimEnd(); };
+
+/** Which working indicator the chat shows, as desktop Chat.tsx (simple mode): the typing dots while reply text streams, the shimmering status line before the first token or between steps, nothing while an approval card waits (the card is the thing to look at) or once the reply is done.
+ *  With the stream down both collapse into one "Waiting for connection" line. Statuses and clock come from the same shared source as the Mac app (display.js: typing.ts, statusClock.ts). */
+export function workingState({ agent, entries, activity, offline = false, lastEvent, shownAt, now = Date.now() }) {
+  const off = { typing: false, status: false, label: '', suffix: '', spoken: '', offline: false, mood: 'thinking' };
+  if (!agent || (agent.status ?? 'idle') === 'idle') return off;
+  const ids = [agent.id];
+  const typingNow = typingBots(ids, entries).length > 0, statusNow = statusBots(ids, entries).length > 0;
+  const status = (offline ? typingNow || statusNow : statusNow) && !statusPaused(entries);
+  const typing = !offline && typingNow;
+  const clock = statusClock({ now, turnStart: answeringStartedAt(entries, agent.answering), lastActivity: lastActivityAt(entries, undefined, lastEvent), shownAt, offline });
+  const label = clock.replace || activityLabel(activity) || 'Thinking';
+  return { typing, status, label, suffix: clock.replace ? '' : clock.suffix, spoken: clock.spoken ? `${label}. ${clock.spoken}` : label, offline: !!clock.replace, mood: agent.status === 'working' ? 'working' : 'thinking' };
+}
+
+/** The Bot as the header shows it: a reply being drafted before the server's status catches up still reads Thinking (desktop Chat.tsx `presence`). */
+export const livePresence = (a, entries) => (a && (a.status ?? 'idle') === 'idle' && entries.some((e) => e.body.kind === 'assistant_text' && e.body.streaming) ? { ...a, status: 'thinking' } : a);
 
 const STATUS = { thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' };
 /** One-word presence line for a Bot ('' when idle). */

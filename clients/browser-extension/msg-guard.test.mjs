@@ -81,7 +81,7 @@ test('every command run() handles is in the validator, and every permission requ
 
 test('manifest: minimal, locked down, no external connections', () => {
   const m = JSON.parse(read('manifest.json'));
-  assert.equal(m.version, '0.4.1');
+  assert.equal(m.version, '0.4.2');
   assert.deepEqual(m.permissions.sort(), ['activeTab', 'alarms', 'contextMenus', 'debugger', 'scripting', 'sidePanel', 'storage', 'tabs']); // Chrome forbids debugger in optional_permissions
   assert.deepEqual(m.optional_permissions.sort(), ['tabGroups']);
   assert.deepEqual(m.externally_connectable, { ids: [], matches: [] });
