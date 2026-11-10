@@ -1,0 +1,106 @@
+// pnpm install-local [--no-install]: package origin/build in a detached sibling worktree, smoke-test the packaged app on temp data, then swap it into /Applications (old app kept as a backup).
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const parent = dirname(root)
+const wt = resolve(parent, 'wt-package')
+const rel = 'packages/desktop/release/mac-arm64/Boathouse.app'
+const dest = '/Applications/Boathouse.app'
+const noInstall = process.argv.includes('--no-install')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const fail = (m) => { throw new Error(m) }
+const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
+const out = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', ...opts }).trim()
+const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
+const freePort = () => new Promise((res, rej) => { const s = createServer().once('error', rej).listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
+async function until(what, ms, fn) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch {} ; await sleep(500) }
+  fail(`timed out after ${ms / 1000}s waiting for ${what}`)
+}
+const getJson = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null }
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const killTree = (c) => { for (const sig of ['SIGTERM', 'SIGKILL']) { try { process.kill(-c.pid, sig) } catch {} try { process.kill(c.pid, sig) } catch {} } }
+
+// 1. Node 20
+if (process.versions.node.split('.')[0] !== '20') { console.error(`install-local needs Node 20 (.nvmrc says ${readFileSync(resolve(root, '.nvmrc'), 'utf8').trim()}), running ${process.versions.node}. Switch with nvm and retry.`); process.exit(1) }
+
+let ok = false
+try {
+  // 2. fresh detached worktree at origin/build
+  sh('git', ['fetch', 'origin', 'build'], { cwd: root })
+  const sha1 = out('git', ['rev-parse', 'origin/build'], { cwd: root })
+  if (existsSync(wt)) { try { sh('git', ['worktree', 'remove', '--force', wt], { cwd: root }) } catch { rmSync(wt, { recursive: true, force: true }) } }
+  sh('git', ['worktree', 'prune'], { cwd: root })
+  sh('git', ['worktree', 'add', '--detach', wt, sha1], { cwd: root })
+  console.log(`\n== packaging ${out('git', ['log', '--oneline', '-1'], { cwd: wt })}`)
+
+  // 3. install + package
+  sh('pnpm', ['install', '--frozen-lockfile'], { cwd: wt })
+  sh('pnpm', ['package'], { cwd: wt })
+  const built = resolve(wt, rel)
+  const bin = `${built}/Contents/MacOS/Boathouse`
+  existsSync(bin) || fail(`packaged binary missing: ${bin}`)
+
+  // 4. sealed smoke test: source server + packaged app, temp HOME/data, fake provider, E2E mode
+  console.log('\n== smoke test')
+  const tmp = mkdtempSync(resolve(tmpdir(), 'boathouse-smoke-'))
+  const [port, dbg] = [await freePort(), await freePort()]
+  const env = { ...process.env, HOME: tmp, BOATHOUSE_DATA_ROOT: tmp, PORT: String(port) }
+  const kids = []
+  try {
+    const server = spawn('npx', ['tsx', 'src/main.ts'], { cwd: resolve(wt, 'packages/server'), env: { ...env, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_NO_DAEMON: '1' }, stdio: 'inherit', detached: true })
+    kids.push(server)
+    await until('server /health', 60_000, async () => (await getJson(`http://127.0.0.1:${port}/health`))?.ok)
+    console.log(`server healthy on :${port}`)
+    // never launch without BOATHOUSE_E2E=1 and the temp HOME: production mode can start colima in HOME
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: 'ignore', detached: true })
+    kids.push(app)
+    const page = await until('renderer page', 30_000, async () => (await getJson(`http://127.0.0.1:${dbg}/json/list`))?.find((p) => p.url?.endsWith('out/renderer/index.html')))
+    console.log(`renderer loaded: ${page.url}`)
+  } finally {
+    kids.reverse().forEach(killTree)
+    await sleep(1000)
+    rmSync(tmp, { recursive: true, force: true })
+  }
+  console.log('smoke test passed')
+  if (noInstall) ok = true
+  else {
+  // 5. install: quit running app, back up, ditto, verify asar
+  console.log('\n== install')
+  const live = `${dest}/Contents/MacOS/Boathouse`
+  const running = () => { try { return out('pgrep', ['-f', live]) !== '' } catch { return false } }
+  if (running()) {
+    try { sh('osascript', ['-e', 'tell application "Boathouse" to quit']) } catch {}
+    await until('Boathouse to quit', 15_000, () => !running())
+  }
+  const d = new Date(), p2 = (n) => String(n).padStart(2, '0')
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`
+  if (existsSync(dest)) { const bak = resolve(parent, `Boathouse-backup-${stamp}.app`); sh('mv', [dest, bak]); console.log(`old app -> ${bak}`) }
+  sh('ditto', [built, dest])
+  const asar = 'Contents/Resources/app.asar'
+  sha(`${dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
+  console.log('app.asar sha256 verified')
+
+  // 6. keep newest 3 backups (names sort chronologically)
+  const baks = readdirSync(parent).filter((n) => /^Boathouse-backup-.*\.app$/.test(n)).sort()
+  for (const n of baks.slice(0, -3)) { rmSync(resolve(parent, n), { recursive: true, force: true }); console.log(`deleted old backup ${n}`) }
+
+  // 7. launch + health
+  sh('open', ['-a', dest])
+  const h = await until('http://127.0.0.1:4000/health', 30_000, () => getJson('http://127.0.0.1:4000/health'))
+  console.log(`installed app health: ${JSON.stringify(h)}`)
+  ok = true
+  }
+} catch (e) {
+  console.error(`\ninstall-local FAILED: ${e.message}`)
+} finally {
+  // 8. remove the build worktree
+  try { sh('git', ['worktree', 'remove', '--force', wt], { cwd: root }) } catch {}
+  process.exitCode = ok ? 0 : 1
+}
