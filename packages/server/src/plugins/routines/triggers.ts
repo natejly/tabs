@@ -3,13 +3,14 @@ import { z } from 'zod'
 import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
-import { BudgetError } from '../../claude.js'
+import { BudgetError, ConfigError, isTransient } from '../../claude.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
 import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
+import { clearFailures, flag, onlyReads } from './failures.js'
 import { ntfyNotifier, type PushResult } from '../notify/push.js'
 
 // Limits (constants, see the triggers spec).
@@ -25,6 +26,8 @@ export const ONCE_ARM_MAX_MS = 24 * 3_600_000
 export const PAYLOAD_MAX = 8192
 export const PENDING_MAX = 5
 const ERRORS_TO_PAUSE = 5
+/** One retry of a run that died on a network or provider blip. */
+export const RETRY_MS = 60_000
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
 export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean }
@@ -142,6 +145,7 @@ interface Report { message: string; done: boolean; note?: string; entryId?: stri
 export class Triggers {
   now = (): number => Date.now()
   maxMs = ROUTINE_MAX_MS // tests shorten it
+  retryMs = RETRY_MS // tests shorten it
   notifier: Notifier = ntfyNotifier
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
@@ -228,9 +232,14 @@ export class Triggers {
     if (ctx.settings.get().halted) return drop('halted')
     if (!r.reminder && (ctx.usage.isPaused(agent.id) || ctx.usage.check(agent.id, { source: 'routine' }))) { // a reminder never needs the model
       ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } })
+      flag(ctx, this.notifier, r, 'budget', 'the spending cap was reached', 'This routine was skipped because its Bot hit a spending limit.', { href: 'usage' })
       return drop('usage_paused')
     }
-    if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) return drop('needs_plugin')
+    if (r.trigger.kind === 'plugin' && needsOf(ctx, r)) {
+      const m = ctx.plugins.get((r.trigger as { pluginId: string }).pluginId)
+      flag(ctx, this.notifier, r, 'needs', `${m?.name ?? 'an app it needs'} is not connected`, `${m?.name ?? 'The app'} is not connected or its sign-in expired.`, m ? { connect: m.id } : {})
+      return drop('needs_plugin')
+    }
     if (this.running.has(r.id)) {
       const q = this.pending.get(r.id) ?? []
       if (q.length >= PENDING_MAX) return drop('busy')
@@ -252,7 +261,7 @@ export class Triggers {
     }
   }
 
-  private async execute(r: Stored, agent: Agent, payload?: Payload): Promise<void> {
+  private async execute(r: Stored, agent: Agent, payload?: Payload, retried = false): Promise<void> {
     const { ctx } = this
     const t = this.now()
     const recent = (this.starts.get(r.id) ?? []).filter((x) => t - x < 3_600_000)
@@ -271,6 +280,10 @@ export class Triggers {
     let skipped: string[] = [] // cards nobody answered in time
     let report: Report | undefined
     let timedOut = false
+    let errText = ''
+    let providerGone = false
+    let over = false
+    let retry = false
     // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
     const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
     try {
@@ -282,9 +295,13 @@ export class Triggers {
       const err = scrub(errMsg(e))
       halted = (e as { code?: string }).code === 'denials_stop'
       report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
-      const over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
+      over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
       if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
       failed = !report && !over && !timedOut // a timeout is a stop, not an error streak
+      errText = err
+      providerGone = e instanceof ConfigError
+      // One retry for a blip, and only if the run did nothing a repeat could double: every tool it called only reads.
+      retry = failed && !retried && !halted && isTransient(e) && onlyReads(ctx, r.id) && !(((ctx.scheduler.get(r.id) as Stored | undefined)?.nextRunAt ?? Infinity) - this.now() < this.retryMs)
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err }
       if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
@@ -292,6 +309,11 @@ export class Triggers {
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
       this.release(r.id)
+    }
+    if (retry) {
+      await new Promise((res) => setTimeout(res, this.retryMs))
+      const again = ctx.scheduler.get(r.id) as Stored | undefined
+      if (again && again.state === 'active' && !this.running.has(r.id) && !ctx.settings.get().halted) return this.execute(again, agent, payload, true)
     }
     // Cards nobody answered in time are not an error; say what was skipped.
     if (skipped.length) {
@@ -326,6 +348,14 @@ export class Triggers {
       result = { at: result.at, outcome: 'error', text: 'Paused after repeated errors' }
     }
     ctx.scheduler.put({ ...cur, state, errStreak, lastResult: result }, state === 'done' && cur.state !== 'done' ? 'done' : undefined)
+    // The owner hears about a run that did not happen; a good run clears it.
+    const paused = state === 'paused' && cur.state === 'active' ? ' Paused after repeated errors.' : ''
+    if (over) flag(ctx, this.notifier, cur, 'budget', 'the spending cap was reached', 'The run was cut off when its Bot hit a spending limit.', { href: 'usage' })
+    else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', 'the model provider is not set up', `${errText}${paused}`, { href: 'usage' })
+    else if (failed) flag(ctx, this.notifier, cur, 'failed', 'it failed', `${errText}${paused}`)
+    else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.')
+    if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
+    if (!failed && !over && !timedOut && !skipped.length) clearFailures(ctx, cur.id)
     if (notice) ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: notice })
   }
 

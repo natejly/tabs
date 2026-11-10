@@ -1,6 +1,6 @@
 import type { MeetingSegment } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { keywords } from '../../retrieval.js'
+import { keywords } from '../retrieval/filesearch.js'
 import { HttpError } from '../../util.js'
 import { lineOf, linkTimes, mergeSegments } from './merge.js'
 import { askMarkdown, data, lastChars } from './model.js'

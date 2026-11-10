@@ -1,8 +1,8 @@
-import { log } from '../../log.js';
+import { log } from './log.js';
 import type { LibraryItem, LibraryKind, LibraryPage } from '@boathouse/protocol'
 import type { Hono } from 'hono'
-import type { Ctx } from '../../ctx.js'
-import { errMsg } from '../../util.js'
+import type { Ctx } from './ctx.js'
+import { errMsg } from './util.js'
 
 export const KINDS: LibraryKind[] = ['doc', 'canvas', 'file', 'upload', 'code', 'google']
 export interface LibraryQuery { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number }

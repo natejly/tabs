@@ -1,6 +1,12 @@
+import type { Agent, Entry } from '@boathouse/protocol'
+import { ConfigError } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
+import { offline } from '../../offline.js'
+import { resolveKey } from '../../providers/keys.js'
+import { splitModel } from '../../providers/models.js'
 import { SlotError } from '../../slots.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
@@ -29,12 +35,6 @@ export const untrustedLabel = (source?: string | null): string => (source && sou
 /** The first source named by an untrusted label in recalled text. */
 export const labelledSource = (text: string): string | undefined => /\[untrusted: from ([^\]]+)\]/.exec(text)?.[1]
 
-function ownerSaid(ctx: Ctx, agentId: string, messageId?: string): string {
-  const e = messageId ? ctx.tx.get(messageId) : undefined
-  if (e?.body.kind === 'user_message') return e.body.text.trim()
-  return ctx.tx.lastUserText(agentId).trim()
-}
-
 function proposed(raw: unknown): string[] {
   const facts = raw && typeof raw === 'object' && Array.isArray((raw as { facts?: unknown }).facts) ? (raw as { facts: unknown[] }).facts : []
   const out: string[] = []
@@ -47,37 +47,146 @@ function proposed(raw: unknown): string[] {
   return out.slice(0, MAX_FACTS)
 }
 
+const MAX_TURNS = 6 // newest turns one round may cover; older ones are dropped with a log line
+const WINDOW_MS = 24 * 3600_000 // a turn older than this is never caught up
+const BOOT_CALLS = 5 // model calls one boot may spend across all Bots
+const RUNNING_MS = 10 * 60_000 // a turn with no finished reply this young may still be running
+const mark = (agentId: string) => `memcap:${agentId}`
+
+interface Turn { id: string; seq: number; at: number; session: string; owner: string; reply: string; clean: boolean; running: boolean }
+
 /**
- * After a clean owner turn, a cheap model proposes shared facts. Each one goes through rememberLine (ADD / UPDATE / SUPERSEDE / NOOP), like memory_note.
- * Returns how many were written. A missing memory provider writes nothing.
+ * Owner turns after `after` (a seq), oldest first, rebuilt from stored entries. Taint is recovered from what the loop persists:
+ * a tool call closed while the turn was tainted, plain-text replies, and the chat-level latch (`chattaint:`). Anything unfinished
+ * counts as tainted, so a turn the restart cut short is never written to shared memory.
  */
-export async function captureTurn(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<number> {
-  if (!cleanOwnerTurn(turn) || info.signal.aborted) return 0
-  const owner = ownerSaid(ctx, t.agent.id, turn.messageId)
-  if (!owner || !worthExtracting(owner)) return 0
-  try { ctx.slots.get('memory', { agent: t.agent }) } catch (e) {
-    if (e instanceof SlotError) return 0
+function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
+  const out: Turn[] = [], open = new Map<string, Turn>()
+  const cut = Date.now() - WINDOW_MS
+  for (const e of ctx.tx.after(agentId, after) as Entry[]) { // ponytail: loads every entry past the mark; a long-stale mark pays once, then advances
+    const b = e.body
+    if (b.kind === 'user_message') {
+      if (b.steering) continue
+      const t: Turn = { id: e.entryId, seq: e.seq, at: e.createdAt, session: e.sessionId, owner: b.text.trim(), reply: '', running: false, clean: b.initiator === 'user' && !b.from && !e.authorAgentId && !JSON.parse(kvGet(ctx.db, `chattaint:${e.sessionId}`) || '[]').length }
+      open.set(e.sessionId, t)
+      if (e.createdAt >= cut) out.push(t)
+      else out.push({ ...t, owner: '' }) // too old: skipped, but the mark still moves past it
+    } else {
+      const t = open.get(e.sessionId)
+      if (!t) continue
+      if (b.kind === 'assistant_text') { if (b.streaming) t.running = true; if (b.plain) t.clean = false; t.reply += `${t.reply ? '\n' : ''}${b.text}` }
+      else if (b.kind === 'tool_call' && (b.tainted || b.endedAt === undefined)) t.clean = false
+    }
+  }
+  return out
+}
+
+const chains = new WeakMap<Ctx, Map<string, Promise<unknown>>>()
+/** One capture at a time per Bot: a live turn end and the boot catch-up never both read the mark. */
+function serial<T>(ctx: Ctx, agentId: string, fn: () => Promise<T>): Promise<T> {
+  const m = chains.get(ctx) ?? chains.set(ctx, new Map()).get(ctx)!
+  const next = (m.get(agentId) ?? Promise.resolve()).then(fn, fn)
+  m.set(agentId, next.catch(() => undefined))
+  return next
+}
+
+/** True when this memory provider and the low-tier model can run a capture now. */
+function ready(ctx: Ctx, agent: Agent): boolean {
+  try { ctx.slots.get('memory', { agent }) } catch (e) {
+    if (e instanceof SlotError) return false
     throw e
   }
-  const raw = `<turn>\nOwner:\n${owner.slice(0, 8000)}\n\nAssistant:\n${info.finalText.trim().slice(0, 4000)}\n</turn>`
+  return true
+}
+
+async function extract(ctx: Ctx, agent: Agent, owner: string, reply: string): Promise<number> {
+  const raw = `<turn>\nOwner:\n${owner.slice(0, 8000)}\n\nAssistant:\n${reply.trim().slice(0, 4000)}\n</turn>`
   const user = ctx.vault?.scrubAll?.(raw) ?? raw
-  let facts: string[]
-  try {
-    facts = proposed(await ctx.claude.review({ model: ctx.settings.lowModel(t.agent), system: SYSTEM, user, schema: SCHEMA, agentId: t.agent.id, source: 'memory-capture' }))
-  } catch (e) {
-    log.error('plugin', `[plugin memory] capture failed: ${errMsg(e)}`)
-    recordError(e, { source: 'memory', scope: 'memory', botId: t.agent.id }) // same failure 3x in 24 h becomes a Health finding
-    return 0
-  }
-  if (!facts.length || info.signal.aborted) return 0
+  const facts = proposed(await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user, schema: SCHEMA, agentId: agent.id, source: 'memory-capture' }))
   let n = 0
   for (const fact of facts) {
     try {
-      if (!(await rememberLine(ctx, t.agent, fact, { scope: 'owner', source: 'owner', keepPin: true })).startsWith('Already remembered')) n++
+      if (!(await rememberLine(ctx, agent, fact, { scope: 'owner', source: 'owner', keepPin: true })).startsWith('Already remembered')) n++
     } catch (e) {
       log.error('plugin', `[plugin memory] fact skipped: ${errMsg(e)}`)
-      recordError(e, { source: 'memory', scope: 'memory', botId: t.agent.id })
+      recordError(e, { source: 'memory', scope: 'memory', botId: agent.id })
     }
   }
+  return n
+}
+
+/**
+ * Captures every owner turn after the Bot's mark, oldest first, and moves the mark past a turn only once it was considered
+ * (facts written, or nothing worth keeping, or not clean). A failed model call stops the round with the mark unchanged, so the
+ * next turn end or boot retries it. `live` is the turn that just ended: its in-memory taint verdict beats the recovered one.
+ * Returns facts written.
+ */
+export function capturePending(ctx: Ctx, agent: Agent, o: { live?: { messageId?: string; clean: boolean; reply: string }; calls?: { left: number }; aborted?: () => boolean } = {}): Promise<number> {
+  return serial(ctx, agent.id, async () => {
+    if (!ready(ctx, agent)) return 0
+    const stored = kvGet(ctx.db, mark(agent.id))
+    let turns = turnsAfter(ctx, agent.id, stored === undefined ? 0 : Number(stored))
+    if (stored === undefined) { // first run: no backfill of history from before the mark existed
+      const last = o.live ? (o.live.messageId ? turns.find((t) => t.id === o.live!.messageId) : undefined) ?? turns.at(-1) : undefined
+      if (!last) { // boot: start the mark at the newest entry
+        kvSet(ctx.db, mark(agent.id), String((ctx.db.prepare('SELECT MAX(seq) AS m FROM entries WHERE agent_id=?').get(agent.id) as { m: number | null }).m ?? 0))
+        return 0
+      }
+      kvSet(ctx.db, mark(agent.id), String(last.seq - 1)) // so a failure on this very first turn is retried
+      turns = [last]
+    }
+    if (turns.length > MAX_TURNS) {
+      log.info('plugin', `[plugin memory] capture for ${agent.id}: dropped ${turns.length - MAX_TURNS} older turn(s)`)
+      turns = turns.slice(-MAX_TURNS)
+    }
+    const calls = o.calls ?? { left: MAX_TURNS }
+    let n = 0
+    for (const t of turns) {
+      if (o.aborted?.()) break
+      const live = o.live && (o.live.messageId ? t.id === o.live.messageId : t === turns.at(-1)) ? o.live : undefined
+      const reply = t.reply || live?.reply || ''
+      if (!live && (t.running || !reply) && Date.now() - t.at < RUNNING_MS) break // maybe still running: look again at its own turn end
+      const clean = live ? live.clean : t.clean
+      if (clean && t.owner && reply && worthExtracting(t.owner)) {
+        if (calls.left <= 0) { log.info('plugin', `[plugin memory] capture for ${agent.id}: call budget spent, rest waits`); break }
+        calls.left--
+        try { n += await extract(ctx, agent, t.owner, reply) } catch (e) {
+          if (e instanceof ConfigError) break // provider not set up: not an error worth a Health finding
+          log.error('plugin', `[plugin memory] capture failed: ${errMsg(e)}`)
+          recordError(e, { source: 'memory', scope: 'memory', botId: agent.id }) // same failure 3x in 24 h becomes a Health finding
+          break
+        }
+      }
+      kvSet(ctx.db, mark(agent.id), String(t.seq))
+    }
+    return n
+  })
+}
+
+/**
+ * After a clean owner turn, a cheap model proposes shared facts. Each one goes through rememberLine (ADD / UPDATE / SUPERSEDE / NOOP), like memory_note.
+ * Also retries earlier turns whose capture failed. Returns how many were written. A missing memory provider writes nothing.
+ */
+export async function captureTurn(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal }): Promise<number> {
+  if (info.signal.aborted) return 0
+  return capturePending(ctx, t.agent, { live: { ...(turn.messageId ? { messageId: turn.messageId } : {}), clean: cleanOwnerTurn(turn), reply: info.finalText }, aborted: () => info.signal.aborted })
+}
+
+/** Boot: Bots whose mark is behind get their missed turns captured, one Bot at a time with a pause between, within one shared call budget. */
+export async function catchUpAll(ctx: Ctx, o: { calls?: number; gapMs?: number } = {}): Promise<number> {
+  if (offline()) return 0
+  const calls = { left: o.calls ?? BOOT_CALLS }
+  let n = 0
+  try {
+    const { provider } = splitModel(ctx.settings.lowModel())
+    if ((provider === 'anthropic' || provider === 'openai' || provider === 'fireworks') && !resolveKey(ctx, provider)) return 0
+    for (const a of ctx.agents.list()) {
+      if (a.kind !== 'bot' || !ctx.plugins.activeFor(a).some((p) => p.id === 'memory')) continue
+      if (calls.left <= 0) { log.info('plugin', '[plugin memory] boot catch-up: call budget spent, rest waits'); break }
+      const before = calls.left
+      n += await capturePending(ctx, a, { calls })
+      if (calls.left < before && (o.gapMs ?? 5000) > 0) await new Promise((r) => setTimeout(r, o.gapMs ?? 5000))
+    }
+  } catch (e) { log.error('plugin', `[plugin memory] boot catch-up stopped: ${errMsg(e)}`) } // a closed database (shutdown) is not a failure
   return n
 }
