@@ -72,6 +72,7 @@ async function connect() {
       for (const w of waiting.values()) w.reject(new Error('Not connected to Boathouse.'));
       waiting.clear();
       updateBadge();
+      unmarkAll().catch(() => {}); // no connection, no agent in the tab: the pill's Stop would have nothing to stop
       await chrome.storage.local.set({ lastClose: { code: e.code, reason: oneLine(e.reason, 120), at: Date.now() } });
       if (e.code === 4401) { // the server rejected our token: never retry the same one
         const { serverUrl: u = LOCAL } = await store('serverUrl');
@@ -114,6 +115,8 @@ async function onServer(sock, m) {
     const bad = bhCheckCmd(m.cmd, m.args); // allowlist + field types, before anything touches a tab
     if (bad) throw new Error(bad);
     lastCmd = Date.now();
+    clearTimeout(idle);
+    idle = setTimeout(unmarkAll, PILL_IDLE_MS); // a run that has gone quiet leaves no pill behind
     send(sock, { id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
   } catch (e) {
     send(sock, { id: m.id, ok: false, error: bhRedact(e.message) });
@@ -154,6 +157,7 @@ async function restoreCurrent() {
   try { if (current == null) current = (await chrome.storage.session.get('current')).current ?? null; } catch { /* no session storage */ }
 }
 function setCurrent(id) {
+  if (current != null && current !== id) mark(current, false); // the pill follows the working tab, it is not left on the ones the agent has moved on from
   current = id;
   try { chrome.storage.session.set({ current: id }); } catch { /* no session storage */ }
 }
@@ -241,6 +245,9 @@ function pillScript(on) {
   window.__bhHost = host;
 }
 const mark = (tabId, on) => inPage(tabId, pillScript, [on]).catch(() => {});
+const PILL_IDLE_MS = 60000;
+let idle = null;
+async function unmarkAll() { for (const t of await groupTabs()) mark(t.id, false); }
 
 // Everything that reads or locates elements, in one function (it is serialized into the page). It sees open shadow roots and same-origin iframes.
 // Refs live in the extension's isolated world (a Map), not in page-visible attributes, so a page cannot forge one.
@@ -428,7 +435,39 @@ async function isPdf(t) {
   if (/\.pdf([?#]|$)/i.test(t.url || '')) return true;
   try { return (await inPage(t.id, () => document.contentType)) === 'application/pdf'; } catch { return false; }
 }
-const PDF_TEXT = 'This tab shows a PDF. Its text is not readable here. Ask the owner to paste the text, or open it another way.';
+const PDF_TEXT = 'This tab shows a PDF. Use get_text to read its text (find does not work on PDFs), or screenshot. If get_text still says this, ask the owner to reload the Boathouse extension in chrome://extensions.';
+
+// PDF text: the server (after its site check on this tab's url) names a one-use upload slot; we fetch the tab's own url with the owner's cookies and post the bytes there.
+// Never a url from the server: only what the tab is on, and only if it is still the url the server checked (`expectUrl`).
+const PDF_MAX = 20 * 1024 * 1024;
+const PDF_BIG = 'This PDF is larger than 20 MB, too large to read here. Ask the owner for its text or a smaller file.';
+async function readPdf(t, a) {
+  const url = (await chrome.tabs.get(t.id)).url || '';
+  if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) PDFs can be read.');
+  if (a.expectUrl !== url) throw new Error('The tab moved to another page since it was checked. Call get_text again.');
+  let res;
+  try { res = await fetch(url, { credentials: 'include' }); } catch { throw new Error('Could not download the PDF (network error). Retry once; if it fails again, tell the owner.'); }
+  if (res.status === 401 || res.status === 403) throw new Error('This PDF needs owner sign-in: call handoff.');
+  if (!res.ok) throw new Error(`Could not download the PDF (HTTP ${res.status}).`);
+  if (res.url && new URL(res.url).origin !== new URL(url).origin) { res.body?.cancel(); throw new Error('The PDF redirected to another site, so it was not read.'); }
+  if (Number(res.headers.get('content-length')) > PDF_MAX) { res.body?.cancel(); throw new Error(PDF_BIG); }
+  const chunks = [];
+  let n = 0;
+  const rd = res.body.getReader();
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > PDF_MAX) { rd.cancel(); throw new Error(PDF_BIG); } // no (or a false) Content-Length
+    chunks.push(value);
+  }
+  const head = new TextDecoder('latin1').decode(chunks[0]?.subarray(0, 1024) ?? new Uint8Array());
+  if (!head.includes('%PDF-')) throw new Error('That tab did not return a PDF (a sign-in page or an error?). Try screenshot, or call handoff if it needs sign-in.');
+  const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
+  const up = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pdf/' + a.pdfUpload, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/pdf' }, body: new Blob(chunks, { type: 'application/pdf' }) });
+  if (!up.ok) throw new Error(`Boathouse did not accept the PDF (HTTP ${up.status}).`);
+  return { text: `PDF sent (${n} bytes).`, pdf: true };
+}
 
 // ---- input and screenshots (CDP) ----
 const dialogs = new Map(); // tabId -> dialogs we dismissed since the last result
@@ -549,10 +588,13 @@ async function run(cmd, a) {
     case 'detect_gate': return inPage(t.id, pageScript, ['gate', {}]);
     case 'info': return inPage(t.id, pageScript, ['info', { ref: a.ref ?? null, coordinate: a.coordinate ?? null }]); // undefined args are unserializable
     case 'read_page': {
-      if (await isPdf(t)) return { text: PDF_TEXT };
+      if (await isPdf(t)) return a.pdfUpload && !a.query ? readPdf(t, a) : { text: PDF_TEXT };
       return { text: await inPage(t.id, pageScript, ['read', { offset: a.offset ?? 0, viewportOnly: !!a.viewport_only, query: a.query ?? '' }]) };
     }
-    case 'get_text': return { text: (await isPdf(t)) ? PDF_TEXT : await inPage(t.id, getTextScript) };
+    case 'get_text': {
+      if (await isPdf(t)) return a.pdfUpload ? readPdf(t, a) : { text: PDF_TEXT };
+      return { text: await inPage(t.id, getTextScript) };
+    }
     case 'screenshot': {
       const v = (await cdp(t.id, 'Page.getLayoutMetrics')).cssVisualViewport;
       const r = await cdp(t.id, 'Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: 1 } });
@@ -705,7 +747,11 @@ chrome.alarms?.onAlarm.addListener(async (al) => {
   // Retry once it is old enough; a genuine second browser is just refused again.
   if (lastClose?.code !== 4002 || Date.now() - (lastClose.at || 0) > 45000) connect();
 });
-chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
+chrome.tabs.onUpdated.addListener(async (id, info) => {
+  if (info.groupId !== undefined && !(await groupTabs()).some((t) => t.id === id)) return mark(id, false); // the owner took it out of the Boathouse group: it is theirs again
+  // A reload drops the pill: put it back, but only on the tab being worked in and only while the agent is active.
+  if (info.status === 'complete' && ws && !stopped && id === current && Date.now() - lastCmd < PILL_IDLE_MS && (await groupTabs()).some((t) => t.id === id)) mark(id, true);
+});
 chrome.tabs.onCreated.addListener(adopt);
 chrome.runtime.onStartup.addListener(connect);
 chrome.permissions.onAdded.addListener(async () => { watchDetach(); granted = await hasControl(); send(ws, { type: 'state', stopped, granted }); connect(); });
