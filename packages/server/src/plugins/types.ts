@@ -245,8 +245,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    */
   engineCold?(ctx: Ctx): boolean
   /**
-   * The owner accepted a suggestion card of a kind this plugin owns (`crew`, `group_chat`, `profile`): carry it out as an owner action and return its result, or undefined when the kind is not this plugin's.
-   * First plugin to return wins; asked of every registered plugin, enabled or not. A throw (HttpError) is the accept's own error and is not swallowed. `memberIds` are the card's member ids, `new:` names already resolved to Bot ids (crew kinds only).
+   * The owner accepted a suggestion card of a kind this plugin owns (a group, a profile, ...): carry it out as an owner action and return its result, or undefined when the kind is not this plugin's.
+   * First plugin to return wins; asked of every registered plugin, enabled or not. A throw (HttpError) is the accept's own error and is not swallowed. `memberIds` are the card's member ids, `new:` names already resolved to Bot ids (group kinds only).
    */
   performSuggestion?(ctx: Ctx, s: { payload: SuggestionPayload; bot: Agent; memberIds: string[] }): { result: Record<string, unknown>; detail: string } | undefined
 }

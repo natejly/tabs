@@ -45,6 +45,7 @@ test('marks: create, note, undo; the replay case file is local, 0600, in the rep
     await r.say('what is six times seven? my token is hunter2')
     const state = await r.call('GET', `/api/insight/marks/for?agentId=${r.main.id}`)
     assert.equal(state.body.mark, undefined)
+    assert.deepEqual((await r.call('GET', '/api/insight/marks/for?agentId=gone')).body, { turnId: '' }) // unknown Bot: empty read, not 404
     const a = await r.call('POST', '/api/insight/marks', { agentId: r.main.id })
     assert.equal(a.body.marked, true)
     const id = a.body.mark.id as string
