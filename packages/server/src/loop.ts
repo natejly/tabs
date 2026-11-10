@@ -447,6 +447,13 @@ export class Loop {
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
 
+    // Before the preempt below: a refused attachment (400) must fail the send while nothing has been aborted or spliced yet.
+    let attachments: AttachmentRef[] | undefined
+    if (req.attachments?.length) {
+      const owner = ctx.plugins.list().find((p) => p.claimAttachments)
+      if (!owner) throw new HttpError(400, 'Attachments are not available')
+      attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
+    }
     // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
     let carry: Queued[] = []
     const cur = this.runs.get(agent.id)
@@ -458,12 +465,6 @@ export class Loop {
       cur.abort.abort()
     }
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
-    let attachments: AttachmentRef[] | undefined
-    if (req.attachments?.length) {
-      const owner = ctx.plugins.list().find((p) => p.claimAttachments)
-      if (!owner) throw new HttpError(400, 'Attachments are not available')
-      attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
-    }
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
