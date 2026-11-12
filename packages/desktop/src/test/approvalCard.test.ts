@@ -15,7 +15,7 @@ const P: Presentation = { title: 'Archive 2 emails', summary: 'Moves them out of
 
 test('renders title, summary, items with secondary and meta, and the actions', () => {
   const h = html(mk(P, { grant: true, toolName: 'gmail_archive' }))
-  for (const t of ['Archive 2 emails', 'Moves them out', 'Hello there', 'a@b.example', 'Oct 3', 'Second', 'Approve', 'Deny', 'Always allow']) assert.ok(h.includes(t), t)
+  for (const t of ['Archive 2 emails', 'Moves them out', 'Hello there', 'a@b.example', 'Oct 3', 'Second', 'Approve', 'Not now', 'Always allow']) assert.ok(h.includes(t), t)
   assert.ok(!h.includes('Server title'))
 })
 
@@ -136,7 +136,7 @@ test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Al
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
   assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))
   assert.ok(!h.includes('(all chats)') && !h.includes('box_write_file'))
-  assert.ok(h.includes('Needs your OK'))
+  assert.ok(h.includes('Hold water'))
 })
 
 test('⋯ menu: only when an item exists; Always allow and its visible hint live inside it, Allow for this chat outside', () => {

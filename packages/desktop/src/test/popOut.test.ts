@@ -30,7 +30,7 @@ test('every surface wires Pop out: cards, library menu and tiles, and every view
   assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
-test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', () => {
+test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', async () => {
   const calls: unknown[] = []
   const g = globalThis as unknown as { window?: unknown }
   g.window = { desktop: { popOut: async (i: unknown) => { calls.push(i) } } }
@@ -41,6 +41,11 @@ test('popOut: desktop bridge opens a window; without it the caller falls back to
     g.window = {}
     assert.equal(popOut(item), false)
   } finally { delete g.window }
+  // a rejected pop-out (main said no) falls back to fullscreen in place instead of doing nothing
+  let failed = 0
+  g.window = { desktop: { popOut: async () => { throw new Error('Invalid item') } } }
+  const quiet = console.error; console.error = () => {}
+  try { assert.equal(popOut(item, () => failed++), true); await new Promise((r) => setTimeout(r, 5)); assert.equal(failed, 1) } finally { console.error = quiet; delete g.window }
   assert.match(src('renderer/src/components/PopOutButton.tsx'), /FullView[\s\S]*<Viewer item=\{item\} noPopOut/)
 })
 
