@@ -1,0 +1,90 @@
+/* Chat surface per the redesign mockups (App-Chat / App-Empty / App-Light): header, underline thread tabs, prose with a character gutter,
+   neutral owner bubbles, 36px activity pills, greeting. Imported by Chat.tsx after styles.css; selectors carry the extra `.chat` class so they win on specificity, not import order.
+   Bot color comes from --bot / --bot-strong (lib/botColor.ts). */
+.chat { --needs: #f4c64e; /* "needs you" amber; the light theme's --warn is the darker AA one */ }
+[data-theme='light'] .chat { --needs: var(--warn); }
+
+/* ---- header: 64px opaque bar, 28px character, 16px name + call line, divider, underline tabs ---- */
+.chat .chat-bar { height: 64px; padding-inline: 24px; gap: 14px; border-bottom: 1px solid var(--border); }
+.chat .chat-bar .chat-id { gap: 14px; height: 64px; padding: 0; min-width: 0; max-width: 36%; }
+.chat .chat-id-text { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
+.chat .chat-id-name { font-size: 16px; font-weight: 600; line-height: 1.2; }
+.chat .chat-id-call { font-size: 13px; line-height: 1.2; color: var(--text-3); }
+.chat .chat-bar .chat-float { margin-left: auto; }
+.chat .chat-bar .chat-float .btn { width: 32px; height: 32px; background: transparent; }
+.chat .chat-bar .chat-float .btn.on { background: var(--surface-hover); }
+@media (max-width: 900px) { .chat .chat-id-text { min-width: 0; } }
+/* the transcript starts under the bar: 64px + the column's 28px */
+.chat:has(.chat-bar) .transcript.transcript { padding-top: 92px; scroll-padding-top: 92px; }
+
+/* ---- thread tabs: text with a 2px underline in the Bot color ---- */
+.chat .thread-bar { height: 64px; gap: 0; align-items: stretch; }
+.chat .thread-bar::before { content: ''; flex: none; align-self: center; width: 1px; height: 28px; background: var(--border); margin: 0 20px 0 6px; }
+.chat .thread-fade { align-items: stretch; }
+.chat .thread-tabs { align-items: stretch; gap: 0; padding: 0; height: 64px; }
+.chat .thread-tab { height: 64px; min-width: 0; max-width: 150px; margin-right: 16px; padding: 0 4px; gap: 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; box-sizing: border-box; font-size: 14px; font-weight: 500; color: var(--text-3); }
+.chat .thread-tab:hover { background: transparent; color: var(--text-2); }
+.chat .thread-tab.on { background: transparent; border-color: transparent; border-bottom-color: var(--bot-strong); color: var(--text); font-weight: 600; }
+.chat .thread-tab:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.chat .thread-rename { align-self: center; height: 32px; margin-right: 16px; border-radius: 8px; font-size: 14px; }
+.chat .thread-state, .chat .thread-unread { width: 6px; height: 6px; }
+.chat .thread-state.working { background: var(--bot); }
+.chat .thread-state.queued, .chat .thread-unread { background: var(--needs); }
+.chat .thread-more { align-self: center; margin-right: 8px; }
+.chat .thread-new { align-self: center; height: 32px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.chat .thread-new:hover, .chat .thread-all.on { background: transparent; color: var(--text); }
+.chat .thread-new.flagged::after { background: var(--needs); }
+
+/* all-threads popover: 380px, 36px rows, status word coloured */
+.chat .thread-menu { top: calc(100% + 14px); width: 380px; max-width: calc(100vw - 32px); padding: 8px; border-radius: 12px; gap: 6px; }
+.chat .thread-search { height: 36px; padding: 0 12px; border-radius: 8px; font-size: 14px; }
+.chat .thread-opt { height: 36px; min-height: 36px; padding: 0 10px; gap: 8px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+.chat .thread-opt[aria-selected='true'] { background: var(--bot-tint); font-weight: 600; }
+.chat .thread-opt.act:not([aria-selected='true']) { background: var(--surface-hover); }
+.chat .thread-opt-check { width: 14px; }
+.chat .thread-opt-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.chat .thread-opt-st .thread-state { background: currentColor; }
+.chat .thread-opt-st.working { color: var(--bot-strong); }
+.chat .thread-opt-st.queued, .chat .thread-opt-st.unread { color: var(--needs); }
+.chat .thread-opt-time { width: 62px; text-align: right; font-size: 12px; }
+
+/* ---- transcript: 760 column centered, item gap 22 ---- */
+.chat .transcript-col { max-width: var(--col-w); margin-inline: auto; gap: 22px; }
+.chat .transcript-col:has(> .greet) { max-width: none; padding: 36px 24px 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
+
+/* Bot turns are prose (messageBubbles off): the 24px character beside the first message, content column from 38px */
+.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item { position: relative; padding-left: 38px; }
+.chat .turn-ava { position: absolute; left: 0; top: 1px; width: 24px; height: 24px; display: grid; place-items: center; }
+.chat .assistant { font-size: 15px; line-height: 1.6; }
+
+/* owner messages: neutral raised bubble, right aligned, capped at 480 */
+.chat .msg-user { max-width: min(82%, 480px); }
+.chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 18px 18px 4px 18px; background: var(--surface-2); color: var(--text); font-size: 15px; line-height: 1.5; }
+
+/* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */
+.chat .tool-group-head, .chat .tool-head { min-height: 36px; padding: 0 12px; gap: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-3); font-size: 13px; }
+.chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--surface-hover); color: var(--text-2); }
+.chat .tool-group-label { color: var(--text); font-weight: 500; white-space: nowrap; }
+.chat .tool-group-note { opacity: 1; max-width: 48ch; }
+.chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bot); }
+.chat .tool-dot.running { animation: dot-pulse 1.4s ease-in-out infinite; }
+.chat .tool-dot.waiting { background: var(--needs); }
+.chat .tool-dot.failed { background: var(--bad); }
+.chat .tool-group-head .chev, .chat .tool-head .chev { margin-left: auto; }
+.chat .tool-group-head .tool-group-note + .chev, .chat .tool-group-head .spinner + .chev, .chat .tool-group-head .badge + .chev { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
+
+/* thinking / status line: character + call at 14px muted, 24px tall */
+.chat .typing-row { gap: 14px; margin: 0; min-height: 24px; }
+.chat .typing-row .activity-line { font-size: 14px; }
+
+/* ---- greeting: 40px character, text 15/1.5, role 13/1.4, 520px suggestions with an arrow in the Bot color ---- */
+.chat .greet { padding: 0; }
+.chat .greet-row { gap: 14px; }
+.chat .greet-body { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.chat .greet-body > .assistant { line-height: 1.5; }
+.chat .greet-role { margin: 0; font-size: 13px; line-height: 1.4; }
+.chat .greet-list { max-width: 520px; margin-top: 10px; gap: 8px; }
+.chat .greet-opt { display: flex; align-items: center; gap: 12px; height: 44px; min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--bg); color: var(--text); font-size: 14px; font-weight: 500; }
+.chat .greet-opt:hover { background: var(--surface-2); }
+.chat .greet-arrow { flex: none; width: 14px; text-align: center; color: var(--bot-strong); }
