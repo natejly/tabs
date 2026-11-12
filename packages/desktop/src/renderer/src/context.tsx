@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
@@ -9,8 +9,8 @@ import { replyText } from './lib/visibility'
 import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
-import { applyInbox, needsYouUnread, parseHref, unreadCount } from './lib/inbox'
-import { isMock, mockInboxSink } from './lib/mock'
+import { parseHref } from './lib/href'
+import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
@@ -59,14 +59,10 @@ interface AppState {
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
-  /** Agent inbox rows (archived included) and the unread count behind the rail bell. */
-  inbox: InboxItem[]
-  inboxUnread: number
-  inboxNeeds: number
   /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
   focusEntry: { agentId: string; entryId: string } | null
   setFocusEntry(f: { agentId: string; entryId: string } | null): void
-  /** Open an inbox item's `chat/<agentId>?entry=<entryId>` link. */
+  /** Open a `chat/<agentId>?entry=<entryId>` link (a notice card, a notification). */
   openHref(href: string): void
   halted: boolean
   stopAll(): Promise<void>
@@ -85,7 +81,7 @@ interface AppState {
   markRead(id: string): void
   switcherOpen: boolean
   setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'library' | 'inbox' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
+  /** 'chat' | 'chat:<agentId>' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
   navigate(view: string): void
   selectedId: string | null
   /** The selected Bot; null while a crew is open. */
@@ -154,7 +150,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
-  const [inbox, setInbox] = useState<InboxItem[]>([])
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -193,7 +188,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
-    api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
@@ -269,7 +263,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void loadExchanges(openCrewId ? { crewId: openCrewId } : { agentId: selectedId }).catch(() => {})
   }, [ready, selectedId, openCrewId, loadExchanges])
 
-  useEffect(() => { if (isMock()) { mockInboxSink((m) => setInbox((l) => applyInbox(l, m))); return () => mockInboxSink(null) } }, [])
   const openHref = useCallback((href: string) => {
     const t = parseHref(href)
     if (!t) return
@@ -277,20 +270,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select(t.agentId)
   }, [select])
 
-  const inboxRef = useRef(inbox)
-  inboxRef.current = inbox
-  /** `inbox/<id>` (phone link): open that item's card in its chat, scrolled and flashed; the inbox page if it is gone. */
-  const openInboxItem = useCallback(async (raw: string) => {
-    let id = raw
-    try { id = decodeURIComponent(raw) } catch { /* keep raw */ }
-    const item = inboxRef.current.find((i) => i.id === id) ?? (await api.inbox().catch(() => null))?.items.find((i) => i.id === id)
-    if (!item) return setView('inbox')
-    if (!item.read) api.inboxRead(item.id, true).catch(() => {})
-    openHref(item.href)
-  }, [openHref])
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
-    if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
@@ -301,7 +282,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
-  }, [select, setPage, openInboxItem])
+  }, [select, setPage])
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -383,7 +364,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
-      else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
@@ -412,7 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     activity, devMode, setDevMode, page, setPage,
-    inbox, inboxUnread: unreadCount(inbox), inboxNeeds: needsYouUnread(inbox), focusEntry, setFocusEntry, openHref,
+    focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     offline, eventAt: (id) => seenAt.current[id],
@@ -442,7 +422,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

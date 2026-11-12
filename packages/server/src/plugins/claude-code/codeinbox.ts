@@ -10,7 +10,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const phase = s.phase
   if (phase !== 'needs_you' && phase !== 'ready' && phase !== 'failed') return undefined
   // An approval already has its own Inbox item that links to the card: do not duplicate it. Terminal prompts and post-restart cards have none.
-  if (phase === 'needs_you' && s.waiting?.approvalId && ctx.inbox.get(`approval:${s.waiting.approvalId}`)) return undefined
+  if (phase === 'needs_you' && s.waiting?.approvalId && ctx.approvals.isPending(s.waiting.approvalId)) return undefined
   const r = s.result
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${s.branch ? ` · ${s.branch}` : ''}`
   const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }
@@ -26,7 +26,7 @@ export function syncInbox(ctx: Ctx, s: Rec): void {
     const want = itemOf(ctx, s)
     const have = ctx.inbox.get(`code:${s.id}`)
     if (!want) return have ? ctx.inbox.retract(`code:${s.id}`) : undefined
-    if (have && have.title === want.title && have.revision === want.revision && have.href === want.href && have.actions?.[0]?.url === want.actions?.[0]?.url && have.summary === clean(redactSecrets(want.summary), 300)) return
+    if (have && have.title === want.title && have.revision === want.revision && have.actions?.[0]?.url === want.actions?.[0]?.url && have.summary === clean(redactSecrets(want.summary), 300)) return
     ctx.inbox.publish(want)
   } catch { /* the Inbox must never break a session */ }
 }

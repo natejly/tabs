@@ -7,7 +7,7 @@ import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
-import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
+import type { Agent, AmbitionLevel, CredentialResponse, Entry, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -176,6 +176,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
         if (ch === 'activity' && !wantsActivity) return
+        if (ch === 'inbox') return // server-internal now (tells ntfy a push is stale); there is no Inbox to sync
         send(ch, p)
       })
       stream.onAbort(off)
@@ -414,19 +415,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.skills.remove(name)
     for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
     return c.json({ ok: true })
-  })
-
-  // ---- inbox: everything waiting on the owner ----
-  app.get('/api/inbox', (c) =>
-    c.json({ items: ctx.inbox.list({ agentId: c.req.query('agentId') || undefined, crewId: c.req.query('crewId') || undefined, includeArchived: c.req.query('includeArchived') === '1' }), unread: ctx.inbox.unread() } satisfies InboxList),
-  )
-  app.post('/api/inbox/read-all', (c) => (ctx.inbox.markAllRead(), c.json({ ok: true })))
-  app.post('/api/inbox/:id/read', async (c) => c.json(ctx.inbox.markRead(c.req.param('id'), z.object({ read: z.boolean() }).parse(await c.req.json()).read)))
-  app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
-  app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
-  app.post('/api/inbox/:id/action', async (c) => {
-    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action, { owner: pc(c).get('principal')?.kind === 'owner' })
-    return c.json({ ok: true, already: !ran })
   })
 
   app.get('/api/suggestions', (c) => {

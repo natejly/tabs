@@ -36,7 +36,7 @@ test('CodeAppView and ReposSettings still live in plugins/claude-code', () => {
   assert.match(read(`${PC}/ReposSettings.tsx`), /export function ReposSettings\(/)
 })
 
-test('the task card, its Diff and Log viewers, and the Inbox row dresser live in plugins/claude-code', () => {
-  for (const f of ['cardModel.ts', 'widgets.tsx', 'CodeDiff.tsx', 'CodeLog.tsx', 'diffModel.ts', 'inboxRow.ts']) assert.ok(fs.existsSync(path.join(R, PC, f)), f)
+test('the task card, its Diff and Log viewers live in plugins/claude-code', () => {
+  for (const f of ['cardModel.ts', 'widgets.tsx', 'CodeDiff.tsx', 'CodeLog.tsx', 'diffModel.ts']) assert.ok(fs.existsSync(path.join(R, PC, f)), f)
   assert.ok(!fs.existsSync(path.join(R, PC, 'events.ts')), 'the transcript-bubble converter went with the session page')
 })

@@ -33,11 +33,9 @@ final class AppState {
     var entries: [String: [Entry]] = [:]
     var activity: [String: String] = [:]
     var halted = false
-    var inboxUnread = 0
-    /// GET /api/approvals: the source for the Inbox badge, the Bot-row mark and the app icon badge.
+    /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
-    private var inboxItems: [InboxItem] = []
-    var inboxBadge: Int { ApprovalBadge.count(pending: pendingList, items: inboxItems) }
+    var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
     var canvasPush = CanvasPush()
@@ -357,7 +355,8 @@ final class AppState {
             screen = ScreenRoute(id: id)
         case .talk(let id):
             beginTalk(agentId: id)
-        case .inbox(let id): Task { await openInbox(id) }
+        case .mainChat:
+            if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
         case .pair(let u, let code):
             pendingPair = (u, code)
             showPairing = true
@@ -368,6 +367,7 @@ final class AppState {
 
     func open(agentId: String, entry: String? = nil) {
         focusEntry = entry
+        unreadAgents.remove(agentId)
         path = [.chat(agentId)]
     }
 
@@ -389,14 +389,6 @@ final class AppState {
     /// A stale request must not fire on a later open.
     func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
 
-    /// `boathouse://inbox/<id>`: open the chat the row points at when it has one.
-    func openInbox(_ id: String) async {
-        path = [.inbox]
-        guard let item = try? await api?.inbox(includeArchived: true).items.first(where: { $0.id == id }),
-              let href = item.href, case .chat(let agent, let entry) = DeepLink.parse(href: href) else { return }
-        open(agentId: agent, entry: entry)
-    }
-
     // MARK: data
 
     func refresh() async {
@@ -411,7 +403,7 @@ final class AppState {
             halted = settings["halted"]?.boolValue ?? false
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             cache.saveAgents(agents); cache.saveCrews(crews)
-            if let inbox = try? await api.inbox() { applyInbox(inbox) }
+            Task { await refreshApprovals() }
             if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }
@@ -419,18 +411,11 @@ final class AppState {
         recomputeBanner()
     }
 
-    private func applyInbox(_ l: InboxList) {
-        inboxUnread = l.unread
-        inboxItems = l.items
-        Task { await refreshApprovals() }
-        unreadAgents = Set(l.items.filter { !$0.read && !$0.archived }.map(\.agentId))
-    }
-
-    /// Re-read the pending approvals (also after the inbox changes, so resolving clears the count) and mirror the count on the app icon.
+    /// Re-read the pending approvals (also when an approval card changes, so resolving clears the count) and mirror the count on the app icon.
     func refreshApprovals() async {
         guard let api, let p = try? await api.pendingApprovals() else { return }
         pendingList = p
-        let n = inboxBadge
+        let n = approvalBadge
         let c = UNUserNotificationCenter.current()
         // No other notification prompt exists; ask for .badge once, at the first pending approval.
         if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
@@ -487,7 +472,7 @@ final class AppState {
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
-        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox, canvas(CanvasPush), settings(JSONValue)
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), canvas(CanvasPush), settings(JSONValue)
 
         init?(_ e: SSEEvent) {
             let d = Data(e.data.utf8), dec = JSONDecoder()
@@ -498,7 +483,6 @@ final class AppState {
             case "crews": guard let v = try? dec.decode(CrewsState.self, from: d) else { return nil }; self = .crews(v)
             case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
             case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
-            case "inbox": self = .inbox
             case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
             case "settings": guard let v = try? dec.decode(JSONValue.self, from: d) else { return nil }; self = .settings(v)
             default: return nil
@@ -535,6 +519,10 @@ final class AppState {
         for en in batch {
             var preview: String?
             switch en.body {
+            case .approval: Task { await refreshApprovals() }
+            case .widget(let w) where w.type == "core.notice" && w.state == "active":
+                // A notice card (held send, reconnect, routine failure...) is a new message in that Bot's chat: unread until it is opened.
+                if path.last != .chat(en.agentId) { unreadAgents.insert(en.agentId) }
             case .userMessage(let m) where !m.text.isEmpty: preview = String(m.text.prefix(400))
             case .assistantText(let m) where !(m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).isEmpty && m.held != true:
                 preview = String((m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).prefix(400))
@@ -566,8 +554,6 @@ final class AppState {
         case .voice(let v):
             if v.type == "summary", !v.text.isEmpty { voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text) }
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
-        case .inbox:
-            Task { if let l = try? await api?.inbox() { applyInbox(l) } }
         case .settings(let s):
             halted = s["halted"]?.boolValue ?? false
             Appearance.apply(server: s) // theme/accent changed on the Mac or in the extension

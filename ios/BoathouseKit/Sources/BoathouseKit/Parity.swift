@@ -135,39 +135,6 @@ public func exchangeStatusLabel(_ x: BotExchange, targetName: String) -> String 
     }
 }
 
-// MARK: - Inbox
-
-public enum InboxModel {
-    /// Same split as lib/inbox.ts `splitSections`: Needs you, Results, Files.
-    public static func sections(_ items: [InboxItem], agentId: String? = nil, showArchived: Bool = false) -> [(title: String, items: [InboxItem])] {
-        let list = items.filter { (showArchived || !$0.archived) && (agentId == nil || $0.agentId == agentId) }
-        let needs: Set<String> = ["approval", "question", "held"]
-        let all: [(title: String, items: [InboxItem])] = [
-            (title: "Needs you", items: list.filter { needs.contains($0.kind) }),
-            (title: "Results", items: list.filter { $0.kind == "result" || $0.kind == "info" }),
-            (title: "Files", items: list.filter { $0.kind == "file" }),
-        ]
-        return all.filter { !$0.items.isEmpty }
-    }
-
-    public enum ActionRoute: Equatable { case open(URL), call, hidden }
-    /// How iOS handles a server action: https `url` opens externally (never other schemes), `navigate` is desktop-only, else call it.
-    public static func route(_ a: InboxAction) -> ActionRoute {
-        if a.ownerOnly == true { return .hidden }
-        if let u = a.url { if let url = URL(string: u), url.scheme?.lowercased() == "https", url.host != nil { return .open(url) }; return .hidden }
-        return a.navigate != nil ? .hidden : .call
-    }
-
-    /// `chat/<agentId>?entry=<entryId>`
-    public static func chatTarget(_ href: String?) -> (agentId: String, entryId: String?)? {
-        guard let h = href, h.hasPrefix("chat/") else { return nil }
-        let rest = h.dropFirst(5)
-        let parts = rest.components(separatedBy: "?entry=")
-        guard let id = parts.first, !id.isEmpty else { return nil }
-        return (id, parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil)
-    }
-}
-
 // MARK: - Routines
 
 public enum RoutineText {
@@ -368,9 +335,6 @@ extension BoathouseAPI {
         let r: R = try await call("GET", "/api/exchanges", query: ["crewId": crewId, "agentId": agentId, "limit": String(limit)])
         return r.exchanges
     }
-    public func inboxRead(_ id: String, read: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/read", body: ["read": read]) }
-    public func inboxArchive(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/archive", body: ["archived": archived]) }
-    public func inboxDelete(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/inbox/\(id)") }
     public func apps() async throws -> [AppRow] { try await call("GET", "/api/apps") }
     public func skills() async throws -> [SkillRow] { try await call("GET", "/api/skills") }
     public func managedPlugins() async throws -> [AppRow] { try await call("GET", "/api/plugins/manage") }
@@ -384,12 +348,9 @@ extension BoathouseAPI {
     }
 }
 
-/// Pending approvals as the one source for the Inbox badge, the "Needs your OK" row mark and the app icon badge.
+/// Pending approvals as the one source for the "needs your OK" pill, the row mark and the app icon badge.
 public enum ApprovalBadge {
-    /// Pending approvals plus unread, unarchived non-approval inbox items (an approval's own inbox row is already in `pending`).
-    public static func count(pending: [PendingApproval], items: [InboxItem]) -> Int {
-        pending.count + items.filter { !$0.read && !$0.archived && $0.kind != "approval" }.count
-    }
+    public static func count(pending: [PendingApproval]) -> Int { pending.count }
     /// Bots with a pending approval.
     public static func botIds(_ pending: [PendingApproval]) -> Set<String> { Set(pending.map(\.botId)) }
 }

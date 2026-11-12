@@ -215,7 +215,7 @@ extension BoathouseAPI {
 /// (plugins/claude-code/cardModel.ts): the same seven state words, measured facts labelled apart from the worker's own summary, ONE primary action.
 /// The phone is read-only apart from Approve/Deny, Stop and Resume; Diff, Log, Refresh, Discard, Answer and the steer box are desktop-only.
 public enum CodeCard {
-    /// One vocabulary for the chip, the same words as the desktop card and the Inbox rows.
+    /// One vocabulary for the chip, the same words as the desktop card.
     public static let vocab: [String: String] = ["running": "Running", "needs_you": "Needs you", "ready": "Ready for review", "no_changes": "Finished without changes",
                                                  "failed": "Failed", "stopped": "Stopped", "done": "Done"]
 

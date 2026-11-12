@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf, type InboxItem, type InboxList, type SseChannelMap, type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -153,42 +153,3 @@ export const mockVoice: DesktopApi['voice'] = (() => {
   }
 })()
 
-// ---- inbox fixtures (#mock): local list + mutations, no server ----
-
-let inboxItems: InboxItem[] | null = null
-let inboxSink: ((m: SseChannelMap['inbox']) => void) | null = null
-/** The app context registers here so mock mutations reach the list the way SSE would. */
-export const mockInboxSink = (f: typeof inboxSink): void => { inboxSink = f }
-
-export function mockInboxList(ids: string[]): InboxList {
-  const now = Date.now()
-  const at = (i: number) => ids[i % Math.max(1, ids.length)] ?? 'mock'
-  const mk = (n: number, mins: number, a: number, o: Partial<InboxItem> & Pick<InboxItem, 'kind' | 'title' | 'summary'>): InboxItem => ({
-    id: `mock-${n}`, pluginId: 'mock', agentId: at(a), createdAt: now - mins * 60_000, actionable: ['approval', 'question', 'held'].includes(o.kind),
-    href: `chat/${at(a)}?entry=mock-entry-${n}`, read: false, archived: false, ...o,
-  })
-  inboxItems ??= [
-    mk(1, 2, 0, { kind: 'approval', crewId: 'Research crew', title: 'Read ~/Documents/notes.md', summary: 'Wants to read a file outside its folder (low risk).', actions: [{ id: 'approve', label: 'Approve', style: 'primary' }, { id: 'deny', label: 'Deny' }] }),
-    mk(2, 6, 1, { kind: 'approval', crewId: 'Launch crew', title: 'Run a shell command on your Mac', summary: 'rm -rf build && pnpm install' }),
-    mk(3, 11, 2, { kind: 'approval', title: 'Use "Bank login" from the vault', summary: 'Needs Touch ID to sign in to mybank.example.' }),
-    mk(4, 15, 0, { kind: 'question', crewId: 'Research crew', title: 'Which format for the report?', summary: 'Pick one and I will carry on.', actions: [{ id: 'choose', label: 'Slides', input: { value: 'slides' } }, { id: 'choose', label: 'Document', input: { value: 'doc' } }, { id: 'choose', label: 'Spreadsheet', input: { value: 'sheet' } }] }),
-    mk(5, 22, 1, { kind: 'question', crewId: 'Launch crew', title: 'Archive the old draft?', summary: 'The draft is two weeks old and replaced by v3.', actions: [{ id: 'yes', label: 'Yes, archive', style: 'primary' }, { id: 'no', label: 'No' }] }),
-    mk(6, 4, 2, { kind: 'held', title: 'Email to Dana is held', summary: 'Sending "Contract follow-up" to dana@example.com in 2 minutes.', actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }] }),
-    mk(7, 38, 0, { kind: 'result', crewId: 'Research crew', title: 'Morning digest', summary: '12 new items across your feeds, 3 worth a look.' }),
-    mk(8, 190, 1, { kind: 'result', crewId: 'Launch crew', title: 'Weekly backup check', summary: 'All 4 backups finished without errors.', read: true }),
-    mk(9, 55, 2, { kind: 'file', title: 'quarterly-summary.pdf', summary: 'Delivered to your Library.' }),
-    mk(10, 300, 0, { kind: 'info', title: 'Calendar synced', summary: 'Added 3 events from the shared team calendar.', read: true }),
-  ]
-  return { items: inboxItems, unread: inboxItems.filter((i) => !i.read && !i.archived).length }
-}
-
-/** Patch one item (or every item when `id` is null); a null patch removes the row. */
-export function mockInboxPatch(id: string | null, patch: Partial<InboxItem> | null): void {
-  if (!inboxItems) return
-  for (const i of [...inboxItems]) {
-    if (id && i.id !== id) continue
-    if (!patch) inboxItems = inboxItems.filter((x) => x.id !== i.id)
-    else Object.assign(i, patch)
-    inboxSink?.(patch ? { type: 'upsert', item: { ...i } } : { type: 'remove', id: i.id })
-  }
-}
