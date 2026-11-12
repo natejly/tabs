@@ -82,15 +82,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Autonomy
   e('autonomy.level', 'How much the Bot does on its own', 'privacy', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask me first', 'balanced', 'high'], was: ['Approvals', 'Permissions'] }),
-  e('autonomy.override', 'Set these myself', 'privacy', { key: 'autonomyOverride', tier: 'dev', kw: ['manual', 'switches'] }), // shown in Dev mode or once already on
+  e('autonomy.override', 'Custom settings', 'privacy', { key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
   e('autonomy.waiting', 'Waiting on you', 'privacy', { ios: true, kw: ['inbox', 'requests'] }),
-  e('autonomy.decide', 'Let the Bot decide', 'privacy', { tier: 'more', key: 'assistant.decide', kw: ['auto approve'] }),
   e('autonomy.danger', 'Always ask me before', 'privacy', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
-  e('autonomy.auto-review', 'Double-check risky actions', 'privacy', { tier: 'more', key: 'autoReview.isEnabled', kw: ['reviewer', 'second pass'], was: ['Review actions automatically'] }),
   e('autonomy.allow-rules', 'Always allow', 'privacy', { tier: 'more', key: 'autoReview.allowInstructions', kw: ['standing rules'], was: ['Allow rules'] }),
   e('autonomy.block-rules', 'Never allow', 'privacy', { tier: 'more', key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
-  e('autonomy.messages-link', 'Messages allowed recipients', 'privacy', { kw: ['imessage', 'texts'] }),
-  e('autonomy.google-link', 'Google accounts', 'privacy', { kw: ['gmail', 'calendar', 'access'] }),
   e('autonomy.standing', 'Standing permissions', 'privacy', { scope: 'bot', ios: true, kw: ['always allow', 'tools'] }),
   e('autonomy.trusted-domains', 'Trusted sites', 'privacy', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),
   e('autonomy.skip-permissions', 'Bots that never ask', 'privacy', { tier: 'more', scope: 'bot', kw: ['bypass'], was: ['Skip permissions by Bot'] }),
@@ -178,8 +174,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.quick-model', 'Quick check model', 'models', { tier: 'dev', key: 'quickChecks.model' }),
   e('models.save-long-replies', 'Save long replies as files', 'memory', { cond: true, kw: ['autosave', 'library'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
-  e('models.plan-fallback', 'When my ChatGPT plan runs out, use my API key', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['Plan fallback'] }),
-  e('models.plan-only', 'Never use my API key while signed in', 'models', { key: 'planOnly', cond: true, kw: ['billing', 'chatgpt plan only'], was: ['ChatGPT plan only'] }),
+  e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.fallback', 'Backup model', 'models', { tier: 'more', key: 'fallbackModel', kw: ['fallback model', 'outage', 'overloaded', 'failover'], was: ['Fallback model'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
@@ -192,7 +187,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.today', 'Today', 'usage', { kw: ['spend', 'cost'] }),
   e('usage.chart', 'Daily spend', 'usage', { cond: true, kw: ['chart', 'history'] }),
   e('usage.by-bot', 'Spend by Bot', 'usage', { cond: true }),
-  e('usage.by-source', 'Spend by source', 'usage', { tier: 'dev', cond: true }),
+  e('usage.by-source', 'Where it goes', 'usage', { cond: true, kw: ['feature', 'source', 'chat', 'memory'], was: ['Spend by source'] }),
+  e('usage.by-model', 'Spend by model', 'usage', { cond: true, kw: ['main', 'background', 'maker'] }),
+  e('usage.by-route', 'Paid with', 'usage', { cond: true, kw: ['plan', 'api key', 'included', 'billing'] }),
   e('usage.details', 'Usage details', 'usage', { cond: true, kw: ['tokens', 'breakdown'] }),
   e('usage.cap-per-bot', 'Each Bot, per day', 'usage', { key: 'budget.dailyUsdPerBot', kw: ['daily cap', 'limit', 'budget'], was: ['Limits', 'Per Bot (USD)'] }),
   e('usage.cap-total', 'All Bots, per day', 'usage', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),

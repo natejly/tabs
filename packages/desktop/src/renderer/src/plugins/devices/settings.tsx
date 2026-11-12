@@ -1,8 +1,9 @@
 import { PhoneAccess } from '../../components/onboarding/PhoneAccess'
-import type { SettingsBlock } from '../../pages/common'
-import { rowShown } from '../../pages/settingRow'
-import { DevicesPage } from './SettingsDevices'
+import { Sec, type SettingsBlock } from '../../pages/common'
+import { CaptureSection, DevicesPage } from './SettingsDevices'
 
+// Pairing and devices are Connections; phone access and the capture token are Dev > Server.
 export const settingsPages: Record<string, SettingsBlock> = {
-  devices: { page: 'connections', Page: ({ devMode }) => <>{rowShown('devices.phone-access', devMode) && <PhoneAccess kind="row" setting="devices.phone-access" />}<DevicesPage /></> },
+  devices: { page: 'connections', Page: () => <DevicesPage /> },
+  deviceAccess: { page: 'advanced/server', order: 1, Page: () => <><Sec title="Phone access"><PhoneAccess kind="row" setting="devices.phone-access" /></Sec><CaptureSection /></> },
 }

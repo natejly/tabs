@@ -19,22 +19,29 @@ import { Sec, type Save } from './common'
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Default model. Every model choice comes from the server's provider list. */
+/** Main and Background model, then Quick checks. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, devMode } = useApp()
   const { list } = useProviders()
   const usable = list ? modelOptions(list) : []
   const cur = settings.model.includes(':') ? settings.model : `anthropic:${settings.model}`
   const label = (id: string) => (list ? modelName(list)(id) : undefined) ?? id.slice(id.indexOf(':') + 1)
   return (
-    <Sec title="Default model">
-      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your default model is not connected. Pick another, or connect its provider above.</Banner>}
-      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your default model', settings.model], ['Your safety check model', settings.reviewerModel]] as const).map(([name, id]) => (
+    <Sec title="Models">
+      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider above.</Banner>}
+      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
-      <SettingRow setting="models.default" label="Default model" desc="The model your Bots use unless a Bot has its own.">
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Default model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.default" label="Main model" desc="The model your Bots use to chat and do their work, unless a Bot has its own.">
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      {/* TODO(feat/one-background-model): that PR renames reviewerModel's label and may remove the quick-checks switch; re-check this block when it merges. */}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Quietly does the small jobs: chat titles, memory, summaries and the second look at risky actions.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+      <LocalFallbackHint feature="background" />
+      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
+      {rowShown('models.quick-model', devMode) && <QuickChecks save={save} part="model" setting="models.quick-model" />}
     </Sec>
   )
 }
@@ -68,7 +75,7 @@ export function BotOverrides() {
   )
 }
 
-/** Rows for the Models page "More" group: backup and safety-check models, thinking effort, activity line and quick checks. */
+/** Rows for the Models & accounts "More" group: backup model and thinking effort. */
 export function ModelsMore({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   const { list } = useProviders()
@@ -77,11 +84,6 @@ export function ModelsMore({ save }: { save: Save }) {
       <SettingRow setting="models.fallback" label="Backup model" desc="Used once if the main model is down.">
         {(id) => (list ? <ModelPicker id={id} label="Backup model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      <SettingRow setting="models.reviewer" label="Safety check model" desc="A second model checks risky actions before they run.">
-        {(id) => (list ? <ModelPicker id={id} label="Safety check model" value={settings.reviewerModel} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
-      </SettingRow>
-      {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
-      <LocalFallbackHint feature="background" />
       <SettingRow setting="models.effort" label="Thinking effort" desc="Higher thinks longer and costs more.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
@@ -89,19 +91,35 @@ export function ModelsMore({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="models.activity" label="Show what the Bot is doing" desc="A short status line while a Bot works.">
-        <Switch label="Show what the Bot is doing" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
-      </SettingRow>
-      {settings.activity.enabled && rowShown('models.activity-model', devMode) && (
-        <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes that line.">
-          {(id) => (list
-            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
-            : <Skeleton lines={1} />)}
-        </SettingRow>
-      )}
-      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
-      {rowShown('models.quick-model', devMode) && <QuickChecks save={save} part="model" setting="models.quick-model" />}
     </>
+  )
+}
+
+/** Dev: which model writes the activity line (blank = the Background model). */
+export function ActivityModelRow({ save }: { save: Save }) {
+  const { settings, devMode } = useApp()
+  const { list } = useProviders()
+  if (!settings.activity.enabled || !rowShown('models.activity-model', devMode)) return null
+  return (
+    <Sec title="Activity line">
+      <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes the status line. Automatic uses the Background model.">
+        {(id) => (list
+          ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+          : <Skeleton lines={1} />)}
+      </SettingRow>
+    </Sec>
+  )
+}
+
+/** Dev, Engines & plugins: per-model overrides and the local model server. */
+export function ModelEngines({ save }: { save: Save }) {
+  const { list, reload } = useProviders()
+  return (
+    <section className="sec" aria-label="Models">
+      <h2 className="sec-title">Models</h2>
+      <ModelDetails list={list} save={save} />
+      <LocalBackends reload={reload} />
+    </section>
   )
 }
 
@@ -114,7 +132,7 @@ export function ProvidersSec() {
   return (
     <Sec title="Connect" setting="models.providers">
       {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}
-      <p className="hint">Connect at least one. Your Bots can use any model from what you connect.</p>
+      <p className="hint">Connect at least one. A plan costs a flat monthly fee and is the easy start; an API key pays per use and works with every model. Your Bots can use any model from what you connect.</p>
       <div className="stack provider-routes">
         <PluginSettings place="models" />
         <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
@@ -129,7 +147,6 @@ export function ProvidersSec() {
           {list && <AddProvider reload={reload} />}
           <p className="hint">Keys are stored encrypted on this computer and never shown again.</p>
         </div>
-        {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
       </div>
     </Sec>
   )
@@ -178,14 +195,14 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
         {st.secondary && <button className="btn sm ghost danger" disabled={!!busy} aria-busy={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))}>{st.secondary}</button>}
       </div>
       {billingShown(st, openaiKey) && (
-        <>
-          <SettingRow setting="models.plan-fallback" label="When my ChatGPT plan runs out, use my API key" desc="Keeps replies going on your OpenAI key when the plan hits its limit.">
-            <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback !== false} onChange={(v) => void patchSettings({ planFallback: v })} />
-          </SettingRow>
-          <SettingRow setting="models.plan-only" label="Never use my API key while signed in" desc="Messages the plan can't take stop with a note instead of costing money.">
-            <Switch label="Never use my API key while signed in" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />
-          </SettingRow>
-        </>
+        <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
+          {(id) => (
+            <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => void patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false })}>
+              <option value="key">Use my API key</option>
+              <option value="stop">Stop</option>
+            </select>
+          )}
+        </SettingRow>
       )}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
