@@ -29,29 +29,29 @@
  */
 
 :root, [data-theme='dark'] {
-  --bg: #0e0f11;
-  --surface: #15171a;
-  --surface-2: #1c1e22;
-  --surface-hover: #23262b;
-  --border: #25282d;
-  --border-strong: #363a41;
-  --control-border: #6d6e71; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
-  --text: #ececee;
-  --text-2: #b4b8bf;
-  --text-3: #8d929b;
-  --accent: #7c93f0;
-  --accent-hover: #93a6f4;
-  --accent-fg: #0b0d18;
+  --bg: #13101b;
+  --surface: #1a1624;
+  --surface-2: #241f30;
+  --surface-hover: #2b2539;
+  --border: #2b2538;
+  --border-strong: #40395a;
+  --control-border: #74727b; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
+  --text: #f0f0f4;
+  --text-2: #c3c3cc;
+  --text-3: #a6a6b2;
+  --accent: #ececf2; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
+  --accent-hover: #ffffff;
+  --accent-fg: #15121c;
   --bad-fg: #0b0d18;
-  --accent-soft: rgba(124, 147, 240, 0.09);
+  --accent-soft: rgba(190, 194, 255, 0.12); /* selected row: lilac */
   --ok: #4cc38a;
   --warn: #e5a93d;
-  --bad: #f2706b;
-  --info: #62a8ff;
+  --bad: #f57a75;
+  --info: #8d97ff; /* indigo: focus ring, working */
   --ok-soft: rgba(76, 195, 138, 0.09);
   --warn-soft: rgba(229, 169, 61, 0.09);
-  --bad-soft: rgba(242, 112, 107, 0.09);
-  --info-soft: rgba(98, 168, 255, 0.09);
+  --bad-soft: rgba(245, 122, 117, 0.09);
+  --info-soft: rgba(141, 151, 255, 0.09);
   --st-idle: var(--border-strong);
   --st-thinking: var(--info);
   --st-working: var(--ok);
@@ -65,7 +65,7 @@
   /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
-  --glass-rail-bg: color-mix(in srgb, var(--bg) 82%, transparent);
+  --glass-rail-bg: color-mix(in srgb, var(--bg) 70%, #000); /* the sidebar frame: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
@@ -86,8 +86,9 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
   --s-7: 28px; --s-8: 32px; --s-9: 36px; --s-10: 40px; --s-11: 44px; --s-12: 48px;
 
-  --fs-0: 12px; --fs-00: 12px; --fs-1: 13px; --fs-2: 13px; --fs-3: 15px; --fs-4: 15px; --fs-5: 20px;
-  --lh-1: 18px; --lh-2: 18px; --lh-3: 22px; --lh-4: 22px; --lh-5: 28px;
+  /* 15px-base scale: 11.25 13.125 15 16.875 18.75 22.5 28.125 (18.75 and 28.125 are used literally by headings) */
+  --fs-0: 11.25px; --fs-00: 11.25px; --fs-1: 13.125px; --fs-2: 13.125px; --fs-3: 15px; --fs-4: 16.875px; --fs-5: 22.5px;
+  --lh-1: 18px; --lh-2: 20px; --lh-3: 22px; --lh-4: 24px; --lh-5: 28px;
 
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
@@ -101,35 +102,36 @@
   --dur-hover: 120ms;
   --lift: 0px;
   --rail-w: 104px;
-  --col-w: 760px;
+  --col-w: 768px;
   color-scheme: dark;
 }
 /* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a chat bubble's .md is not paper in dark, it keeps the dark tokens */
 :root:not([data-theme='light']) :is(.md:not(.bubbles .bub-agent .assistant > .md), .viewer-doc), [data-theme='light'] {
-  --bg: #ffffff;
-  --surface: #f6f7f8;
-  --surface-2: #eff0f2;
-  --surface-hover: #e6e8eb;
-  --border: #e3e5e8;
-  --border-strong: #c9cdd3;
-  --control-border: #848587;
-  --text: #17181a;
-  --text-2: #45494f;
-  --text-3: #636873;
-  --accent: #3a55c8;
-  --accent-hover: #2f47ab;
+  --bg: #f9f9fb;
+  --surface: #ffffff;
+  --surface-2: #f0f0f4;
+  --surface-hover: #ececf2;
+  --border: #dbdbe5;
+  --border-strong: #c0c0d1;
+  --control-border: #838388;
+  --text: #15151f;
+  --text-2: #41414a;
+  --text-3: #5c5c65;
+  --accent: #1b1b26; /* near-black ink */
+  --accent-hover: #33333f;
   --accent-fg: #ffffff;
   --bad-fg: #ffffff;
-  --accent-soft: rgba(58, 85, 200, 0.09);
-  --ok: #17794a;
-  --warn: #8f5f00;
-  --bad: #c62a30;
-  --info: #0b62c4;
-  --ok-soft: rgba(23, 121, 74, 0.09);
-  --warn-soft: rgba(143, 95, 0, 0.09);
-  --bad-soft: rgba(198, 42, 48, 0.09);
-  --info-soft: rgba(11, 98, 196, 0.09);
+  --accent-soft: rgba(190, 194, 255, 0.3); /* selected row: lilac */
+  --ok: #13693f;
+  --warn: #7d5200;
+  --bad: #b0242a;
+  --info: #4750c4;
+  --ok-soft: rgba(19, 105, 63, 0.09);
+  --warn-soft: rgba(125, 82, 0, 0.09);
+  --bad-soft: rgba(176, 36, 42, 0.09);
+  --info-soft: rgba(71, 80, 196, 0.09);
   --backdrop: rgba(20, 22, 26, 0.4);
+  --glass-rail-bg: var(--surface-hover); /* the frame: darker than the page and the cards */
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);

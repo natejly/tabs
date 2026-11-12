@@ -112,14 +112,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
   :root, [data-theme] {
     --glass-bg: var(--surface-2);
     --glass-bg-strong: var(--surface-2);
-    --glass-rail-bg: var(--surface);
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
   .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .pane-tabs, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
-  html.vibrant, html.vibrant body, html.vibrant #root, html.vibrant .app { background: var(--bg); }
+  html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }
+  html.vibrant .app { background: var(--glass-rail-bg); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); }
@@ -129,7 +129,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
   :root, [data-theme] {
     --glass-bg: var(--surface-2);
     --glass-bg-strong: var(--surface-2);
-    --glass-rail-bg: var(--surface);
     --glass-border: var(--control-border);
     --glass-highlight: inset 0 0 0 0 transparent;
     --glass-blur: 0px;

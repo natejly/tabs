@@ -6,13 +6,15 @@ const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', syste
 const FONTS = { system: SYS, inter: `'Inter', ${SYS}`, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
 const DENSITY = { compact: -1, default: 0, comfortable: 1 }
 const RADII = { sharp: [3, 4, 6, 8], default: [8, 12, 16, 24], round: [12, 16, 22, 30] }
-const WIDTHS = { narrow: 640, default: 760, wide: 960 }
-const FS = [13, 14, 15, 18, 22]
-const LH = [18, 20, 22, 26, 30]
+const WIDTHS = { narrow: 640, default: 768, wide: 960 }
+const FS = [13.125, 13.125, 15, 16.875, 22.5] // the 15px-base scale (styles.css)
+const LH = [18, 20, 22, 24, 28]
 
 const KEBAB = (k: string): string => k.replace(/[A-Z0-9]/g, (c) => '-' + c.toLowerCase())
 const mix = (c: string, pct: number): string => `color-mix(in srgb, ${c} ${pct}%, transparent)`
 const WHITE = '#ffffff', INK = '#0b0d18'
+const LILAC = '#bec2ff'
+const SELECTED: Record<string, number> = { dark: 12, light: 30 }
 
 /** Theme color tokens as CSS vars, plus the soft variants; the stylesheet's :root/light blocks are only the pre-JS fallback. */
 export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<string, string> {
@@ -27,7 +29,9 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
   }
   v['--control-border'] = controlBorder(def.t)
   // 9% tint: strong enough to read, light enough that status/text3 keep 4.5:1 on it over every surface (themes.test.ts)
-  v['--accent-soft'] = mix(v['--accent'], 9)
+  // Selected rows: the stock Dark/Light themes use lilac (oklch .832 .085 281.4) at 12% / 30%; a picked accent or another theme tints its own accent.
+  const sel = !a ? SELECTED[def.id] : undefined
+  v['--accent-soft'] = sel ? mix(LILAC, sel) : mix(v['--accent'], 9)
   for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], 9)
   return v
 }
