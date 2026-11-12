@@ -630,7 +630,7 @@ async function gaccountsStep(wc: BrowserWindow['webContents'], dir: string, setT
     await wc.executeJavaScript(`[...document.querySelectorAll('button.app-card')].find((b) => b.textContent?.includes('Google'))?.click()`)
     await sleep(1500)
     await shot(`google-accounts-${theme}`)
-    await wc.executeJavaScript(`document.querySelector('[aria-label="Per Bot"]')?.scrollIntoView({ block: 'start' })`)
+    await wc.executeJavaScript(`document.querySelector('[aria-label="Bot models"]')?.scrollIntoView({ block: 'start' })`)
     await sleep(400)
     await shot(`google-perbot-${theme}`)
     wc.send('desktop:navigate', 'chat')

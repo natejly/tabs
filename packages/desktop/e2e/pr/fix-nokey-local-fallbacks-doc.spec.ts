@@ -16,5 +16,5 @@ test('Settings > General says quick checks run locally without a key, and Add AP
   const hint = page.getByRole('status').filter({ hasText: 'quick checks' }).first()
   await expect(hint).toBeVisible()
   await hint.getByRole('button', { name: 'Add API key' }).click()
-  await expect(page.getByRole('heading', { name: 'Providers' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connect' })).toBeVisible()
 })
