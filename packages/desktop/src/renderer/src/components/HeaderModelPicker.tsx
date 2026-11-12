@@ -5,6 +5,7 @@ import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { Tip } from '../ui'
 import { Icon } from './icons'
+import { ProviderLogo } from './ProviderLogo'
 import { groupModels, modelName, useProviders } from './ModelSelect'
 import './modelpicker.css'
 
@@ -129,7 +130,7 @@ export function HeaderModelPicker({ agentId }: { agentId: string }) {
       <Tip label={tipText}>
         <button ref={trigger} type="button" className={`btn ghost mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list || routes.length === 0} onClick={toggle}>
-          <Mark id={cur?.mark ?? 'custom'} />
+          <ProviderLogo model={current} fallback={<Mark id={cur?.mark ?? 'custom'} />} />
           <span className="mp-name truncate">{name}</span>
         </button>
       </Tip>
@@ -158,7 +159,7 @@ export function HeaderModelPicker({ agentId }: { agentId: string }) {
               {visible.map((r, i) => (
                 <div key={r.id} id={`${uid}-o${i}`} role="option" aria-selected={r.id === current} className={`mp-opt${i === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(i)}>
                   <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                  <span className="truncate">{r.label}</span>
+                  <ProviderLogo model={r.id} size={14} /><span className="truncate">{r.label}</span>
                   {r.id === defaultId && <span className="mp-pill">default</span>}
                   {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
                 </div>
