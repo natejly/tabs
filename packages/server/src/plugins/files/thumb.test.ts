@@ -52,7 +52,7 @@ test('svg escapes text and caps the lines', () => {
   const s = textSvg('<b>&"t"', '<script>alert(1)</script>\n' + 'l\n'.repeat(40))
   assert.ok(!s.includes('<script>') && !s.includes('<b>'))
   assert.match(s, /&lt;script&gt;/)
-  assert.equal((s.match(/<text /g) ?? []).length, 15)
+  assert.equal((s.match(/<text /g) ?? []).length, 14)
 })
 
 test('a throwing render never crashes and a new version is retried', async () => {
@@ -107,6 +107,13 @@ test('withRenderCsp keeps a leading doctype first, CSP before everything else', 
 const FX = path.join(import.meta.dirname, '../../uploads/fixtures')
 const text = (n: string, t: string) => renderThumb({ name: n, bytes: Buffer.from(t) })
 
+test('a short file makes a short tile with no fade; a long one is taller and faded', () => {
+  const h = (x: string) => Number(/viewBox="0 0 256 (\d+)"/.exec(x)![1])
+  const one = textSvg('a.md', 'one line'), many = textSvg('a.md', 'l\n'.repeat(40))
+  assert.ok(h(one) < h(many) && h(one) <= 80)
+  assert.ok(!one.includes('linearGradient') && !one.includes('a.md') && many.includes('linearGradient'))
+})
+
 test('text kinds from stored bytes: markdown, csv table, code, each a faded paper svg', async () => {
   const md = (await text('n.md', '# Title\n\n- **one**\n- two'))!
   const csv = (await text('d.csv', 'a,b,c\n1,2,3\n4,5,6'))!
@@ -116,7 +123,6 @@ test('text kinds from stored bytes: markdown, csv table, code, each a faded pape
   assert.match(md.bytes.toString(), />• one</) // bullet, bold markers stripped
   assert.equal((csv.bytes.toString().match(/<rect x="16"/g) ?? []).length, 3) // one row rect per line
   assert.match(code.bytes.toString(), /return 1/)
-  for (const o of [md, csv, code]) assert.match(o.bytes.toString(), /linearGradient/)
 })
 
 test('svg passes through; binary bytes under a text name are not drawn as text', async () => {
