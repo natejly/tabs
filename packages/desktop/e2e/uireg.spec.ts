@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, expectInside, test } from './fixtures'
 
-/** Cmd-K, sidebar icons, the shimmer status indicator, the Coding tab, the Details panel, and the chat mic. */
+/** Cmd-K, sidebar icons, the shimmer status indicator, the Details panel, and the chat mic. */
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -81,50 +81,6 @@ function script(file: string, extra: Record<string, { match: string; tool: strin
   writeFileSync(file, JSON.stringify({ ...extra, ...JSON.parse(before) }, null, 2))
   return () => writeFileSync(file, before)
 }
-
-test('panel: Coding tab opens a read-only session', async ({ page, env }) => {
-  test.setTimeout(90_000)
-  const repo = join(env.root, 'code-repo')
-  mkdirSync(repo, { recursive: true })
-  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
-  git('init', '-q')
-  writeFileSync(join(repo, 'a.txt'), 'hi\n')
-  git('add', '.')
-  git('commit', '-q', '-m', 'init')
-  await call(env, 'POST', '/api/claude-code/repos', { path: repo })
-  await call(env, 'POST', '/api/agents', { name: 'Code Bot' })
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await openBot(page, 'Code Bot')
-  const restore = script(env.fakeScript, {
-    code: { match: 'start a coding session', tool: 'claude_code_start', input: { repo, prompt: 'Add a greeting file', title: 'Add greeting', worktree: 'none', confirm: 'yes' } },
-  })
-  try {
-    await send(page, 'please start a coding session')
-    await page.getByRole('button', { name: 'Show side panel' }).click()
-    const pane = page.getByRole('complementary', { name: 'Bot panel' })
-    const coding = pane.getByRole('tab', { name: 'Coding', exact: true })
-    await expect.soft(coding, 'the tab is named Coding').toBeVisible()
-    await expect.soft(pane.getByRole('tab', { name: 'Coding sessions', exact: true }), 'the old Coding sessions tab is gone').toHaveCount(0)
-    const tab = (await coding.count()) ? coding : pane.getByRole('tab', { name: /^Coding/ })
-    await tab.click()
-    const row = pane.getByRole('button', { name: /Add greeting/ })
-    await expect(row).toBeVisible({ timeout: 30_000 })
-    await row.click()
-    const panel = page.locator('.side-panel')
-    await expect(panel).toBeVisible()
-    await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default; the read-only transcript is Summary
-    await expect(panel.locator('.code-activity')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
-    await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Tests' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
-  } finally { restore() }
-})
 
 test('details: no memories or add buttons; todo list and subagents stay', async ({ page, env }) => {
   const a = await call(env, 'POST', '/api/agents', { name: 'Detail Bot' })

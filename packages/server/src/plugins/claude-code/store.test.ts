@@ -43,6 +43,9 @@ test('missing origin reads as agent; an explicit user origin is kept', () => {
 test('fallback shape and cap', () => {
   assert.equal(fallback(rec('a')), 'Coding "Add route" · running · Thinking · 2 files · $0.50')
   assert.equal(fallback(rec('a', { title: 'x'.repeat(2000) })).length, 600)
+  const f = fallback(rec('a', { branch: 'cc/route', phase: 'ready', result: { at: 1, message: 'Added the  route\nand a test' } }), 'api')
+  assert.match(f, /^Coding "Add route" · api · cc\/route · ready · /)
+  assert.match(f, /Added the route and a test$/)
 })
 
 test('syncCard posts once then updates in place', () => {

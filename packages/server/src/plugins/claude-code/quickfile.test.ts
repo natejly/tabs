@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { guardQuickFile, QUICK_FILE_ERROR, quickFileTask } from './gate.js'
+import { guardQuickFile, QUICK_FILE_ERROR, quickFileTask } from './quickfile.js'
 import { PRODUCT_PROMPT } from '../../prompt.js'
-import { codeTools } from '../claude-code/tools.js'
+import { codeTools } from './tools.js'
 
 const quick = ['Copy HW3 team spec from Downloads', 'copy ~/Downloads/HW3_team_spec.pdf into the HW3 repo docs folder', 'Move the screenshots from Desktop to ~/Pictures', 'unzip ~/Downloads/assets.zip into the project folder', 'Read the README in ~/Downloads/starter', 'rename report.pdf to report-final.pdf', 'find the latest invoice in Downloads', 'open ~/Downloads/notes.txt', 'mkdir ~/Documents/HW3', 'make a folder called HW3 in Documents', 'delete the old screenshots on my Desktop', 'remove ~/Downloads/HW3_team_spec (1).pdf']
 const real = ['fix the failing test in repo X', 'add a feature to the app that exports PDFs', 'Implement dark mode in the settings page', 'Copy the auth middleware pattern into the new endpoint and add tests', 'refactor the copy button component', 'open the app and figure out why it crashes', 'read the logs and find the error in the server', 'remove the deprecated function and update the tests', 'delete dead code in the router and fix lint']

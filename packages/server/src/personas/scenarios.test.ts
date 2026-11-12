@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { routineIntent } from '../feel.js'
-import { blockDelegatedCli } from '../plugins/coding/gate.js'
 import { canvasTools, CANVAS_GUIDE } from '../plugins/canvas/tools.js'
 import { fileTools } from '../plugins/files/tools.js'
 import google from '../plugins/google/index.js'
@@ -64,9 +63,7 @@ test('productivity: mail and calendar tools keep send and create behind a review
   assert.ok(google.outbound.includes('calendar_create'))
 })
 
-test('coder: claude stays out of the shell, and a terminal send types the line', () => {
-  assert.throws(() => blockDelegatedCli('claude -p hi', true), /worktree/)
-  assert.doesNotThrow(() => blockDelegatedCli('ls', true))
+test('coder: a terminal send types the line', () => {
   const cmd = sendCmd('dev', 'ls', undefined, true)
   assert.match(cmd, /send-keys/)
   assert.match(cmd, /ls/)

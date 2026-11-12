@@ -7,16 +7,18 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
-import { git, worktrees } from './git.js'
+import { diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
-import { interrupt, resume, steer, stop } from './runner.js'
-import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { discard, refresh } from './finish.js'
+import { buildReport } from './report.js'
+import { resume, steer, stop } from './runner.js'
+import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
-  base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(),
+  base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
@@ -42,10 +44,9 @@ async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodTy
 export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/summary', (c) => {
     const all = sessions(ctx).list()
-    const jobs = merges(ctx).list()
     const out: CodeSummary = {
       active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
-      memoryPct: Math.round(mem.level()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
+      memoryPct: Math.round(mem.level()),
     }
     return c.json(out)
   })
@@ -74,6 +75,14 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await worktrees(r.path).catch((e) => { throw new HttpError(400, errMsg(e)) }))
   })
 
+  // The branches a task can start from (the Base select in Settings): the repo's origin branches, `origin/<name>`.
+  app.get('/api/claude-code/repos/:id/branches', async (c) => {
+    const r = repoOf(ctx, c.req.param('id'))
+    if (!r) throw new HttpError(404, 'No such repo')
+    const out = await git(r.path, ['branch', '--list', '-r', 'origin/*']).catch(() => '')
+    return c.json({ branches: out.split('\n').map((l) => l.trim()).filter((l) => l && !l.includes(' -> ')) })
+  })
+
   const get = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
@@ -89,12 +98,6 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const b = await body(c, z.object({ expectedTurnId: z.string().max(64).optional() }), true)
-    get(c.req.param('id'))
-    await interrupt(ctx, c.req.param('id'), b.expectedTurnId)
-    return c.json({ ok: true })
-  })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
     const b = await body(c, Resume, true)
@@ -102,9 +105,34 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
     return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
+  app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await refresh(ctx, c.req.param('id'))))
+  })
+  app.post('/api/claude-code/sessions/:id/discard', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await discard(ctx, c.req.param('id'))))
+  })
+  // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
+  app.get('/api/claude-code/sessions/:id/diff', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
+    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
+    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+  })
+  // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
+  app.get('/api/claude-code/worktrees/report', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+  })
   app.delete('/api/claude-code/sessions/:id', (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     return c.json({ ok: true })

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
-import type { CodeMergeJob, Task } from '@boathouse/protocol'
+import type { Task } from '@boathouse/protocol'
 import { clearErrors, countEvent, errorStats, eventCount, initErrors, recentErrors, recordError } from '../../errors.js'
 import { createApp } from '../../http.js'
 import { runHeartbeat } from '../../heartbeat.js'
@@ -14,7 +14,7 @@ import { accounts, net as gnet, sealRefresh } from '../google/client.js'
 import { holdSend, outbox as gOutbox } from '../google/outbox.js'
 import { outbox as iOutbox, sweep as iSweep } from '../imessage/outbox.js'
 import { digestItem } from './digest.js'
-import { findStuck, healthSummary, STUCK_MERGE_MS, STUCK_TASK_MS } from './summary.js'
+import { findStuck, healthSummary, STUCK_TASK_MS } from './summary.js'
 
 const H = { authorization: 'Bearer tok' }
 const FAKE_KEY = 'sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE1234'
@@ -90,12 +90,11 @@ describe('summary', { concurrency: 1 }, () => {
     } finally { initErrors(''); clearErrors(); fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
-  test('findStuck flags old running tasks and merge jobs only', () => {
+  test('findStuck flags old running tasks only', () => {
     const now = 100 * 3_600_000
     const task = (id: string, status: string, age: number) => ({ id, status, title: id, startedAt: now - age }) as Task
-    const job = (id: string, state: string, age: number) => ({ id, state, mode: 'merge', branch: 'b', createdAt: now - age }) as CodeMergeJob
-    const out = findStuck(now, [task('old', 'running', STUCK_TASK_MS + 1), task('fresh', 'running', 1000), task('done', 'completed', STUCK_TASK_MS * 2)], [job('j1', 'running', STUCK_MERGE_MS + 1), job('j2', 'queued', STUCK_MERGE_MS * 3), job('j3', 'running', 5)])
-    assert.deepEqual(out.map((x) => x.id), ['old', 'j1'])
+    const out = findStuck(now, [task('old', 'running', STUCK_TASK_MS + 1), task('fresh', 'running', 1000), task('done', 'completed', STUCK_TASK_MS * 2)])
+    assert.deepEqual(out.map((x) => x.id), ['old'])
   })
 
   test('GET /api/health/summary needs auth, lists errors newest first; POST /api/health/events counts reconnects', async () => {

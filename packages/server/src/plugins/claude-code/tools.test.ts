@@ -13,7 +13,6 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
-import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { create, liveRec, stop } from './runner.js'
 import { codeTools } from './tools.js'
@@ -69,7 +68,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the state-changing tools are write tools', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_interrupt', true], ['claude_code_note', true], ['claude_code_wait', false], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_resume', true], ['claude_code_stop', false]])
 })
 
 t('claude_code_start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
@@ -125,7 +124,7 @@ t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, 
   assert.match(list, new RegExp(mine))
   assert.doesNotMatch(list, new RegExp(theirs))
   assert.equal(await x.call(await Promise.resolve(x.ctx.agents.create({ name: 'Empty', emoji: 'e' }).id), 'claude_code_status', {}), 'No coding sessions.')
-  for (const tool of ['claude_code_status', 'claude_code_stop', 'claude_code_steer', 'claude_code_merge']) {
+  for (const tool of ['claude_code_status', 'claude_code_stop', 'claude_code_steer']) {
     await assert.rejects(x.call(x.other, tool, { id: mine, text: 'x' }), /No such session/, tool)
   }
   assert.equal(sessions(x.ctx).get(mine)!.live, true)
@@ -148,33 +147,6 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
   assert.equal(sessions(x.ctx).get(id)!.state, 'stopped')
 })
 
-t('claude_code_merge enqueues for an own session', () => [[init(), done()]], async (x) => {
-  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
-  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
-  await assert.rejects(x.call(x.agentId, 'claude_code_merge', { id: 'nope' }), /No such session/)
-  const out = await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
-  assert.match(out, /Queued QA job/)
-  const jobId = /job (\S+) for/.exec(out)![1]!
-  assert.deepEqual(sessions(x.ctx).get(id)!.merge?.jobId, jobId)
-  await idle(x.ctx)
-})
-
-t('E20: claude_code_merge with a worktree-derived QA command raises a card with the exact command first; Skip waives it', () => [[init(), done()]], async (x) => {
-  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
-  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
-  fs.writeFileSync(path.join(x.repo, 'package.json'), JSON.stringify({ scripts: { test: 'echo hi' } }))
-  const p = x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
-  await waitFor(() => x.ctx.approvals.pending().length === 1)
-  const card = x.ctx.approvals.pending()[0]!
-  assert.match(JSON.stringify(card), /pnpm test/)
-  assert.equal(sessions(x.ctx).get(id)!.merge, undefined) // nothing queued before the owner says yes
-  await x.ctx.approvals.resolve(card.approvalId, 'deny')
-  assert.match(await p, /Not queued.*pnpm test/)
-  x.ctx.agents.update(x.agentId, { skipPermissions: true })
-  assert.match(await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' }), /Queued QA job/)
-  await idle(x.ctx)
-})
-
 // ---- routes ----
 t('routes: config validation rejects a path that is not a git work tree', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
@@ -182,6 +154,16 @@ t('routes: config validation rejects a path that is not a git work tree', () => 
   assert.equal(bad.status, 400)
   assert.match(((await bad.json()) as { error: string }).error, /Not a git work tree/)
   assert.equal((await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main' }] })).status, 200)
+})
+
+t('routes: repo permissionMode accepts ask/edits and rejects anything else', () => [], async (x) => {
+  const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
+  const put = (permissionMode: unknown) => x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main', permissionMode }] })
+  assert.equal((await put('edits')).status, 200)
+  assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos[0]!.permissionMode, 'edits')
+  assert.equal((await put('ask')).status, 200)
+  assert.equal((await put('auto')).status, 400)
+  assert.equal((await put('bypass')).status, 400)
 })
 
 t('routes: config permissions round trip, defaults kept when omitted, validated', () => [], async (x) => {
@@ -251,18 +233,6 @@ t('claude_code_resume on a live session delivers the prompt instead of refusing'
   assert.equal(x.fakes[0]!.pushed[1]!.message.content, 'copy it to downloads')
 })
 
-t('claude_code_logs returns the last events with a header, capped and scoped to the owner', () => [], async (x) => {
-  const r = newRec(x.agentId, x.repo, { state: 'idle' })
-  sessions(x.ctx).put(r)
-  for (let i = 0; i < 60; i++) addEvent(x.ctx, r.id, { kind: 'note', text: `n${i}` })
-  const l3 = (await x.call(x.agentId, 'claude_code_logs', { id: r.id, limit: 3 })).split('\n')
-  assert.deepEqual(l3.slice(1), ['note: n57', 'note: n58', 'note: n59'])
-  assert.match(l3[0]!, new RegExp(r.id))
-  assert.equal((await x.call(x.agentId, 'claude_code_logs', { id: r.id })).split('\n').length, 51)
-  assert.equal((await x.call(x.agentId, 'claude_code_logs', { id: r.id, limit: 999 })).split('\n').length, 61)
-  await assert.rejects(x.call(x.other, 'claude_code_logs', { id: r.id }), /No such session/)
-})
-
 t('claude-code is a listed built-in plugin (Settings > Plugins) and its row follows the off switch', () => [], async (x) => {
   const row = () => appRows(x.ctx).find((r) => r.id === 'claude-code')
   assert.equal(row()?.kind, 'builtin')
@@ -299,8 +269,7 @@ t('routes: session lifecycle, validation and errors', hold, async (x) => {
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'nope' }, '')).status, 401)
   assert.equal((await x.http(`/sessions/${s.id}/steer`, 'POST', { text: 'hi' })).status, 200)
   await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST')).status, 200)
-  assert.equal(x.fakes[0]!.interrupts, 1)
+  assert.equal((await x.http(`/sessions/${s.id}/interrupt`, 'POST')).status, 404) // no interrupt route: Stop all and stop cover it
 
   assert.equal((await x.http(`/sessions/${s.id}`, 'DELETE')).status, 409)
   assert.equal((await x.http(`/sessions/${s.id}/resume`, 'POST', {})).status, 409)
@@ -506,7 +475,7 @@ t('pick action: adds the repo, starts the stored brief, a second pick is refused
   } finally { for (const d of [plain, dir]) fs.rmSync(d, { recursive: true, force: true }) }
 })
 
-t('status shows parent, brief and turn id; stale expectedTurnId is rejected for steer and interrupt', hold, async (x) => {
+t('status shows parent, brief and turn id; stale expectedTurnId is rejected for steer', hold, async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'build the thing', worktree: 'none' }))
   const st = await x.call(x.agentId, 'claude_code_status', {})
   const turn = sessions(x.ctx).get(id)!.turnId!
@@ -514,93 +483,23 @@ t('status shows parent, brief and turn id; stale expectedTurnId is rejected for 
   assert.match(st, new RegExp(`turn ${turn}`))
   assert.match(st, /parent: .*\(chat .+\) · brief: "build the thing"/)
   await assert.rejects(x.call(x.agentId, 'claude_code_steer', { id, text: 'x', expectedTurnId: 'nope' }), /Stale turn: expected nope but the session is on turn/)
-  await assert.rejects(x.call(x.agentId, 'claude_code_interrupt', { id, expectedTurnId: 'nope' }), /Stale turn/)
   assert.equal(x.fakes[0]!.pushed.length, 1)
   assert.match(await x.call(x.agentId, 'claude_code_steer', { id, text: 'use vitest', expectedTurnId: turn }), /Sent/)
   assert.match(await x.call(x.agentId, 'claude_code_status', { id }), /brief: "use vitest"/)
-  assert.match(await x.call(x.agentId, 'claude_code_interrupt', { id, expectedTurnId: turn }), /Interrupted/)
-  assert.equal(x.fakes[0]!.interrupts, 1)
 })
 
-t('a note queues without waking or pushing, and is prepended to the next turn', () => [[init(), done()], [init(), { wait: new Gate().promise }]], async (x) => {
-  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'first', worktree: 'none' }))
-  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle' && !sessions(x.ctx).get(id)!.live)
-  const turn = sessions(x.ctx).get(id)!.turnId
-  assert.match(await x.call(x.agentId, 'claude_code_note', { id, text: 'FYI: api moved' }), /Queued/)
-  assert.equal(sessions(x.ctx).get(id)!.state, 'idle')
-  assert.equal(x.fakes[0]!.pushed.length, 1)
-  assert.deepEqual(sessions(x.ctx).get(id)!.pendingNotes, ['FYI: api moved'])
-  assert.equal(JSON.stringify(pub(sessions(x.ctx).get(id)!)).includes('pendingNotes'), false)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Queued note: FYI: api moved'))
-  assert.match(await x.call(x.agentId, 'claude_code_steer', { id, text: 'go' }), /^Resumed .*finished and closed/)
-  await waitFor(() => x.fakes.length === 2)
-  assert.equal(x.fakes[1]!.pushed[0]!.message.content, '[Notes queued while you were idle]\n- FYI: api moved\n\ngo')
-  const after = sessions(x.ctx).get(id)!
-  assert.equal(after.pendingNotes, undefined)
-  assert.notEqual(after.turnId, turn)
-  assert.equal(after.lastBrief, 'go')
-})
-
-const gate = new Gate()
-t('wait returns on a result event, on timeout, and at once when a session awaits approval', () => [[init(), { wait: gate.promise }, done(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
-  const b = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' }))
-  const t0 = Date.now()
-  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a, b], timeoutMs: 1 }), /^timed out/)
-  assert.ok(Date.now() - t0 >= 900)
-  const p = x.call(x.agentId, 'claude_code_wait', { ids: `${a},${b}`, timeoutMs: 20_000 })
-  gate.open()
-  const out = await p
-  assert.match(out, new RegExp(`^News: ${a}`))
-  assert.match(out, new RegExp(`${a} · .* · idle · turn `))
-  liveRec(x.ctx, b)!.state = 'waiting'
-  const t1 = Date.now()
-  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
-  assert.ok(Date.now() - t1 < 1000)
-  await assert.rejects(x.call(x.other, 'claude_code_wait', { ids: [a] }), /No such session/)
-})
-
-t('gated tools are parentOnly and taint-gated; status/logs/wait are readOnly', () => [], async (x) => {
+t('gated tools are parentOnly and taint-gated; status is readOnly', () => [], async (x) => {
   const defs = x.ctx.plugins.get('claude-code')!.tools
-  for (const n of ['start', 'steer', 'resume', 'merge']) {
+  for (const n of ['start', 'steer', 'resume']) {
     const d = defs.find((y) => y.name === `claude_code_${n}`)!
     assert.deepEqual([d.parentOnly, d.outboundWhenTainted], [true, true], n)
   }
-  for (const n of ['status', 'logs', 'wait']) assert.equal(defs.find((y) => y.name === `claude_code_${n}`)!.readOnly, true, n)
+  assert.equal(defs.find((y) => y.name === 'claude_code_status')!.readOnly, true)
 })
 
 t('a session started or steered from a tainted turn is marked tainted', () => [[init(), { wait: new Gate().promise }]], async (x) => {
   const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }, { tainted: true }))
   assert.equal(sessions(x.ctx).get(a)!.tainted, true)
-})
-
-t('wait ends at once when the signal aborts mid-wait or is already aborted', () => [[init(), { wait: new Gate().promise }]], async (x) => {
-  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
-  const ac = new AbortController()
-  const t0 = Date.now()
-  const p = x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal })
-  setTimeout(() => ac.abort(), 20)
-  assert.match(await p, /^timed out/)
-  assert.ok(Date.now() - t0 < 500)
-  const t1 = Date.now()
-  ac.abort()
-  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal }), /^timed out/)
-  assert.ok(Date.now() - t1 < 100)
-})
-
-t('wait returns at once on an ended session (closed after its turn, failed or stopped) instead of sleeping to the cap', () => [[init(), say('all done'), done()], [init(), { wait: new Gate().promise }]], async (x) => {
-  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
-  await waitFor(() => !sessions(x.ctx).get(a)!.live)
-  const t0 = Date.now()
-  const out = await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 20_000 })
-  assert.match(out, new RegExp(`^News: ${a}`))
-  assert.ok(Date.now() - t0 < 1000)
-  const b = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' }))
-  await waitFor(() => !!liveRec(x.ctx, b))
-  liveRec(x.ctx, b)!.state = 'failed'
-  const t1 = Date.now()
-  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
-  assert.ok(Date.now() - t1 < 1000)
 })
 
 t('status of an ended session returns the whole final text (to 16 KB) and a git evidence line; a tainted session taints the turn', () => [[init(), say('z'.repeat(9000)), done()]], async (x) => {
@@ -611,9 +510,29 @@ t('status of an ended session returns the whole final text (to 16 KB) and a git 
   assert.match(out, /Last message: z{9000}\n/)
   assert.match(out, /Git: (no commits|1 commit) since it started.*working tree clean\./)
   assert.match(out, /A check not shown in its output was not run\./)
-  assert.equal(turn.tainted, false)
-  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true })
+  assert.deepEqual([turn.tainted, [...turn.sources]], [true, ['claude-code']]) // a clean session's output is untrusted too
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true, taintSources: ['web'] })
   const t2 = { tainted: false, sources: new Set<string>() }
   assert.match(await x.call(x.agentId, 'claude_code_status', { id: a }, { turn: t2 }), /Last message: z{9000}\n/)
-  assert.deepEqual([t2.tainted, [...t2.sources]], [true, ['claude-code']])
+  assert.deepEqual([t2.tainted, [...t2.sources].sort()], [true, ['claude-code', 'web']])
+})
+
+t('a session created from a tainted turn keeps its sources, and status of it (by id or in the list) taints with them', () => [[init(), { wait: new Gate().promise }]], async (x) => {
+  const turn = { tainted: true, sources: new Set(['web', 'mcp:mail']) }
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }, { turn }))
+  assert.deepEqual(sessions(x.ctx).get(a)!.taintSources!.sort(), ['mcp:mail', 'web'])
+  for (const input of [{ id: a }, {}]) {
+    const t2 = { tainted: false, sources: new Set<string>() }
+    await x.call(x.agentId, 'claude_code_status', input, { turn: t2 })
+    assert.deepEqual([t2.tainted, [...t2.sources].sort()], [true, ['claude-code', 'mcp:mail', 'web']])
+  }
+  const t3 = { tainted: true, sources: new Set(['pdf']) } // a later steer from another tainted turn adds its sources
+  await x.call(x.agentId, 'claude_code_steer', { id: a, text: 'more' }, { turn: t3 })
+  assert.deepEqual(sessions(x.ctx).get(a)!.taintSources!.sort(), ['mcp:mail', 'pdf', 'web'])
+  const none = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' })) // clean turn: no stored sources, old-record shape
+  assert.equal(sessions(x.ctx).get(none)!.taintSources, undefined)
+})
+
+t('the plugin manifest lists status as untrusted, so a sibling outbound call in the same round is gated too', () => [], async (x) => {
+  assert.deepEqual(x.ctx.plugins.get('claude-code')!.untrusted, ['claude_code_status'])
 })

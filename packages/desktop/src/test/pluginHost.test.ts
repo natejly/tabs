@@ -131,7 +131,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
   assert.ok(on.more.some((s) => s.label === 'Coding'))
   assert.deepEqual(on.main, [{ pluginId: 'coding', ipc: true, shortcuts: false, windows: false }])
   assert.deepEqual(labels(), ['Coding'])
-  for (const id of ['coding', 'claude-code', 'code']) {
+  for (const id of ['claude-code', 'code']) {
     h.sync(enabledDesktopIds(['coding'], [id]))
     assert.equal(ipc, false, id)
     assert.equal(h.snapshot().screens.some((s) => s.pluginId === 'coding'), false, id)

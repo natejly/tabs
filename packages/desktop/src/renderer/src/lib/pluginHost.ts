@@ -129,7 +129,7 @@ export const desktopPlugins = createPluginHost()
 
 
 /** Server plugins whose enabled state owns the coding desktop contributions. */
-export const CODING_SERVER_IDS = ['coding', 'claude-code', 'code'] as const
+export const CODING_SERVER_IDS = ['claude-code', 'code'] as const
 
 
 /**

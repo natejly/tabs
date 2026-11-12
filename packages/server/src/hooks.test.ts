@@ -228,8 +228,8 @@ test('retired profile plugin id is stripped from Bots once; rooms untouched', as
   const a = ctx.agents.ensureMain().id
   new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'ownerprofile', 'selfimprove'])
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'ownerprofile', 'selfimprove'])
   cleanup()
 })

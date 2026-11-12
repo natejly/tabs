@@ -2,7 +2,6 @@ import { taskWhere, WHERE_LABEL, type Task } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { canRetry, workerState } from '../lib/tasks'
 import { useNow } from '../ui'
 
@@ -101,7 +100,6 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
 /** Pane: running work under To-do, including outside Dev mode. Chat fold stays Dev-only. */
 export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: string; variant: 'pane' | 'chat'; onOpen?: (t: Task) => void }) {
   const { tasks, devMode } = useApp()
-  const codingOn = useDesktopPlugins().enabled.includes('coding')
   const now = useNow(1000, variant === 'pane' || devMode)
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
@@ -115,7 +113,7 @@ export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: strin
   }, [devMode, logId])
   return (
     <WorkerList
-      tasks={tasks.filter((t) => t.agentId === agentId && (codingOn || t.kind !== 'cli'))}
+      tasks={tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli')} // coding tasks are cards in the chat, not rows
       now={now}
       dev={devMode}
       variant={variant}

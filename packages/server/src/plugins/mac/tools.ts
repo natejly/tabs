@@ -1,5 +1,4 @@
 import { presentShell } from '../computer/present.js'
-import { blockDelegatedCli, hasCodingSkill } from '../coding/gate.js'
 import { isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
@@ -64,7 +63,6 @@ export const hostTools: ToolDef[] = [
     destructive: (i) => isDestructive(String(i.command ?? '')),
     async run(i, c) {
       const command = str(i.command, 'command')
-      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       if (c.turn && UNTRUSTED_STORES.test(command)) (c.turn.tainted = true, c.turn.sources.add('mac'))
       const out = new Capture()
       const r = await exec(c).exec(command, {
@@ -204,7 +202,6 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     async run(i, c) {
       const command = str(i.command, 'command')
-      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const cwd = typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined
       const target = sessionTarget(i.name)
       const log = `/tmp/bh-tmux-${target}.log`

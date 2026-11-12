@@ -24,7 +24,7 @@ public enum Visibility {
             if !m.text.isEmpty && NoReply.strip(m.text).isEmpty { return false } // NO_REPLY
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
-            return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
+            return isDecisionWidget(w.type) // any other widget is a tool line
         case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
         case .taskEvent(let t):
@@ -78,7 +78,7 @@ public enum Visibility {
 
     private static let decisionWidgets: Set<String> = [
         "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff", "computer.delivered", "files.delivered",
-        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "claude-code.questions", "meetings.card", "ambition.plan",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "claude-code.questions", "claude-code.session", "meetings.card", "ambition.plan",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {
