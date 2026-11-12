@@ -154,3 +154,21 @@ test('mac: host_write_file reports the undo id, registers the inverse, and host_
 test('mac: host_undo_write is gated like host_write_file', () => {
   for (const k of ['surface', 'gateWhenTainted'] as const) assert.equal(tool('host_undo_write')[k], tool('host_write_file')[k])
 })
+
+test('mac taint: a host_shell command that opens mail, messages or Downloads taints the turn; an ordinary one does not', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const run = async (command: string) => {
+    const turn = { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' }
+    await tool('host_shell').run({ command }, { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {}, turn } as unknown as ToolCtx)
+    return turn
+  }
+  for (const cmd of ['cat ~/Downloads/invoice.txt', 'sqlite3 ~/Library/Messages/chat.db "select text from message"', 'grep -r invoice ~/Library/Mail/V10', 'cat "$HOME/Desktop/forwarded.eml"']) {
+    const t = await run(cmd)
+    assert.equal(t.tainted, true, cmd)
+    assert.ok(t.sources.has('mac'), cmd)
+  }
+  for (const cmd of ['ls ~/code && git status', 'echo hi']) assert.equal((await run(cmd)).tainted, false, cmd)
+  d.cleanup()
+})
