@@ -16,10 +16,9 @@
       {
         "id": "b1",
         "name": "Sage",
-        "avatar": {
-          "color": "#6fa8dc",
-          "pattern": "stripes"
-        },
+        "shape": "blob",
+        "color": "#8E8CF8",
+        "mood": "working",
         "state": "running",
         "phrase": "Reading the web",
         "startedAt": 1700000000000,
