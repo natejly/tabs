@@ -5,7 +5,7 @@ import { useLinkIcon } from '../LinkIcon'
 const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', archive: 'lock', bell: 'info', message: 'send' }
 
 /** Built-in apps with no homepage of their own, by name: the homepage whose bundled mark (lib/linkicons) stands in. */
-const BRAND_HOME: Record<string, string> = { 'claude code': 'https://claude.ai', cursor: 'https://cursor.com', codex: 'https://openai.com', 'chatgpt plan': 'https://chatgpt.com', messages: 'https://apple.com' }
+const BRAND_HOME: Record<string, string> = { 'claude code': 'https://claude.ai', 'chatgpt plan': 'https://chatgpt.com', messages: 'https://apple.com' }
 export const brandHomepage = (name: string, homepage?: string): string | undefined => homepage ?? BRAND_HOME[name.toLowerCase()]
 
 /** The service's brand icon (from its homepage) or the plugin icon on a soft tile (not a Pebble). Unknown icon names fall back to the first letter. */

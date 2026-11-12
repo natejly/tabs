@@ -156,8 +156,8 @@ test('invariant: a built-in row (not always on, not pkg:) is defaultOn exactly w
   } finally { cleanup() }
 })
 
-const OFF = ['deck', 'meetings', 'genui', 'codex', 'cursor']
-test('deck, meetings, genui, codex, cursor are off for a new Bot but stay installable', async () => {
+const OFF = ['deck', 'meetings', 'genui']
+test('deck, meetings, genui are off for a new Bot but stay installable', async () => {
   const { ctx, app, cleanup } = mk()
   try {
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
@@ -167,7 +167,7 @@ test('deck, meetings, genui, codex, cursor are off for a new Bot but stay instal
     const opt = ctx.agents.create({ name: 'O', instructions: 'x', plugins: ['core', 'deck'] })
     assert.ok(ctx.plugins.idsFor(opt).includes('deck'))
     assert.ok(ctx.plugins.activeFor(opt).some((m) => m.id === 'deck'))
-    // the Apps catalog still lists all five as available, and none claims "default on"
+    // the Apps catalog still lists all three as available, and none claims "default on"
     const cat = ctx.plugins.catalog(bot)
     for (const id of OFF) assert.equal(cat.find((p) => p.id === id)?.state, id === 'meetings' ? 'needs_connection' : 'available', id) // meetings needs a transcriber key
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]

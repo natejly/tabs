@@ -16,7 +16,7 @@ Automated checks live in `packages/server/src/personas/scenarios.test.ts` and `p
 4. Settings lists General, Appearance, Apps, and Devices, each with one plain line (`Settings.tsx`, `lib/plain.ts`). General is phone alerts and Dev mode. Memory, Quick checks, and the morning note are on General only while Dev mode is on.
 5. The Bot panel is Details and Library (`tabsFor` in `RightPane.tsx`). Coding, Computer, and Context are not there.
 
-Audit #2 is partly stale: the everyday card is one screen, and `finish` does not walk the Cursor / Claude / API-key checklist. That checklist is still the card when Dev mode is on. The six-step welcome tour (name, another Bot, connect apps, Tailscale) still opens only from Replay, and Replay is inside the Dev mode block of General (`Settings.tsx`).
+Audit #2 is partly stale: the everyday card is one screen, and `finish` does not walk the Claude / API-key checklist. That checklist is still the card when Dev mode is on. The six-step welcome tour (name, another Bot, connect apps, Tailscale) still opens only from Replay, and Replay is inside the Dev mode block of General (`Settings.tsx`).
 
 ### What works
 
@@ -37,7 +37,7 @@ Audit #2 is partly stale: the everyday card is one screen, and `finish` does not
 
 ### Scenario checks
 
-1. **[auto]** Fresh setup: start the card and press the finish action once. Setup is done without a passing Gmail, Cursor, or API-key check.
+1. **[auto]** Fresh setup: start the card and press the finish action once. Setup is done without a passing Gmail, Claude, or API-key check.
 2. **[auto]** Dev mode off: the settings list is General, Appearance, Apps, and Devices. Memory, Routines, and Computer are absent, so a hidden page id cannot stay selected.
 3. **[auto]** Dev mode off: slash commands offer talk, remember, and guide, and omit code, computer, model, and edit. "help me" in chat is the microphone sentence.
 4. **[auto]** The Bot panel with Dev mode off is Details and Library.
@@ -46,36 +46,33 @@ Audit #2 is partly stale: the everyday card is one screen, and `finish` does not
 
 ## 2. Technical orchestrator — Nate, Dev mode on
 
-Cursor and Claude sessions, terminals, worktrees. Dev mode is on, so Coding, Computer, Context, and the model menu are visible.
+Claude Code sessions, terminals, worktrees. Dev mode is on, so Coding, Computer, Context, and the model menu are visible.
 
 ### Day
 
-1. Ask a Bot to change a repo. With the coding skill on, the shell refuses `cursor-agent` and `claude` and points at `cursor_run` (`plugins/coding/gate.ts`). `cursor_run` starts cursor-agent headless in a new git worktree and tells the model not to paste into a terminal (`plugins/cursor/index.ts`, `run.ts`).
-2. A follow-up is another `cursor_run` with `resume`, or text in the session page. Owner text for a Cursor run is queued and started with `--resume` when the current process exits. It does not write to that process's stdin (`run.ts` `ownerInput`).
-3. Claude Code is `claude_code_start` (new worktree by default, `plugins/claude-code/tools.ts`). The session opens from the Coding tab (`BotCoding.tsx`). The box at the bottom is "Message this session": Enter sends, and there is no pty (`CodeSessionPage.tsx`). The server pushes that text into the live process's input queue (`runner.ts` `steer`, route `POST /api/claude-code/sessions/:id/steer`).
-4. A real terminal on the Mac is `host_session_start` / `host_session_send` / `host_session_read` (`plugins/mac/tools.ts`). Send types the input literally, then Enter, via tmux. Each call needs approval. The Computer tab's "Terminal sessions" list is those tasks, not a keyboard (`RightPane.tsx`).
-5. Repos and worktrees are configured under the Claude Code app. The Bot cannot add a repo itself; a missing repo becomes a "Choose repo" card (`claude-code/tools.ts`).
+1. Ask a Bot to change a repo. With the coding skill on, the shell refuses `claude` and points at `claude_code_start` (`plugins/coding/gate.ts`).
+2. Claude Code is `claude_code_start` (new worktree by default, `plugins/claude-code/tools.ts`). The session opens from the Coding tab (`BotCoding.tsx`). The box at the bottom is "Message this session": Enter sends, and there is no pty (`CodeSessionPage.tsx`). The server pushes that text into the live process's input queue (`runner.ts` `steer`, route `POST /api/claude-code/sessions/:id/steer`).
+3. A real terminal on the Mac is `host_session_start` / `host_session_send` / `host_session_read` (`plugins/mac/tools.ts`). Send types the input literally, then Enter, via tmux. Each call needs approval. The Computer tab's "Terminal sessions" list is those tasks, not a keyboard (`RightPane.tsx`).
+4. Repos and worktrees are configured under the Claude Code app. The Bot cannot add a repo itself; a missing repo becomes a "Choose repo" card (`claude-code/tools.ts`).
 
 ### What works
 
-- Headless Cursor and Claude runs get their own worktree, and the shell guard blocks driving those CLIs from tmux.
+- Claude Code runs get their own worktree, and the shell guard blocks driving the CLI from tmux.
 - On a live Claude Code session, typed text is delivered to the same process (`runner.test.ts` already covers the push; the persona test covers the tmux send and the guard).
-- The Coding tab lists Claude Code and Cursor rows and opens the session (`BotCoding.tsx`).
+- The Coding tab lists Claude Code rows and opens the session (`BotCoding.tsx`).
 
 ### Where it falls short
 
-- Cursor "typing" does not attach to the running process. The line waits for the next `--resume` (`ownerInput`). The page comment says there is no pty (`CodeSessionPage.tsx`).
 - The Computer tab still says "Terminal sessions" and "No terminal sessions" when nothing is running, and a missing display still offers `pnpm box:build` (audit #15). Reset still says files will be erased; the Files folder is a Mac folder and is not deleted (audit #16).
 - Coding and Computer are invisible with Dev mode off (`tabsFor`). A Bot that only has a coding session still hides the tab until Dev mode is on.
 
 ### Scenario checks
 
-1. **[auto]** With the coding skill on, a shell command that runs `cursor-agent` is rejected and told to use a worktree. `ls` is not.
-2. **[auto]** `cursor_run` is the Cursor plugin's tool.
-3. **[auto]** `host_session_send` for `ls` is a tmux `send-keys` of that text plus Enter. Empty input without a key is rejected.
-4. **[auto]** Dev mode on: the Bot panel includes Coding and Computer. Off: it does not.
-5. Open a live Claude Code session, type, press Enter, and see the line on that session. The mechanism is `steer` (`runner.test.ts`). Not duplicated here. Cursor does not do this for the current process.
-6. Attach a shell the person types into, keystroke by keystroke. Not automated. No such surface exists. **Guess:** a tmux session the Bot started cannot be focused from the Computer list.
+1. **[auto]** With the coding skill on, a shell command that runs `claude` is rejected and told to use a worktree. `ls` is not.
+2. **[auto]** `host_session_send` for `ls` is a tmux `send-keys` of that text plus Enter. Empty input without a key is rejected.
+3. **[auto]** Dev mode on: the Bot panel includes Coding and Computer. Off: it does not.
+4. Open a live Claude Code session, type, press Enter, and see the line on that session. The mechanism is `steer` (`runner.test.ts`). Not duplicated here.
+5. Attach a shell the person types into, keystroke by keystroke. Not automated. No such surface exists. **Guess:** a tmux session the Bot started cannot be focused from the Computer list.
 
 ## 3. Personal productivity — mail, calendar, reminders, routines
 

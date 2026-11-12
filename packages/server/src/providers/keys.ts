@@ -69,13 +69,10 @@ const OK_MS = 10 * 60_000
 const ERR_MS = 30_000
 const cache = new Map<string, { at: number; key: string; models?: ModelInfo[]; error?: string }>()
 const cacheKey = (ctx: Ctx, p: AnyProviderId) => `${ctx.cfg.dataRoot}:${p}`
-/** Filled by the Codex plugin when it loads: true when the Codex CLI is signed in with ChatGPT. */
-let codexChatGpt: () => Promise<boolean> = async () => false
-export const setCodexChatGpt = (fn: () => Promise<boolean>): void => { codexChatGpt = fn }
 const ANTHROPIC_CATALOG = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 /** Rows a provider would offer with a key, each carrying why it is disabled. Never mixed into `models`, so nothing can route to one. */
 async function lockedModels(ctx: Ctx, p: ProviderId, have: Set<string>): Promise<ModelInfo[]> {
-  const reason = p === 'openai' ? ((await codexChatGpt().catch(() => false)) ? 'Sign in with ChatGPT in Settings → Models' : 'Needs an OpenAI API key') : `Needs ${p === 'anthropic' ? 'an Anthropic' : 'a Fireworks'} API key`
+  const reason = p === 'openai' ? 'Needs an OpenAI API key' : `Needs ${p === 'anthropic' ? 'an Anthropic' : 'a Fireworks'} API key`
   const rows = p === 'openai' ? OPENAI_MODELS.flatMap((m) => describeModel('openai', m.id) ?? [])
     : p === 'anthropic' ? ANTHROPIC_CATALOG.flatMap((id) => describeModel('anthropic', id) ?? [])
     : [tierModel('fireworks', 'medium'), tierModel('fireworks', 'low')].flatMap((m) => describeModel('fireworks', m.slice('fireworks:'.length)) ?? [])
