@@ -12,7 +12,7 @@ test('wizard: opens fresh, Skip walks to the tour, X resumes at the saved step, 
   await call(env, 'POST', '/api/onboarding/reset')
   await boot()
   const dlg = page.getByRole('dialog')
-  await expect(dlg.getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(dlg.getByText("Hi, I'm Pebble.")).toBeVisible()
   expect((await call(env, 'GET', '/api/onboarding')).wizardStep).toBe('welcome')
 
   // Skip until the tour (the visible steps depend on what is already set up).
@@ -38,7 +38,7 @@ test('Settings > General "Set up again" reopens the wizard at Welcome', async ({
   await call(env, 'POST', '/api/onboarding/complete')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Set up again' }).click()
-  await expect(page.getByRole('dialog').getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText("Hi, I'm Pebble.")).toBeVisible()
   expect((await call(env, 'GET', '/api/onboarding')).done).toBe(false)
   await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).click()
   await call(env, 'POST', '/api/onboarding/complete') // leave the shared worker app as seeded

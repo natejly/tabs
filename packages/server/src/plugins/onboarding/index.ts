@@ -10,10 +10,11 @@ import { readFlag } from '../chatgpt/session.js'
 import { hasPhone } from '../devices/index.js'
 import { resolveKey } from '../../providers/keys.js'
 import { accounts } from '../google/client.js'
+import { planConfig } from '../claude-plan/status.js'
 import { collectHealth, probeBins } from '../health/check.js'
 import type { PluginManifest, WidgetType } from '../types.js'
 import {
-  STEPS, VERIFY, cardData, fallbackOf, isWizardStep, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult,
+  STEPS, VERIFY, cardData, fallbackOf, isWizardStep, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, startBot, startBots, stepResult,
   type Card, type Progress, type Step,
 } from './flow.js'
 
@@ -50,7 +51,7 @@ const save = (ctx: Ctx, st: Progress) => {
 const detect = (ctx: Ctx): NonNullable<OnboardingStatus['detected']> => {
   const flag = readFlag(ctx)
   return {
-    models: PROVIDER_IDS.some((p) => p !== 'local' && !!resolveKey(ctx, p)) || (flag.status === 'connected' && flag.sharing),
+    models: PROVIDER_IDS.some((p) => p !== 'local' && !!resolveKey(ctx, p)) || (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled,
     google: accounts(ctx).list().length > 0,
     phone: hasPhone(ctx),
     bot: ctx.agents.list().filter((a) => a.kind === 'bot').length > 1,
@@ -221,7 +222,7 @@ const widgets: Record<string, WidgetType> = {
         },
       },
       pick: {
-        input: { id: { type: 'string', enum: ['coding', 'inbox', 'research'], max: 40 } },
+        input: { id: { type: 'string', enum: ['coding', 'inbox', 'research', 'voice', 'calendar', 'writing'], max: 40 } },
         async run(ctx, w, input) {
           const st = load(ctx)
           guard(st)
@@ -289,12 +290,15 @@ const onboarding: PluginManifest = {
     // A starter Bot from the preset list that the status payload ships.
     app.post('/api/onboarding/template', async (c) => {
       const b = await c.req.json().catch(() => ({})) as { id?: unknown }
-      const t = SETUP_TEMPLATES.find((x) => x.id === b.id)
-      if (!t) throw new HttpError(400, 'unknown template')
-      const have = ctx.agents.list().find((a) => !a.isMain && a.name === t.input.name) // a resumed wizard must not duplicate
-      if (have) return c.json(have)
-      const skills = (t.input.skills ?? []).filter((n) => ctx.skills.has(n))
-      return c.json(ctx.agents.create({ ...t.input, ...(skills.length ? { skills } : {}) }), 201)
+      if (typeof b.id !== 'string' || !SETUP_TEMPLATES.some((x) => x.id === b.id)) throw new HttpError(400, 'unknown template')
+      const { agent, created } = startBot(ctx, b.id)
+      return c.json(agent, created ? 201 : 200)
+    })
+    // Several starters at once ("Start with 3 Bots"); one failing does not undo the others.
+    app.post('/api/onboarding/templates', async (c) => {
+      const b = await c.req.json().catch(() => ({})) as { ids?: unknown }
+      if (!Array.isArray(b.ids) || b.ids.length === 0 || b.ids.length > SETUP_TEMPLATES.length * 2 || b.ids.some((x) => typeof x !== 'string')) throw new HttpError(400, 'ids must be a short list of template ids')
+      return c.json({ results: startBots(ctx, b.ids as string[]) })
     })
     app.post('/api/onboarding/complete', (c) => {
       const cur = load(ctx)

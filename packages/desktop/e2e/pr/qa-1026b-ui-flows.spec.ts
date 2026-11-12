@@ -127,7 +127,7 @@ test('onboarding wizard: fresh reset opens at Welcome, 7 steps, resumable, Done 
   await call(env, 'POST', '/api/onboarding/reset')
   await boot()
   const dlg = page.getByRole('dialog')
-  await expect(dlg.getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(dlg.getByText("Hi, I'm Pebble.")).toBeVisible()
   const seen: string[] = []
   const tour = dlg.getByText('A quick look around')
   for (let i = 0; i < 9 && !(await tour.isVisible()); i++) {
@@ -146,7 +146,7 @@ test('onboarding wizard: fresh reset opens at Welcome, 7 steps, resumable, Done 
 test('Settings > General "Set up again" reopens the wizard', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Set up again' }).click()
-  await expect(page.getByRole('dialog').getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText("Hi, I'm Pebble.")).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).click()
   await call(env, 'POST', '/api/onboarding/complete')
 })
