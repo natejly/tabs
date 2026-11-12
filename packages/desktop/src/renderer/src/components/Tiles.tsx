@@ -1,13 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { ScopedBot, useApp } from '../context'
-import { withMotion } from '../lib/motion'
 import { TileCtx } from '../lib/tileContext'
-import { gridOf, leaves, loadMinimized, neighbor, openIds, remove, saveMinimized, type TileNode, type Zone } from '../lib/tiles'
+import { gridOf, leaves, neighbor, remove, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
-import { Icon } from './icons'
-import { TileClose } from './TileClose'
-import { Tip } from '../ui'
 
 /**
  * Split-screen chats. Shortcuts (Mod = ⌘ on Mac, Ctrl elsewhere), active only while tiles show:
@@ -35,11 +31,11 @@ function useSize<T extends HTMLElement>() {
   return [ref, s] as const
 }
 
-const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, popOut, minimize }: {
+const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, popOut }: {
   agent: Agent; focused: boolean; drop: boolean; rect?: { x: number; y: number; w: number; h: number }
-  select(id: string): void; close(bot: string): void; popOut(bot: string): void; minimize(bot: string): void
+  select(id: string): void; close(bot: string): void; popOut(bot: string): void
 }) {
-  const info = useMemo(() => ({ focused, close: () => close(agent.id), minimize: () => minimize(agent.id), popOut: () => popOut(agent.id) }), [focused, close, minimize, popOut, agent.id])
+  const info = useMemo(() => ({ focused, close: () => close(agent.id), popOut: () => popOut(agent.id) }), [focused, close, popOut, agent.id])
   const focus = () => { if (!focused) select(agent.id) }
   const place = rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined
   return (
@@ -54,40 +50,22 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
 export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayout(l: TileNode | null): void; dropBot?: string | null }) {
   const { agents, selectedId, select } = useApp()
   const [stage, { w, h }] = useSize<HTMLDivElement>()
-  const [min, setMin] = useState<string[]>(loadMinimized)
   const focus = selectedId ?? ''
   const ids = leaves(layout)
-  const open = openIds(ids, min)
+  const open = ids
   const grid = w > 0 && h > 0 ? gridOf(open, w, h) : null
 
   const L = useRef(layout); L.current = layout
   const F = useRef(focus); F.current = focus
-  const M = useRef(min); M.current = min
   const openRef = useRef(open); openRef.current = open
-
-  useEffect(() => {
-    const next = min.filter((id) => ids.includes(id))
-    if (next.length !== min.length) setMin(next)
-    else saveMinimized(next)
-  }, [min, ids.join()])
 
   const close = useCallback((bot: string) => {
     const rest = leaves(L.current).filter((x) => x !== bot)
-    if (rest.length >= 2 && M.current.includes(bot)) setMin((m) => m.filter((id) => id !== bot))
     onLayout(remove(L.current, bot))
     if (F.current === bot && rest[0]) select(rest[0])
   }, [onLayout, select])
   const popOut = useCallback((bot: string) => { onLayout(remove(L.current, bot)); select(bot) }, [onLayout, select])
   const exit = useCallback(() => onLayout(null), [onLayout])
-  const minimize = useCallback((bot: string) => {
-    const nextOpen = openIds(leaves(L.current), [...M.current, bot])
-    withMotion(() => setMin((m) => (m.includes(bot) ? m : [...m, bot])))
-    if (F.current === bot && nextOpen[0]) select(nextOpen[0])
-  }, [select])
-  const restore = useCallback((bot: string) => {
-    withMotion(() => setMin((m) => m.filter((id) => id !== bot)))
-    select(bot)
-  }, [select])
 
   useEffect(() => {
     const go = (id: string | null | undefined) => {
@@ -119,33 +97,16 @@ export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayou
     return () => window.removeEventListener('keydown', onKey)
   }, [grid, focus, select, close, exit, stage])
 
-  const chips = ids.filter((id) => min.includes(id))
   return (
     <div className="tiles">
-      <div className="tile-toolbar">
-        <button type="button" className="btn ghost sm" onClick={exit}>Exit split screen</button>
-      </div>
       <div ref={stage} className="tile-stage" data-cols={grid?.cols ?? 0} data-rows={grid?.rows ?? 0} data-scroll={grid?.scroll ? '1' : '0'} data-shape={grid ? `${grid.cols}x${grid.rows}` : ''}>
         <div className="tile-canvas" style={grid ? { width: grid.contentW, height: grid.contentH } : undefined}>
           {open.map((id) => {
             const agent = agents.find((a) => a.id === id)
-            return agent ? <Leaf key={id} agent={agent} focused={focus === id} drop={dropBot === id} rect={grid?.rects[id]} select={select} close={close} popOut={popOut} minimize={minimize} /> : null
+            return agent ? <Leaf key={id} agent={agent} focused={focus === id} drop={dropBot === id} rect={grid?.rects[id]} select={select} close={close} popOut={popOut} /> : null
           })}
         </div>
       </div>
-      {chips.length > 0 && (
-        <div className="tile-dock" role="list" aria-label="Minimized chats">
-          {chips.map((id) => {
-            const name = agents.find((a) => a.id === id)?.name ?? 'Bot'
-            return (
-              <div key={id} className="tile-chip" role="listitem" ref={(el) => { if (el) el.style.setProperty('view-transition-name', vt(id)) }}>
-                <button type="button" className="tile-chip-restore" aria-label={`Restore ${name}`} onClick={() => restore(id)}>{name}</button>
-                <TileClose label={name} onClose={() => close(id)} />
-              </div>
-            )
-          })}
-        </div>
-      )}
     </div>
   )
 }

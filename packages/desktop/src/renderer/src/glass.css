@@ -67,7 +67,7 @@ html.vibrant .rail { background: var(--glass-rail-bg); }
 
 /* ---------- controls ---------- */
 .btn, .chip, .seg, .badge { border-radius: var(--radius-full); }
-.btn.sm, .btn.small, .btn.icon.pane-close, .tile-min, .tile-close { border-radius: var(--radius-full); }
+.btn.sm, .btn.small, .btn.icon.pane-close, .tile-close { border-radius: var(--radius-full); }
 .btn {
   border-color: var(--glass-border); background-color: var(--glass-bg); box-shadow: var(--glass-highlight);
   transition: background-color var(--dur-hover) var(--ease-out), background-image var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy), scale var(--dur-btn-release) var(--spring-snappy);
