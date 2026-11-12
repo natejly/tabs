@@ -2502,6 +2502,21 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-zoom-pct { min-width: 3.4em; text-align: center; font-size: var(--fs-1); color: var(--text-2); }
 .canvas-chip { top: var(--s-3); right: var(--s-3); padding: var(--s-1) var(--s-2) var(--s-1) var(--s-1); max-width: 60%; font-size: var(--fs-1); color: var(--text-2); }
 @container (max-width: 520px) { .canvas-tools { left: var(--s-3); translate: none; } }
+/* point-and-ask: the outline follows the pick without animation; the composer fades in within --dur-hover */
+.canvas-point-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.canvas-point-box { position: absolute; box-sizing: border-box; border: 2px solid; border-radius: 4px; }
+.canvas-point-tag { position: absolute; height: 22px; padding: 0 var(--s-2); border-radius: 7px 7px 0 0; color: #0B0B10; font-size: var(--fs-1); font-weight: 600; line-height: 22px; white-space: nowrap; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.canvas-point-pop { position: absolute; box-sizing: border-box; max-width: calc(100% - 16px); padding: var(--s-3); border: 1px solid; border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.35); pointer-events: auto; display: flex; flex-direction: column; gap: var(--s-2); animation: canvas-ctl-in var(--dur-hover) var(--ease) both; }
+.canvas-point-send { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; cursor: pointer; }
+.canvas-point-send:disabled { opacity: 0.45; cursor: default; }
+.canvas-point-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); padding-left: 30px; }
+.canvas-point-chip { height: 26px; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: transparent; color: var(--text); font-size: var(--fs-1); cursor: pointer; }
+.canvas-point-chip:hover { background: var(--surface-hover); }
+.canvas-point-btn { gap: var(--s-1); font-weight: 600; }
+.canvas-elements { position: relative; }
+.canvas-elements-menu { position: absolute; bottom: calc(100% + var(--s-2)); left: 0; z-index: 3; display: flex; flex-direction: column; min-width: 200px; max-width: 320px; max-height: 260px; overflow: auto; padding: var(--s-1); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.35); }
+.canvas-elements-menu button { all: unset; box-sizing: border-box; padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-2); color: var(--text); cursor: pointer; }
+.canvas-elements-menu button:hover, .canvas-elements-menu button:focus-visible { background: var(--surface-hover); }
 @keyframes canvas-ctl-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .canvas-tools, .canvas-zoom, .canvas-chip { animation: none; } }
 
