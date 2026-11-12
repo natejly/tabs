@@ -401,7 +401,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await expect(log).toBeVisible()
   await expect(log.locator('h1, h2').first()).toBeVisible()
   await expect(log.locator('pre').first()).toBeVisible()
-  await expect(log.getByRole('button', { name: /Approve|Deny|Allow|Run/ })).toHaveCount(0)
+  await expect(log.getByRole('button', { name: /Approve|Deny|Not now|Allow|Run/ })).toHaveCount(0)
   await shot('task-expanded')
   const noHScroll = (sel: string) => page.locator(sel).first().evaluate((el) => el.scrollWidth <= el.clientWidth)
   expect(await noHScroll('.pane-body'), 'pane-body does not scroll sideways').toBe(true)
