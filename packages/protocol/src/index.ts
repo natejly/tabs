@@ -1328,6 +1328,19 @@ export interface RecoveryItem {
   interruptedAt: number
   status: 'interrupted' | 'running' | 'resumed' | 'dismissed' | 'finished'
 }
+/** One conversation of a Bot (a tab in its chat header). `id` is the session id its transcript entries carry. */
+export interface ThreadInfo {
+  id: string
+  agentId: string
+  title: string
+  createdAt: number
+  lastActivityAt: number
+  archived: boolean
+  /** A reply landed here while another thread was open. */
+  unread: boolean
+  /** working: the Bot is running a turn in it; queued: an owner message in it waits for the Bot to finish elsewhere. */
+  state: 'idle' | 'working' | 'queued'
+}
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -1350,11 +1363,13 @@ export interface SseChannelMap {
   voice: { type: 'summary'; agentId: string; text: string }
   /** The crash-recovery list changed: refetch GET /api/recovery. */
   recovery: { changedAt: number }
+  /** A Bot's thread list changed (new, renamed, archived, switched, working/queued/unread): the whole list, replaces the client's. */
+  threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'settings']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
