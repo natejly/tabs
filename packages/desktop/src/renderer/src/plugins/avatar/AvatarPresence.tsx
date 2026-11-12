@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { useMomentMood } from '../../lib/moments'
 import { useApp } from '../../context'
 import { RAIL_AV } from '../../lib/railBots'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
@@ -22,12 +23,13 @@ export function RailAva({ agentId }: { agentId: string }) {
   const on = useAvatarPref()
   const active = view === 'chat' && selectedId === agentId
   const busy = agent?.status === 'working' || agent?.status === 'thinking'
+  const pulse = useMomentMood(agentId)
   const bounce = useBounce(active, !active && (unread.has(agentId) || !!agent?.markedUnread), busy)
   if (!agent) return null
   if (!on) return <BotCrewmate agent={agent} size={RAIL_AV} still />
   // A new chat gets a new session id, which drops the error. Thinking keeps its own mood (slow sway); chatMood folds it into working.
   const m = chatMood(agent.status, failedChats[agent.id]?.sessionId === agent.currentSessionId)
-  const mood = m === 'working' && agent.status === 'thinking' ? 'thinking' : m
+  const mood = pulse ?? (m === 'working' && agent.status === 'thinking' ? 'thinking' : m)
   return <span className="ava-rail" data-bounce={bounce || undefined}><BotCrewmate agent={agent} size={RAIL_AV} mood={mood} nudge={!active && (mood === 'approval' || mood === 'error')} label={moodLabel(agent.name, mood)} /></span>
 }
 
