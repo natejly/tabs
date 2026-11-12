@@ -18,7 +18,9 @@ import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, ChatIdentity, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
+import { BotCrewmate } from './crewmate/BotCrewmate'
+import { BotGreeting } from './BotGreeting'
+import { Avatar, Banner, ChatIdentity, CrewAvatar, PageFallback, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -460,14 +462,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
-            <>
-              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `No messages in ${name} yet` : `No messages with ${name} yet`} />
-              {agent && !crew && (
-                <div className="chip-row starters">
-                  {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
-                </div>
-              )}
-            </>
+            <BotGreeting
+              avatar={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={40} /> : <BotCrewmate agent={agent!} mood="idle" size={40} track />}
+              name={name} role={crew ? undefined : agent?.role} starters={agent && !crew ? startersFor(agent) : undefined} onPick={(s) => emit('prefill', s)} />
           )}
           {foldCards(items.map((it, i) => {
             const n = ((): React.ReactNode => {
