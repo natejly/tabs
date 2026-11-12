@@ -1,4 +1,4 @@
-import type { Agent, SystemPromptResponse, ContextKind, ContextOverride, ContextResponse, ContextSource } from '@boathouse/protocol'
+import type { Agent, ContextKind, ContextOverride, ContextResponse, ContextSource } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
 import { loadedTools } from './toolsearch.js'
 import { agentForTurn } from './turnhooks.js'
@@ -7,7 +7,6 @@ import { capsOf } from './providers/caps.js'
 import type { Ctx } from './ctx.js'
 import { withoutSummaries } from './plugins/core/ctxindex.js'
 import { buildSnapshot, buildSystem, contextParts } from './snapshot.js'
-import { scrubText } from './plugins/ctxpanel/request.js'
 
 /** Context window (tokens): the owner's override, else what the provider's model list said, else the built-in table or 200k (see providers/caps.ts). */
 export { DEFAULT_WINDOW } from './providers/caps.js'
@@ -57,16 +56,6 @@ export function messageTokens(msgs: Msg[], skip: (i: number) => boolean = () => 
     else history += n
   })
   return { history, attachments, latest, results }
-}
-
-/** Dev mode: the system blocks the next owner turn would send, built the way the loop builds them (same snapshot + buildSystem), secrets scrubbed. */
-export async function systemPromptReport(ctx: Ctx, base: Agent): Promise<SystemPromptResponse> {
-  const agent = agentForTurn(ctx, base, base.currentSessionId)
-  const model = ctx.usage.last(agent.currentSessionId)?.model || ctx.settings.modelFor(agent)
-  const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
-  const sys = await withoutSummaries(() => buildSystem(ctx, agent, snap))
-  const blocks = sys.map((b) => ({ text: scrubText(ctx, b.text), cached: 'cache_control' in b && !!b.cache_control }))
-  return { blocks, chars: blocks.reduce((n, b) => n + b.text.length, 0) }
 }
 
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
