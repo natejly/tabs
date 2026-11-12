@@ -30,7 +30,7 @@ test('rail Bots are Crewmates with a variant that follows the app theme', async 
     await setTheme(page, env, theme)
     // dark = outline (body path draws a ring: two subpaths), light = solid (one)
     await expect.poll(() => page.locator('.rail .crewmate [data-c="body"]').first().evaluate((el) => (el.getAttribute('d')!.match(/M/g) ?? []).length)).toBe(theme === 'dark' ? 2 : 1)
-    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.locator('.rail').screenshot({ path: `${SHOTS}/rail-${theme}.png` }); await page.screenshot({ path: `${SHOTS}/window-${theme}.png` }) }
+    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.locator('.rail').screenshot({ path: `${SHOTS}/rail-${theme}.png` })  }
   }
   await setTheme(page, env, 'dark')
 })
@@ -47,6 +47,26 @@ test('chat header shows the Bot as a Crewmate', async ({ page, env }) => {
   await setTheme(page, env, 'dark')
 })
 
+test('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env }) => {
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Throwaway'); await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'New thread', exact: true }).click() // a fresh Bot already holds its setup turn; a new thread is empty
+  const g = page.getByTestId('bot-greeting')
+  await expect(g).toBeVisible()
+  await expect(g).toContainText("Hi, I'm Throwaway. What can I help you with?")
+  expect((await g.locator('.crewmate').boundingBox())!.width).toBe(40)
+  await expect(page.getByText(/No messages with/)).toHaveCount(0)
+  const opts = g.locator('button.greet-opt')
+  expect(await opts.count()).toBeGreaterThanOrEqual(3)
+  expect((await opts.first().boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await opts.first().click()
+  await expect(page.getByRole('textbox', { name: 'Message' })).not.toHaveValue('')
+  for (const theme of THEMES) {
+    await setTheme(page, env, theme)
+    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.screenshot({ path: `${SHOTS}/window-${theme}.png` }) }
+  }
+  await setTheme(page, env, 'dark')
+})
+
 test('Bot editor: shape, color and mood pickers drive the live preview and persist as owner-chosen', async ({ page, env }) => {
   const dlg = await openNewBot(page)
   await dlg.getByLabel('Name', { exact: true }).fill('Crew Tester')
@@ -55,7 +75,11 @@ test('Bot editor: shape, color and mood pickers drive the live preview and persi
   await dlg.getByRole('radio', { name: 'Hex', exact: true }).click()
   await dlg.getByRole('radio', { name: 'Coral', exact: true }).click()
   await expect(dlg.getByRole('radio', { name: 'Hex', exact: true })).toHaveAttribute('aria-checked', 'true')
-  await dlg.getByRole('button', { name: 'sleepy', exact: true }).click()
+  await expect(dlg.locator('.crew-preview svg')).toHaveAttribute('aria-label', 'Crew Tester, idle')
+  await expect(dlg.getByText('Preview a mood')).toBeVisible()
+  await expect(dlg.getByRole('button', { name: 'Idle', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(dlg.getByText('Pattern', { exact: true })).toHaveCount(0)
+  await dlg.getByRole('button', { name: 'Sleepy', exact: true }).click()
   await expect(dlg.locator('.crew-preview svg')).toHaveAttribute('aria-label', 'Crew Tester, sleepy')
   await expect(dlg.locator('.crew-preview [data-c="body"]')).toHaveAttribute('d', /M/)
   for (const theme of THEMES) {

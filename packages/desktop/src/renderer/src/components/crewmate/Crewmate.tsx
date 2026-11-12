@@ -28,18 +28,20 @@ export interface CrewmateProps {
   talk?: boolean
   /** Owner photo (data URL): clipped into the body, eyes hidden. */
   photo?: string
+  /** Wiggle (waiting) / shake (error) nudge while the Bot needs the owner and its chat is not open; the caller decides. */
+  nudge?: boolean
   /** Draw one frame and never animate (no ticker registration). */
   still?: boolean
   className?: string
 }
 
 /** An animated shape-with-eyes character. Renders its SVG once; the shared ticker (ticker.ts) writes d/transform/opacity directly, so a re-render never repaints per frame. */
-export const Crewmate = memo(function Crewmate({ shape, color, mood = 'idle', size = 48, variant = 'auto', track, seed = 1, label, talk = false, photo, still = false, className }: CrewmateProps) {
+export const Crewmate = memo(function Crewmate({ shape, color, mood = 'idle', size = 48, variant = 'auto', track, seed = 1, label, talk = false, photo, nudge = false, still = false, className }: CrewmateProps) {
   const dark = useSyncExternalStore(subTheme, isDark, () => true)
   const outline = variant === 'auto' ? dark : variant === 'outline'
   const hex = (MATE_COLORS as Record<string, string>)[color] ?? color
   const cfg = useRef<Cfg>(null as unknown as Cfg)
-  cfg.current = { shape, mood, size, track: track ?? size >= 32, talk, outline, photo: !!photo }
+  cfg.current = { shape, mood, size, track: track ?? size >= 32, talk, outline, photo: !!photo, nudge }
   const first = useMemo(() => { const sim = createSim(seed); const f = step(sim, { shape, mood, size, outline: outline && !photo }, 0.016); return { sim, bodyD: f.bodyD, eyeL: f.eyeL, eyeR: f.eyeR, tf: f.tf, exTf: f.exTf } }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const svg = useRef<SVGSVGElement>(null)
   useLayoutEffect(() => (svg.current && !still ? register(svg.current, first.sim, () => cfg.current) : undefined), [first, still])
