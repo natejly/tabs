@@ -86,7 +86,7 @@ const STEPS: [RegExp, string, string][] = [
   [/^file_delete$/, 'Deleting a file', 'Deleted a file'],
   [/^file_move$/, 'Moving a file', 'Moved a file'],
   [/^(file_(create)|write|write_file|(box|host)_write_file)$/i, 'Writing a file', 'Wrote a file'],
-  [/^(file_edit|edit|multiedit|edit_file|notebookedit)$/i, 'Editing a file', 'Edited a file'],
+  [/^(file_edit|box_edit_file|host_edit_file|edit|multiedit|edit_file|notebookedit)$/i, 'Editing a file', 'Edited a file'],
   [/^(file_(search|list)|grep|glob|search|(box|host)_list_directory)$/i, 'Finding files', 'Found files'],
   [/^(read|read_file|file_read|(box|host)_read_file|host_read_pdf|output_read|attachment_read|document_read)$/i, 'Reading a file', 'Read a file'],
   [/^box_view_image$/, 'Looking at an image', 'Looked at an image'],
@@ -145,7 +145,10 @@ const known = (name: string, input: unknown): string | undefined => {
     case 'box_view_image': return `Looked at ${str(input, 'path')}`.trim()
     case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
+    case 'box_edit_file': case 'host_edit_file': return `Edited ${str(input, 'path')}`.trim()
     case 'host_undo_write': return 'Undid a file write'
+    case 'job_status': return str(input, 'id') ? 'Checked a background job' : 'Listed background jobs'
+    case 'job_stop': return 'Stopped a background job'
     case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
     case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
     case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
@@ -191,11 +194,14 @@ const GENERIC = new Set([
 const TOOLS: Record<string, [string, string]> = {
   box_shell: ["Run a command on {bot}'s computer", 'running commands'],
   box_write_file: ["Write a file on {bot}'s computer", 'writing files'],
+  box_edit_file: ["Edit a file on {bot}'s computer", 'writing files'],
+  job_stop: ["Stop a background job on {bot}'s computer", 'running commands'],
   host_shell: ['Run a command on your computer', 'running commands'],
   host_read_file: ['Read a file on your computer', 'reading files'],
   host_read_pdf: ['Read a PDF on your computer', 'reading files'],
   host_list_directory: ['List a folder on your computer', 'listing folders'],
   host_write_file: ['Write a file on your computer', 'writing files'],
+  host_edit_file: ['Edit a file on your computer', 'writing files'],
   host_undo_write: ['Undo a file write on your computer', 'writing files'],
   host_session_start: ['Start a terminal session on your computer', 'terminal sessions'],
   host_session_send: ['Type into a terminal session on your computer', 'terminal sessions'],
