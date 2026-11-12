@@ -91,6 +91,8 @@ export function Library() {
     void Promise.all([...files].map((f) => api.uploadFile(id, f))).then(() => load()).catch((e) => { setErr(e); load() })
   }
   const counts = page?.counts
+  const shown = LIBRARY_CATEGORIES.filter((c) => (counts?.[c] ?? 0) > 0) // zero-count chips are noise
+  useEffect(() => { if (counts && cat !== 'all' && !counts[cat]) setCat('all') }, [counts, cat])
   const label = (a: string) => bots.find((x) => x.id === a)?.name
 
   return (
@@ -111,13 +113,13 @@ export function Library() {
           <input ref={pick} type="file" multiple hidden aria-label="Choose files to add" onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
         </nav>
         <main className="lib-main" aria-label="Files">
-          <div className="lib-chips" role="group" aria-label="Category">
-            {(['all', ...LIBRARY_CATEGORIES] as const).map((c) => (
+          {shown.length > 0 && <div className="lib-chips" role="group" aria-label="Category">
+            {(['all', ...shown] as const).map((c) => (
               <button key={c} type="button" className="lib-chip" data-nav-item="" aria-pressed={cat === c} onClick={() => setCat(c)}>
                 {c === 'all' ? 'All' : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
               </button>
             ))}
-          </div>
+          </div>}
           <div className="lib-scroll">
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
             {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 ? (
