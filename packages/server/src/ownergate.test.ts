@@ -153,7 +153,7 @@ test('tighten: onboarding confirm is owner-only through the generic ownerOnly wi
   const act = (tok: string, id: string, action: string) => hit(tok, `/api/widgets/${id}/action`, { action })
   try {
     const { entryId } = (await (await hit(own, '/api/onboarding/start', {})).json()) as { entryId: string }
-    for (let i = 0; i < 5; i++) assert.equal((await act(own, entryId, 'skip')).status, 200) // gmail..claude, model, now on defaults
+    for (let i = 0; i < 4; i++) assert.equal((await act(own, entryId, 'skip')).status, 200) // gmail, calendar, claude, model; now on defaults
     const step = () => (ctx.tx.get(entryId)!.body as { data: { step: string } }).data.step
     assert.equal(step(), 'defaults')
     ctx.settings.put({ autonomyOverride: true, autonomy: 'careful' })
