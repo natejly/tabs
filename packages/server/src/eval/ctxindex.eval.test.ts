@@ -6,8 +6,8 @@ test('eval (scripted fake model): the index answers as well as inline with a muc
   const inline = await runMode('inline'), index = await runMode('index')
   console.log('\n' + table([inline, index]))
   for (const r of [inline, index]) { assert.equal(r.correct, r.questions); assert.equal(r.falseNo, 0) }
-  assert.ok(index.promptTokens < inline.promptTokens * 0.52, // was / 2 with an 11-token margin: every hot tool sentence is paid by both modes, so adding tools tipped it
-     `${index.promptTokens} vs ${inline.promptTokens}`)
+  // The saving is what the index buys; both modes carry the same hot-tool text, so a ratio drifts whenever that text grows. Measured: inline 25361 / index 12669 on origin/build (saving 12692), 25701 / 13009 with the box edit/range/job tools (saving 12692).
+  assert.ok(inline.promptTokens - index.promptTokens >= 12_000, `saving ${inline.promptTokens - index.promptTokens} (inline ${inline.promptTokens}, index ${index.promptTokens})`)
   assert.ok(index.inputTokens < inline.inputTokens)
   assert.ok(index.cachedCostTokens < inline.cachedCostTokens)
   assert.ok(index.prefixReusePct >= 90 && inline.prefixReusePct >= 90)

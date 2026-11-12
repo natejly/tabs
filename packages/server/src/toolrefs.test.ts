@@ -51,6 +51,8 @@ function known() {
   } finally { cleanup() }
 }
 
+// Known blind spots (accepted): single-word tool names (task, skill, react-style words) have no underscore to match; a stale name that equals a
+// parameter or enum value elsewhere passes as known; parameter description strings are not scanned; strings built in the loop or feel.ts are not scanned.
 test('every tool the prompt, a guide or a tool description names exists', () => {
   const { tools, words, texts } = known()
   const prefixes = new Set([...tools].map((n) => n.split('_')[0]!))
