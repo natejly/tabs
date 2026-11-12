@@ -57,6 +57,16 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   for (const c of ctl) expect(Math.abs(mid(c.b) - mid(ctl[0]!.b)), `${c.name} shares the controls row`).toBeLessThanOrEqual(4)
   await expect(area).toHaveAttribute('placeholder', /Message/)
   await expect(area).toHaveValue('')
+  // a native select reports no overflow, so compare its content box with the label's measured text width
+  const room = await composer.locator('.composer-model select').evaluate((e) => {
+    const cs = getComputedStyle(e as HTMLSelectElement)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+    const text = (e as HTMLSelectElement).selectedOptions[0]!.text
+    return e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - ctx.measureText(text).width
+  })
+  expect(room, 'default model label shows whole (px to spare)').toBeGreaterThanOrEqual(0)
+  expect(await composer.locator('.composer-model select').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
   for (const { name, b } of boxes) {
     expect(b.x, `${name} inside left`).toBeGreaterThanOrEqual(box.x - 0.5)
     expect(b.x + b.width, `${name} inside right`).toBeLessThanOrEqual(box.x + box.width + 0.5)
@@ -86,6 +96,10 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   const name = 'Quarterly Revenue Reconciliation Assistant Bot'
   const r = await fetch(`${env.url}/api/agents`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
   expect(r.ok).toBe(true)
+  const bot = await r.json() as { id: string }
+  // a long model id: the select clips, the control row must still hold
+  const m = await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'anthropic:claude-opus-4-1-20250805-with-an-extremely-long-model-identifier' }) })
+  expect(m.ok).toBe(true)
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.keyboard.press('ControlOrMeta+k')
@@ -99,5 +113,11 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   const a = await boxOf(area)
   expect(a.height, 'one line even with a long name').toBeLessThan(48)
   expect(a.width).toBeGreaterThan(120)
+  const composer = page.locator('.composer')
+  expect((await boxOf(composer)).height, 'long model id keeps two rows').toBeLessThan(100)
+  const sel = await boxOf(composer.locator('.composer-model select'))
+  const send = await boxOf(composer.locator('button.send'))
+  expect(Math.abs(sel.y + sel.height / 2 - (send.y + send.height / 2)), 'select shares the row with send').toBeLessThanOrEqual(4)
+  expect(sel.x + sel.width).toBeLessThanOrEqual(send.x + 0.5)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-longname.png` })
 })
