@@ -1,4 +1,5 @@
 import { shotPath } from './shot'
+import { openSettingsPage } from './settingsNav'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -350,7 +351,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('models-voice')
   await page.getByRole('tab', { name: 'Voice engines', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
-  await page.getByRole('tab', { name: 'General', exact: true }).click()
+  await openSettingsPage(page, 'voice')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()
   await page.getByRole('tab', { name: 'Engines & plugins', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
