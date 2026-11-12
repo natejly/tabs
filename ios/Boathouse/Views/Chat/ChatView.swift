@@ -86,8 +86,7 @@ struct ChatView: View {
                     if !atBottom {
                         Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
                             BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
-                                .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+                                .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
                         }
                         .padding(.trailing, 16).padding(.bottom, 8).transition(.opacity)
                         .accessibilityLabel("Scroll to latest")
@@ -232,8 +231,7 @@ struct ChatView: View {
 
     private func circle(_ icon: String, rotate: Double = 0) -> some View {
         BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
-            .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
-            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)).hoverEffect()
+            .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true).hoverEffect()
     }
 
     private func modeButton(_ title: String, plan: Bool, skip: Bool, auto: Bool = false) -> some View {
@@ -280,7 +278,7 @@ struct ChatView: View {
                 }
             } label: { circle("moreH") }.accessibilityLabel("More")
         }
-        .padding(.horizontal, 16).padding(.vertical, 8).background(Theme.bg)
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     @ViewBuilder private var header: some View {
