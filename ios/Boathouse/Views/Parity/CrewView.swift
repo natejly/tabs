@@ -32,7 +32,7 @@ struct CrewSettingsView: View {
                     Section("Instructions") { Text((crew.instructions ?? "").isEmpty ? "None" : crew.instructions!).font(.body) }
                     Section("Members") {
                         if members.isEmpty { Text("None").foregroundStyle(Theme.text3) }
-                        ForEach(members) { a in HStack { BotAvatar(agent: a, size: 28); Text(a.name) } }
+                        ForEach(members) { a in HStack { BotCrewmate(agent: a, size: 28); Text(a.name) } }
                     }
                     Section { Text("Ask in the thread to change the crew.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
