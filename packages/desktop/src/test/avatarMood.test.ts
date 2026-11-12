@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentStatus } from '@boathouse/protocol'
-import { chatMood } from '../renderer/src/plugins/avatar/mood'
+import { chatMood, rowMood } from '../renderer/src/plugins/avatar/mood'
 import { KEY, makePref } from '../renderer/src/plugins/avatar/prefs'
 
 const dir = join(import.meta.dirname, '../renderer/src/plugins/avatar')
@@ -11,6 +11,14 @@ const dir = join(import.meta.dirname, '../renderer/src/plugins/avatar')
 test('chatMood: busy beats failed, waiting is approval, failed idle is error', () => {
   const want: [AgentStatus, boolean, string][] = [['idle', false, 'idle'], ['idle', true, 'error'], ['thinking', false, 'working'], ['working', true, 'working'], ['thinking', true, 'working'], ['waiting', false, 'approval'], ['waiting', true, 'approval']]
   for (const [st, failed, m] of want) assert.equal(chatMood(st, failed), m, `${st} ${failed}`)
+})
+
+test('rowMood: composing and waiting on the model think; a tool step works', () => {
+  assert.equal(rowMood('working', true), 'thinking')
+  assert.equal(rowMood('thinking', false), 'thinking')
+  assert.equal(rowMood('working', false), 'working')
+  assert.equal(rowMood('thinking', false, 'Reacting with a celebration emoji'), 'working')
+  assert.equal(rowMood('idle', false, '  '), 'thinking')
 })
 
 test('Crewmate is memoized and animates through the shared ticker, not per-instance loops or React state', () => {
