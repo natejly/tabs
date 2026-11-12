@@ -308,7 +308,7 @@ export interface Guards {
 }
 
 /** Calls that are background or cosmetic: a different model answering them would cost more than the line is worth. */
-const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-router', 'triage'])
+const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-router', 'triage', 'thread-title'])
 /** A failure the fallback model may answer: what retries already treat as transient, plus a rate limit that outlasted its backoff. Never auth, config, quota, refusal or invalid-request errors. */
 function fallbackWorthy(e: unknown): boolean {
   if (OUT_OF_QUOTA.test(`${(e as any)?.code ?? ''} ${bodyType(e) ?? ''} ${(e as any)?.message ?? ''}`)) return false
@@ -332,7 +332,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     if (g.settings().halted) throw new HaltedError('Boathouse is stopped. Resume in Settings.')
     const over = g.usage.check(agentId, { source, model })
     if (!over) return
-    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
+    if (source === 'activity' || source === 'botid' || source === 'crew-router' || source === 'thread-title') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
     if (over.scope === 'total' || over.scope === 'bot') {
       g.usage.pause(over.scope === 'total' ? '' : agentId!)
