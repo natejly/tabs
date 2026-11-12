@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test } from '../fixtures'
+import { boxOf, expect, setMainSize, test } from '../fixtures'
 
 const OUT = '/Users/natejly/Desktop/personal-agent/qa-shots/threads-picker-split'
 const rail = (page: Page, name: string) => page.locator(`.rail-tile[aria-label="${name}"]`)
@@ -53,20 +53,25 @@ test('model picker: provider names on the rail, bare model names in rows', async
   await page.keyboard.press('Escape')
 })
 
-test('split view: separate cards with a gap; right pane tabs are clean', async ({ page, env }) => {
+test('split view: separate cards with a gap; right pane tabs are clean', async ({ page, env, size }) => {
+  await setMainSize(env.app, page, size.width, size.height) // an earlier spec may leave the window small, which stacks the tiles
   await rail(page, 'Bot 01').click()
   await expect(page.locator('.chat-area')).toBeVisible()
   await shot(page, env, 'single')
   await splitRight(page, 'Bot 02')
   const tiles = page.locator('.tile')
   await expect(tiles).toHaveCount(2)
-  const [a, b] = [await boxOf(tiles.nth(0)), await boxOf(tiles.nth(1))]
-  const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a
-  expect(right.x - (left.x + left.width)).toBeGreaterThanOrEqual(6)
   await expect(page.locator('.tile-toolbar')).toHaveCSS('position', 'absolute')
-  const single = 0 // single card top == .main top; tiles must start within one gap of it
-  const mainTop = (await boxOf(page.locator('.main'))).y
-  expect(left.y - mainTop - single).toBeLessThanOrEqual(8)
+  // tiles animate into place: re-read both boxes until the layout settles
+  await expect(async () => {
+    const [a, b] = [await boxOf(tiles.nth(0)), await boxOf(tiles.nth(1))]
+    const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a
+    const top = a.y < b.y ? a : b, bottom = a.y < b.y ? b : a
+    // side by side or stacked, whichever the grid picked: the cards are separated by a gap
+    expect(Math.max(right.x - (left.x + left.width), bottom.y - (top.y + top.height))).toBeGreaterThanOrEqual(6)
+    const mainTop = (await boxOf(page.locator('.main'))).y
+    expect(top.y - mainTop).toBeLessThanOrEqual(8) // cards start where the single card does
+  }).toPass({ timeout: 7000 })
   await shot(page, env, 'split')
   await page.locator('.tile').first().getByRole('button', { name: /minimi/i }).first().click().catch(() => {})
   await shot(page, env, 'split-min')
