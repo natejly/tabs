@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { newRec, setup } from './fakesdk.js'
 import { fixture, type Fix } from './gitfix.js'
+import { env as gitEnv } from './git.js'
+import plugin from './index.js'
 import { recoverAll } from './runner.js'
 import { events, sessions, type Rec } from './store.js'
 
@@ -77,4 +79,29 @@ test('a record with no base information and no remote degrades to partial facts 
     for (const id of ['old', 'nowhere']) assert.ok(sessions(ctx).get(id)!.phase, id)
     assert.equal(sessions(ctx).get('nowhere')!.result?.worktreeGone, true)
   } finally { cleanup(); f.cleanup() }
+})
+
+test('boot does not wait for git: migrate returns at once while facts hang, and the phases arrive after start', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const f = fixture()
+  const real = gitEnv.execFile
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  try {
+    setup(ctx, f.repo)
+    const agentId = ctx.agents.ensureMain().id
+    const wt = wtree(f, 'w-slow', true)
+    for (let i = 0; i < 12; i++) sessions(ctx).put(newRec(agentId, wt, { id: `old-${i}`, state: 'idle', branch: 'w-slow' }))
+    gitEnv.execFile = async (...a) => { await gate; return real(...a) } // every git call hangs until released
+    const t0 = Date.now()
+    await plugin.migrate!(ctx)
+    assert.ok(Date.now() - t0 < 1000, `migrate took ${Date.now() - t0} ms`)
+    assert.ok(sessions(ctx).list().every((s) => !s.phase), 'nothing measured yet')
+    const stop = plugin.start!(ctx)
+    try {
+      release()
+      for (let i = 0; i < 200 && !sessions(ctx).list().every((s) => s.phase); i++) await new Promise((r) => setTimeout(r, 50))
+      assert.ok(sessions(ctx).list().every((s) => s.phase === 'ready' && s.result?.commitsAhead === 1))
+    } finally { stop() }
+  } finally { gitEnv.execFile = real; release(); await new Promise((r) => setTimeout(r, 50)); cleanup(); f.cleanup() }
 })

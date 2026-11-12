@@ -961,16 +961,33 @@ async function migrateOne(ctx: Ctx, s: Rec): Promise<void> {
   save(ctx, cur, true)
 }
 
-/** Boot, after recoverSessions: facts, phase and the restart notice for sessions cut off mid-turn (never a model turn), and a phase for every old record that has none. Idempotent: a record with a phase is left alone. */
-export async function recoverAll(ctx: Ctx): Promise<void> {
-  const done = new Set<string>()
-  for (const { rec: s, cut } of recoverSessions(ctx)) {
-    done.add(s.id)
-    const cur = await measure(ctx, s, true, true)
-    if (cut) deliver(ctx, cur, 'was interrupted by a server restart') // deliver never throws
-  }
-  for (const s of sessions(ctx).list()) if (!s.phase && !done.has(s.id)) await migrateOne(ctx, s).catch(() => {})
+/** What boot still has to measure: sessions cut off mid-turn (facts + the restart notice) and old records with no phase. */
+export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
+
+/** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
+export function recoverQuick(ctx: Ctx): Recovery[] {
+  const jobs: Recovery[] = recoverSessions(ctx)
+  const seen = new Set(jobs.map((j) => j.rec.id))
+  for (const s of sessions(ctx).list()) if (!s.phase && !seen.has(s.id)) jobs.push({ rec: s, cut: false, old: true }) // a record with a phase is never re-measured
+  return jobs
 }
+
+/** After boot: facts, phase and the restart notice (never a model turn). Four at a time, each git call has its own timeout (facts.ts). Never throws. */
+export async function measureRecovered(ctx: Ctx, jobs: Recovery[]): Promise<void> {
+  const q = [...jobs]
+  await Promise.all(Array.from({ length: Math.min(4, q.length) }, async () => {
+    for (let j = q.shift(); j; j = q.shift()) {
+      try {
+        if (!sessions(ctx).get(j.rec.id)) continue // deleted since boot: do not resurrect it
+        if (j.old) await migrateOne(ctx, j.rec)
+        else { const cur = await measure(ctx, j.rec, true, true); if (j.cut) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
+      } catch { /* one bad record must not stop the rest */ }
+    }
+  }))
+}
+
+/** Both steps in a row (tests, scripts). The plugin runs the first in `migrate` and the second after boot. Idempotent. */
+export const recoverAll = async (ctx: Ctx): Promise<void> => measureRecovered(ctx, recoverQuick(ctx))
 
 /** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
 export async function watch(ctx: Ctx): Promise<void> {
