@@ -12,7 +12,7 @@ import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOptio
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
-import { ModelField, modelOptions, useProviders } from './ModelSelect'
+import { modelOptions, useProviders } from './ModelSelect'
 
 /** /model choices: the shared usable-model list, tagged with who pays. */
 const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.id, label: `${m.label} · ${m.tag}` }))
@@ -418,11 +418,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           {!isCrew && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>}
-          {!isCrew && (
-            <span className="composer-model">
-              <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
-            </span>
-          )}
           {voiceOn && !isCrew && (
             <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}

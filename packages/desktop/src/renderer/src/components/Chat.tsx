@@ -20,6 +20,7 @@ import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
+import { HeaderModelPicker } from './HeaderModelPicker'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 
@@ -438,13 +439,14 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
       <TileControls label={name} onMinimize={tile.minimize} onClose={tile.close} />
+      <HeaderModelPicker agentId={agent.id} />
       {toggle}
     </header>
   ) : (
     <div className="chat-bar">
       <ChatIdentity agent={agent} />
       <ThreadTabs agent={agent} />
-      <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
+      <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}<HeaderModelPicker agentId={agent.id} />{toggle}</div>
     </div>
   ))
   const body = (
