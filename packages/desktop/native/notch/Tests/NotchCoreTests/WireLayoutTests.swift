@@ -149,4 +149,26 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(p.maxY, frame.maxY)
     XCTAssertLessThan(p.width, 340) // not a wide strip of the menu bar
   }
+
+  func testCallFieldsDecodeAndMapToMoods() {
+    let call = "{\"mode\":\"speaking\",\"phase\":\"speaking\",\"name\":\"Drip\",\"shape\":\"drop\",\"color\":\"#FF8A6B\",\"caption\":\"Dana at 2:00.\",\"startedAt\":1700000000000,\"level\":0.5}"
+    guard case .state(let s)? = Wire.decode(state(voice: call)) else { return XCTFail("did not decode") }
+    XCTAssertTrue(s.voice.showsMate)
+    XCTAssertEqual(CallLook.mood(s.voice), .happy)
+    XCTAssertEqual(CallLook.line(s.voice), "Dana at 2:00.")
+    XCTAssertEqual(EarLayout.leftWidth([], voice: s.voice), EarLayout.callSize)
+    var v = s.voice
+    v.phase = .thinking; XCTAssertEqual(CallLook.mood(v), .thinking)
+    v.muted = true; XCTAssertEqual(CallLook.mood(v), .sleepy); XCTAssertEqual(CallLook.status(v), "Muted")
+    v.phase = .ended; XCTAssertEqual(CallLook.mood(v), .done)
+    // an old sender (no call fields) stays the plain voice block
+    guard case .state(let o)? = Wire.decode(state(voice: "{\"mode\":\"call\",\"level\":0.2}")) else { return XCTFail("did not decode") }
+    XCTAssertFalse(o.voice.showsMate)
+    XCTAssertEqual(CallLook.mood(o.voice), .thinking)
+    // unknown phase and shape fall back; a bad color or an over-long caption drops the state
+    guard case .state(let u)? = Wire.decode(state(voice: "{\"mode\":\"call\",\"phase\":\"warp\",\"shape\":\"cube\"}")) else { return XCTFail("did not decode") }
+    XCTAssertNil(u.voice.phase); XCTAssertNil(u.voice.shape)
+    XCTAssertNil(Wire.decode(state(voice: "{\"mode\":\"call\",\"color\":\"red\"}")))
+    XCTAssertNil(Wire.decode(state(voice: "{\"mode\":\"call\",\"caption\":\"\(String(repeating: "x", count: 81))\"}")))
+  }
 }

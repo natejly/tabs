@@ -1,4 +1,4 @@
-import { MATE_SHAPES, type MateShape, type NotchCrewMember, type NotchCrewMood, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
+import { MATE_SHAPES, type MateShape, type NotchCallPhase, type NotchCrewMember, type NotchCrewMood, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
 
 /** Notch helper protocol v2. One JSON object per line. Both sides drop anything that fails these checks.
  *  A v1 helper (or main) never matches `v: 2`, so a mismatch shows nothing instead of garbage. */
@@ -63,6 +63,7 @@ const BOT = /^[\w:.-]{1,128}$/
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
 const line = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
 const MODES: readonly NotchVoiceMode[] = ['off', 'listening', 'speaking', 'call', 'dictating', 'wake-armed']
+const PHASES: readonly NotchCallPhase[] = ['listening', 'thinking', 'speaking', 'ended']
 const STATES: readonly NotchCrewState[] = ['needs', 'error', 'running', 'done']
 const MOODS: readonly NotchCrewMood[] = ['idle', 'working', 'waiting', 'error', 'done']
 
@@ -73,6 +74,12 @@ function voiceOf(v: unknown): NotchVoice | undefined {
   if (v.muted !== undefined) { if (!bool(v.muted)) return undefined; out.muted = v.muted }
   if (v.level !== undefined) { if (typeof v.level !== 'number' || !Number.isFinite(v.level) || v.level < 0 || v.level > 1) return undefined; out.level = v.level }
   if (v.partial !== undefined) { if (!line(v.partial, MAX_PARTIAL)) return undefined; out.partial = v.partial }
+  if (v.caption !== undefined) { if (!line(v.caption, MAX_PARTIAL)) return undefined; out.caption = v.caption }
+  if (v.name !== undefined) { if (!line(v.name, MAX_PHRASE)) return undefined; out.name = v.name }
+  if (v.color !== undefined) { if (typeof v.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v.color)) return undefined; out.color = v.color }
+  if (v.shape !== undefined) { if (!MATE_SHAPES.includes(v.shape as MateShape)) return undefined; out.shape = v.shape as MateShape }
+  if (v.phase !== undefined) { if (!PHASES.includes(v.phase as NotchCallPhase)) return undefined; out.phase = v.phase as NotchCallPhase }
+  if (v.startedAt !== undefined) { const at = startedAt(v.startedAt); if (typeof at !== 'number') return undefined; out.startedAt = at }
   return out
 }
 
@@ -181,17 +188,29 @@ export function oneLine(text: string): string {
   return t.length > 160 ? t.slice(0, 160) : t
 }
 
-/** The voice section's mode from the signals the app already has. Pure so it can be tested. */
-export function voiceFrom(active: boolean, muted: boolean, rawLevel: number, panel: { phase: string; lines: readonly { who: string; text: string }[] }, held: boolean, wakeArmed: boolean): NotchVoice {
+/** One line, whitespace collapsed, cut to the wire's 80 characters with an ellipsis. */
+export const clip80 = (t: string): string => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > MAX_PARTIAL ? `${x.slice(0, MAX_PARTIAL - 1)}…` : x }
+
+/** The talking Bot on the wire: name, Crewmate and when the call began. */
+export interface CallBot { name: string; shape: MateShape; color: string; startedAt: number }
+
+/** The voice section's mode from the signals the app already has. Pure so it can be tested. `bot` adds the call fields (phase, Bot, caption); without it the output is the plain v2 voice. */
+export function voiceFrom(active: boolean, muted: boolean, rawLevel: number, panel: { phase: string; caption?: string; lines: readonly { who: string; text: string }[] }, held: boolean, wakeArmed: boolean, bot?: CallBot): NotchVoice {
   const level = Math.round(Math.min(1, Math.max(0, rawLevel || 0)) * 10) / 10 // coarse steps: fewer pushes
   if (active) {
     const heard = [...panel.lines].reverse().find((l) => l.who === 'user')?.text.replace(/\s+/g, ' ').trim() ?? ''
-    const partial = panel.phase === 'speaking' || !heard ? undefined : heard.length > MAX_PARTIAL ? `${heard.slice(0, MAX_PARTIAL - 1)}…` : heard
-    return { mode: panel.phase === 'speaking' ? 'speaking' : 'call', muted, level, ...(partial ? { partial } : {}) }
+    const partial = panel.phase === 'speaking' || !heard ? undefined : clip80(heard)
+    const out: NotchVoice = { mode: panel.phase === 'speaking' ? 'speaking' : 'call', muted, level, ...(partial ? { partial } : {}) }
+    if (!bot) return out
+    const said = panel.phase === 'speaking' && panel.caption ? clip80(panel.caption) : ''
+    return { ...out, phase: panel.phase as NotchCallPhase, name: bot.name.slice(0, MAX_PHRASE) || 'Bot', shape: bot.shape, color: bot.color, startedAt: bot.startedAt, ...(said ? { caption: said } : {}) }
   }
   if (held) return { mode: 'listening', level }
   return { mode: wakeArmed ? 'wake-armed' : 'off' }
 }
+
+/** The call a moment after hang-up: same Bot, ended, no level or words. The notch shows "Call ended" then shrinks. */
+export const endedVoice = (v: NotchVoice): NotchVoice => ({ ...v, mode: 'call', phase: 'ended', muted: false, level: 0, partial: undefined, caption: undefined })
 
 export interface Pill { show: boolean; voice: boolean; meeting: boolean; crew: boolean }
 

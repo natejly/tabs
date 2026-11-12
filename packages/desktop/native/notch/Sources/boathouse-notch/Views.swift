@@ -17,17 +17,20 @@ struct CrewEar: View {
 
   var body: some View {
     let s = EarLayout.shown(model.crew)
-    let w = EarLayout.leftWidth(model.crew)
+    let w = EarLayout.leftWidth(model.crew, voice: model.voice)
     ZStack(alignment: .leading) {
-      ForEach(Array(s.mates.enumerated().reversed()), id: \.element.id) { i, m in
-        model.mate(m, size: EarLayout.mateSize).offset(x: CGFloat(i) * EarLayout.step)
+      if model.voice.showsMate { model.callMate(size: EarLayout.callSize) }
+      if !model.voice.showsMate {
+        ForEach(Array(s.mates.enumerated().reversed()), id: \.element.id) { i, m in
+          model.mate(m, size: EarLayout.mateSize).offset(x: CGFloat(i) * EarLayout.step)
+        }
       }
-      if s.more > 0 {
+      if s.more > 0 && !model.voice.showsMate {
         Text("+\(s.more)").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.white)
           .frame(width: EarLayout.moreWidth).offset(x: w - EarLayout.moreWidth)
       }
     }
-    .frame(width: w, height: EarLayout.mateSize, alignment: .leading)
+    .frame(width: w, height: model.voice.showsMate ? EarLayout.callSize : EarLayout.mateSize, alignment: .leading)
     .contentShape(Rectangle())
     .onTapGesture { model.pillTapped() }
     .accessibilityElement(children: .ignore)
@@ -57,8 +60,8 @@ struct StatusEar: View {
         }
       case .voice(let level, let live):
         HStack(spacing: 5) {
-          Bars(level: level, reduceMotion: model.reduceMotion, fixed: model.renderTime != nil).frame(width: 22, height: 14)
-          if live { Circle().fill(red).frame(width: 6, height: 6) }
+          Bars(level: level, reduceMotion: model.reduceMotion, fixed: model.renderTime != nil, tint: model.callTint).frame(width: 22, height: 14)
+          if live && !model.voice.showsMate { Circle().fill(red).frame(width: 6, height: 6) }
         }
       case .meeting(let at):
         HStack(spacing: 5) {
@@ -100,6 +103,7 @@ struct Bars: View {
   var level: Double?
   var reduceMotion: Bool
   var fixed: Bool
+  var tint: Color = .white
   private static let shape: [Double] = [0.55, 0.85, 1, 0.75, 0.5]
 
   var body: some View {
@@ -118,7 +122,7 @@ struct Bars: View {
           if let t { return 0.3 + 0.25 * (1 + sin(t * 3 + Double(i) * 0.9)) / 2 * Self.shape[i] }
           return 0.3 + 0.1 * Self.shape[i]
         }()
-        Capsule().fill(.white).frame(width: 2.5, height: 14 * h).frame(height: 14, alignment: .center)
+        Capsule().fill(tint).frame(width: 2.5, height: 14 * h).frame(height: 14, alignment: .center)
       }
     }
     .animation(.easeOut(duration: 0.15), value: level)
@@ -222,11 +226,49 @@ struct CrewRow: View {
   }
 }
 
-struct VoiceBlock: View {
+/// The expanded call, when the sender named its Bot: the character, who and how long, level, Mute and End, and the live caption line.
+struct CallBlock: View {
   @ObservedObject var model: NotchModel
   var body: some View {
     let v = model.voice
-    VStack(alignment: .leading, spacing: 6) {
+    let ended = v.phase == .ended
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 12) {
+        model.callMate(size: 36).frame(width: 36, height: 36)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(v.name ?? "Call").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+          HStack(spacing: 4) {
+            Text("\(CallLook.status(v)) ·").font(.system(size: 12)).foregroundStyle(dim)
+            Clock(startedAt: v.startedAt, model: model, size: 12).opacity(0.62)
+          }
+        }
+        Spacer(minLength: 4)
+        Bars(level: v.level, reduceMotion: model.reduceMotion, fixed: model.renderTime != nil, tint: model.callTint).frame(width: 22, height: 14)
+        if !ended {
+          PillButton(title: v.muted ? "Unmute" : "Mute", label: v.muted ? "Unmute the microphone" : "Mute the microphone", tint: v.muted ? butter : .white) { model.emit("mute") }
+          PillButton(title: "End", label: "End the call", tint: Color(hex: v.color ?? CrewMember.defaultColor)) { model.emit("end") }
+        }
+      }
+      if let line = CallLook.line(v) {
+        Text(line).font(.system(size: 13)).foregroundStyle(.white).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+          .frame(width: bodyWidth - 24, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+          .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.09)))
+          .accessibilityLabel("Caption: \(line)")
+      }
+    }
+    .frame(width: bodyWidth, alignment: .leading)
+    .accessibilityElement(children: .contain)
+  }
+}
+
+struct VoiceBlock: View {
+  @ObservedObject var model: NotchModel
+  var body: some View {
+    if model.voice.showsMate { CallBlock(model: model) } else { legacy }
+  }
+  private var legacy: some View {
+    let v = model.voice
+    return VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
         Bars(level: v.level, reduceMotion: model.reduceMotion, fixed: model.renderTime != nil).frame(width: 22, height: 14)
         Text(Words.voiceLabel(v.mode, muted: v.muted)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
