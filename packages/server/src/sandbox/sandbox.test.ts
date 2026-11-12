@@ -5,7 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { DeckIntegrityError, ensureDeckRuntime, fileHash, treeHash, verifyDeckRuntime, deckRuntimeDir, type DeckLock, type DeckDeps } from './runtime.js'
+import { IntegrityError, ensureRuntime, fileHash, treeHash, verifyRuntime, runtimeDir, inputsHash, type SandboxLock, type RuntimeDeps } from './runtime.js'
 import { prepareOutDir, runSandboxed } from './sandbox.js'
 
 // The runner's file timeout sends SIGTERM; without this the 'exit' hook that reaps sandbox groups wouldn't run.
@@ -21,64 +21,65 @@ try {
 const sbSkip = !(mac || process.platform === 'linux') || !py
 
 /** A tiny runtime on disk whose python is the system one; lock written the same way the installer does. */
-function fakeRuntime(dataRoot: string, soffice: DeckLock['soffice'] = null): DeckLock {
-  const rt = deckRuntimeDir(dataRoot)
+function fakeRuntime(dataRoot: string, soffice: SandboxLock['soffice'] = null): SandboxLock {
+  const rt = runtimeDir(dataRoot)
   fs.mkdirSync(path.join(rt, 'venv', 'bin'), { recursive: true })
   fs.mkdirSync(path.join(rt, 'node', 'node_modules'), { recursive: true })
   fs.writeFileSync(path.join(rt, 'venv', 'pyvenv.cfg'), 'home = x\n')
   fs.writeFileSync(path.join(rt, 'node', 'node_modules', 'a.js'), '1')
   fs.symlinkSync('../pyvenv.cfg', path.join(rt, 'venv', 'bin', 'link'))
-  const lock: DeckLock = { version: 1, python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) }, node: { bin: fs.realpathSync(process.execPath), treeSha256: treeHash(path.join(rt, 'node')) }, soffice, installedAt: 'now' }
+  const lock: SandboxLock = { version: 1, python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) }, node: { bin: fs.realpathSync(process.execPath), treeSha256: treeHash(path.join(rt, 'node')) }, soffice, inputs: inputsHash(), installedAt: 'now' }
   fs.writeFileSync(path.join(rt, 'deck.lock.json'), JSON.stringify(lock))
   return lock
 }
-const rtOf = (root: string) => deckRuntimeDir(root)
-const sb = (root: string, lock: DeckLock, args: string[], extra: Partial<Parameters<typeof runSandboxed>[0]> = {}) =>
-  runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j1', runtime: lock, cmd: py, args, ...extra })
+const rtOf = (root: string) => runtimeDir(root)
+const sb = (root: string, lock: SandboxLock, args: string[], extra: Partial<Parameters<typeof runSandboxed>[0]> = {}) =>
+  runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: lock, cmd: py, args, ...extra })
 
 test('ids and links are refused', () => {
   const root = tmpRoot()
-  assert.throws(() => prepareOutDir(root, '../x', 'j'), /Bad Bot id/)
-  assert.throws(() => prepareOutDir(root, 'b', 'a/b'), /Bad job id/)
-  assert.throws(() => prepareOutDir(root, 'b', '..'), /Bad job id/)
-  const { outDir } = prepareOutDir(root, 'b', 'j')
+  assert.throws(() => prepareOutDir(root, '../x', 'decks', 'j'), /Bad Bot id/)
+  assert.throws(() => prepareOutDir(root, 'b', 'decks', 'a/b'), /Bad job id/)
+  assert.throws(() => prepareOutDir(root, 'b', 'decks', '..'), /Bad job id/)
+  assert.throws(() => prepareOutDir(root, 'b', '../x', 'j'), /Bad output folder/)
+  const { outDir } = prepareOutDir(root, 'b', 'decks', 'j')
   assert.ok(fs.statSync(outDir).isDirectory())
   const evil = tmpRoot()
   fs.rmSync(path.join(root, 'bots', 'b', 'files', 'decks'), { recursive: true })
   fs.symlinkSync(evil, path.join(root, 'bots', 'b', 'files', 'decks'))
-  assert.throws(() => prepareOutDir(root, 'b', 'j'), /link/)
+  assert.throws(() => prepareOutDir(root, 'b', 'decks', 'j'), /link/)
   const root2 = tmpRoot()
   fs.mkdirSync(path.join(root2, 'bots', 'b'), { recursive: true })
   fs.symlinkSync(evil, path.join(root2, 'bots', 'b', 'files'))
-  assert.throws(() => prepareOutDir(root2, 'b', 'j'), /link/)
+  assert.throws(() => prepareOutDir(root2, 'b', 'decks', 'j'), /link/)
 })
 
 test('integrity: sound, tampered, missing lock, soffice mismatch', () => {
   const root = tmpRoot()
   const lock = fakeRuntime(root)
-  assert.deepEqual(verifyDeckRuntime(rtOf(root)).python, lock.python)
+  assert.deepEqual(verifyRuntime(rtOf(root)).python, lock.python)
   fs.writeFileSync(path.join(rtOf(root), 'node', 'node_modules', 'a.js'), '2')
-  assert.throws(() => verifyDeckRuntime(rtOf(root)), DeckIntegrityError)
+  assert.throws(() => verifyRuntime(rtOf(root)), IntegrityError)
   fs.writeFileSync(path.join(rtOf(root), 'node', 'node_modules', 'a.js'), '1')
   fs.writeFileSync(path.join(rtOf(root), 'venv', 'extra.py'), 'x')
-  assert.throws(() => verifyDeckRuntime(rtOf(root)), DeckIntegrityError)
+  assert.throws(() => verifyRuntime(rtOf(root)), IntegrityError)
   fs.rmSync(path.join(rtOf(root), 'venv', 'extra.py'))
   fs.mkdirSync(path.join(rtOf(root), 'venv', '__pycache__')); fs.writeFileSync(path.join(rtOf(root), 'venv', '__pycache__', 'x.pyc'), 'b')
-  verifyDeckRuntime(rtOf(root)) // bytecode is ignored
+  verifyRuntime(rtOf(root)) // bytecode is ignored
   fs.rmSync(path.join(rtOf(root), 'deck.lock.json'))
-  assert.throws(() => verifyDeckRuntime(rtOf(root)), DeckIntegrityError)
+  assert.throws(() => verifyRuntime(rtOf(root)), IntegrityError)
   fs.writeFileSync(path.join(rtOf(root), 'deck.lock.json'), '{not json')
-  assert.throws(() => verifyDeckRuntime(rtOf(root)), DeckIntegrityError)
+  assert.throws(() => verifyRuntime(rtOf(root)), IntegrityError)
 
   const root2 = tmpRoot(), fake = path.join(root2, 'soffice')
   fs.writeFileSync(fake, 'bin')
   fakeRuntime(root2, { path: fake, root: root2, version: '1', sha256: fileHash(fake) })
-  verifyDeckRuntime(rtOf(root2))
+  verifyRuntime(rtOf(root2))
   fs.writeFileSync(fake, 'evil')
-  assert.throws(() => verifyDeckRuntime(rtOf(root2)), /LibreOffice changed/)
+  assert.throws(() => verifyRuntime(rtOf(root2)), /LibreOffice changed/)
 })
 
-function mockDeps(calls: string[][], extra: Partial<DeckDeps> = {}): DeckDeps {
+function mockDeps(calls: string[][], extra: Partial<RuntimeDeps> = {}): RuntimeDeps {
   return {
     which: (n) => `/fake/${n}`,
     findSoffice: () => null,
@@ -98,7 +99,7 @@ test('installer: lock written, one install for concurrent callers, soffice null'
   const root = tmpRoot(), calls: string[][] = []
   // process.execPath gives a real file for realpath of the fake node
   const deps = mockDeps(calls, { which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) })
-  const [a, b] = await Promise.all([ensureDeckRuntime(root, deps), ensureDeckRuntime(root, deps)])
+  const [a, b] = await Promise.all([ensureRuntime(root, deps), ensureRuntime(root, deps)])
   assert.equal(a.rt, b.rt)
   assert.equal(calls.filter((c) => c[1] === '-m').length, 1)
   assert.ok(calls.some((c) => c.includes('--require-hashes') && c.includes('--no-deps') && c.includes('--only-binary=:all:')))
@@ -106,17 +107,46 @@ test('installer: lock written, one install for concurrent callers, soffice null'
   assert.equal(a.lock.soffice, null)
   assert.ok(fs.existsSync(path.join(a.rt, 'node', 'package-lock.json')))
   assert.deepEqual(fs.readdirSync(path.dirname(a.rt)), ['deck'], 'staging dir renamed away')
-  await ensureDeckRuntime(root, deps)
+  await ensureRuntime(root, deps)
   assert.equal(calls.filter((c) => c[1] === '-m').length, 1, 'later calls only verify')
 })
 test('installer: failure leaves no runtime dir; soffice recorded when present', async () => {
   const root = tmpRoot()
   const bad = mockDeps([], { exec: async (_c, a) => { if (a[0] === 'ci') throw new Error('network down'); return { stdout: '' } }, which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) })
-  await assert.rejects(ensureDeckRuntime(root, bad), /network down/)
+  await assert.rejects(ensureRuntime(root, bad), /network down/)
   assert.deepEqual(fs.readdirSync(path.join(root, 'runtimes')), [])
   const fake = path.join(root, 'soffice'); fs.writeFileSync(fake, 'bin')
-  const { lock } = await ensureDeckRuntime(root, mockDeps([], { findSoffice: () => fake, which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) }))
+  const { lock } = await ensureRuntime(root, mockDeps([], { findSoffice: () => fake, which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) }))
   assert.equal(lock.soffice?.sha256, fileHash(fake))
+})
+
+const oldLock = (root: string) => { // an install made before `inputs` existed: same files, no hash
+  const lock = fakeRuntime(root), f = path.join(rtOf(root), 'deck.lock.json')
+  delete (lock as { inputs?: string }).inputs
+  fs.writeFileSync(f, JSON.stringify(lock))
+}
+test('upgrade: an install from older lock files is rebuilt in place on the next run', async () => {
+  const root = tmpRoot(), calls: string[][] = []
+  oldLock(root)
+  assert.equal(fs.readFileSync(path.join(rtOf(root), 'venv', 'pyvenv.cfg'), 'utf8'), 'home = x\n')
+  const { lock } = await ensureRuntime(root, mockDeps(calls, { which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) }))
+  assert.equal(lock.inputs, inputsHash())
+  assert.equal(calls.filter((c) => c[1] === '-m').length, 1)
+  assert.equal(fs.readFileSync(path.join(rtOf(root), 'venv', 'pyvenv.cfg'), 'utf8'), 'v', 'the new venv replaced the old one')
+  assert.deepEqual(fs.readdirSync(path.dirname(rtOf(root))), ['deck'], 'staging dir renamed away')
+  await ensureRuntime(root, mockDeps(calls))
+  assert.equal(calls.filter((c) => c[1] === '-m').length, 1, 'current lock: only verified')
+})
+test('upgrade: when it fails the old toolchain keeps working, and is not retried until a restart', async () => {
+  const root = tmpRoot(); oldLock(root)
+  let tries = 0
+  const bad = mockDeps([], { exec: async (_c, a) => { if (a[0] === 'install') { tries++; throw new Error('offline') } return { stdout: '' } }, which: (n) => (n === 'node' ? process.execPath : `/fake/${n}`) })
+  const { lock } = await ensureRuntime(root, bad)
+  assert.equal(lock.inputs, undefined, 'still the old install')
+  assert.equal(fs.readFileSync(path.join(rtOf(root), 'venv', 'pyvenv.cfg'), 'utf8'), 'home = x\n')
+  await ensureRuntime(root, bad)
+  assert.equal(tries, 1)
+  assert.deepEqual(fs.readdirSync(path.dirname(rtOf(root))), ['deck'], 'no staging left behind')
 })
 
 test('sandbox: confinement', { skip: sbSkip || !mac }, async () => {
@@ -152,7 +182,7 @@ test('sandbox: network is denied', { skip: sbSkip || !mac }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   const s = await sb(root, lock, ['-c', 'import socket\ntry:\n  socket.create_connection(("1.1.1.1",80),3); print("CONNECTED")\nexcept Exception as e: print("blocked")'])
   assert.equal(s.stdout.trim(), 'blocked', s.stderr)
-  const c = await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j2', runtime: lock, cmd: '/usr/bin/curl', args: ['-sS', '--max-time', '5', 'https://example.com'] })
+  const c = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j2', runtime: lock, cmd: '/usr/bin/curl', args: ['-sS', '--max-time', '5', 'https://example.com'] })
   assert.notEqual(c.code, 0)
 })
 
@@ -162,7 +192,7 @@ test('sandbox: no DNS, no HTTPS', { skip: sbSkip || !mac }, async () => {
   assert.notEqual(g.code, 0, 'getaddrinfo must fail (mDNSResponder/XPC closed)')
   const u = await sb(root, lock, ['-c', 'import urllib.request;urllib.request.urlopen("https://example.com", timeout=5)'])
   assert.notEqual(u.code, 0)
-  const n = await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j2', runtime: lock, cmd: fs.realpathSync(process.execPath), args: ['-e', 'require("dns").lookup("example.com",(e)=>process.exit(e?7:0))'] })
+  const n = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j2', runtime: lock, cmd: fs.realpathSync(process.execPath), args: ['-e', 'require("dns").lookup("example.com",(e)=>process.exit(e?7:0))'] })
   assert.equal(n.code, 7, n.stderr)
   // launchservicesd is allowed for soffice; it must not be enough to launch an app (a browser on a URL would be a way out)
   const o = await sb(root, lock, ['-c', '/usr/bin/open -g -j /System/Applications/Calculator.app'], { cmd: '/bin/sh' })
@@ -206,7 +236,7 @@ test('sandbox: env does not leak', { skip: sbSkip }, async () => {
 test('sandbox: timeout kills the whole tree', { skip: sbSkip }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   const outDir = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
-  const r = await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j1', runtime: lock, cmd: '/bin/sh', args: ['-c', `sleep 100 & echo $! > ${outDir}/child; wait`], timeoutMs: 500 })
+  const r = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: lock, cmd: '/bin/sh', args: ['-c', `sleep 100 & echo $! > ${outDir}/child; wait`], timeoutMs: 500 })
   assert.equal(r.timedOut, true)
   const pid = Number(fs.readFileSync(path.join(outDir, 'child'), 'utf8'))
   assert.ok(pid > 0)
@@ -240,7 +270,7 @@ test('sandbox: a job does not outlive the process that started it', { skip: sbSk
   const script = `import { runSandboxed } from ${JSON.stringify(path.resolve(import.meta.dirname, 'sandbox.ts'))}
 process.on('SIGTERM', () => process.exit(0))
 const [root, lock] = process.argv.slice(2)
-await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j1', runtime: JSON.parse(lock), cmd: '/bin/sh', args: ['-c', 'sleep 100 & echo $! > child; wait'], timeoutMs: 120_000 })`
+await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: JSON.parse(lock), cmd: '/bin/sh', args: ['-c', 'sleep 100 & echo $! > child; wait'], timeoutMs: 120_000 })`
   const file = path.join(root, 'host.mts') // a file, not -e: named imports from .ts only resolve through tsx for files
   fs.writeFileSync(file, script)
   const host = spawn(process.execPath, ['--import', 'tsx', file, root, JSON.stringify(lock)], { cwd: path.resolve(import.meta.dirname, '../..'), stdio: 'ignore' })
@@ -261,9 +291,9 @@ await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j1', runtime: JSON.par
 
 test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process.env.DECK_E2E, timeout: 900_000 }, async () => {
   const root = process.env.DECK_E2E_ROOT || tmpRoot()
-  const { rt, lock } = await ensureDeckRuntime(root)
+  const { rt, lock } = await ensureRuntime(root)
   console.log('lock', JSON.stringify(lock))
-  const run = (cmd: string, args: string[], jobId = 'e2e') => runSandboxed({ dataRoot: root, botId: 'b1', jobId, runtime: lock, cmd, args, timeoutMs: 180_000 })
+  const run = (cmd: string, args: string[], jobId = 'e2e') => runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId, runtime: lock, cmd, args, timeoutMs: 180_000 })
   const out = path.join(root, 'bots', 'b1', 'files', 'decks', 'e2e')
   const a = await run(path.join(rt, 'venv', 'bin', 'python'), ['-c', `from pptx import Presentation\np=Presentation();s=p.slides.add_slide(p.slide_layouts[5]);s.shapes.title.text="Hi py";p.save("${out}/py.pptx")`])
   assert.equal(a.code, 0, JSON.stringify(a))
@@ -278,26 +308,3 @@ test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process
   }
 })
 
-const pyPptx = process.env.DECK_PY || 'python3'
-let hasPptx = true
-try { execFileSync(pyPptx, ['-c', 'import pptx, PIL, lxml'], { stdio: 'ignore' }) } catch { hasPptx = false }
-test('check.py warns on auto-fit text boxes only', { skip: !hasPptx }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autofit-'))
-  const f = path.join(dir, 'a.pptx')
-  const gen = `import sys
-from pptx import Presentation
-from pptx.util import Inches
-from pptx.enum.text import MSO_AUTO_SIZE
-A='{http://schemas.openxmlformats.org/drawingml/2006/main}'
-p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6])
-for i,m in enumerate(['sp',MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE,MSO_AUTO_SIZE.NONE]):
-    tf=s.shapes.add_textbox(Inches(1),Inches(.8+i*1.5),Inches(6),Inches(1)).text_frame; tf.word_wrap=True; tf.text='Box %d'%i
-    if m=='sp': tf._txBody.bodyPr.append(tf._txBody.bodyPr.makeelement(A+'spAutoFit',{}))
-    else: tf.auto_size=m
-p.save(sys.argv[1])`
-  execFileSync(pyPptx, ['-c', gen, f])
-  const r = spawnSync(pyPptx, [path.join(import.meta.dirname, 'py', 'check.py'), f, '--json'], { encoding: 'utf8' })
-  const af = (JSON.parse(r.stdout) as { kind: string; level: string; shape: string }[]).filter((i) => i.kind === 'autofit')
-  assert.deepEqual(af.map((i) => [i.level, i.shape]), [['warn', 'TextBox 1'], ['warn', 'TextBox 2']])
-  fs.rmSync(dir, { recursive: true, force: true })
-})

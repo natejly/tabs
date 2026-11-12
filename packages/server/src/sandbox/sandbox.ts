@@ -3,14 +3,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { filesDir } from '../plugins/files/paths.js'
-import { deckRuntimeDir, type DeckLock } from './runtime.js'
+import { runtimeDir, type SandboxLock } from './runtime.js'
 
 export interface SandboxOpts {
   dataRoot: string
   botId: string
+  /** Folder under the Bot's files folder that holds the job folders (e.g. `decks`, `runs`): one plain name, created if missing. */
+  outParent: string
   jobId: string
-  /** Result of verifyDeckRuntime / ensureDeckRuntime. */
-  runtime: DeckLock
+  /** Result of verifyRuntime / ensureRuntime. */
+  runtime: SandboxLock
   cmd: string
   args: string[]
   /** Working directory inside the sandbox; defaults to outDir. */
@@ -35,23 +37,31 @@ export interface SandboxResult {
   removed: string[]
 }
 
+export const tail = (s: string, n = 2000) => (s.length > n ? '…' + s.slice(-n) : s).trim()
+/** The error a tool throws for a run that exited non-zero or was killed. */
+export function failure(what: string, r: SandboxResult): Error {
+  const why = r.killedFor ? ` (stopped: ${r.killedFor})` : r.signal ? ` (${r.signal})` : ''
+  return new Error(`${what} failed with exit ${r.code}${why}\n${tail(r.stderr) || tail(r.stdout)}`)
+}
+
 const ID = /^[A-Za-z0-9_-]{1,80}$/
 const real = (p: string) => fs.realpathSync.native(p)
 const exists = (p: string) => fs.existsSync(p)
 
-/** `<files>/decks/<job>`, created one component at a time; any link on the way refuses. */
-export function prepareOutDir(dataRoot: string, botId: string, jobId: string): { files: string; outDir: string } {
+/** `<files>/<outParent>/<job>`, created one component at a time; any link on the way refuses. */
+export function prepareOutDir(dataRoot: string, botId: string, outParent: string, jobId: string): { files: string; outDir: string } {
   if (!ID.test(botId)) throw new Error('Bad Bot id')
+  if (!ID.test(outParent)) throw new Error('Bad output folder')
   if (!ID.test(jobId)) throw new Error('Bad job id')
   fs.mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
   const root = real(dataRoot)
   const files = filesDir(root, { id: botId, shared: false })
   let cur = root
-  for (const seg of path.relative(root, files).split(path.sep).concat('decks', jobId)) {
+  for (const seg of path.relative(root, files).split(path.sep).concat(outParent, jobId)) {
     cur = path.join(cur, seg)
     const st = fs.lstatSync(cur, { throwIfNoEntry: false })
     if (!st) fs.mkdirSync(cur, { mode: 0o755 })
-    else if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('Refusing to build: the files folder contains a link or a non-folder on the way to the deck folder')
+    else if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('Refusing to run: the files folder contains a link or a non-folder on the way to the output folder')
   }
   return { files, outDir: cur }
 }
@@ -87,7 +97,7 @@ function sandboxCmd(o: SandboxOpts, rt: string, files: string, outDir: string, t
   }
   if (process.platform === 'linux') {
     const bwrap = which('bwrap')
-    if (!bwrap) throw new Error('sandbox unavailable: install bubblewrap (bwrap); decks are never built unsandboxed')
+    if (!bwrap) throw new Error('sandbox unavailable: install bubblewrap (bwrap); scripts are never run unsandboxed')
     const ro = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc/fonts', '/etc/ld.so.cache', '/etc/localtime', ...reads].filter(exists)
     const a = ['--unshare-all', '--die-with-parent', '--new-session', '--proc', '/proc', '--dev', '/dev']
     for (const p of ro) a.push('--ro-bind', p, p)
@@ -135,12 +145,12 @@ export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
   const timeoutMs = o.timeoutMs ?? 120_000, memBytes = o.memBytes ?? 2 * 1024 ** 3, maxOut = o.maxOutputBytes ?? 200 << 20, maxStdio = o.maxStdioBytes ?? 1 << 20
   const maxFile = o.maxFileBytes ?? maxOut
   const dataRoot = real(o.dataRoot.replace(/\/+$/, '') || '/')
-  const { files, outDir } = prepareOutDir(dataRoot, o.botId, o.jobId)
-  const rt = real(deckRuntimeDir(dataRoot))
-  const tmp = fs.mkdtempSync(path.join(real(os.tmpdir()), 'deck-run-'))
+  const { files, outDir } = prepareOutDir(dataRoot, o.botId, o.outParent, o.jobId)
+  const rt = real(runtimeDir(dataRoot))
+  const tmp = fs.mkdtempSync(path.join(real(os.tmpdir()), 'sandbox-run-'))
   try {
     const venv = path.join(rt, 'venv'), nodeBin = path.dirname(o.runtime.node.bin)
-    const env = { PATH: `${venv}/bin:${nodeBin}:/usr/bin:/bin`, HOME: tmp, TMPDIR: tmp, PYTHONDONTWRITEBYTECODE: '1', NODE_PATH: path.join(rt, 'node', 'node_modules'), LANG: 'C.UTF-8' }
+    const env = { PATH: `${venv}/bin:${nodeBin}:/usr/bin:/bin`, HOME: tmp, TMPDIR: tmp, PYTHONDONTWRITEBYTECODE: '1', NODE_PATH: path.join(rt, 'node', 'node_modules'), LANG: 'C.UTF-8', FILES: files, MPLBACKEND: 'Agg', MPLCONFIGDIR: tmp } // FILES: where the readable files folder is; matplotlib wants a headless backend and a writable config dir (HOME is already tmp)
     // ulimit -f counts 512-byte blocks; -v (KB) is Linux only because macOS does not enforce RLIMIT_AS (the poll below covers it).
     const ul = `ulimit -f ${Math.ceil(maxFile / 512)}; ${process.platform === 'linux' ? `ulimit -v ${Math.ceil(memBytes / 1024)}; ` : ''}exec "$@"`
     const { cmd, args } = sandboxCmd(o, rt, files, outDir, tmp, ['/bin/sh', '-c', ul, 'sh', o.cmd, ...o.args])
