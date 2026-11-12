@@ -20,7 +20,7 @@ test.use({ keys: false })
   async function expectLandsOnModels(page: Page, link: Locator) {
     await link.click()
     await expect(page.locator('.settings-page').getByRole('heading', { name: 'Connect' })).toBeVisible()
-    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Models', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Models & accounts', exact: true })).toHaveAttribute('aria-selected', 'true')
   }
 
   test('the throwaway server really has no keys', async ({ env }) => {

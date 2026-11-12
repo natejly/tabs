@@ -275,20 +275,20 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0) // Model lives on Models and per Bot
   await expect(page.getByRole('combobox', { name: 'Autonomy', exact: true })).toHaveCount(0) // the level lives on the Autonomy page now (its nav tab also carries the label)
   await shot('general')
-  // Agent loop (the old Limits page) only exists in Dev mode
-  await expect(page.getByRole('tab', { name: 'Agent loop' })).toHaveCount(0)
+  // Agent tuning (the old Context and Agent loop pages) only exists in Dev mode
+  await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles live on Appearance, under More
+  // Message bubbles live on General (Look and feel), under More
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
   await shot('bubbles-off')
   await bubbles.selectOption('auto')
-  await page.getByRole('tab', { name: 'Agent loop' }).click()
+  await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Usage › Daily limits (Agent loop does not duplicate them)
+  // Daily caps live in Usage › Daily limits (Agent tuning does not duplicate them)
   await page.getByRole('tab', { name: 'Usage' }).click()
   const cap = page.getByLabel('All Bots, per day')
   await cap.fill('5')
@@ -307,9 +307,9 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
-  // Backups live under Privacy & Approvals (the Backup app card points there)
+  // Backups live under Approvals & privacy (the Backup app card points there)
   await page.locator('.back', { hasText: 'Apps' }).click()
-  await page.getByRole('tab', { name: 'Privacy & Approvals', exact: true }).click()
+  await page.getByRole('tab', { name: 'Approvals & privacy', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
 })
@@ -322,7 +322,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+  await page.getByRole('tab', { name: 'Voice & shortcuts', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on: no switch (918c421f)
@@ -343,13 +343,12 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('plugin-settings')
   await page.locator('.back', { hasText: 'Apps' }).click()
   await expect(plugins).toBeVisible()
-  // Dev mode on: the Voice engines page, the Models extras under More, and the catalog under Engines & plugins
+  // Dev mode on: voice engines and the catalog under Engines & plugins, the Backup model under More on Models & accounts
   await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
-  await page.getByRole('tab', { name: 'Models', exact: true }).click()
-  await page.locator('.settings-page .more-toggle').click()
-  await expect(page.getByLabel('Safety check model')).toBeVisible()
+  await page.getByRole('tab', { name: 'Models & accounts', exact: true }).click()
+  await expect(page.getByLabel('Background model')).toBeVisible()
   await shot('models-voice')
-  await page.getByRole('tab', { name: 'Voice engines', exact: true }).click()
+  await page.getByRole('tab', { name: 'Engines & plugins', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await openSettingsPage(page, 'voice')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()

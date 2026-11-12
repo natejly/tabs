@@ -12,7 +12,7 @@ test('Settings > Context shows the system prompt per block (Dev mode)', async ({
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'advanced/context')
+  await openSettingsPage(page, 'advanced/tuning')
 
   await expect(page.getByText('System prompt', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('combobox', { name: 'Bot', exact: true })).toBeVisible()

@@ -9,8 +9,8 @@ import { openSettingsPage } from '../settingsNav'
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings3-qa', SHOTS)
 
-const PLAIN = ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']
-const DEV = ['Context', 'Agent loop', 'Computer', 'Engines & plugins', 'Voice engines', 'Server', 'Logs']
+const PLAIN = ['General', 'Models & accounts', 'Bots', 'Voice & shortcuts', 'Memory & files', 'Connections', 'Approvals & privacy', 'Usage']
+const DEV = ['Agent tuning', 'Engines & plugins', 'Computers', 'Server', 'Logs']
 
 async function setDev(page: Page, on: boolean) {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
@@ -53,7 +53,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
-  await openSettingsPage(page, 'Notifications') // the morning note became the Briefings card's morning briefing
+  await openSettingsPage(page, 'Bots') // the morning note became the Briefings card's morning briefing
   await expect(page.getByLabel('Morning note')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await openSettingsPage(page, 'Voice')
@@ -61,27 +61,26 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
   await setDev(page, true)
   await openSettings(page)
-  await openSettingsPage(page, 'Voice engines')
+  await openSettingsPage(page, 'Engines & plugins')
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
-  await openSettingsPage(page, 'Context')
+  await openSettingsPage(page, 'Agent tuning')
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  // the autonomy level lives on Privacy & Approvals, visible without Dev mode
-  await openSettingsPage(page, 'Privacy & Approvals')
+  // the autonomy level lives on Approvals & privacy, visible without Dev mode
+  await openSettingsPage(page, 'Approvals & privacy')
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
 })
 
 test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session view or Hands-free rows (Autonomy is its own page)', async ({ page }) => {
   await setDev(page, false)
   await openSettings(page)
-  await openSettingsPage(page, 'Notifications')
+  await openSettingsPage(page, 'Connections')
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
   for (const n of ['Prompt size', 'Model', 'Coding session view']) await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
-  await openSettingsPage(page, 'Privacy & Approvals')
+  await openSettingsPage(page, 'Bots')
   await openMore(page) // webhooks sit under More
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
-  await openSettingsPage(page, 'Models')
-  await openMore(page) // Quick checks sits under More
+  await openSettingsPage(page, 'Models & accounts') // Quick checks is a visible switch
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await openSettingsPage(page, 'Voice')
   await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // fn vs shortcut hint depends on Input Monitoring
