@@ -105,15 +105,15 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
   })
 }
 
-test('path back: card opens a viewer; Fullscreen, Back, Back to Files shows the list', async ({ page, env, boot }) => {
+test('path back: card opens a viewer; Expand, Restore, Close shows the list', async ({ page, env, boot }) => {
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
   await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Fullscreen' }).click()
+  await page.getByRole('button', { name: 'Expand', exact: true }).click()
   await expect(page.locator('.fullview')).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Back', exact: true }).click()
+  await page.locator('.fullview').getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Back to Files' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('.right-pane').getByRole('heading', { name: 'Files' })).toBeVisible()
 })
 

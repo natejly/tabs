@@ -404,8 +404,11 @@ export function BotEditor() {
                 {!existing && (
                   <fieldset className="tool-picks" aria-label="Tools">
                     <legend className="hint">Tools</legend>
-                    {TOOL_CHOICES.map((c) => (
-                      <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                    {[...new Set(TOOL_CHOICES.map((c) => c.section))].map((s) => (
+                      <div key={s} className="stack"><span className="hint">{s === 'Apps' ? 'Apps' : `Core: ${s}`}</span>
+                        {TOOL_CHOICES.filter((c) => c.section === s).map((c) => (
+                          <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                        ))}</div>
                     ))}
                   </fieldset>
                 )}
