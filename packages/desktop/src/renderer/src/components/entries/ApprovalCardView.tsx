@@ -228,7 +228,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line.startsWith('\u2713 ') ? <><span className="approval-tick" aria-hidden="true">{'\u2713'}</span>{line.slice(1)}</> : line}</button>}
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
