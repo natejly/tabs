@@ -59,7 +59,7 @@ test('signed in on a Max plan: badge, plan line, switches send PUT, API-key card
   await expect(card.getByText('Max plan · CLI 2.1.0')).toBeVisible()
   await expect(card.getByText('Tools still go through Boathouse approvals', { exact: false })).toBeVisible()
   await expect(card.getByRole('switch', { name: 'Keep a process ready' })).toHaveCount(0) // only once enabled
-  await card.getByRole('switch', { name: 'Use this plan for attended chats' }).click()
+  await card.getByRole('switch', { name: 'Use this plan' }).click()
   await expect.poll(() => puts(page)).toEqual([{ enabled: true }])
   await card.getByRole('switch', { name: 'Keep a process ready' }).click()
   await expect.poll(() => puts(page)).toEqual([{ enabled: true }, { prewarm: true }])
@@ -74,7 +74,7 @@ test('expired session shows the fix and no switch to turn it on', async ({ page 
   const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
   await expect(card.getByText('Session expired')).toBeVisible()
   await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
-  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
+  await expect(card.getByRole('switch', { name: 'Use this plan' })).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
 })
 
@@ -84,5 +84,5 @@ test('expired session without Dev mode still shows the fix and no switch', async
   const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
   await expect(card.getByText('Session expired')).toBeVisible()
   await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
-  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
+  await expect(card.getByRole('switch', { name: 'Use this plan' })).toHaveCount(0)
 })

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-// Corrected copy on the Claude plan card (Settings > Models): background wakes are refused, not moved. Same stub as feat-claude-cli-backend: with /api/claude-plan/* and /api/providers stubbed at the API edge.
+// Corrected copy on the Claude plan card (Settings > Models): background work runs on the plan. Same stub as feat-claude-cli-backend: with /api/claude-plan/* and /api/providers stubbed at the API edge.
 type St = { state: string; plan?: string; version?: string; enabled: boolean; prewarm: boolean }
 const key = (id: string, name: string) => ({ id, name, connected: true, source: 'settings', last4: '1234', models: [{ id: `${id}:m1`, label: `${name} model`, pays: 'key' }] })
 
@@ -33,11 +33,11 @@ async function openModels(page: Page, dev: boolean) {
   await openSettingsPage(page, 'Models')
 }
 
-test('Claude plan card says unattended wakes are refused, and no longer claims routines and voice stay on API-key models', async ({ page }) => {
+test('Claude plan card says background work runs on the plan, and no longer claims routines and voice stay on API-key models', async ({ page }) => {
   await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: true, prewarm: false })
   await openModels(page, false)
   const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText(/Routines, heartbeats, voice and messages from other Bots are refused on this plan, so give those Bots an API-key model\./)).toBeVisible()
+  await expect(card.getByText(/Routines, heartbeats and other background work on a Bot using this plan run on it too/)).toBeVisible()
   await expect(card.getByText(/A finished Claude Code session posts its report in the chat instead\./)).toBeVisible()
   await expect(card.getByText(/routines and voice stay on API-key models/)).toHaveCount(0)
 })

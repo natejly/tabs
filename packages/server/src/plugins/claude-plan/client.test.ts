@@ -369,36 +369,30 @@ test('9. tool continuation keeps one process even when earlier result content wa
 
 // 10 -----------------------------------------------------------------------------------------------------------------------------
 
-test('10. only attended sources run; everything else and a disabled backend are refused with no spawn', async () => {
-  const r = rig({ turns: [[T('hi')]] })
+test('10. background sources run like attended ones; a disabled backend is refused with no spawn', async () => {
+  const r = rig({ turns: [[T('hi')], [T('hi')]] })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', undefined, 'prewarm'] as const) {
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), (e) => e instanceof ConfigError && /attended/.test((e as Error).message), String(source))
+    for (const source of ['routine', 'heartbeat']) {
+      const mm = await r.client.stream(req({ source: source as never, sessionId: `s-${source}` }), handlers().h)
+      assert.equal(mm.content.length, 1, source)
     }
     r.state.enabled = false
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError)
     await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), (e) => e instanceof ConfigError)
     r.state.enabled = true
-    await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {}, source: 'routine' }), (e) => e instanceof ConfigError)
-    assert.equal(r.of('start').length, 0, 'nothing was spawned')
-    const mm = await r.client.stream(req({ source: 'task' }), handlers().h)
-    assert.equal(mm.content.length, 1)
   } finally { r.cleanup() }
 })
 
-test('10. runsUnattended agrees with the gate: false wherever stream refuses, true only for attended sources', async () => {
+test('10. runsUnattended agrees with the gate: true for every source while enabled, false when disabled', async () => {
   const r = rig({ turns: [[T('hi')]] })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', 'prewarm', '']) {
-      assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), /attended/, source)
-    }
-    for (const source of ['user', 'task', 'triage']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
+    for (const source of ['user', 'routine', 'heartbeat', 'agent', 'voice']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
     r.state.enabled = false
-    for (const source of ['user', 'task', 'triage', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
+    for (const source of ['user', 'routine', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
     assert.equal(r.of('start').length, 0)
   } finally { r.cleanup() }
 })
+
 
 // 11 -----------------------------------------------------------------------------------------------------------------------------
 

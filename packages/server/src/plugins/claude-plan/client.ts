@@ -35,8 +35,6 @@ const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
 const SIGNED_OUT = 'Claude sign-in expired or missing. Run `claude auth login` in your terminal, then try again.'
 const OFF = 'Turn on Claude plan in Settings → Models first.'
-/** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
-const ATTENDED = new Set<string>(['user', 'task', 'triage'])
 const MAX_LIVE = 4
 const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
@@ -662,14 +660,12 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     }
   }
 
-  const gate = (source: string | undefined): void => {
+  const gate = (): void => {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (!source || !ATTENDED.has(source)) throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
   }
 
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (req.source === 'routine' || req.source === 'heartbeat') throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
     req.paid = { billing: 'subscription' }
     const env = cliEnv()
     const w = work(req.system)
@@ -733,13 +729,13 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   return {
     // toolChoice 'none' has no CLI flag; the loop's final-round note arrives in the tail and the model follows it.
     stream: async (req, h) => {
-      gate(req.source)
+      gate()
       req.paid = { billing: 'subscription' }
       return lock(`${req.agentId}\0${req.sessionId}`, () => turn(req, h))
     },
     review,
     prewarm,
-    runsUnattended: (_model, source) => deps.enabled() && ATTENDED.has(source), // must agree with gate()
+    runsUnattended: () => deps.enabled(), // must agree with gate()
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {

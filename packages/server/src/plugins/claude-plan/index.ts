@@ -15,7 +15,7 @@ const claudePlan: PluginManifest = {
   name: 'Claude plan',
   icon: 'key',
   version: '1.0.0',
-  description: 'Use your own Claude CLI sign-in as a model backend for attended chats',
+  description: 'Use your own Claude CLI sign-in as a model backend, including background work',
   tools: [],
   hot: [],
   outbound: [],

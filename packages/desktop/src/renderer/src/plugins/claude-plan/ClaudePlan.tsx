@@ -40,13 +40,13 @@ export function ClaudePlan() {
       </div>
       {ok && line && <p className="hint">{line}</p>}
       {st && FIX[st.state] && <p className="hint">{FIX[st.state]}</p>}
-      <p className="hint">Runs the claude CLI you signed in to. Tools still go through Boathouse approvals. Usage counts against your Claude plan, shared with Claude Code. Routines, heartbeats, voice and messages from other Bots are refused on this plan, so give those Bots an API-key model. A finished Claude Code session posts its report in the chat instead.</p>
+      <p className="hint">Runs the claude CLI you signed in to. Tools still go through Boathouse approvals. Usage counts against your Claude plan, shared with Claude Code. Routines, heartbeats and other background work on a Bot using this plan run on it too, and count against the same plan usage. A finished Claude Code session posts its report in the chat instead.</p>
       <div className="row gap">
         <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(api.claudePlan)}>Check again</button>
       </div>
       {st && (ok || st.enabled) && (
-        <SettingRow label="Attended chats" desc="Chats you are sitting at can use your Claude plan.">
-          <Switch label="Use this plan for attended chats" checked={st.enabled} disabled={busy || (!ok && !st.enabled)} onChange={(v) => void run(() => api.setClaudePlan({ enabled: v }))} />
+        <SettingRow label="Claude plan" desc="Chats and background work (routines, heartbeats) can use your Claude plan.">
+          <Switch label="Use this plan" checked={st.enabled} disabled={busy || (!ok && !st.enabled)} onChange={(v) => void run(() => api.setClaudePlan({ enabled: v }))} />
         </SettingRow>
       )}
       {st?.enabled && (
