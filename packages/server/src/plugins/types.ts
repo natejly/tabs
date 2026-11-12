@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -239,6 +239,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   start?(ctx: Ctx): () => unknown
   /** Called at the end of recover(), after the main Bot exists. */
   booted?(ctx: Ctx): void
+  /**
+   * Routines whose `feed` is this plugin's id get this text appended to their prompt (as data, not instructions) on every run, scheduled or Run now.
+   * The plugin gathers deterministically; the routine's own prompt, which the owner can edit, only says what to do with it.
+   * Return null when there is nothing to say: the run is skipped without a model call. A throw is a failed run.
+   */
+  routineFeed?(ctx: Ctx, routine: Routine, now: number): Promise<string | null>
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
   holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
   /**
