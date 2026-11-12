@@ -15,7 +15,7 @@ import './plugins/genui/register'
 const ApprovalGallery = lazy(() => import('./components/ApprovalGallery').then((m) => ({ default: m.ApprovalGallery })))
 const CalendarGallery = lazy(() => import('./components/CalendarGallery').then((m) => ({ default: m.CalendarGallery })))
 const ImsgGallery = lazy(() => import('./components/ImsgGallery').then((m) => ({ default: m.ImsgGallery })))
-const RowerGallery = lazy(() => import('./components/RowerGallery').then((m) => ({ default: m.RowerGallery })))
+const CrewGallery = lazy(() => import('./components/crewmate/CrewGallery').then((m) => ({ default: m.CrewGallery })))
 const BotIdGallery = lazy(() => import('./components/BotIdGallery').then((m) => ({ default: m.BotIdGallery })))
 const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({ default: m.MarkGallery })))
 const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
@@ -38,7 +38,7 @@ function Root() {
   }, [])
   if (hash.startsWith('#approvals')) return <Suspense fallback={null}><ApprovalGallery /></Suspense>
   if (hash.startsWith('#mock-imessage-')) return <Suspense fallback={null}><ImsgGallery key={hash} hash={hash} /></Suspense>
-  return hash === '#rowers' ? <Suspense fallback={null}><RowerGallery /></Suspense> : hash === '#calendar' ? <Suspense fallback={null}><CalendarGallery /></Suspense> : hash.startsWith('#botid') ? <Suspense fallback={null}><BotIdGallery /></Suspense> : hash === '#marks' ? <Suspense fallback={null}><MarkGallery /></Suspense> : <App />
+  return hash.startsWith('#crew') ? <Suspense fallback={null}><CrewGallery perf={hash === '#crew-perf'} /></Suspense> : hash === '#calendar' ? <Suspense fallback={null}><CalendarGallery /></Suspense> : hash.startsWith('#botid') ? <Suspense fallback={null}><BotIdGallery /></Suspense> : hash === '#marks' ? <Suspense fallback={null}><MarkGallery /></Suspense> : <App />
 }
 
 /** `#/quick` is the floating quick-entry window: it never mounts App (no second SSE stream). */
