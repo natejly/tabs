@@ -29,6 +29,6 @@ test('memory settings shows search, source, date, and read-only conflict and sum
   await expect(row).toHaveCount(0)
 
   await expect(mem.getByRole('region', { name: 'Conflicts' })).toContainText('Nothing yet.')
-  await expect(mem.getByRole('region', { name: 'Summaries' })).toContainText('Not available yet')
+  await expect(mem.getByRole('region', { name: 'Summaries' })).toHaveCount(0)
   await expect(mem.getByText('Keep which?')).toHaveCount(0)
 })

@@ -332,6 +332,14 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .key-rows { display: flex; flex-direction: column; }
 .key-row { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) 0; border-top: 1px solid var(--border); min-width: 0; }
 .key-row:first-child { border-top: 0; padding-top: 0; }
+.key-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; }
+.key-meta { flex: 1 1 14rem; min-width: 0; }
+.key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-left: auto; }
+/* Claude plan, ChatGPT plan and API keys: one grouped block, split by the same hairline the key rows use. */
+.provider-routes > .card { background: none; padding: var(--s-3) 0; border-radius: 0; }
+.provider-routes > * + * { border-top: 1px solid var(--border); }
+.provider-routes > :first-child { padding-top: 0; }
+.provider-routes > :last-child { padding-bottom: 0; }
 .card.interactive { cursor: pointer; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
 .card.interactive:hover { background: var(--surface-2); }
 .card.interactive:active { background: var(--surface-hover); }
@@ -1194,6 +1202,7 @@ button.sysline:hover { color: var(--text-2); }
 
 /* ===== minimal pass ===== */
 .plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); color: var(--text-2); }
+.sec:not([data-more]):not(:has(> :not(.sec-title))) { display: none; } /* a plugin section whose rows have not loaded (or never will here) */
 .sec { display: flex; flex-direction: column; gap: var(--s-5); scroll-margin-top: var(--s-6); }
 .sec-title { font-size: var(--fs-4); line-height: var(--lh-4); font-weight: 600; letter-spacing: -0.01em; }
 .rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); } /* unread */

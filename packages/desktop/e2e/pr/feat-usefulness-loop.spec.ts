@@ -127,7 +127,7 @@ test('save a job with /job save, run it from the palette, see it in Settings; op
   await expect(sec).toContainText(`${name} v2`)
   await sec.getByRole('button', { name: 'Delete' }).click()
   await sec.getByRole('button', { name: 'Confirm delete' }).click()
-  await expect(sec.getByText('Type /job save followed by a name', { exact: false })).toBeVisible()
+  await expect(sec.getByText('A saved job is a message you can run again', { exact: false })).toBeVisible()
   await shot(page, sec, 'jobs-empty', { theme, size })
 
   // the friction report, on demand

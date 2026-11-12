@@ -22,11 +22,11 @@ export function CommandsSettings() {
   const engine = SEARCH_ENGINES.find((e) => e.id === s.search)
   return (
     <>
-      <SettingRow setting="voice.commands" label="Instant commands" desc="Hold fn and say a fixed command to run it right away, with no Bot and no approval card. Open an app, move a window, control music, or search. Anything that sends, deletes or buys still goes to your Bot and its approvals. A hold that is only a command runs instead of dictating.">
+      <SettingRow setting="voice.commands" label="Instant commands" desc="Hold fn and say a command to run it at once, with no Bot. Anything that sends or buys still asks first.">
         <Switch checked={s.on} label="Instant commands" onChange={(v) => save({ on: v })} />
       </SettingRow>
       {mode === 'shortcut' && (
-        <SettingRow setting="voice.commands-fn" label="Needs the fn key" desc="Instant commands need the held fn key. Allow Input Monitoring.">
+        <SettingRow setting="voice.commands-fn" label="Allow the fn key" desc="macOS asks you to allow Input Monitoring for Boathouse.">
           <button type="button" className="btn sm" onClick={() => void window.desktop.voice.openInputSettings?.()}>Input Monitoring</button>
         </SettingRow>
       )}
@@ -42,9 +42,9 @@ export function CommandsSettings() {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="voice.commands-list" label="Commands" desc={FIXED} />
-      <SettingRow setting="voice.commands-speech" label="Where speech goes" desc="Commands are transcribed on this Mac." />
-      <SettingRow setting="voice.commands-ax" label="Accessibility" desc={ax === true ? 'Allowed. Window moves and music keys work.' : 'Moving windows and music keys need Accessibility for the Boathouse helper.'}>
+      <span className="hint" data-setting="voice.commands-list">{FIXED}</span>
+      <span className="hint" data-setting="voice.commands-speech">Your speech is turned into text on this Mac.</span>
+      <SettingRow setting="voice.commands-ax" label="Allow window and music control" desc={ax === true ? 'Allowed. Window moves and music keys work.' : 'Moving windows and music keys need Accessibility for the Boathouse helper.'}>
         <button type="button" className="btn sm" aria-label="Open Accessibility settings for Instant commands" onClick={() => void window.desktop.commands?.openAccessibility()}>Open Accessibility settings</button>
       </SettingRow>
     </>

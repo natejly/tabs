@@ -63,7 +63,7 @@ export function BriefingsView({ setting }: { setting?: string; plugin?: AppRow; 
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <Sec title="Bot" setting={setting}>
+      <Sec title="Daily brief and meeting cards" setting={setting}>
         <p className="hint">The daily brief is a routine on your main Bot: run, pause or delete it in its Routines list, or ask the Bot to change its time or what it covers.</p>
         <Field label="Post meeting cards in">{(id) => (
           <select id={id} value={bot} onChange={(e) => save({ ...cfg, agentId: bots.find((a) => a.id === e.target.value)?.isMain ? null : e.target.value })}>

@@ -21,10 +21,10 @@ function DictationSettings() {
       <SettingRow setting="voice.dictate-shortcut" label="Dictate anywhere shortcut" desc="Works in any app while this is on.">
         {(id) => <ShortcutField id={id} ariaLabel="Dictate anywhere shortcut" value={s.shortcut} defaultValue={DEFAULT_DICTATION.shortcut} onChange={(shortcut) => save({ shortcut })} />}
       </SettingRow>
-      <SettingRow setting="voice.dictate-ax" label="Accessibility" desc="Needed to paste into other apps.">
+      <SettingRow setting="voice.dictate-ax" label="Allow pasting into other apps" desc="macOS needs your OK before Boathouse can paste for you.">
         <button type="button" className="btn sm" aria-label="Open Accessibility settings for Dictate anywhere" onClick={() => void window.desktop.dictation?.openAccessibility()}>Open Accessibility settings</button>
       </SettingRow>
-      <span className="hint">Your voice is transcribed on this Mac. Line breaks are removed so a pasted line never runs by itself: press Return yourself. Password fields are refused. If focus changes, the text is copied instead.</span>
+      <span className="hint">Text is pasted without line breaks, so press Return yourself. Password fields are skipped.</span>
       {err && <div className="error-text" role="alert">{err}</div>}
     </>
   )

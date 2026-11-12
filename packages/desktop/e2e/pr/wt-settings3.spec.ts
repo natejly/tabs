@@ -79,13 +79,13 @@ test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session vi
   for (const n of ['Prompt size', 'Model', 'Coding session view']) await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Privacy & Approvals')
   await openMore(page) // webhooks sit under More
-  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
   await openSettingsPage(page, 'Models')
   await openMore(page) // Quick checks sits under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await openSettingsPage(page, 'Voice')
-  await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // fn vs shortcut hint depends on Input Monitoring
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toHaveAttribute('max', '300')
+  await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // fn vs shortcut hint depends on Input Monitoring
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveAttribute('max', '300')
 })
 
 for (const name of DEV) {

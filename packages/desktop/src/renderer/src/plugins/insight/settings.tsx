@@ -43,7 +43,7 @@ function Jobs() {
   useEffect(reload, [reload])
   return (
     <Sec title="Saved jobs" setting="insight.jobs">
-      {jobs?.length === 0 && <p className="hint">Type /job save followed by a name in a chat to keep your last message as a job.</p>}
+      <p className="hint">A saved job is a message you can run again. In a chat, type /job save and a name.</p>
       {jobs?.map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
       {err && <p className="error-text" role="alert">{err}</p>}
     </Sec>
@@ -51,5 +51,5 @@ function Jobs() {
 }
 
 export const settingsPages: Record<string, SettingsBlock> = {
-  insight: { page: 'bots', Page: () => <Jobs /> },
+  insight: { page: 'bots', order: 1, Page: () => <Jobs /> },
 }

@@ -33,12 +33,12 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
   await openSettingsPage(page, 'Privacy & Approvals')
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
-  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
   await openSettingsPage(page, 'Models')
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await openSettingsPage(page, 'Voice')
-  await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
   await openSettingsPage(page, 'General')
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)

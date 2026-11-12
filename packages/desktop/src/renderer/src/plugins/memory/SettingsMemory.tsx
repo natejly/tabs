@@ -59,7 +59,7 @@ export function MemoryPage() {
                 <option value="all">All memories</option>
                 <option value="corrections">Corrections only</option>
               </select>
-              <span className="hint">Corrections are what this Bot picked up from you in chat. It applies them next time.</span>
+              {show === 'corrections' && <span className="hint">What this Bot picked up from you in chat. It applies them next time.</span>}
             </>
           )}</Field>
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -118,7 +118,7 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
   )
 }
 
-/** Both sides, and the question. No keep control until a run publishes one. */
+/** Both sides of each conflict (edit or delete either memory in the lists above). */
 function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine[]; q: string }) {
   const all = visibleConflicts(rows, '')
   const shown = visibleConflicts(rows, q)
@@ -133,7 +133,6 @@ function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine
             <span className="hint">{c.kind === 'superseded' ? 'Superseded' : 'Contradiction'}</span>
             <span>{c.line.text}</span>
             <span>{c.other?.text ?? c.otherId}</span>
-            {c.other && <span className="hint">Keep which?</span>}
           </li>
         ))}
       </ul>
@@ -142,15 +141,12 @@ function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine
 }
 
 function Summaries({ setting, own, shared, q }: { setting: string; own: SummaryNode[] | null; shared: SummaryNode[] | null; q: string }) {
+  if (own === null && shared === null) return null // not available yet: no row
   return (
     <section className="stack gap" aria-label="Summaries" data-setting={setting}>
       <span className="item-title">Summaries</span>
-      {own === null && shared === null ? <span className="hint">Not available yet</span> : (
-        <>
-          <SummaryList title="This Bot" nodes={own} q={q} />
-          <SummaryList title="Shared" nodes={shared} q={q} />
-        </>
-      )}
+      <SummaryList title="This Bot" nodes={own} q={q} />
+      <SummaryList title="Shared" nodes={shared} q={q} />
     </section>
   )
 }

@@ -12,7 +12,7 @@ export const settingsPages: Record<string, SettingsBlock> = {
         <MemoryPage />
         <Sec title="Files and backup">
           <SaveLongReplies />
-          <SettingRow setting="apps.memory-io" label="Export and import memories" desc="JSON lines, to move memories between engines."><MemoryMove /></SettingRow>
+          <SettingRow setting="apps.memory-io" label="Export and import memories" desc="Save your memories to a file, or load them from one."><MemoryMove /></SettingRow>
         </Sec>
       </>
     ),
