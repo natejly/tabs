@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
-import { crewsForRail, dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
+import { crewsForRail, dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
@@ -153,4 +153,21 @@ test('crewsForRail: plain mode drops crews so crew members stay listed as ordina
   assert.deepEqual(m.crews, [])
   assert.deepEqual([...m.recent].sort(), ['a', 'b', 'e'])
   assert.deepEqual(wideRail(railSections(m, agents)).crews, [])
+})
+
+test('railMood: status is the mood; error and approval beat idle, sleepy for hidden/archived', () => {
+  assert.equal(railMood({ status: 'idle' }, false), 'idle')
+  assert.equal(railMood({ status: 'idle' }, true), 'error')
+  assert.equal(railMood({ status: 'waiting' }, false), 'approval')
+  assert.equal(railMood({ status: 'working' }, false), 'working')
+  assert.equal(railMood({ status: 'thinking' }, false), 'thinking')
+  assert.equal(railMood({ status: 'idle', archived: true }, false), 'sleeping')
+  assert.equal(railMood({ status: 'working', hidden: true }, false), 'working')
+})
+
+test('railBubble: pending approvals as a count, else a dot for unread, else nothing', () => {
+  assert.deepEqual(railBubble({ status: 'waiting' }, 2, true), { n: 2 })
+  assert.deepEqual(railBubble({ status: 'waiting' }, undefined, false), { n: 1 })
+  assert.equal(railBubble({ status: 'idle' }, undefined, true), 'dot')
+  assert.equal(railBubble({ status: 'idle' }, 0, false), null)
 })
