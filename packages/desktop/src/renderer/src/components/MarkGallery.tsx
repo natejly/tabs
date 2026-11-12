@@ -1,7 +1,7 @@
 import type { AgentStatus } from '@boathouse/protocol'
 import type { CSSProperties } from 'react'
 import { BoathouseMark, MarkOnWater } from '../ui'
-import { Pebble } from './Pebble'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 
 const MOODS: AgentStatus[] = ['idle', 'thinking', 'working', 'waiting']
 
@@ -16,14 +16,14 @@ function Strip({ label, ms, step, children }: { label: string; ms: number; step:
   )
 }
 
-/** Dev-only (`#marks`): rail mark and Pebble in every status, plus frame strips of the signature animations, for the screenshot hook. */
+/** Dev-only (`#marks`): rail mark and Crewmate in every status, plus frame strips of the signature animations, for the screenshot hook. */
 export function MarkGallery() {
   return (
     <div className="mark-page">
     <div className="mark-gallery">
       {MOODS.map((s) => <button key={s} className="rail-tile rail-mark" aria-label={s}><BoathouseMark status={s} />{s === 'waiting' && <span className="rail-dot needs-you" />}</button>)}
       {MOODS.map((s) => <BoathouseMark key={s} size={24} status={s} />)}
-      {MOODS.map((s) => <Pebble key={s} agent={{ id: 'scout', name: s }} status={s} size={28} />)}
+      {MOODS.map((s) => <BotCrewmate key={s} agent={{ id: 'scout', name: s, status: s }} size={28} />)}
     </div>
       <div className="mark-strips">
         <Strip label="splash 72" ms={2400} step={200}>{() => <BoathouseMark size={72} motion="launch" />}</Strip>

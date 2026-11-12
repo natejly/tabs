@@ -25,6 +25,8 @@ const Mark = ({ id, size = 16 }: { id: string; size?: number }) => (
   </svg>
 )
 
+/** Rail routes whose maker we have a logo for (ProviderLogo resolves these names); others keep their glyph. */
+const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: 'claude', chatgpt: 'openai', openai: 'openai' }
 interface Route { key: string; mark: string; title: string; tip: string; pays: string }
 const FIXED: Route[] = [
   { key: 'claude-cli', mark: 'claude-cli', title: 'Claude', tip: 'Claude plan', pays: 'Claude plan' },
@@ -141,7 +143,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
         <div className="mp-pop" role="dialog" aria-label="Choose a model" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
-              <button key={r.key} type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} title={r.tip} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><Mark id={r.mark} size={16} /><span className="mp-route-name">{r.title}</span></button>
+              <button key={r.key} type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} title={r.tip} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></button>
             ))}
             <span className="spacer" />
             <button type="button" className="mp-route" title="Connect another provider" aria-label="Connect another provider" onClick={() => { setOpen(false); emit('navigate', 'settings:models') }}><Icon name="plus" size={16} /><span className="mp-route-name">Add</span></button>
