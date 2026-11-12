@@ -47,7 +47,7 @@
 
 /* ---------- main window: native sidebar vibrancy ---------- */
 /* main/window.ts puts NSVisualEffectView (sidebar) behind a transparent page; only the rail lets it show. The content pane stays solid. */
-html.vibrant, html.vibrant body, html.vibrant #root, html.vibrant .app { background: transparent; }
+html.vibrant, html.vibrant body, html.vibrant #root { background: transparent; } /* .app stays solid: the inset panel's 8px frame must be one uniform colour, not wallpaper-tinted vibrancy */
 html.vibrant .main { background: var(--bg); }
 .rail { border-right: 1px solid var(--glass-border); }
 html.vibrant .rail { background: var(--glass-rail-bg); }
