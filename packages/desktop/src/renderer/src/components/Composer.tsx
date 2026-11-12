@@ -12,6 +12,7 @@ import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOptio
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
+import { ComposerModel } from './ComposerModel'
 import { modelOptions, useProviders } from './ModelSelect'
 
 /** /model choices: the shared usable-model list, tagged with who pays. */
@@ -417,7 +418,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {!isCrew && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>}
           {voiceOn && !isCrew && (
             <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
@@ -444,7 +444,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           )}
         </div>
       </form>
-      {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+      {!isCrew && (
+        <div className={`composer-meta${mode !== 'normal' ? ` mode-${mode}` : ''}`} role="group" aria-label="Model and permissions">
+          <ComposerModel agentId={agentId} />
+          <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>
+          {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+        </div>
+      )}
     </div>
   )
 }
