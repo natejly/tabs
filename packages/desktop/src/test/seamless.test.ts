@@ -8,7 +8,7 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
 test('everyday settings are the task pages, and the core five keep one plain line each', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage'])
   assert.equal(PLAIN.devSection, 'Advanced')
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint

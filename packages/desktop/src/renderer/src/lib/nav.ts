@@ -3,11 +3,11 @@ import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-/** Ten everyday sections, then the Dev-only Advanced pages (settings consolidation plan §4.3). */
-export const SETTINGS_PAGES = ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const
+/** Eight everyday sections, then five Dev-only pages (friction/settings-ia-1112.md). */
+export const SETTINGS_PAGES = ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage', 'advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
@@ -38,8 +38,8 @@ export const ALIASES: Record<string, SettingsPage> = {
   providers: 'models', routines: 'bots', tasks: 'bots',
   health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
   computer: 'advanced/computer', computers: 'advanced/computer',
-  context: 'advanced/context',
-  limits: 'advanced/loop', crew: 'advanced/loop',
+  context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
+  appearance: 'general', notifications: 'connections', briefings: 'bots', checkins: 'bots', 'advanced/voice': 'advanced/engines',
   loop: 'advanced/logs', rawhealth: 'advanced/logs',
 }
 /** Page for a (possibly retired) id, or null. */

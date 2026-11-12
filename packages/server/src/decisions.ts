@@ -36,7 +36,13 @@ export async function triageChoice(ctx: Ctx, question: string, options: string[]
   if (!options.length) return null
   try {
     const agent = o.agentId ? ctx.agents.get(o.agentId) : undefined
-    const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? QUICK_MS), ...(o.signal ? [o.signal] : [])])
+    // Own controller: Node 20's AbortSignal.any only weakly holds its sources, so a timeout signal inside it can be collected before it fires.
+    const ac = new AbortController()
+    const stop = () => ac.abort()
+    const timer = setTimeout(stop, o.timeoutMs ?? QUICK_MS)
+    if (o.signal?.aborted) stop(); else o.signal?.addEventListener('abort', stop, { once: true })
+    const signal = ac.signal
+    try {
     const r = (await raceAbort(ctx.claude.review({
       model: ctx.settings.lowModel(agent), system: SYSTEM, user: `Allowed answers: ${options.join(', ')}.\nQuestion: ${question}\n\n${input}`,
       schema: { type: 'object', properties: { answer: { type: 'string', enum: options }, confidence: { type: 'number' } }, required: ['answer', 'confidence'], additionalProperties: false },
@@ -44,6 +50,7 @@ export async function triageChoice(ctx: Ctx, question: string, options: string[]
     }), signal)) as { answer?: unknown; confidence?: unknown }
     const option = options.find((x) => x === r?.answer)
     return option && typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? { option, probability: clamp(r.confidence) } : null
+    } finally { clearTimeout(timer); o.signal?.removeEventListener('abort', stop) }
   } catch { return null }
 }
 

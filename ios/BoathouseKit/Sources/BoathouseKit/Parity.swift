@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows: General, Permissions (the desktop Privacy & Approvals page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
+/// The Settings pages the phone shows: General, Permissions (the desktop Approvals & privacy page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
 /// `desktopPages` and `devPages` mirror lib/nav.ts; packages/desktop/src/test/nav.test.ts fails when they drift.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case general, autonomy, logins, plugins
@@ -13,10 +13,10 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "appearance", "models", "bots", "voice", "memory", "connections", "notifications", "privacy", "usage"]
+    public static let desktopPages = ["general", "models", "bots", "voice", "memory", "connections", "privacy", "usage"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
-    public static let devPages = ["advanced/context", "advanced/loop", "advanced/computer", "advanced/engines", "advanced/voice", "advanced/server", "advanced/logs"]
-    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Privacy & Approvals as Permissions).
+    public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/computer", "advanced/server", "advanced/logs"]
+    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Approvals & privacy as Permissions).
     public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "privacy" }
 }
 

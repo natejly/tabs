@@ -14,6 +14,7 @@ const python: PluginManifest = {
   suggestable: false,
   listed: true,
   defaultEnabled: true,
+  coreSection: 'Code', // listed under Core in Settings; keeps its own per-Bot switch
   guide: 'python_run runs a Python script on your files (images, PDFs, spreadsheets, archives, data) in a sandbox with no network. Use it for quick file work; it needs no computer.',
   // Once: existing Bots have an explicit plugin list, so defaultEnabled never reaches them. A later per-Bot disable sticks.
   migrate: (ctx) => {

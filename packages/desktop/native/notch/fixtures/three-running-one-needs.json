@@ -16,10 +16,9 @@
       {
         "id": "b4",
         "name": "Ada",
-        "avatar": {
-          "color": "#f08a7e",
-          "pattern": "chevron"
-        },
+        "shape": "triangle",
+        "color": "#5ED3A6",
+        "mood": "waiting",
         "state": "needs",
         "phrase": "Run a command on your computer",
         "startedAt": 1699999834000,
@@ -31,10 +30,9 @@
       {
         "id": "b1",
         "name": "Sage",
-        "avatar": {
-          "color": "#6fa8dc",
-          "pattern": "stripes"
-        },
+        "shape": "blob",
+        "color": "#FF8A6B",
+        "mood": "working",
         "state": "running",
         "phrase": "Searching the web",
         "startedAt": 1700000000000,
@@ -46,10 +44,9 @@
       {
         "id": "b2",
         "name": "Juniper",
-        "avatar": {
-          "color": "#7fc8a9",
-          "pattern": "hoops"
-        },
+        "shape": "circle",
+        "color": "#F4C64E",
+        "mood": "working",
         "state": "running",
         "phrase": "Writing a document",
         "startedAt": 1700000073000,
@@ -61,10 +58,9 @@
       {
         "id": "b3",
         "name": "Moss",
-        "avatar": {
-          "color": "#e8c15a",
-          "pattern": "solid"
-        },
+        "shape": "squircle",
+        "color": "#5DB4F6",
+        "mood": "working",
         "state": "running",
         "phrase": "Thinking",
         "startedAt": 1700000125000,

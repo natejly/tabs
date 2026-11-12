@@ -24,7 +24,7 @@ export default {
   appId: 'com.natejly.boathouse',
   productName: 'Boathouse',
   directories: { output: 'release', buildResources: 'build' },
-  files: ['out/**', 'build/icon.png', 'build/trayTemplate*.png', 'package.json'],
+  files: ['out/**', 'build/icon.png', 'build/tray*Template*.png', 'package.json'],
   // .stage/ is assembled by scripts/package.mjs: server/ daemon/ (bundles + native modules), docs/. Future compiled helpers
   // (Swift meetings/speech) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],

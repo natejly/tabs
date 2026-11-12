@@ -15,7 +15,7 @@ test('no presentation: summary visible, raw detail collapsed behind Technical de
     const h = html(ap, dev)
     assert.ok(h.includes('Write a file') && h.includes('Technical details') && h.includes('&quot;path&quot;'))
     assert.ok(!/<details[^>]* open/.test(h))
-    assert.ok(h.includes('Approve') && h.includes('Deny'))
+    assert.ok(h.includes('Approve') && h.includes('Not now'))
   }
 })
 
