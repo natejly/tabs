@@ -19,9 +19,8 @@ test('real Docker box: a PDF and a PNG made in the box are delivered byte for by
   try {
     const t = targetOf(ctx, { agentId: main.id, sessionId: main.currentSessionId })
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
-    const cards: string[] = []
     const run = (input: Record<string, unknown>) =>
-      deliverTool.run(input, { ctx, t, turn, authorizedBy: 'standing', signal: new AbortController().signal, widget: (type: string) => (cards.push(type), 'e') } as unknown as ToolCtx)
+      deliverTool.run(input, { ctx, t, turn, authorizedBy: 'standing', signal: new AbortController().signal, toolUseId: 'e', widget: () => '' } as unknown as ToolCtx)
     const started = Date.now()
     const put = (path: string, b: Buffer) => box.exec(main.id, `mkdir -p "$(dirname ${path})" && echo ${b.toString('base64')} | base64 -d > ${path}`)
     assert.equal((await put('/home/box/out/report.pdf', hello())).exitCode, 0)
@@ -40,7 +39,7 @@ test('real Docker box: a PDF and a PNG made in the box are delivered byte for by
     assert.equal(rows['chart.png']!.kind, 'image')
     assert.deepEqual(readBlob(ctx.cfg.dataRoot, rows['report.pdf']!.blobId!), hello())
     assert.deepEqual(readBlob(ctx.cfg.dataRoot, rows['chart.png']!.blobId!), png())
-    assert.deepEqual(cards, ['computer.delivered'])
+    assert.equal(ctx.tx.page(main.id, undefined, 50, main.currentSessionId).filter((e) => e.body.kind === 'widget' && e.body.type === 'files.delivered').length, 1)
 
     await assert.rejects(run({ paths: ['link.txt'] }), /symlink/)
     await assert.rejects(run({ paths: ['dirlink/f.txt'] }), /symlink/)
