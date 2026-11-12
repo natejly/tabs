@@ -3,8 +3,8 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavLabels.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', models: 'Models', bots: 'Bots', voice: 'Voice', usage: 'Usage', memory: 'Memory', connections: 'Connections', notifications: 'Notifications', privacy: 'Privacy & Approvals',
-  'advanced/context': 'Context', 'advanced/loop': 'Agent loop', 'advanced/computer': 'Computer', 'advanced/engines': 'Engines & plugins', 'advanced/voice': 'Voice engines', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
+  general: 'General', models: 'Models & accounts', bots: 'Bots', voice: 'Voice & shortcuts', memory: 'Memory & files', connections: 'Connections', privacy: 'Approvals & privacy', usage: 'Usage',
+  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/computer': 'Computers', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
 }
 /** Old tab names that are not old page ids. */
 const OLD_LABELS: Record<string, string> = { looplog: 'loop' }

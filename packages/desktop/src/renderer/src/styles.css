@@ -2453,3 +2453,43 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 @container (max-width: 520px) { .canvas-tools { left: var(--s-3); translate: none; } }
 @keyframes canvas-ctl-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .canvas-tools, .canvas-zoom, .canvas-chip { animation: none; } }
+
+/* Usage page (pages/Usage.tsx): cards, stacked bars, rows. Plain divs; colours are tokens except Bot colours, which are data. */
+.u-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); padding: var(--s-4) var(--s-5); }
+.u-card .sec-title { display: flex; align-items: baseline; justify-content: space-between; }
+.u-head { display: flex; gap: var(--s-6); flex-wrap: wrap; }
+.u-total { width: 260px; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.u-big { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.u-sub { font-size: var(--fs-1); line-height: 1.5; }
+.u-chartwrap { flex: 1; min-width: 280px; }
+.u-legend-row { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin-bottom: var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
+.u-legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+.u-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); flex: none; display: inline-block; }
+.u-plot { display: flex; }
+.u-y { position: relative; width: 44px; flex: none; height: 150px; font-size: 11px; color: var(--text-3); }
+.u-y span { position: absolute; right: 8px; transform: translateY(50%); }
+.u-bars { flex: 1; display: flex; align-items: flex-end; gap: var(--s-1); height: 150px; border-bottom: 1px solid var(--border); position: relative; }
+.u-bars::before, .u-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 1px; background: var(--border); pointer-events: none; }
+.u-bars::before { top: 0; } .u-bars::after { top: 50%; }
+.u-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.u-stack { width: 62%; height: 100%; display: flex; flex-direction: column-reverse; justify-content: flex-start; }
+.u-stack span { display: block; width: 100%; border-top: 1px solid var(--surface); }
+.u-x { position: absolute; top: 100%; margin-top: 4px; font-size: 11px; color: var(--text-3); white-space: nowrap; left: 50%; transform: translateX(-50%); }
+.u-plot { margin-bottom: 24px; }
+.u-cols { display: flex; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-4); }
+.u-cols > .u-card { flex: 1 1 340px; min-width: 0; margin-top: 0; }
+.u-row { display: flex; align-items: center; gap: var(--s-3); min-height: 36px; padding: 0 var(--s-1); border-radius: var(--radius-lg); }
+.u-row:hover { background: var(--surface-hover); }
+.u-row.model { min-height: 48px; } .u-row.feat { min-height: 32px; } .u-row.route { min-height: 32px; }
+.u-name { font-weight: 600; width: 92px; flex: none; } .u-row.feat .u-name { width: 170px; font-weight: 400; }
+.u-model { min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-0); } .u-model .u-name { width: auto; font-size: var(--fs-3); }
+.u-num { width: 62px; flex: none; text-align: right; } .u-row.route .u-num { width: auto; }
+.u-track { flex: 1; height: 8px; border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; display: flex; min-width: 40px; }
+.u-track.short { flex: none; width: 96px; }
+.u-track > span { display: block; height: 100%; background: var(--info); }
+.u-track > span.main, .u-key.main { background: var(--info); } .u-track > span.bg, .u-key.bg { background: var(--text-3); }
+.u-share { width: 36px; flex: none; text-align: right; font-size: var(--fs-0); }
+.u-aside { width: 118px; flex: none; font-size: var(--fs-0); }
+.u-legend { font-size: var(--fs-0); text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: var(--s-3); align-items: center; }
+.u-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-sm); margin-right: 5px; }
+.u-chip { font-weight: 600; }
