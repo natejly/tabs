@@ -28,7 +28,7 @@ export function RailAva({ agentId }: { agentId: string }) {
   // A new chat gets a new session id, which drops the error. Thinking keeps its own mood (slow sway); chatMood folds it into working.
   const m = chatMood(agent.status, failedChats[agent.id]?.sessionId === agent.currentSessionId)
   const mood = m === 'working' && agent.status === 'thinking' ? 'thinking' : m
-  return <span className="ava-rail" data-bounce={bounce || undefined}><BotCrewmate agent={agent} size={RAIL_AV} mood={mood} label={moodLabel(agent.name, mood)} /></span>
+  return <span className="ava-rail" data-bounce={bounce || undefined}><BotCrewmate agent={agent} size={RAIL_AV} mood={mood} nudge={!active && (mood === 'approval' || mood === 'error')} label={moodLabel(agent.name, mood)} /></span>
 }
 
 /** The small Bot in the chat's status row (slot chat-status). Its eyes follow the pointer; the status line beside it is what screen readers get. */

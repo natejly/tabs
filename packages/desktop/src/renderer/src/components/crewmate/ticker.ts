@@ -3,7 +3,7 @@
 // or the window has been blurred for 10s, and pointer-rect reads are batched before any writes so a frame forces at most one layout.
 import { MOODS, createSim, gazeFrom, gazeWeight, step, targetFps, type Mood, type Shape, type Sim } from './geometry'
 
-export interface Cfg { shape: Shape; mood: Mood; size: number; track: boolean; talk: boolean; outline: boolean; photo: boolean }
+export interface Cfg { shape: Shape; mood: Mood; size: number; track: boolean; talk: boolean; outline: boolean; photo: boolean; nudge: boolean }
 interface Inst {
   sim: Sim; svg: SVGSVGElement; cfg: () => Cfg
   g: SVGGElement; body: SVGPathElement; tint: SVGPathElement; eyes: SVGGElement; eyeL: SVGPathElement; eyeR: SVGPathElement; ex: SVGGElement; clip: SVGPathElement | null
@@ -51,7 +51,7 @@ function tick(now: number) {
     const dt = Math.min(0.1, Math.max(0, (now - i.last) / 1000))
     i.last = now
     if (i.outline !== c.outline) { i.outline = c.outline; i.sim.bodyStale = true }
-    const f = step(i.sim, { shape: c.shape, mood: c.mood, size: c.size, reduced, talk: c.talk, outline: c.outline && !c.photo, gx, gy, gw }, dt)
+    const f = step(i.sim, { shape: c.shape, mood: c.mood, size: c.size, reduced, talk: c.talk, nudge: c.nudge, outline: c.outline && !c.photo, gx, gy, gw }, dt)
     i.next = now + 1000 / targetFps(c.size, c.mood, gw > 0 && c.track) - 5
     set(i.g, 'transform', f.tf)
     if (f.bodyChanged) {
