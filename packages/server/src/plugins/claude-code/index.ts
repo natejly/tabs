@@ -50,6 +50,7 @@ const plugin: PluginManifest = {
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
+  untrusted: ['claude_code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds

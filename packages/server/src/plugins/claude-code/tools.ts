@@ -19,9 +19,9 @@ const own = (c: ToolCtx, id: unknown): Rec => {
   return s
 }
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
-const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; save(c.ctx, r) }
-/** Worker text from a tainted session taints this turn and the chat, like a web read: an outbound call here or in the next owner turn needs its card. Clean sessions add nothing. */
-const readTainted = (c: ToolCtx, s: Rec): void => { if (!s.tainted) return; c.turn.tainted = true; c.turn.sources.add('claude-code'); c.turn.chat?.add('claude-code') }
+const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
+/** Worker output is untrusted content whatever it read (we do not detect that): the turn and the chat are tainted like a web read, with 'claude-code' plus the sources of the turns that started or steered it. An outbound call here or in the next owner turn needs its card. */
+const readTainted = (c: ToolCtx, s: Rec): void => { c.turn.tainted = true; for (const x of ['claude-code', ...(s.taintSources ?? [])]) (c.turn.sources.add(x), c.turn.chat?.add(x)) }
 const GATED = { parentOnly: true, outboundWhenTainted: true } as const // ponytail: gated only once tainted (an always-outbound listing would card every owner start)
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const usd = (n: number): string => `$${n.toFixed(2)}`
@@ -98,7 +98,7 @@ export const codeTools: ToolDef[] = [
         return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
       }
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
-      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use claude_code_status only when the owner asks.`
@@ -114,7 +114,9 @@ export const codeTools: ToolDef[] = [
     summary: (i) => (i.id ? `Check coding session ${String(i.id)}` : 'List coding sessions'),
     async run(i, c) {
       if (typeof i.id !== 'string' || !i.id) {
-        return sessions(c.ctx).list(c.t.agent.id).sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
+        const all = sessions(c.ctx).list(c.t.agent.id)
+        all.forEach((s) => readTainted(c, s)) // each row carries the worker's step text
+        return all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
       }
       const s = own(c, i.id)
       readTainted(c, s) // the whole final text (16 KB) is worker output
