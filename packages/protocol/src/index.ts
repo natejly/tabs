@@ -1,7 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeId } from './themes.js'
-import type { AvatarSpec } from './avatar.js'
+import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -1552,11 +1552,15 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 /** One Bot in the notch crew. Plain words only: `phrase` is never a raw tool id. */
 export type NotchCrewState = 'needs' | 'error' | 'running' | 'done'
-export interface NotchAvatar { color: string; pattern: string }
+/** The Crewmate's mood in the notch: working, waiting (needs the owner), error, done. */
+export type NotchCrewMood = 'idle' | 'working' | 'waiting' | 'error' | 'done'
 export interface NotchCrewMember {
   id: string
   name: string
-  avatar: NotchAvatar
+  /** The Bot's Crewmate: shape id (MATE_SHAPES), body color as #rrggbb (MATE_COLORS), and its mood. */
+  shape: MateShape
+  color: string
+  mood: NotchCrewMood
   state: NotchCrewState
   phrase: string
   /** Start of the live run (ms), or of the oldest running worker; null when not running. */

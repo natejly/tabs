@@ -1,7 +1,7 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
 import type { Agent, Entry, PendingApproval, Task } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
-import { SSE_STALL_MS } from '@boathouse/protocol'
+import { mateFor, SSE_STALL_MS } from '@boathouse/protocol'
 import { trackStatus, trackTool } from './runs'
 import { parseApprovals, parseSse, sseBackoffMs } from './logic'
 import { resolveApproval } from './notify'
@@ -56,7 +56,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
         } catch { /* keep what SSE gives us */ }
         try { // seed bot names for notification titles
           const r = await fetch(`${serverUrl()}/api/agents`, { headers: { authorization: `Bearer ${serverToken()}` } })
-          for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status, color: a.color, blade: a.blade }); trackStatus(state.runs, a.id, a.status, Date.now()) }
+          for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status, mate: mateFor(a.id, a.avatar, a.isMain) }); trackStatus(state.runs, a.id, a.status, Date.now()) }
           emitState()
         } catch { /* names fall back to "Bot" */ }
         if (taps.task.size) { // running work started before this stream opened
@@ -79,7 +79,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             try { data = JSON.parse(f.data) } catch { continue }
             if (f.event === 'agent') {
               const a = data as Agent
-              state.agents.set(a.id, { name: a.name, status: a.status, color: a.color, blade: a.blade })
+              state.agents.set(a.id, { name: a.name, status: a.status, mate: mateFor(a.id, a.avatar, a.isMain) })
               trackStatus(state.runs, a.id, a.status, Date.now())
               emitState()
             } else if (f.event === 'entry') {
