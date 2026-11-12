@@ -38,8 +38,7 @@
       "insight.jobs",
       "models.per-bot",
       "routines.add",
-      "routines.list",
-      "routines.recovery"
+      "routines.list"
     ],
     "Voice": [
       "voice.commands",
@@ -66,7 +65,6 @@
       "memory.corrections",
       "memory.search",
       "memory.shared",
-      "memory.summaries",
       "memory.this-bot",
       "models.save-long-replies"
     ],
@@ -175,8 +173,7 @@
       "insight.jobs",
       "models.per-bot",
       "routines.add",
-      "routines.list",
-      "routines.recovery"
+      "routines.list"
     ],
     "Voice": [
       "voice.commands",
@@ -203,7 +200,6 @@
       "memory.corrections",
       "memory.search",
       "memory.shared",
-      "memory.summaries",
       "memory.this-bot",
       "models.save-long-replies"
     ],
@@ -321,8 +317,7 @@
       "voice.shortcut",
       "voice.stt-engine",
       "voice.transcriber",
-      "voice.tts-engine",
-      "voice.wake-engine"
+      "voice.tts-engine"
     ],
     "Server": [
       "health.server"

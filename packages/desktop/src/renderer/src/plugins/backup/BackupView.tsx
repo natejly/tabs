@@ -115,11 +115,11 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack">
         <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />
-        <Field label="Encryption key">
+        <Field label="Protect backups with">
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
             <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
         </Field>
-        {!pw && <Banner kind="warn">Keychain-mode backups are encrypted with a key stored in this Mac's keychain, so they cannot be opened if this Mac dies or is lost. Passphrase mode is recommended.</Banner>}
+        {!pw && <Banner kind="warn">With the keychain, you can't open these backups if this Mac is lost, so a passphrase is safer.</Banner>}
         {pw && (
           <>
             <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
@@ -130,7 +130,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
         <Field label="How often">
           {(id) => <select id={id} className="select" value={cfg.intervalHours} onChange={(e) => set({ intervalHours: Number(e.target.value) })}>{INTERVALS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select>}
         </Field>
-        <Field label="Snapshots to keep">
+        <Field label="Backups to keep">
           {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
         </Field>
         <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>

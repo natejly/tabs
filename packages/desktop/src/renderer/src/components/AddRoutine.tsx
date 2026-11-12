@@ -83,7 +83,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
           <select id={id} value={kind} onChange={(e) => { setKind(e.target.value); setKey(''); setAcct('') }}>
             <option value="schedule">On a schedule</option>
             <option value="once">Once, at a set time</option>
-            {!reminderMode && <option value="webhook">When a webhook is called</option>}
+            {!reminderMode && <option value="webhook">When a web link is called (webhook)</option>}
             {!reminderMode && events.map((e) => <option key={e.value} value={e.value}>{e.label}</option>)}
           </select>
         )}
@@ -96,7 +96,7 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
         </div>
       )}
       {kind === 'once' && <Field label="Date and time">{(id) => <input id={id} className="input" type="datetime-local" min={localInput(Date.now())} value={at} onChange={(e) => setAt(e.target.value)} />}</Field>}
-      {kind === 'webhook' && <p className="hint">You get a secret URL on the routine after you add it. Turn on "Allow incoming webhooks" in Settings for it to work.</p>}
+      {kind === 'webhook' && <p className="hint">You get a secret URL on the routine after you add it. Turn on "Let other apps start routines" in Settings for it to work.</p>}
       {ev && ev.keys.length > 0 && (
         <Field label="Only for">{(id) => <select id={id} value={key} onChange={(e) => setKey(e.target.value)}><option value="">Anything</option>{ev.keys.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
       )}

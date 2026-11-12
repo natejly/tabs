@@ -12,7 +12,7 @@ test('Settings > Notifications shows the calendar overlap toggle under Proactive
   await expect(sw).not.toBeChecked()
   await sw.click() // leave the shared server as found
   await expect(sw).toBeChecked()
-  await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
+  await page.getByRole('switch', { name: 'Check-ins' }).click()
   await expect(sw).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
+  await page.getByRole('switch', { name: 'Check-ins' }).click()
 })

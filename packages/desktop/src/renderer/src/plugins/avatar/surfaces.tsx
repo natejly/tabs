@@ -12,7 +12,7 @@ export const panels: Record<string, FC<{ agentId?: string }>> = {
 function PresenceSetting() {
   const on = useAvatarPref()
   return (
-    <SettingRow setting="appearance.avatar" label="Animated avatar" desc="Shows each chat's state (working, needs you, error) in the sidebar, and a small Bot next to its status while it works. Off uses flat avatars. Reacts to the pointer (it looks at it, and you can drag to turn it); follows the system reduced-motion setting.">
+    <SettingRow setting="appearance.avatar" label="Animated avatar" desc="Bots show when they are working or need you. Off uses flat avatars.">
       <Switch checked={on} label="Animated avatar" onChange={setAvatarPref} />
     </SettingRow>
   )

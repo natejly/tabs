@@ -27,8 +27,8 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow setting="routines.proactive" label="Proactive check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
-        <Switch checked={cfg.enabled} label="Proactive check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
+      <SettingRow setting="routines.proactive" label="Check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
+        <Switch checked={cfg.enabled} label="Check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
       <SettingRow setting="routines.proactive-every" label="Check every" desc="How often it looks.">
         {(id) => (
@@ -49,5 +49,5 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
 
 /** Notifications › Proactive check-ins. */
 export function ProactiveSec({ save }: { save: Save }) {
-  return <Sec title="Proactive check-ins"><ProactiveCheckins saveSettings={save} /></Sec>
+  return <Sec title="Check-ins"><ProactiveCheckins saveSettings={save} /></Sec>
 }

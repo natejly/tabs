@@ -106,9 +106,9 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
 
     // off / not running / waiting: gray
     await expect(page.getByText('Docker is not running')).toBeVisible()
-    await expect(page.getByText('Waiting for the container runtime')).toBeVisible()
+    await expect(page.getByText('Waiting for the step above')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Setup' }).getByText('Off', { exact: true })).toBeVisible() // General also has Voice selects with an Off option
-    for (const t of ['Container runtime', 'Bot computer image', 'Phone access']) expect(await color(dotOf(t)), t).toBe(idle)
+    for (const t of ['Bot computers', 'Bot computer setup', 'Phone access']) expect(await color(dotOf(t)), t).toBe(idle)
     await shot(page, 'system')
 
     // not installed / not connected Tailscale: gray too
@@ -121,10 +121,10 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     // real faults: red
     await setBox(status({ startError: 'Docker failed to start' })); await reopen()
     await expect(page.getByText('Docker failed to start')).toBeVisible()
-    expect(await color(dotOf('Container runtime'))).toBe(bad)
+    expect(await color(dotOf('Bot computers'))).toBe(bad)
     await setBox(status({ runtimes: [{ ...RT, running: true }], image: { state: 'error', tag: 't', lines: [], error: 'build failed' } })); await reopen()
     await expect(page.getByText('build failed')).toBeVisible()
-    expect(await color(dotOf('Bot computer image'))).toBe(bad)
+    expect(await color(dotOf('Bot computer setup'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
     await openSettingsPage(page, 'Privacy & Approvals') // Stop all moved here from Health

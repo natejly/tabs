@@ -6,7 +6,7 @@ import type { PluginModule } from '../registry'
 export const commandsDesktop: DesktopPlugin = {
   id: 'commands',
   requires: ['voice'], // the section sits inside Voice and the fn hold is voice's
-  settings: [{ id: 'commands', title: 'Instant commands', place: 'voice' }],
+  settings: [{ id: 'commands', title: 'Instant commands', place: 'voice', order: 2 }],
 }
 
 const mod: PluginModule = { id: 'commands', desktop: commandsDesktop, desktopOrder: 40 }

@@ -5,7 +5,7 @@ import type { PluginModule } from '../registry'
 /** Dictate anywhere: a global shortcut that dictates into the app in front. */
 export const dictationDesktop: DesktopPlugin = {
   id: 'dictation',
-  settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }],
+  settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice', order: 1 }],
   more: { id: 'dictation', label: 'Dictate anywhere', to: 'settings:voice' },
 }
 

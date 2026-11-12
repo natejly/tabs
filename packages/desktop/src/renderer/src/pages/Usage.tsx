@@ -12,7 +12,7 @@ import { ErrorBanner, Sec } from './common'
 const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
 
 const GROUPS: { value: UsageGroup; label: string }[] = [
-  { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Who paid' },
+  { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Paid with' },
   { value: 'bot', label: 'Bot' }, { value: 'feature', label: 'Feature' }, { value: 'chat', label: 'Chat' },
 ]
 const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', claude_plan: 'Claude plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local' }
@@ -224,18 +224,18 @@ function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
   const num = (label: string, value: string, set: (v: string) => void, r?: ReturnType<typeof row>, setting?: string) => (
     <div key={label} className="stack gap-1">
       <Field setting={setting} label={label}>
-        {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} />}
+        {(id) => <span className="row gap-1"><span aria-hidden="true">$</span><input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} /></span>}
       </Field>
       {r && <Bar spent={r.spent} cap={r.cap} />}
     </div>
   )
 
   return (
-    <Sec title="Spending caps">
+    <Sec title="Daily limits">
       <div className="stack">
         <div className="budget-grid">
-          {num('Per Bot (USD)', perBot, setPerBot, undefined, 'usage.cap-per-bot')}
-          {num('All Bots (USD)', totalCap, setTotalCap, undefined, 'usage.cap-total')}
+          {num('Each Bot, per day', perBot, setPerBot, undefined, 'usage.cap-per-bot')}
+          {num('All Bots, per day', totalCap, setTotalCap, undefined, 'usage.cap-total')}
         </div>
         {rowShown('usage.cap-provider', devMode) && <>
           <span className="hint">Per provider, USD per day (0 = off)</span>
@@ -250,8 +250,8 @@ function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
             <div key={r.id} className="usage-row"><div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">Provider</span></div><Bar spent={r.spent} cap={r.cap} /></div>
           ))}
         </>}
-        <SettingRow setting="usage.hard-stop" label="Stop calls at the limit" desc="Stops model calls once a daily limit is reached.">
-          <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
+        <SettingRow setting="usage.hard-stop" label="Stop at the limit" desc="Bots stop replying for the day once a limit is reached.">
+          <Switch checked={hardStop} onChange={setHardStop} label="Stop at the limit" />
         </SettingRow>
         {err && <div className="error-text" role="alert">{err}</div>}
         <div className="row gap">

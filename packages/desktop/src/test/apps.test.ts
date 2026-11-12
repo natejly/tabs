@@ -11,12 +11,12 @@ test('groupApps splits by kind and keeps order', () => {
   assert.deepEqual([g.accounts, g.mcp, g.builtin].map((l) => l.map((r) => r.id)), [['b', 'e'], ['a', 'd'], ['c']])
 })
 
-test('pillOf: no pill when ready, Connect, Error, Review changes, Off', () => {
-  assert.equal(pillOf(row({})).label, '')
+test('pillOf: On when ready, Needs setup, Error, Review changes, Off', () => {
+  assert.equal(pillOf(row({})).label, 'On')
   assert.equal(pillOf(row({ usedBy: [] })).label, 'Off')
   assert.equal(pillOf(row({ enabledGlobally: false })).label, 'Off')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Connect')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Connect')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Needs setup')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Needs setup')
   assert.equal(pillOf(row({ state: 'error' })).tone, 'bad')
   assert.equal(pillOf(row({ state: 'needs_review', kind: 'mcp' })).label, 'Review changes')
 })
@@ -67,8 +67,8 @@ test('runOAuth does not finish when sign-in fails', async () => {
 })
 
 test('defaultBadge: exact copy, none for always-on rows or when the server did not say', () => {
-  assert.equal(defaultBadge(row({ defaultOn: true })), 'Default on')
-  assert.equal(defaultBadge(row({ defaultOn: false })), 'Off by default')
+  assert.equal(defaultBadge(row({ defaultOn: true })), 'On for new Bots')
+  assert.equal(defaultBadge(row({ defaultOn: false })), 'Off for new Bots')
   assert.equal(defaultBadge(row({})), null)
   assert.equal(defaultBadge(row({ alwaysOn: true, defaultOn: true })), null)
   assert.equal(defaultBadge(row({ alwaysOn: true, partOfCore: true })), null)

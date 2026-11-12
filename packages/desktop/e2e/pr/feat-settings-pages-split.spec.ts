@@ -25,7 +25,7 @@ test('General has no voice rows; Voice has the Voice select and Wake word', asyn
   await expect(s.getByRole('switch', { name: 'Wake word' })).toBeVisible()
 })
 
-test('Models: Connect before Default model; no Routines or Usage. Bots: Routines. Usage: Spending caps', async ({ page }) => {
+test('Models: Connect before Default model; no Routines or Usage. Bots: Routines. Usage: Daily limits', async ({ page }) => {
   await openSettingsPage(page, 'Models')
   const s = page.locator('.settings-page')
   await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toBeVisible()
@@ -33,12 +33,12 @@ test('Models: Connect before Default model; no Routines or Usage. Bots: Routines
   expect(heads.findIndex((h) => h.startsWith('Connect')), heads.join(' | ')).toBeGreaterThanOrEqual(0)
   expect(heads.findIndex((h) => h.startsWith('Connect'))).toBeLessThan(heads.findIndex((h) => h.startsWith('Default model')))
   await expect(s.getByRole('heading', { name: /Routines/ })).toHaveCount(0)
-  await expect(s.getByRole('heading', { name: 'Spending caps' })).toHaveCount(0)
+  await expect(s.getByRole('heading', { name: 'Daily limits' })).toHaveCount(0)
   await openSettingsPage(page, 'Bots')
   await expect(s.getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
   await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Usage')
-  await expect(s.getByRole('heading', { name: 'Spending caps' })).toBeVisible()
+  await expect(s.getByRole('heading', { name: 'Daily limits' })).toBeVisible()
 })
 
 for (const [target, label] of [['settings:voice', 'Voice'], ['settings:usage', 'Usage'], ['settings:providers', 'Models'], ['settings:routines', 'Bots'], ['settings:models', 'Models']] as const) {

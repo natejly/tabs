@@ -10,7 +10,7 @@ import { Banner } from '../ui'
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
 /** A plugin's contribution to a Settings page: plugins/<id>/settings.tsx exports `settingsPages` of these; the page renders them after its own sections. */
-export type SettingsBlock = { page: SettingsPage; Page: FC<{ save: Save; devMode: boolean }> }
+export type SettingsBlock = { page: SettingsPage; /** Sort key among a page's blocks (default 0; ties keep plugin order). */ order?: number; Page: FC<{ save: Save; devMode: boolean }> }
 
 export function Sec({ title, children, actions, setting }: { title: string; children: ReactNode; actions?: ReactNode; /** Registry id of the whole section (the marker sits on the element the page CSS styles, never on a wrapper). */ setting?: string }) {
   return (

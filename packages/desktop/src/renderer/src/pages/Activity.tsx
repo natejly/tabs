@@ -6,6 +6,7 @@ import { asPresentation, presentationLine } from '../lib/presentation'
 import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, undoableEntry, type AuditCategory } from '../lib/audit'
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
+import { useDevMode } from '../lib/devMode'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
@@ -19,6 +20,7 @@ const auditLine = (ev: AuditEvent) => { const p = ev.kind.startsWith('approval')
 
 export function Activity() {
   const { agents } = useApp()
+  const dev = useDevMode()
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -153,7 +155,7 @@ export function Activity() {
                         {a ? <span className="row gap"><Avatar agent={a} size="sm" /><span className="truncate">{a.name}</span></span>
                           : <span className="muted">{ev.agentId ? 'Deleted Bot' : 'System'}</span>}
                       </td>
-                      <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{ev.kind}</span></td>
+                      <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{dev ? ev.kind : (ev.kind.charAt(0).toUpperCase() + ev.kind.slice(1)).replace(/_/g, ' ')}</span></td>
                       <td className="activity-summary">
                         <button className="row-btn" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : ev.id) }}>
                           {auditLine(ev) || <span className="muted">—</span>}
