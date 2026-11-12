@@ -9,6 +9,7 @@ import { renderPdfPage } from '../../uploads/render.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { EDIT_PROPS, replaceText } from '../../tools/edit.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -18,6 +19,11 @@ const raw = (i: Record<string, unknown>): string =>
     .join('\n')
 
 const UNDO_ID = /^Undo id: ([0-9a-f-]{36})/m
+
+const undoWrite: NonNullable<ToolDef['undo']> = (i, output) => {
+  const id = UNDO_ID.exec(output)?.[1]
+  return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
+}
 
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 
@@ -163,10 +169,7 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     // Same contract as routine_delete: the inverse is a tool the owner's Undo click or the model can run. The loop offers the button only
     // for calls that ran without a human approval card; an approved write is undone by the model calling host_undo_write with the id.
-    undo(i, output) {
-      const id = UNDO_ID.exec(output)?.[1]
-      return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
-    },
+    undo: undoWrite,
     async run(i, c) {
       const content = str(i.content, 'content')
       const r = await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
@@ -175,9 +178,29 @@ export const hostTools: ToolDef[] = [
     },
   },
   {
+    name: 'host_edit_file',
+    description: "Change part of a text file on the OWNER's computer: use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. Needs their approval; the result has an Undo id for host_undo_write.",
+    properties: { path: S('Path on the owner computer'), ...EDIT_PROPS },
+    required: ['path', 'old', 'new'],
+    surface: 'host_write',
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
+    prepare,
+    summary: (i) => `Edit ${i.path}`,
+    detail: raw,
+    undo: undoWrite,
+    async run(i, c) {
+      const path = str(i.path, 'path')
+      const text = (await exec(c).readBytes(path, c.authorizedBy, mid(i))).toString('utf8')
+      const r = replaceText('host_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
+      const w = await exec(c).write(path, r.text, c.authorizedBy, mid(i))
+      const tail = w && w.undoId ? `\nUndo id: ${w.undoId} (host_undo_write puts the previous version back)` : w && w.note ? `\n(${w.note})` : ''
+      return `Edited ${path}: ${r.n} replacement${r.n === 1 ? '' : 's'}${tail}`
+    },
+  },
+  {
     name: 'host_undo_write',
-    description: "Put back the file that a host_write_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
-    properties: { undoId: S('The Undo id from the host_write_file result') },
+    description: "Put back the file that a host_write_file or host_edit_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
+    properties: { undoId: S('The Undo id from the host_write_file or host_edit_file result') },
     required: ['undoId'],
     surface: 'host_write',
     gateWhenTainted: true,

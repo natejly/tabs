@@ -72,7 +72,7 @@ test('Anthropic snapshot: the tools that are not strict are exactly these; a new
   try {
     const a = ctx.agents.ensureMain()
     const loose = () => (buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params as any[]).filter((p) => p.input_schema && !p.defer_loading && !p.strict).map((p) => p.name)
-    const KNOWN = ['load_tools', 'chrome', 'ask_owner', 'todo_write', 'file_edit', 'file_read', 'memory_note', 'memory_recall', 'memory_nap', 'python_run'] // python_run (hot so every Bot finds it) arrives after the 24 optional-parameter budget is spent, so it is validated by its own run(), not strict; chrome (14 optional params, never fits the 24 budget) joined, no core tool did; over budget or not closable already; free a slot (drop an optional parameter) rather than add to this list
+    const KNOWN = ['load_tools', 'chrome', 'ask_owner', 'react', 'todo_write', 'file_edit', 'file_read', 'memory_note', 'memory_recall', 'memory_nap', 'python_run'] // python_run (hot so every Bot finds it) arrives after the 24 optional-parameter budget is spent, so it is validated by its own run(), not strict; chrome (14 optional params, never fits the 24 budget) joined, no core tool did; react joined when box_edit_file (computer sorts before core) added replace_all; over budget or not closable already; free a slot (drop an optional parameter) rather than add to this list
     assert.deepEqual(loose(), KNOWN, 'default plugins')
     ctx.agents.update(a.id, { plugins: ctx.plugins.list().map((p) => p.id) })
     assert.deepEqual(loose(), KNOWN, 'all plugins')

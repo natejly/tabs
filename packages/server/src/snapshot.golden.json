@@ -168,6 +168,38 @@
         }
       },
       {
+        "name": "box_edit_file",
+        "description": "Change part of a file on your own computer instead of rewriting it with box_write_file. old must match exactly, whitespace included, and occur once unless replace_all.",
+        "strict": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, or relative to /home/box"
+            },
+            "old": {
+              "type": "string",
+              "description": "Exact text to replace"
+            },
+            "new": {
+              "type": "string",
+              "description": "Replacement text"
+            },
+            "replace_all": {
+              "type": "boolean",
+              "description": "Replace every occurrence"
+            }
+          },
+          "required": [
+            "path",
+            "old",
+            "new"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "box_list_directory",
         "description": "List a directory on your own computer (ls -la).",
         "strict": true,
@@ -442,7 +474,6 @@
       {
         "name": "react",
         "description": "React to one of the owner's messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
-        "strict": true,
         "input_schema": {
           "type": "object",
           "properties": {
@@ -469,8 +500,7 @@
           },
           "required": [
             "emoji"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       {
@@ -917,6 +947,36 @@
           "type": "object",
           "properties": {},
           "required": []
+        }
+      },
+      {
+        "name": "box_edit_file",
+        "description": "Change part of a file on your own computer instead of rewriting it with box_write_file. old must match exactly, whitespace included, and occur once unless replace_all.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, or relative to /home/box"
+            },
+            "old": {
+              "type": "string",
+              "description": "Exact text to replace"
+            },
+            "new": {
+              "type": "string",
+              "description": "Replacement text"
+            },
+            "replace_all": {
+              "type": "boolean",
+              "description": "Replace every occurrence"
+            }
+          },
+          "required": [
+            "path",
+            "old",
+            "new"
+          ]
         }
       },
       {
