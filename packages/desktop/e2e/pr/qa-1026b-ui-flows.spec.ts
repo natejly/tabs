@@ -81,7 +81,7 @@ test('right panel: one aside, tabs switch, per-chat state persists, width is sha
   await page.screenshot({ path: '/Users/natejly/.claude/jobs/76d3286d/tmp/shots/rightpane-viewer.png' })
   await expect(page.locator('aside.right-pane')).toHaveCount(1)
   await expect(page.locator('aside.right-pane')).toContainText('notes')
-  await page.getByRole('button', { name: 'Back to Files' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press(`${MOD}+i`)
   await expect(pane).toHaveCount(0)

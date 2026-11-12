@@ -20,11 +20,11 @@ async function openPanel(page: Page) {
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const pane = await showPanel(page)
-  const back = pane.getByRole('button', { name: 'Back to Files' })
+  const back = pane.getByRole('button', { name: 'Close', exact: true })
   if (await back.isVisible()) await back.click() // the Library remembers the file an earlier spec left open, and that view has no tab strip
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByText('notes.md', { exact: true }).first().click()
-  await expect(pane.getByRole('button', { name: 'Back to Files' })).toBeVisible()
+  await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
 }
 
 /** Widest side pane the splitter allows (End key); below 1000 px the pane is a fixed 300 px with no handle. */

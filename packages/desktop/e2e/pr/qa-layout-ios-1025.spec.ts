@@ -58,12 +58,12 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Rou
   await expect(pane.getByText('No routines')).toHaveCount(0)
 })
 
-test('fullscreen: Source switch edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {
+test('fullscreen: the Edit toggle edits, X and Esc return to the list', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
-  await expect(full.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await viewerMenu(page, full, 'Source') // plain text has a View/Source switch, no Edit button
+  await expect(full.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await full.getByRole('radio', { name: 'Edit' }).click() // View | Edit segmented toggle
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
-  await full.getByRole('button', { name: 'Back', exact: true }).click()
+  await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
   full = await openFile(page, 'notes.md')
@@ -80,9 +80,9 @@ test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', a
   await expect(frame).toHaveAttribute('sandbox', /allow-scripts/)
   await expect(frame).not.toHaveAttribute('sandbox', /allow-same-origin/)
   await expect(page.frameLocator('.fullview iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
-  await viewerMenu(page, full, 'Edit source')
+  await full.getByRole('radio', { name: 'Edit' }).click()
   await expect(full.locator('iframe.viewer-frame')).toHaveCount(0)
-  await viewerMenu(page, full, 'Rendered')
+  await full.getByRole('radio', { name: 'View' }).click()
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
 })
 
