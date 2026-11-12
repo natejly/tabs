@@ -141,7 +141,7 @@ test.describe('playful motion', () => {
       await expect.poll(kinds).toContain('approval')
       await page.screenshot({ path: `${SHOTS}/approval-pending.png` })
       await card.getByRole('button', { name: /Approve/ }).first().click()
-      const tick = page.locator('.approval.resolved.settled .approval-tick')
+      const tick = page.locator('.approval.resolved.settled .approval-line')
       await expect(tick).toBeVisible()
       const names = await page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName).filter(Boolean))
       console.log('resolve animations', names.join(','))

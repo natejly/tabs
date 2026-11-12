@@ -104,10 +104,9 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-m
 @starting-style { .toast { opacity: 0; translate: 0 100%; } }
 .toast.leaving { opacity: 0; translate: 0 100%; }
 
-/* 4. An approval the owner just answered: the tick pops in. History opened later has no .settled, so it stays still. */
-.approval-tick { display: inline-block; }
-@keyframes tick-pop { from { opacity: 0; scale: 0.5; } }
-.approval.settled .approval-tick { animation: tick-pop var(--dur-reveal) var(--spring-bouncy) backwards; }
+/* 4. An approval the owner just answered: the "✓ Approved" line settles in with a small overshoot. History opened later has no .settled, so it stays still. */
+@keyframes tick-pop { from { opacity: 0; scale: 0.94; } }
+.approval.settled .approval-line { transform-origin: left center; animation: tick-pop var(--dur-reveal) var(--spring-bouncy) backwards; }
 
 /* 5. Library: the first grid of a visit staggers in (decorative; every tile is clickable at once). The preview fades in over the skeleton. */
 @keyframes tile-in { from { opacity: 0; translate: 0 8px; } }
@@ -134,7 +133,7 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-m
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-menu) { scale: none; } }
   @starting-style { .toast { translate: none; } }
   .toast.leaving { translate: none; }
-  .approval.settled .approval-tick { animation-name: fade; }
+  .approval.settled .approval-line { animation-name: fade; }
   .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
   .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
 }
