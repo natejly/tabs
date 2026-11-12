@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
 import type { AppleSttEvent, CommandPrefs, DesktopApi, DictationPrefs, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
+const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
+
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
   ipcRenderer.on(ch, l)
@@ -9,7 +11,7 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 }
 
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true },
+  environment: { platform: process.platform, isDesktop: true, vibrancy: process.argv.includes(VIBRANCY_ARG) },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
