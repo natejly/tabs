@@ -169,13 +169,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Models (the Models page; per-Bot models live on Bots)
   e('models.default', 'Default model', 'models', { scope: 'bot', key: 'model', kw: ['llm', 'claude', 'gpt'] }),
-  e('models.reviewer', 'Safety check model', 'models', { tier: 'more', key: 'reviewerModel', kw: ['background model', 'risky actions', 'reviewer'], was: ['Reviewer', 'Reviewer model'] }),
+  e('models.reviewer', 'Background model', 'models', { tier: 'more', key: 'reviewerModel', kw: ['cheap model', 'quick checks', 'titles', 'auto approval', 'safety check', 'risky actions', 'reviewer'], was: ['Reviewer', 'Reviewer model', 'Safety check model', 'Activity line model', 'Quick checks', 'Quick check model'] }),
   e('models.activity', 'Show what the Bot is doing', 'models', { tier: 'more', key: 'activity.enabled', kw: ['status', 'progress'], was: ['Live activity line'] }),
-  e('models.activity-model', 'Activity line model', 'models', { tier: 'dev', key: 'activity.model', cond: true }),
   e('models.effort', 'Thinking effort', 'models', { tier: 'more', key: 'effort', kw: ['thinking', 'reasoning', 'effort'], was: ['Effort'] }),
   e('models.per-bot', 'Bot models', 'bots', { scope: 'bot', kw: ['override', 'model per bot'], was: ['Per Bot'] }),
-  e('models.quick-checks', 'Quick checks', 'models', { tier: 'more', key: 'quickChecks.enabled', kw: ['cheap model', 'yes no'] }),
-  e('models.quick-model', 'Quick check model', 'models', { tier: 'dev', key: 'quickChecks.model' }),
   e('models.save-long-replies', 'Save long replies as files', 'memory', { cond: true, kw: ['autosave', 'library'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
   e('models.plan-fallback', 'When my ChatGPT plan runs out, use my API key', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['Plan fallback'] }),

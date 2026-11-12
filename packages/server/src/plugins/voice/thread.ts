@@ -3,7 +3,7 @@ import type { Msg, ToolParam } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { cachedModels } from '../../providers/keys.js'
-import { FAST, providerOf } from '../../providers/models.js'
+import { providerOf } from '../../providers/models.js'
 import { log } from '../../log.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
@@ -199,7 +199,7 @@ export async function prewarmVoice(ctx: Ctx, agent: Agent): Promise<void> {
   try {
     const system = await preface(ctx, agent)
     const botModel = ctx.settings.modelFor(agent)
-    const models = [...new Set([botModel, FAST[providerOf(botModel)]].filter((m): m is string => !!m))]
+    const models = [...new Set([botModel, ctx.settings.lowModel(agent)].filter((m) => providerOf(m) === providerOf(botModel)))]
     const { tools } = voiceTools(ctx, agent)
     if (!ctx.claude.prewarm) return
     await Promise.all(models.map((model) => ctx.claude.prewarm!({ model, system, messages: [{ role: 'user', content: '.' }], tools, effort: VOICE_EFFORT, agentId: agent.id, source: 'prewarm' }).catch(() => {})))
@@ -271,7 +271,7 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
     catch (e) { data = e instanceof Error ? e.message : 'The calendar could not be read.' }
   }
   if (signal?.aborted) return empty
-  const routed = routeVoiceModel({ mode, text, botModel, known, lookup: true })
+  const routed = routeVoiceModel({ mode, text, botModel, low: ctx.settings.lowModel(agent), known, lookup: true })
   const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nSay only the answer, concise but with every fact asked for.` : l.text }))
   let end = false
   const msg = await ctx.claude.stream({
@@ -290,7 +290,7 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
 async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal, mode: VoiceModelMode = 'auto'): Promise<TurnOut> {
   const { defs, tools } = voiceTools(ctx, agent)
   const work = isDelegation(text)
-  const routed = routeVoiceModel({ mode, text, botModel, known, handoff: work })
+  const routed = routeVoiceModel({ mode, text, botModel, low: ctx.settings.lowModel(agent), known, handoff: work })
   const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
   let said = ''
   let end = false

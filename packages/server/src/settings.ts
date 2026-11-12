@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -77,9 +77,10 @@ const patchSchema = z
       })
       .partial()
       .strict(),
-    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    // Old clients PUT the whole object back: the removed activity.model and quickChecks are accepted and ignored.
+    activity: z.object({ enabled: z.boolean() }).partial(),
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
-    quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
+    quickChecks: z.unknown(),
     planFallback: z.boolean(),
     planOnly: z.boolean(),
     rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
@@ -110,13 +111,6 @@ const patchSchema = z
   })
   .partial()
   .strict()
-
-const quickIds = new Set(QUICK_CHECK_MODELS.map((m) => m.id))
-const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
-  ...DEFAULT_QUICK_CHECKS,
-  ...q,
-  model: q?.model && quickIds.has(q.model) ? q.model : DEFAULT_QUICK_CHECKS.model,
-})
 
 /** Version of the flat -> settings.plugins[id] copy; bump when a release declares more `legacy` fields. */
 const PLUGINS_V = 2 // 2: retrieval.rerank
@@ -223,7 +217,7 @@ export class SettingsStore {
     const raw = kvGet(this.db, 'settings')
     // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
     // taskLocation (host/box) had no writer and box was the only reachable value; likewise dropped.
-    const { webPages: _gone, taskLocation: _tl, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown; taskLocation?: unknown }
+    const { webPages: _gone, taskLocation: _tl, quickChecks: _qc, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown; taskLocation?: unknown; quickChecks?: unknown } // quickChecks was folded into the Background model
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     const d = s.autonomyOverride === true ? undefined : autonomyPatch(s.autonomy ?? DEFAULT_SETTINGS.autonomy) // the level decides unless overridden
     const out: Settings = {
@@ -238,9 +232,8 @@ export class SettingsStore {
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
-      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
+      activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
-      quickChecks: quickOf(s.quickChecks),
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
@@ -268,7 +261,6 @@ export class SettingsStore {
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
     if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
-    if (s.activity?.model) next.activity = { ...s.activity, model: migrateOpenAi(normModel(s.activity.model), true) }
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
@@ -287,7 +279,7 @@ export class SettingsStore {
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}
     const np = loop.profile ?? old
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
-    const { plugins: echoed, ...flat } = r.data
+    const { plugins: echoed, quickChecks: _qc, ...flat } = r.data
     // Whole-object PUT-backs echo plugins: drop unchanged entries so a removed schema field/plugin can't 400 every save (stored values are preserved below).
     const pp = echoed && Object.fromEntries(Object.entries(echoed).map(([id, vals]) => [id, Object.fromEntries(Object.entries(vals).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cur.plugins?.[id]?.[k])))]).filter(([, vals]) => Object.keys(vals as object).length)) as Record<string, Record<string, unknown>>
     const p = { ...flat, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
@@ -325,7 +317,6 @@ export class SettingsStore {
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
       assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
-      quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
       docDiffs: p.docDiffs ?? cur.docDiffs,
       planFallback: p.planFallback ?? cur.planFallback,
       planOnly: p.planOnly ?? cur.planOnly,
@@ -367,7 +358,7 @@ export class SettingsStore {
     return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
+  /** The ONE background model (stored as `reviewerModel`; the default value means "unset"): the owner's pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
     if (r !== REVIEWER_MODEL) return r

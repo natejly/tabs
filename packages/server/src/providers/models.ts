@@ -53,9 +53,6 @@ export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
 export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
-/** The small model of each provider. Never another provider's: that would reset the Bot's session.
- *  No `claude-cli` entry on purpose: triage, the steer ack and fast voice turns then skip it, which saves the owner's plan usage. */
-export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: FIREWORKS_LOW }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
