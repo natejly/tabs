@@ -1,6 +1,6 @@
 import { AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
@@ -8,18 +8,21 @@ import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
-import { Icon } from './icons'
+import './editor-fidelity.css'
 import { OverlapDialog } from './OverlapDialog'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
-import { Avatar, askConfirm, Field, Modal, Spinner, Switch } from '../ui'
+import { askConfirm, Field, Modal, Spinner, Switch } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 
 const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
+/** The rowing call per mood (mockup App-BotEditor); the preview card reads "Idle · Easy oar". */
+const MOOD_CALL: Record<Mood, string> = { idle: 'Easy oar', happy: 'Happy', thinking: 'Coming forward', working: 'Drive', waiting: 'Hold water', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
+const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 
 /** Who drives the owner's Chrome. OpenAI Decisions needs an OpenAI key; the fallback is used when the key can't reach the Decisions model. */
@@ -217,6 +220,7 @@ export function BotEditor() {
   }
 
   const title = `${existing ? 'Edit' : 'New'} Bot`
+  const tint = MATE_COLORS[mateFor(existing?.id, av, existing?.isMain).color] // the chosen Crewmate color: Save, focus ring, selected tiles
 
   // New-Bot step 1: describe the job, get a suggested name, role and look, and a duplicate check.
   const describe = async (e: FormEvent) => {
@@ -310,21 +314,20 @@ export function BotEditor() {
     img.onerror = () => { URL.revokeObjectURL(url); setErr('That image could not be read.') }
     img.src = url
   }
-  const preview = { avatar: shownAv, id: existing?.id ?? 'new-bot', name: name || 'New Bot', color, blade, role: roleOwner ? role : role || autoRole, badge: badge || undefined, plugins: existing?.plugins, instructions, kind: 'bot' as const }
   return (
     <Modal
-      title={title}
+      title={<>{title}<span className="ed-sub" aria-hidden="true">Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</span></>}
       onClose={close}
       footer={
         <>
           {existing && !existing.isMain && <button type="button" className="btn danger" onClick={del}>Delete</button>}
           <span className="spacer" />
-          <button type="button" className="btn" onClick={close}>Cancel</button>
-          <button type="submit" form="bot-editor" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>{existing ? 'Save' : 'Create'}</button>
+          <button type="button" className="btn ed-cancel" onClick={close}>Cancel</button>
+          <button type="submit" form="bot-editor" className="btn primary ed-save" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} aria-busy={busy}>{existing ? 'Save' : 'Create'}</button>
         </>
       }
     >
-      <form id="bot-editor" className="stack gap-4" onSubmit={submit}>
+      <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
         <div className="tabs" role="tablist">
           {(['general', 'proactivity', ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => (
             <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
@@ -335,75 +338,91 @@ export function BotEditor() {
 
         {tab === 'general' && (
           <>
-            <div className="editor-id">
-              <Avatar agent={preview} size="xl" />
-              <Field label="Name">{(id) => <input id={id} required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-            </div>
-            <Field label="Role">
-              {(id) => (
-                <div className="role-row">
-                  <input id={id} maxLength={ROLE_MAX} value={role} placeholder={autoRole} onChange={(e) => { setRole(e.target.value); setRoleOwner(true); setRegen(false) }} />
-                  {(roleOwner || role) && <button type="button" className="btn" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</button>}
+            <div className="ed-grid">
+              <div className="ed-card" data-testid="editor-preview">
+                <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={220} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>
+                <div className="ed-card-id">
+                  <div className="ed-card-name">{name || 'Unnamed'}</div>
+                  <div className="ed-card-call">{moodLine(previewMood)}</div>
                 </div>
-              )}
-            </Field>
-            <Field label="Instructions">
-              {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
-            </Field>
-            {!existing && (
-              <fieldset className="tool-picks" aria-label="Tools">
-                <legend className="hint">Tools</legend>
-                {TOOL_CHOICES.map((c) => (
-                  <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
-                ))}
-              </fieldset>
-            )}
-            <fieldset>
-              <legend>Color</legend>
-              <div className="ob-swatches" role="radiogroup" aria-label="Color">
-                {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
               </div>
-            </fieldset>
+              <div className="ed-fields">
+                <Field label="Name">{(id) => <input id={id} className="ed-name" required value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+                {!existing?.isMain && (
+                  <>
+                    <div className="ed-group">
+                      <div className="ed-label">Shape</div>
+                      <div className="crew-row ed-shapes" role="radiogroup" aria-label="Crewmate shape">
+                        {MATE_SHAPES.map((sh, i) => (
+                          <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
+                            <Crewmate shape={sh} color={crew.color} size={40} seed={i + 3} track={false} label="" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="ed-group">
+                      <div className="ed-label">Color</div>
+                      <div className="crew-row ed-colors" role="radiogroup" aria-label="Crewmate color">
+                        {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
+                      </div>
+                    </div>
+                    <div className="av-actions ed-photo">
+                      <button type="button" className="btn" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</button>
+                      <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
+                      {shownAv.photo && <button type="button" className="btn" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</button>}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
             {!existing?.isMain && (
-              <fieldset className="av-pick">
-                <legend>Look</legend>
-                <div className="crew-pick">
-                  <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={128} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>
-                  <div className="crew-opts">
-                    <div className="crew-row" role="radiogroup" aria-label="Crewmate shape">
-                      {MATE_SHAPES.map((sh) => (
-                        <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
-                          <Crewmate shape={sh} color={crew.color} size={36} seed={3} track={false} label="" />
-                        </button>
-                      ))}
-                    </div>
-                    <div className="crew-row" role="radiogroup" aria-label="Crewmate color">
-                      {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
-                    </div>
-                    <div className="crew-moods-h" id="crew-moods-h">Preview a mood</div>
-                    <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
-                      {MOOD_IDS.map((m) => (
-                        <button key={m} type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} title={MOOD_LABEL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
-                          <Crewmate shape={crew.shape} color={crew.color} mood={m} size={28} seed={5} track={false} label="" />
-                          <span aria-hidden="true">{MOOD_LABEL[m]}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+              <div className="ed-group">
+                <div className="ed-label" id="crew-moods-h">Preview a mood</div>
+                <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
+                  {MOOD_IDS.map((m) => (
+                    <button key={m} type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} title={MOOD_CALL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
+                      <span aria-hidden="true">{MOOD_LABEL[m]}</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="av-actions">
-                  <button type="button" className="btn" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</button>
-                  <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
-                  {shownAv.photo && <button type="button" className="btn" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</button>}
-                </div>
-              </fieldset>
+              </div>
             )}
-            <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-            <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
-            <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
-            <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
-            {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
-            {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
+            <details className="ed-more" open={!existing}>
+              <summary>More</summary>
+              <div className="ed-more-body">
+                <Field label="Role">
+                  {(id) => (
+                    <div className="role-row">
+                      <input id={id} maxLength={ROLE_MAX} value={role} placeholder={autoRole} onChange={(e) => { setRole(e.target.value); setRoleOwner(true); setRegen(false) }} />
+                      {(roleOwner || role) && <button type="button" className="btn" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</button>}
+                    </div>
+                  )}
+                </Field>
+                <Field label="Instructions">
+                  {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
+                </Field>
+                {!existing && (
+                  <fieldset className="tool-picks" aria-label="Tools">
+                    <legend className="hint">Tools</legend>
+                    {TOOL_CHOICES.map((c) => (
+                      <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                    ))}
+                  </fieldset>
+                )}
+                <fieldset>
+                  <legend>Accent color</legend>
+                  <div className="ob-swatches" role="radiogroup" aria-label="Color">
+                    {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
+                  </div>
+                </fieldset>
+                <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
+                <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
+                <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
+                <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
+                {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
+                {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
+              </div>
+            </details>
           </>
         )}
 

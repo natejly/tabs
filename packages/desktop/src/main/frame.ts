@@ -1,5 +1,5 @@
-/** Collapsed sidebar width. Was 72; +32 so the traffic-light cluster fits. */
-export const RAIL_MIN = 104
+/** Collapsed sidebar width (the mockup's 76). The 54px traffic-light cluster plus its 8px inset fits. */
+export const RAIL_MIN = 76
 /** Icon tile width (.rail-tile). The lights line up with its left edge. */
 export const RAIL_TILE = 48
 /** --s-2. Frame gap around the inset panel; the lights sit this far from the top-left corner (equal x/y). */
