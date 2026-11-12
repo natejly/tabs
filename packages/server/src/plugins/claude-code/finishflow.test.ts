@@ -162,6 +162,13 @@ h('POST refresh re-reads facts and the PR now and returns the public record; own
   assert.equal((await x.app().request('/api/claude-code/sessions/nope/refresh', { method: 'POST' })).status, 404)
 })
 
+h('GET repo branches: origin branches for the Base select; unknown repo 404', async (x) => {
+  const res = await x.app().request('/api/claude-code/repos/r1/branches')
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { branches: ['origin/main'] })
+  assert.equal((await x.app().request('/api/claude-code/repos/nope/branches')).status, 404)
+})
+
 h('GET diff: per-file patches against the base the task started from, uncommitted files too; owner only; gone folder is a plain 409', async (x) => {
   const r = x.task('t-diff', { commit: true, push: true, dirty: true })
   assert.equal((await x.app('device').request(`/api/claude-code/sessions/${r.id}/diff`)).status, 403)

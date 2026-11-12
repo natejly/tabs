@@ -75,6 +75,14 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await worktrees(r.path).catch((e) => { throw new HttpError(400, errMsg(e)) }))
   })
 
+  // The branches a task can start from (the Base select in Settings): the repo's origin branches, `origin/<name>`.
+  app.get('/api/claude-code/repos/:id/branches', async (c) => {
+    const r = repoOf(ctx, c.req.param('id'))
+    if (!r) throw new HttpError(404, 'No such repo')
+    const out = await git(r.path, ['branch', '--list', '-r', 'origin/*']).catch(() => '')
+    return c.json({ branches: out.split('\n').map((l) => l.trim()).filter((l) => l && !l.includes(' -> ')) })
+  })
+
   const get = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')

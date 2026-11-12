@@ -16,10 +16,9 @@ test('event line clicks open Settings or the side panel', () => {
   assert.deepEqual(consumePane(), { tab: 'Details', focus: undefined })
   openEventLine({ kind: 'subagent', id: 's1' }, nav, see)
   assert.deepEqual(consumePane(), { tab: 'Subagents', focus: 's1' })
-  openEventLine({ kind: 'code', id: 'c1' }, nav, see)
-  assert.deepEqual(consumePane(), { tab: 'Coding', focus: 'c1' })
   const opened: string[] = []
-  openEventLine({ kind: 'code', id: 'c2' }, nav, see, (id) => opened.push(id)) // a session that ended opens directly, with or without a Coding tab
+  openEventLine({ kind: 'code', id: 'c2' }, nav, see, (id) => opened.push(id)) // a coding task's line opens its Log in the side viewer
   assert.deepEqual(opened, ['c2'])
+  openEventLine({ kind: 'code', id: 'c1' }, nav, see) // nowhere to open it: nothing happens, and no Coding tab is requested
   assert.equal(consumePane(), null)
 })

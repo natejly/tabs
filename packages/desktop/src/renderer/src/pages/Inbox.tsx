@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
+import { inboxRowMeta } from '../lib/inboxRows'
 import { filterInbox, inboxCrews, inboxRowSummary, inboxRowTitle, showsFullSummary, pendingApprovals, splitSections } from '../lib/inbox'
 import { Avatar, EmptyState, Switch, useNow } from '../ui'
 import { ErrorBanner } from './common'
@@ -18,6 +19,7 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const agent = agents.find((a) => a.id === item.agentId) ?? { id: item.agentId, name: 'Bot' }
+  const meta = inboxRowMeta(item) // a plugin's own chip and title (a coding task shows its state in the shared vocabulary)
   const run = async (key: string, f: () => Promise<unknown>) => {
     setBusy(key)
     try { await f() } catch (e) { onError(e) } finally { setBusy(null) }
@@ -32,7 +34,8 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
       <div className="inbox-body">
         <div className="row">
           {!item.read && <span className="unread-dot" role="img" aria-label="Unread" />}
-          <span className="item-title truncate">{inboxRowTitle(item, agents)}</span>
+          <span className="item-title truncate">{inboxRowTitle({ ...item, title: meta?.title ?? item.title }, agents)}</span>
+          {meta?.chip && <span className={`badge ${meta.chip.tone ?? ''}`}>{meta.chip.label}</span>}
         </div>
         <div className={showsFullSummary(item) ? 'hint' : 'hint truncate'}>{inboxRowSummary(item)}</div>
         {(item.actions || item.actionable) && (

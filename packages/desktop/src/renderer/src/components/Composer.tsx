@@ -16,7 +16,6 @@ import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
 import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from '../plugins/meetings/command'
-import { runCodeCommand } from '../plugins/coding/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
 import { dictateShortcut } from '../lib/dictateHold'
@@ -167,7 +166,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await c.run(args, {
         agentId, newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
-        code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
           if (isCrew) return setToast('Plan mode works in a Bot chat')

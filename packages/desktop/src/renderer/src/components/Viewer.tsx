@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
-import { requestPane } from '../lib/bus'
 import { isBinaryFile, isHtmlName, markdownNotes } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Skeleton } from '../ui'
 import type { MenuHost } from '../plugins/docs/ViewerMore'
 
-const CodeSessionPage = lazy(() => import('../plugins/coding/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
+const CodeLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => ({ default: m.CodeLog })))
+const CodeDiff = lazy(() => import('../plugins/claude-code/CodeDiff').then((m) => ({ default: m.CodeDiff })))
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
 const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ default: m.UiView })))
@@ -31,18 +31,11 @@ export function Viewer(props: Props) {
   const { item } = props
   if (item.type === 'meeting') return <Suspense fallback={loading}><MeetingPage item={item} /></Suspense>
   if (item.type === 'code' && !codingOn) return null
-  if (item.type === 'code' && item.id === 'home') return <CodeHome onClose={props.onClose} />
-  if (item.type === 'code') return <Suspense fallback={loading}><CodeSessionPage id={item.id} kind={item.kind} onClose={props.onClose} /></Suspense>
+  if (item.type === 'code') return <Suspense fallback={loading}>{item.id.startsWith('diff:') ? <CodeDiff id={item.id.slice(5)} /> : <CodeLog id={item.id} />}</Suspense> // a task's Log (its terminal) or Diff, opened from its card
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>
   return <Suspense fallback={loading}><DocCanvasView {...props} fullscreen={props.fullscreen} /></Suspense>
-}
-
-/** Old `{ type: 'code', id: 'home' }` links open the Coding tab. */
-function CodeHome({ onClose }: { onClose?: () => void }) {
-  useEffect(() => { requestPane('Coding'); onClose?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  return <p className="hint">Opening Coding…</p>
 }
 
 /** A file tab may not know its kind yet (artifact cards carry no kind): ask the server once. */

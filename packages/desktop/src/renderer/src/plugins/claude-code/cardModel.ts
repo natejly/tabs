@@ -1,0 +1,133 @@
+import type { CodeCardData, CodePhase } from '@boathouse/protocol'
+
+/** The one vocabulary for a coding task's state: the chat card chip and the Inbox row chip read this table and nothing else. */
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | undefined
+export const PHASE_VOCAB: Record<CodePhase, { label: string; tone: Tone }> = {
+  running: { label: 'Running', tone: 'info' },
+  needs_you: { label: 'Needs you', tone: 'warn' },
+  ready: { label: 'Ready for review', tone: 'ok' },
+  no_changes: { label: 'Finished without changes', tone: undefined },
+  failed: { label: 'Failed', tone: 'bad' },
+  stopped: { label: 'Stopped', tone: undefined },
+  done: { label: 'Done', tone: undefined },
+}
+
+/** Cards stored before `phase` existed: derive it from the process state and the facts they carry. */
+export function phaseOfCard(d: Pick<CodeCardData, 'phase' | 'state' | 'live' | 'filesCount' | 'commitsAhead' | 'dirty' | 'pr'>): CodePhase {
+  if (d.phase) return d.phase
+  if (d.pr && d.pr.state !== 'open') return 'done'
+  if (d.state === 'failed') return 'failed'
+  if (d.state === 'stopped') return 'stopped'
+  if (d.state === 'waiting') return 'needs_you'
+  if (d.state === 'queued' || d.state === 'running' || d.live) return 'running'
+  return (d.commitsAhead ?? 0) > 0 || d.dirty || (d.commitsAhead === undefined && d.filesCount > 0) ? 'ready' : 'no_changes'
+}
+
+const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
+
+/** "3 commits · 5 files · +120 −14 · pushed": what the server measured with git. Undefined when nothing was measured. */
+export function factsLine(d: Pick<CodeCardData, 'commitsAhead' | 'filesChanged' | 'insertions' | 'deletions' | 'pushed' | 'dirty'>): string | undefined {
+  const p: string[] = []
+  if (d.commitsAhead !== undefined) p.push(n(d.commitsAhead, 'commit'))
+  if (d.filesChanged !== undefined) p.push(n(d.filesChanged, 'file'), `+${d.insertions ?? 0} −${d.deletions ?? 0}`)
+  if (d.pushed !== undefined) p.push(d.pushed ? 'pushed' : 'not pushed')
+  if (d.dirty) p.push('uncommitted changes')
+  return p.length ? p.join(' · ') : undefined
+}
+
+/** The worker's claim as plain text: markdown marks removed, whitespace folded, cut at `max` on a word. `more` = there is more to read. */
+export function summaryExcerpt(message: string | undefined, max = 600): { text: string; more: boolean } | undefined {
+  const t = (message ?? '').trim()
+  if (!t) return undefined
+  const plain = t
+    .replace(/```[a-z]*\n?/gi, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '').replace(/^[ \t]*[-*][ \t]+/gm, '• ').replace(/(\*\*|__|`)/g, '')
+    .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+  if (plain.length <= max) return { text: plain, more: false }
+  const cut = plain.slice(0, max)
+  const sp = cut.lastIndexOf(' ')
+  return { text: `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).trimEnd()}…`, more: true }
+}
+
+/** Why there is no PR, in plain words, when the server wrote no `prNote`. */
+function noPrNote(d: Pick<CodeCardData, 'reviewOn' | 'branch'>): string {
+  const b = d.branch ?? 'its branch'
+  return d.reviewOn === 'branch' ? `Pushed to ${b}. No pull request was opened.` : `No remote: work is on branch ${b} only.`
+}
+
+export type ActionId = 'stop' | 'approve' | 'deny' | 'answer' | 'open_pr' | 'open_diff' | 'resume'
+export type MenuId = 'diff' | 'log' | 'refresh' | 'discard'
+export interface CardModel {
+  phase: CodePhase
+  chip: { label: string; tone: Tone }
+  title: string
+  where: string
+  /** Running: the current step and a live elapsed clock; a small "Tell it something" input. */
+  step?: string
+  clock: boolean
+  steer: boolean
+  /** Needs you: what it is blocked on (the first lines). */
+  wait?: { title: string; detail?: string }
+  error?: string
+  /** Server-measured facts (never the worker's word). */
+  facts?: string
+  /** The worker's own summary, plain text. */
+  summary?: { text: string; more: boolean }
+  pr?: NonNullable<CodeCardData['pr']>
+  prNote?: string
+  doneLine?: string
+  /** Buttons shown in the card, at most one primary. */
+  actions: { id: ActionId; label: string; primary?: boolean }[]
+  /** The ⋯ overflow. `note` states what Discard keeps. */
+  menu: { id: MenuId; label: string; note?: string }[]
+  /** Cost and turns, only in Dev mode. */
+  dev?: { costUsd: number; turns: number }
+}
+
+/** What Discard leaves behind, from the facts on the card (the server never deletes unpushed commits or a dirty tree). */
+export function discardNote(d: Pick<CodeCardData, 'dirty' | 'commitsAhead' | 'pushed' | 'branch'>): string {
+  const kept: string[] = []
+  if (d.dirty) kept.push('the uncommitted changes in the worktree')
+  if ((d.commitsAhead ?? 0) > 0 && d.pushed === false) kept.push(`${n(d.commitsAhead!, 'unpushed commit')} on ${d.branch ?? 'the branch'}`)
+  return kept.length ? `Marks it done and stops it. Kept, not deleted: ${kept.join(' and ')}.` : 'Marks it done, stops it and removes its worktree and branch.'
+}
+
+const LOG: CardModel['menu'][number] = { id: 'log', label: 'Log' }
+const lines = (s: string | undefined, k = 2): string | undefined => s?.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, k).join('\n') || undefined
+
+/** Every phase to a card: chip, the sections it shows, its one primary action and the overflow. The view renders this and decides nothing. */
+export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel {
+  const phase = phaseOfCard(d)
+  const base = {
+    phase, chip: PHASE_VOCAB[phase], title: d.title, where: d.branch ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
+    ...(o.dev ? { dev: { costUsd: d.costUsd, turns: d.turns } } : {}),
+  }
+  switch (phase) {
+    case 'running':
+      return { ...base, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'stop', label: 'Stop' }], menu: [LOG] }
+    case 'needs_you': {
+      const w = d.waiting
+      const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }] : [{ id: 'answer', label: 'Answer', primary: true }]
+      return { ...base, ...(w ? { wait: { title: lines(w.title, 1) ?? 'It is waiting for you', ...(lines(w.detail) ? { detail: lines(w.detail) } : {}) } } : {}), actions: act, menu: [LOG] }
+    }
+    case 'ready': {
+      const pr = d.pr
+      const primary: CardModel['actions'][number] = pr ? { id: 'open_pr', label: 'Open PR', primary: true } : { id: 'open_diff', label: 'Open diff', primary: true }
+      return {
+        ...base, ...(factsLine(d) ? { facts: factsLine(d) } : {}), ...(summaryExcerpt(d.message) ? { summary: summaryExcerpt(d.message) } : {}),
+        ...(pr ? { pr } : { prNote: d.prNote ?? noPrNote(d) }), actions: [primary],
+        menu: [...(pr ? [{ id: 'diff' as const, label: 'Diff' }] : []), LOG, { id: 'refresh', label: 'Refresh' }, { id: 'discard', label: 'Discard', note: discardNote(d) }],
+      }
+    }
+    case 'no_changes':
+      return { ...base, ...(summaryExcerpt(d.message) ? { summary: summaryExcerpt(d.message) } : {}) }
+    case 'failed':
+      return { ...base, ...(d.error ? { error: d.error } : {}), actions: [{ id: 'resume', label: 'Resume', primary: true }], menu: [LOG] }
+    case 'stopped':
+      return { ...base, actions: [{ id: 'resume', label: 'Resume', primary: true }], menu: [LOG] }
+    case 'done': {
+      const pr = d.pr
+      const line = pr?.state === 'merged' ? `PR #${pr.number} merged` : pr?.state === 'closed' ? `PR #${pr.number} closed` : d.mergedLocally ? 'Merged locally' : d.discarded ? 'Discarded' : 'Finished'
+      return { ...base, doneLine: line }
+    }
+  }
+}
