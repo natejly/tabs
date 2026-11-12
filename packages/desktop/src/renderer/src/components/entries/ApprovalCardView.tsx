@@ -10,6 +10,9 @@ import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
 import { PresentationView, TechnicalDetails } from './PresentationView'
+import { BotCrewmate } from '../crewmate/BotCrewmate'
+import { botStyleOf } from '../../lib/botColor'
+import { CALLS } from '../../lib/bean'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
@@ -149,6 +152,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
   const [ruleBusy, setRuleBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const bot = agents?.find((a) => a.id === agentId)
+  // The character nudges only until the card has been on screen once.
+  const [seen, setSeen] = useState(false)
   const [edits, setEdits] = useState<Record<string, unknown>>({})
   const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
   const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
@@ -168,11 +174,20 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const showRemember = pending && !!remember && !edited
   const showAlways = pending && canAlways && !edited
   const showRule = canRule && !rule
+  const hasDetails = !!(approval.history?.length || (pending && approval.autoReason) || approval.note || approval.model || approval.edited?.length)
   const hasMore = showRemember || showAlways || showRule
 
   useEffect(() => {
     if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
   }, [approval.status])
+
+  useEffect(() => {
+    const el = ref.current
+    if (seen || !el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) setSeen(true) })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [seen])
 
   const resolve = async (r: ApprovalResolution) => {
     if (busy) return
@@ -225,22 +240,30 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const line = resolved ? resolvedLine(approval, status, botName) : ''
   return (
     <div
-      ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
       {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
-        <span className="approval-title">{title}</span>
-        <span className="row gap">
-          {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
-          <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
-        </span>
+        <BotCrewmate agent={bot ?? { name: botName }} mood={pending ? 'waiting' : 'idle'} size={40} nudge={pending && !seen} />
+        <div className="approval-head-text">
+          <div className="approval-eyebrow">{pending ? CALLS.waiting : badgeText(approval, status)}</div>
+          <span className="approval-title">{title}</span>
+          {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+        </div>
+        {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
       </div>
-      {approval.intent && <div className="approval-intent">{approval.intent}</div>}
-      {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
-      {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
-      {approval.note && <div className="approval-hint">{approval.note}</div>}
+      {hasDetails && (
+        <details className="approval-details">
+          <summary>Details</summary>
+          {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
+          {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
+          {approval.note && <div className="approval-hint">{approval.note}</div>}
+          {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
+          {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
+        </details>
+      )}
       {Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
@@ -252,8 +275,6 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {approval.detail && <TechnicalDetails detail={approval.detail} />}
         </>
       )}
-      {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
-      {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
@@ -267,8 +288,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               <button className="btn primary" disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)">
                 {Object.keys(edits).length ? 'Approve with changes' : 'Approve'} <Kbd>⌘↵</Kbd>
               </button>
-              <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
-                Deny <Kbd>Esc</Kbd>
+              <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Not now: deny this request (Esc)">
+                Not now <Kbd>Esc</Kbd>
               </button>
               {approval.chatScope && !Object.keys(edits).length && (
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
