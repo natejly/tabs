@@ -1283,6 +1283,28 @@ export interface UsageResponse {
   today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
+/** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
+export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
+export type UsageRange = (typeof USAGE_RANGES)[number]
+/** What a call was for, in the owner's words (server/src/usageRange.ts maps raw ledger `source` values to these). */
+export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
+export type UsageFeature = (typeof USAGE_FEATURES)[number]
+export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
+export interface UsageRangeResponse {
+  range: UsageRange
+  /** Local days (YYYY-MM-DD) of this period and of the one before it, inclusive. */
+  from: string; to: string; prevFrom: string; prevTo: string
+  total: number; prevTotal: number; calls: number; prevCalls: number
+  /** Hours (`YYYY-MM-DDTHH`) for today, days otherwise; every bucket in the range is present. */
+  buckets: UsageRangeBucket[]
+  bots: { id: string; usd: number; calls: number; topModel?: string }[]
+  models: { model: string; usd: number; calls: number; mainUsd: number; backgroundUsd: number; mainCalls: number; backgroundCalls: number }[]
+  features: { key: UsageFeature; usd: number; calls: number }[]
+  /** Who paid (payer keys as in UsageResponse); plan routes are `included`: calls count, usd is 0. */
+  routes: { route: string; usd: number; calls: number; included: boolean }[]
+  /** True when some paid call has no known price (its usd is 0). */
+  unpriced: boolean
+}
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
