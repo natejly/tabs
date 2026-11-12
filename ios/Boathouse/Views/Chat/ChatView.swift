@@ -19,7 +19,6 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @AppStorage("ipad-inspector") private var inspector = false
-    @AppStorage(PresencePref.key) private var presence = PresencePref.on
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -51,7 +50,7 @@ struct ChatView: View {
                             LoadNote(error: err, empty: nil, retry: { Task { await state.loadTranscript(id) } })
                         } else if visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
                             VStack(spacing: 8) {
-                                BotAvatar(agent: a, size: 48)
+                                BotCrewmate(agent: a, size: 48)
                                 Text("No messages yet").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
                                 Text("Say something below to start the conversation.").font(.footnote).foregroundStyle(Theme.text3)
                             }.frame(maxWidth: .infinity).padding(.vertical, 48)
@@ -96,7 +95,7 @@ struct ChatView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { ChatRulesChips(agentId: id); ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) } }
             }
         }
-        .background(Theme.bg)
+        .background(Theme.page)
         .environment(voice)
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
@@ -133,7 +132,7 @@ struct ChatView: View {
     @ViewBuilder
     private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
         let (quote, tag) = extras(e, raw)
-        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, reply: $reply, viewing: $viewing) { entryId in
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, mate: !isCrew, reply: $reply, viewing: $viewing) { entryId in
             withAnimation { proxy.scrollTo(entryId, anchor: .center) }
         }.equatable()
         if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
@@ -160,16 +159,17 @@ struct ChatView: View {
 
     @ViewBuilder
     private func statusRow(_ who: String) -> some View {
-        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking"
+        let text = Visibility.presenceLine(state.activity[who]) ?? ((state.agent(who)?.status ?? .idle) == .idle ? "Thinking" : state.agent(who)!.status.call)
         let rowAgent = state.agent(who)
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
-            else if presence {
-                HStack(spacing: 8) {
-                    MoodAvatar(agent: rowAgent, size: 24, entries: state.entries[who] ?? [], needsApproval: state.approvalBotIds.contains(who))
-                    StatusShimmer(text: text)
+            else {
+                // The Bot's Crewmate beside the rowing call ("Coming forward") while it works.
+                HStack(spacing: 10) {
+                    BotCrewmate(agent: rowAgent, size: 22)
+                    StatusShimmer(text: text, size: 14)
                 }
-            } else { StatusShimmer(text: text) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -248,8 +248,14 @@ struct ChatView: View {
     }
 
     private var topBar: some View {
-        HStack {
-            if state.split {
+        // Phone Bot chat (mockup): back, 32 pt Crewmate, name over the rowing call, options; a hairline under it.
+        let mockup = !state.split && !isCrew
+        return HStack(spacing: mockup ? 4 : 8) {
+            if mockup {
+                Button { dismiss() } label: { BHIcon(name: "chevron", size: 22).rotationEffect(.degrees(180)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.accessibilityLabel("Back")
+                botHeader
+                Spacer(minLength: 8)
+            } else if state.split {
                 header // top-left like the Mac app; the sidebar is the way back
                 Spacer(minLength: 8)
                 if !isCrew { Button { inspector.toggle() } label: { circle("folder") }.accessibilityLabel("Toggle files") }
@@ -276,9 +282,11 @@ struct ChatView: View {
                     }
                     ForEach(crewMembers) { a in NavigationLink(value: NavDestination.chat(a.id)) { Label(a.name, systemImage: "person") } }
                 }
-            } label: { circle("moreH") }.accessibilityLabel("More")
+            } label: { mockup ? AnyView(BHIcon(name: "moreH", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)) : AnyView(circle("moreH")) }.accessibilityLabel("More")
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, mockup ? 8 : 16).padding(.vertical, mockup ? 6 : 8)
+        .background(mockup ? Theme.page : Color.clear)
+        .overlay(alignment: .bottom) { if mockup { Rectangle().fill(Theme.border).frame(height: 1) } }
     }
 
     @ViewBuilder private var header: some View {
@@ -290,7 +298,7 @@ struct ChatView: View {
         HStack(spacing: 8) {
             ForEach(crewMembers.prefix(4)) { a in
                 HStack(spacing: 4) {
-                    BotAvatar(agent: a, size: 22)
+                    BotCrewmate(agent: a, size: 22)
                     Text(a.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 }
             }
@@ -303,18 +311,19 @@ struct ChatView: View {
     }
 
     private var botHeader: some View {
-        HStack(spacing: 8) {
-            if presence { MoodAvatar(agent: agent, size: 28, entries: state.entries[id] ?? [], needsApproval: state.approvalBotIds.contains(id)) }
-            else { BotAvatar(agent: agent, size: 28) }
+        let status = agent?.status ?? .idle
+        let line = status == .idle ? nil : Visibility.presenceLine(state.activity[id])
+        return HStack(spacing: 10) {
+            BotCrewmate(agent: agent, size: 32)
             VStack(alignment: .leading, spacing: 0) {
-                Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
-                if let a = agent, a.status != .idle {
-                    Text(Visibility.presenceLine(state.activity[id]) ?? a.status.call).font(.system(size: 11)).foregroundStyle(Theme.text3).lineLimit(1)
-                }
+                Text(state.name(of: id)).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                (Text(status.call).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text) + Text(line.map { " · \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "").font(.system(size: 12)).foregroundStyle(Theme.text3))
+                    .lineLimit(1)
             }
         }
         .padding(.horizontal, 8).frame(height: 44)
-        .frame(maxWidth: 220)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -327,7 +336,7 @@ private struct SpeakerRow<Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Group {
-                if mark.first { BotAvatar(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
+                if mark.first { BotCrewmate(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
                 else { Color.clear }
             }
             .frame(width: size, height: size)
@@ -403,17 +412,18 @@ struct TypingBubble: View {
 /// Port of the desktop `.activity-line.shimmer` sweep (2.2s, text-3 → text). Static with Reduce Motion.
 struct StatusShimmer: View {
     let text: String
+    var size: CGFloat = 17
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Group {
         if reduceMotion {
-            Text(text).font(.system(size: 17)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
+            Text(text).font(.system(size: size)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
         } else {
             TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let phase = (t.truncatingRemainder(dividingBy: 2.2)) / 2.2
                 Text(text)
-                    .font(.system(size: 17))
+                    .font(.system(size: size))
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(
                         LinearGradient(

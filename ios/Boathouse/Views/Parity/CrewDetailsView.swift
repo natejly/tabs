@@ -20,7 +20,7 @@ struct CrewDetailsView: View {
                                     state.path.append(.chat(a.id))
                                 } label: {
                                     HStack {
-                                        BotAvatar(agent: a, size: 36)
+                                        BotCrewmate(agent: a, size: 36)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(a.name).font(.body).foregroundStyle(Theme.text)
                                             if let role = a.role, !role.isEmpty { Text(role).font(.caption).foregroundStyle(Theme.text3) }
