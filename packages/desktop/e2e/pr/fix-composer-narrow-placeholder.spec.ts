@@ -1,6 +1,8 @@
-import { test, expect, boxOf, type Box } from '../fixtures'
+import { test, expect, boxOf, deleteBotsItCreates, type Box } from '../fixtures'
+
 import type { Page } from '@playwright/test'
 
+deleteBotsItCreates()
 const SHOTS = process.env.COMPOSER_NARROW_SHOTS
 
 async function openPanel(page: Page) {
@@ -49,6 +51,12 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
     boxes.push({ name: (await el.getAttribute('aria-label')) ?? (await el.evaluate((e) => e.tagName)), b: await boxOf(el) })
   }
   expect(boxes.length).toBeGreaterThanOrEqual(4)
+  expect(box.height, 'two rows at most: text, then controls').toBeLessThan(100)
+  const ctl = boxes.filter((x) => x.name !== 'Message')
+  const mid = (b: Box) => b.y + b.height / 2
+  for (const c of ctl) expect(Math.abs(mid(c.b) - mid(ctl[0]!.b)), `${c.name} shares the controls row`).toBeLessThanOrEqual(4)
+  await expect(area).toHaveAttribute('placeholder', /Message/)
+  await expect(area).toHaveValue('')
   for (const { name, b } of boxes) {
     expect(b.x, `${name} inside left`).toBeGreaterThanOrEqual(box.x - 0.5)
     expect(b.x + b.width, `${name} inside right`).toBeLessThanOrEqual(box.x + box.width + 0.5)
@@ -72,4 +80,24 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   })
   expect(lines, 'wraps to a few lines, not one letter per line').toBeLessThan(10)
   expect((await boxOf(area)).width).toBeGreaterThan(120)
+})
+
+test('a 40+ character Bot name keeps the placeholder on one line', async ({ page, env }, testInfo) => {
+  const name = 'Quarterly Revenue Reconciliation Assistant Bot'
+  const r = await fetch(`${env.url}/api/agents`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
+  expect(r.ok).toBe(true)
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill(name)
+  await page.keyboard.press('Enter')
+  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
+  await narrowest(page)
+  const area = page.locator('.composer').getByLabel('Message', { exact: true })
+  await expect(area).toHaveAttribute('placeholder', new RegExp(name.slice(0, 20)))
+  const a = await boxOf(area)
+  expect(a.height, 'one line even with a long name').toBeLessThan(48)
+  expect(a.width).toBeGreaterThan(120)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-longname.png` })
 })
