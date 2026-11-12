@@ -105,8 +105,6 @@ const STEPS: [RegExp, string, string][] = [
   [/^claude_code[._](start|resume)$/, 'Starting Claude Code', 'Started Claude Code'],
   [/^claude_code[._]?(Bash)$/, 'Running a command', 'Ran a command'],
   [/^claude_code/, 'Working with Claude Code', 'Worked with Claude Code'],
-  [/^codex_run$/, 'Working with Codex', 'Worked with Codex'],
-  [/^cursor_run$/, 'Working with a coding agent', 'Worked with a coding agent'],
   [/^voice_/, 'Talking with you', 'Talked with you'],
   [/^(bash|shell)$|_shell$|_session_/i, 'Running a command', 'Ran a command'],
   [/^(computer|agent_desktop)$/, 'Using the computer', 'Used the computer'],

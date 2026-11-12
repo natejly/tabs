@@ -37,7 +37,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   }
   const closePanel = async () => {
     const panel = page.locator('.side-panel')
-    if (await panel.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await panel.getByRole('button', { name: 'Close', exact: true }).click(); await expect(panel).toHaveCount(0) }
+    if (await panel.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.panel-tab.on .panel-tab-x').click(); await expect(panel).toHaveCount(0) }  // a tab's viewer has no header close of its own
   }
   await boot()
   await open()

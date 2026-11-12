@@ -159,9 +159,8 @@ class Run {
   turnQ?: Queued
 }
 
-/** Where the owner can look for a worker result the Stop dropped. Only the Coding tab is there outside Dev mode (Cursor and Codex runs, last line); the Bot cannot fetch a finished job's result, so the notice does not promise that. */
+/** Where the owner can look for a worker result the Stop dropped. The Bot cannot fetch a finished job's result, so the notice does not promise that. */
 function droppedResultPlace(why = ''): string {
-  if (/^(Cursor|Codex) run /.test(why)) return 'The run is listed in the Coding tab with its last line of output.'
   if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Routines.'
   return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
 }
@@ -470,6 +469,12 @@ export class Loop {
       cur.abort.abort()
     }
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
+    // The owner's inline pictures also get attachment rows (id, file, a note for the model); the pictures themselves stay inline. After the last early return, so a dropped send leaves no rows.
+    const chips = attachments // the bubble shows the owner's uploads as cards, never these
+    if (req.images?.length && initiator === 'user' && !req.from && !req.wrapAs) {
+      const owner = ctx.plugins.list().find((p) => p.claimImages)
+      if (owner) try { attachments = [...(attachments ?? []), ...owner.claimImages!(ctx, agent.id, req.images, agent.currentSessionId)] } catch (e) { log.error('plugin', `[plugin ${owner.id}] claimImages failed: ${errMsg(e)}`) }
+    }
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
@@ -490,7 +495,7 @@ export class Loop {
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' ? { sid: agent.currentSessionId } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(agent.id)?.abort.signal.aborted) await this.unwind(agent.id) // (no await otherwise: a send stays synchronous up to the run's start)
     return routed ? this.route(agent, q) : this.place(agent, q, carry)
@@ -793,7 +798,7 @@ export class Loop {
       this.unsteer(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(t, q.attachments)
-      out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text })
+      out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(att?.native.filter((b) => b.type === 'image') ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text }) // a steered picture is seen now (history alone holds only its note)
     }
     return out
   }

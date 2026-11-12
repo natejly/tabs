@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { viewerMenu } from './viewerMenu'
 
 /**
  * Smoke test before merges (`pnpm smoke`): chat, voice, files and handoffs, one short independent test each.
@@ -79,12 +80,12 @@ test('smoke files: open a file in the Library, edit, save, and the server has th
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
   await expect(page.locator('.viewer-title').getByText('notes.txt')).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Source', exact: true }).click()
+  await viewerMenu(page, page.locator('.fullview'), 'Source')
   const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('SMOKE-MARKER')
   await page.keyboard.press('Meta+s')
-  await expect(page.locator('.file-editor').getByRole('status')).toContainText('Saved')
+  await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
   const h = { authorization: `Bearer ${env.token}` }
   const list = (await (await fetch(`${env.url}/api/files?agentId=${id}`, { headers: h })).json()) as { id: string; name: string }[]
   const file = list.find((f) => f.name === 'notes.txt')!

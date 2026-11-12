@@ -3,8 +3,6 @@ import { test } from 'node:test'
 import { guardQuickFile, QUICK_FILE_ERROR, quickFileTask } from './gate.js'
 import { PRODUCT_PROMPT } from '../../prompt.js'
 import { codeTools } from '../claude-code/tools.js'
-import cursor from '../cursor/index.js'
-import codex from '../codex/index.js'
 
 const quick = ['Copy HW3 team spec from Downloads', 'copy ~/Downloads/HW3_team_spec.pdf into the HW3 repo docs folder', 'Move the screenshots from Desktop to ~/Pictures', 'unzip ~/Downloads/assets.zip into the project folder', 'Read the README in ~/Downloads/starter', 'rename report.pdf to report-final.pdf', 'find the latest invoice in Downloads', 'open ~/Downloads/notes.txt', 'mkdir ~/Documents/HW3', 'make a folder called HW3 in Documents', 'delete the old screenshots on my Desktop', 'remove ~/Downloads/HW3_team_spec (1).pdf']
 const real = ['fix the failing test in repo X', 'add a feature to the app that exports PDFs', 'Implement dark mode in the settings page', 'Copy the auth middleware pattern into the new endpoint and add tests', 'refactor the copy button component', 'open the app and figure out why it crashes', 'read the logs and find the error in the server', 'remove the deprecated function and update the tests', 'delete dead code in the router and fix lint']
@@ -23,9 +21,9 @@ test('guardQuickFile: throws for chores, passes coding briefs and resumes', () =
   assert.doesNotThrow(() => guardQuickFile({ prompt: quick[0], resume: 'abc' }))
 })
 
-test('claude_code_start, cursor_run and codex_run send "Copy HW3 team spec from Downloads" to shell, still start real coding', async () => {
-  const tools = [codeTools.find((t) => t.name === 'claude_code_start'), ...cursor.tools!.filter((t) => t.name === 'cursor_run'), ...codex.tools!.filter((t) => t.name === 'codex_run')]
-  assert.equal(tools.length, 3)
+test('claude_code_start sends "Copy HW3 team spec from Downloads" to shell, still start real coding', async () => {
+  const tools = [codeTools.find((t) => t.name === 'claude_code_start')]
+  assert.equal(tools.length, 1)
   for (const t of tools) {
     assert.ok(t?.prepare, t?.name)
     const c = {} as never

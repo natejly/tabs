@@ -3,12 +3,11 @@ import { z } from 'zod'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { getConfig, preview, setConfig, tick, type State } from './briefings.js'
+import { gather, seedBrief } from './brief.js'
 
-const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/)
 const bool = z.boolean()
 export const schema = z.object({
   agentId: z.string().nullable(),
-  morning: z.object({ enabled: bool, time, weekdaysOnly: bool, notify: bool, sections: z.object({ calendar: bool, email: bool, tasks: bool, routines: bool, inbox: bool }) }),
   meetings: z.object({ enabled: bool, leadMinutes: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)]), notify: bool, related: bool }),
 })
 
@@ -19,13 +18,16 @@ const briefings: PluginManifest = {
   name: 'Briefings',
   icon: 'clock',
   version: '1.0.0',
-  description: 'A morning digest and a card before each meeting',
+  description: 'The daily brief routine and a card before each meeting',
   tools: [],
   hot: [],
   outbound: [],
   suggestable: false,
   defaultEnabled: false,
   collections: ['briefings_config'],
+  // The daily brief is a routine on the main Bot; this hook feeds it its data (see brief.ts).
+  routineFeed: (ctx, r, now) => gather(ctx, r, now),
+  booted: (ctx) => seedBrief(ctx),
   halt: () => { if (!running || running.signal.aborted) return 0; running.abort(); return 1 }, // in-flight tick must not post after Stop all
   start(ctx) {
     const st: State = { fetchedAt: 0, events: [] }
@@ -45,10 +47,7 @@ const briefings: PluginManifest = {
       setConfig(ctx, b)
       return c.json(b)
     })
-    app.post('/api/briefings/preview', async (c) => {
-      const { kind } = z.object({ kind: z.enum(['morning', 'meeting']) }).parse(await c.req.json().catch(() => ({})))
-      return c.json({ text: await preview(ctx, kind) })
-    })
+    app.post('/api/briefings/preview', async (c) => c.json({ text: await preview(ctx) }))
   },
 }
 export default briefings

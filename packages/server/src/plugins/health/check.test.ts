@@ -9,7 +9,7 @@ import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
 import { collectHealth, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
 
-const bins = { cursor: true, claude: true }
+const bins = { claude: true }
 disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
 
 test('health stays out of the inbox until something is broken, then leaves when it is fixed', () => {
@@ -25,12 +25,12 @@ test('health stays out of the inbox until something is broken, then leaves when 
     publishHealth(ctx, collectHealth(ctx, bins))
     assert.equal(ctx.inbox.list().length, 0)
 
-    const broken = collectHealth(ctx, { cursor: false, claude: true })
-    assert.ok(broken.some((f) => /Cursor CLI/.test(f.title) && /Fix:/.test(f.summary)))
+    const broken = collectHealth(ctx, { claude: false })
+    assert.ok(broken.some((f) => /Claude CLI/.test(f.title) && /Fix:/.test(f.summary)))
     publishHealth(ctx, broken)
     const item = ctx.inbox.list()[0]!
     assert.equal(item.id, 'health:daily')
-    assert.match(item.title, /Cursor CLI/)
+    assert.match(item.title, /Claude CLI/)
     assert.match(item.summary, /Fix:/)
     assert.equal(item.agentId, main.id)
 
@@ -104,7 +104,7 @@ const quiet = () => {
   addMac(m.ctx)
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
-  const pass = (b: { cursor: boolean; claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
+  const pass = (b: { claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
   const mk = (name: string) => m.ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
   const row = () => m.ctx.inbox.get('health:daily')
   const read = () => m.ctx.inbox.markRead('health:daily', true)
@@ -116,34 +116,41 @@ const quiet = () => {
 test('health row: a new finding re-alerts a read row and moves it up; unchanged or fewer findings leave it read', async () => {
   const s = quiet()
   try {
-    s.pass({ cursor: false, claude: true })
+    s.pass({ claude: false })
     assert.equal(s.row()!.read, false)
     s.read()
     const t0 = s.row()!.createdAt
     const rev0 = s.row()!.revision
-    s.pass({ cursor: false, claude: true }) // unchanged
+    s.pass({ claude: false }) // unchanged
     assert.deepEqual([s.row()!.read, s.row()!.createdAt, s.row()!.revision], [true, t0, rev0])
     await s.tick()
-    s.pass({ cursor: false, claude: false }) // new finding
+    const a = s.mk('A')
+    s.stopAll(a.id)
+    s.pass({ claude: false }) // new finding
     assert.equal(s.row()!.read, false)
     assert.ok(s.row()!.createdAt > t0)
     s.read()
     const rev1 = s.row()!.revision
-    s.pass({ cursor: false, claude: true }) // one removed
+    s.ctx.scheduler.update(a.id, { paused: false })
+    s.pass({ claude: false }) // one removed
     assert.deepEqual([s.row()!.read, s.row()!.revision], [true, rev1])
-    assert.match(s.row()!.summary, /Cursor/)
-    assert.doesNotMatch(s.row()!.summary, /Claude CLI/)
+    assert.match(s.row()!.summary, /Claude CLI/)
+    assert.doesNotMatch(s.row()!.summary, /paused/)
   } finally { s.cleanup() }
 })
 
 test('health row: a finding fixed and later broken again with the same id alerts again', () => {
   const s = quiet()
   try {
-    s.pass({ cursor: false, claude: true }); s.read()
-    s.pass({ cursor: false, claude: false }); s.read() // two findings
-    s.pass({ cursor: false, claude: true }) // claude fixed, row stays read
+    const a = s.mk('A')
+    s.pass({ claude: false }); s.read()
+    s.stopAll(a.id)
+    s.pass({ claude: false }); s.read() // two findings
+    s.ctx.scheduler.update(a.id, { paused: false })
+    s.pass({ claude: false }) // halt finding fixed, row stays read
     assert.equal(s.row()!.read, true)
-    s.pass({ cursor: false, claude: false }) // claude broken again: same ids as before
+    s.stopAll(a.id)
+    s.pass({ claude: false }) // paused again: same ids as before
     assert.equal(s.row()!.read, false)
   } finally { s.cleanup() }
 })
@@ -175,10 +182,10 @@ test('a repeating soft error is one finding per scope, naming the scope and mess
 test('health row: all clear retracts, and the next finding is a fresh unread row', () => {
   const s = quiet()
   try {
-    s.pass({ cursor: false, claude: true }); s.read()
+    s.pass({ claude: false }); s.read()
     s.pass()
     assert.equal(s.row(), undefined)
-    s.pass({ cursor: false, claude: true })
+    s.pass({ claude: false })
     assert.equal(s.row()!.read, false)
   } finally { s.cleanup() }
 })
@@ -188,10 +195,10 @@ test('health row: a row from before revisions (no state, read) alerts once, then
   try {
     s.ctx.inbox.publish({ id: 'health:daily', pluginId: 'health', agentId: s.main.id, kind: 'info', title: 't', summary: 's', actionable: false, href: `chat/${s.main.id}` })
     s.read()
-    s.pass({ cursor: false, claude: true })
+    s.pass({ claude: false })
     assert.equal(s.row()!.read, false)
     s.read()
-    s.pass({ cursor: false, claude: true }) // same findings again (a restart)
+    s.pass({ claude: false }) // same findings again (a restart)
     assert.equal(s.row()!.read, true)
   } finally { s.cleanup() }
 })
@@ -217,15 +224,15 @@ test('health row: a second routine paused by Stop all re-alerts; resuming one of
 test('health row: the Resume action exists only with the halt finding, is ownerOnly, and the halt finding sorts first', () => {
   const s = quiet()
   try {
-    s.pass({ cursor: false, claude: true })
+    s.pass({ claude: false })
     assert.equal(s.row()!.actionable, false)
     assert.equal(s.row()!.actions, undefined)
     s.stopAll(s.mk('A').id)
-    assert.equal(collectHealth(s.ctx, { cursor: false, claude: true })[0]!.id, 'halt-paused-routines')
-    s.pass({ cursor: false, claude: true })
+    assert.equal(collectHealth(s.ctx, { claude: false })[0]!.id, 'halt-paused-routines')
+    s.pass({ claude: false })
     assert.equal(s.row()!.actionable, true)
     assert.deepEqual(s.row()!.actions, [{ id: 'resume-halt-paused', label: 'Resume routines', style: 'primary', ownerOnly: true }])
-    s.pass({ cursor: true, claude: true }) // only the halt finding left
+    s.pass() // only the halt finding left
     assert.equal(s.row()!.actions!.length, 1)
   } finally { s.cleanup() }
 })
@@ -374,7 +381,7 @@ test('disk finding: boundaries at 5 GB and 2 GB, statfs failure is silent', () =
 test('disk finding sorts before the other findings, but after the halt-paused one', () => {
   const s = quiet()
   try {
-    const ids = () => withFree(() => 3 * GB, () => collectHealth(s.ctx, { cursor: false, claude: true }).map((f) => f.id))
+    const ids = () => withFree(() => 3 * GB, () => collectHealth(s.ctx, { claude: false }).map((f) => f.id))
     const a = ids()
     assert.ok(a.length > 1)
     assert.equal(a[0], 'disk')

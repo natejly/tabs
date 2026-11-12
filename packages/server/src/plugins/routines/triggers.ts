@@ -30,7 +30,7 @@ const ERRORS_TO_PAUSE = 5
 export const RETRY_MS = 60_000
 
 /** What the scheduler stores: the public routine plus server-only fields that never leave the server. */
-export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean }
+export type Stored = Routine & { webhookDigest?: string; webhookSealed?: string; runs?: number; createdAt?: number; errStreak?: number; isolated?: boolean; /** Plugin id whose `routineFeed` supplies each run's data. */ feed?: string }
 
 export const triggerSchema: z.ZodType<RoutineTrigger> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cron'), cron: z.string().min(1).max(100) }),
@@ -83,7 +83,7 @@ export function needsOf(ctx: Ctx, r: Stored): string | undefined {
 
 /** The API view of a routine: no digest, no sealed secret, no counters. */
 export function pub(ctx: Ctx, r: Stored): Routine {
-  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, ...rest } = r
+  const { webhookDigest: _d, webhookSealed: _s, runs: _r, createdAt: _c, errStreak: _e, isolated: _i, feed: _f, ...rest } = r
   const needs = needsOf(ctx, r)
   return { ...rest, ...(r.trigger.kind === 'webhook' ? { webhookUrlHint: `/hooks/${r.id}` } : {}), ...(needs ? { needs } : {}) }
 }
@@ -288,7 +288,9 @@ export class Triggers {
     const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
-      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool], onExpired: (l) => { skipped = l } })
+      const owner = r.feed ? ctx.plugins.get(r.feed) : undefined
+      const fed = await owner?.routineFeed?.(ctx, r, this.now()) // null: nothing to say, so no model call
+      if (fed !== null) await ctx.loop.runIsolated({ agent, text: buildPrompt(r, fed ? { label: owner!.name, text: fed } : payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool], onExpired: (l) => { skipped = l } })
       report = this.reports.get(runId)
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : timedOut ? { at: this.now(), outcome: 'error', text: LIMIT_TEXT } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {

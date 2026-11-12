@@ -309,7 +309,7 @@ test('the voice model cannot narrow a command: the owner\'s words go over, the n
     assert.doesNotMatch(asked, /own Linux box/)
     assert.match(asked, /open Cursor CLI in the terminal and say hi/)
     assert.match(asked, /overrides any where-or-how wording/)
-    assert.match(asked, /cursor_run/)
+    assert.match(asked, /Claude Code/)
     const lines = main(ctx, agent.id, agent.currentSessionId).flatMap((e) => e.body.kind === 'event_line' ? [e.body.text] : [])
     assert.deepEqual(lines, ['Task from voice: open Cursor CLI in the terminal and say hi'])
     assert.equal(oneLine(written), 'Attempt this through a safe, non-interactive shell command on your own Linux…')

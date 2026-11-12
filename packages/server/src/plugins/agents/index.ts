@@ -38,7 +38,11 @@ const agents: PluginManifest = {
     const me = ctx.agents.get(e.agentId)
     if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, e.sources)
   },
-  migrate: (ctx) => { migrateIdentity(ctx); pruneExchanges(ctx) },
+  // The cursor and codex coding backends were removed: Agents.update rejects unknown plugin ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot.
+  migrate: (ctx) => {
+    migrateIdentity(ctx); pruneExchanges(ctx)
+    for (const a of ctx.agents.list()) if (a.plugins?.some((p) => p === 'cursor' || p === 'codex')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'cursor' && p !== 'codex') })
+  },
   routes: (app, ctx) => {
     botidRoutes(app, ctx)
     app.get('/api/exchanges', (c) => {

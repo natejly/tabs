@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
 const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
@@ -24,9 +25,12 @@ test('md fullscreen: view switch, live preview edit, file menu export, no Source
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\n' })
   const full = await openFull(page, 'q.md')
   const mdButtons = await buttons(full)
-  for (const b of ['Live preview', 'Side by side', 'History']) expect(mdButtons).toContain(b)
-  for (const b of ['Source', 'View source', 'Edit']) expect(mdButtons).not.toContain(b)
-  await expect(full.getByRole('group', { name: 'Document view' })).toBeVisible()
+  for (const b of ['Live preview', 'Side by side', 'History', 'Source', 'View source', 'Edit']) expect(mdButtons).not.toContain(b) // all in the overflow menu now
+  await openViewerMenu(full)
+  const mdItems = await page.getByRole('menuitem').allInnerTexts()
+  for (const b of ['Live preview', 'Side by side', 'History']) expect(mdItems.map((t) => t.trim())).toContain(b)
+  for (const b of ['Source', 'View source', 'Edit']) expect(mdItems.map((t) => t.trim())).not.toContain(b)
+  await page.keyboard.press('Escape')
   expect(await page.evaluate(() => (window as any).__x)).toBeUndefined()
   await expect(full.locator('b', { hasText: 'raw' }).first()).toBeVisible()
   const img = full.locator('img').first()
@@ -45,8 +49,11 @@ test('html file panel: buttons', async ({ page, env }) => {
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByRole('button', { name: 'side.html', exact: true }).click()
   await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  const paneButtons = await buttons(pane)
-  for (const b of ['Edit source', 'History', 'Fullscreen']) expect(paneButtons).toContain(b)
+  await expect(pane.getByRole('button', { name: 'Fullscreen', exact: true })).toBeVisible() // an icon button now
+  await openViewerMenu(pane)
+  const paneItems = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())
+  for (const b of ['Edit source', 'History']) expect(paneItems).toContain(b)
+  await page.keyboard.press('Escape')
 })
 
 test('html fullscreen: Edit source toggles', async ({ page, env }) => {
@@ -54,7 +61,7 @@ test('html fullscreen: Edit source toggles', async ({ page, env }) => {
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'page.html', text: '<h1>Hello QA</h1>' })
   const full = await openFull(page, 'page.html')
   await expect(full.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await full.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await viewerMenu(page, full, 'Edit source')
   await expect(page.getByLabel('Edit page.html')).toContainText('<h1>Hello QA</h1>')
 })
 
