@@ -89,7 +89,7 @@ export const hostTools: ToolDef[] = [
     summary: (i) => `Read ${i.path}`,
     detail: raw,
     async run(i, c) {
-      return readRaw((await exec(c).readBytes(str(i.path, 'path'), c.authorizedBy, mid(i))).toString('utf8'), i)
+      return readRaw('host_read_file', (await exec(c).readBytes(str(i.path, 'path'), c.authorizedBy, mid(i))).toString('utf8'), i)
     },
   },
   {

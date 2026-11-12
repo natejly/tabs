@@ -217,3 +217,17 @@ test('mac: host_edit_file refuses a file that is not UTF-8 text and leaves it un
   assert.deepEqual(d.files.get('/l.txt'), latin1)
   d.cleanup()
 })
+
+test('mac: host_read_file validates from/to like box_read_file', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  d.files.set('/v.txt', 'a\nb\nc')
+  const read = (i: Record<string, unknown>) => tool('host_read_file').run({ path: '/v.txt', ...i }, c)
+  assert.equal(await read({ from: '2' }), 'lines 2-3 of 3\nb\nc')
+  await assert.rejects(read({ from: 0 }), /from must be 1 or more/)
+  await assert.rejects(read({ from: 3, to: 1 }), /is before from/)
+  await assert.rejects(read({ from: 4 }), /the file has 3 lines/)
+  d.cleanup()
+})
