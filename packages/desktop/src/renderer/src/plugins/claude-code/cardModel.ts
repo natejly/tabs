@@ -68,6 +68,8 @@ export interface CardModel {
   /** Needs you: what it is blocked on (the first lines). */
   wait?: { title: string; detail?: string }
   error?: string
+  /** Muted line while the repo's auto-approve edits mode is on and the task can still edit. */
+  editsLine?: string
   /** Server-measured facts (never the worker's word). */
   facts?: string
   /** The worker's own summary, plain text. */
@@ -101,19 +103,21 @@ export function cardModel(d: CodeCardData, o: { dev?: boolean } = {}): CardModel
     phase, chip: PHASE_VOCAB[phase], title: d.title, where: d.branch ? `${d.repo} · ${d.branch}` : d.repo, clock: false, steer: false, actions: [] as CardModel['actions'], menu: [] as CardModel['menu'],
     ...(o.dev ? { dev: { costUsd: d.costUsd, turns: d.turns } } : {}),
   }
+  const edits = d.editsAuto && (phase === 'running' || phase === 'needs_you' || phase === 'ready') ? { editsLine: 'File edits auto-approved in this worktree' } : {}
+  const b = { ...base, ...edits }
   switch (phase) {
     case 'running':
-      return { ...base, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'stop', label: 'Stop' }], menu: [LOG] }
+      return { ...b, ...(d.step ? { step: d.step } : {}), clock: true, steer: d.live, actions: [{ id: 'stop', label: 'Stop' }], menu: [LOG] }
     case 'needs_you': {
       const w = d.waiting
       const act: CardModel['actions'] = w?.kind === 'approval' && w.approvalId ? [{ id: 'approve', label: 'Approve', primary: true }, { id: 'deny', label: 'Deny' }] : [{ id: 'answer', label: 'Answer', primary: true }]
-      return { ...base, ...(w ? { wait: { title: lines(w.title, 1) ?? 'It is waiting for you', ...(lines(w.detail) ? { detail: lines(w.detail) } : {}) } } : {}), actions: act, menu: [LOG] }
+      return { ...b, ...(w ? { wait: { title: lines(w.title, 1) ?? 'It is waiting for you', ...(lines(w.detail) ? { detail: lines(w.detail) } : {}) } } : {}), actions: act, menu: [LOG] }
     }
     case 'ready': {
       const pr = d.pr
       const primary: CardModel['actions'][number] = pr ? { id: 'open_pr', label: 'Open PR', primary: true } : { id: 'open_diff', label: 'Open diff', primary: true }
       return {
-        ...base, ...(factsLine(d) ? { facts: factsLine(d) } : {}), ...(summaryExcerpt(d.message) ? { summary: summaryExcerpt(d.message) } : {}),
+        ...b, ...(factsLine(d) ? { facts: factsLine(d) } : {}), ...(summaryExcerpt(d.message) ? { summary: summaryExcerpt(d.message) } : {}),
         ...(pr ? { pr } : { prNote: d.prNote ?? noPrNote(d) }), actions: [primary],
         menu: [...(pr ? [{ id: 'diff' as const, label: 'Diff' }] : []), LOG, { id: 'refresh', label: 'Refresh' }, { id: 'discard', label: 'Discard', note: discardNote(d) }],
       }
