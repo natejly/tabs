@@ -3,12 +3,14 @@
 // Catmull-Rom to cubic Bezier, per-mood eye shapes as filled paths. Differences, all for cost: no spring morphing between moods (a mood change is a cut),
 // no wobble or particles, and motion is closed-form in time (nothing to simulate, so a paused timeline costs nothing).
 // The first half is pure geometry (tested in CrewmateTests); the second is the SwiftUI view.
+// SINGLE SOURCE OF TRUTH: the iOS app (ios/BoathouseKit/Sources/BoathouseKit/Crewmate.swift) is a symlink to this file, so edit it here only.
+// Keep it free of anything macOS-only, and additive for the notch (it uses the outline variant and the five original moods).
 import CoreGraphics
 import Foundation
 import SwiftUI
 
 public enum MateShape: String, CaseIterable, Sendable { case squircle, circle, pebble, triangle, drop, flower, hex, blob }
-public enum MateMood: String, CaseIterable, Sendable { case idle, working, waiting, error, done }
+public enum MateMood: String, CaseIterable, Sendable { case idle, working, waiting, error, done, thinking, sleepy }
 
 // MARK: pure geometry
 
@@ -155,6 +157,9 @@ public enum CrewGeo {
     case .waiting: e.w = 17; e.h = 36; d.bl = 1.4; d.bd = 0.32; d.rot = 3.5; d.by = 3
     case .error: e.w = 21; e.h = 27; e.sl = 40; e.dr = 0.2; e.gap = 46
     case .done: e.w = 30; e.h = 9; e.gap = 48; e.y = -2; e.ar = 1
+    // The engine's thinking and sleepy eyes (no dots or z particles at this size).
+    case .thinking: e.w = 15; e.h = 30; e.lx = 6; e.ly = -5; e.dr2 = 0.4; e.sl = 6; d.rot = 6
+    case .sleepy: e.w = 24; e.h = 5; e.y = 7; d.by = 7; d.rot = 2.5; d.br = 2.2; d.brf = 0.1; d.bl = 0
     }
     d.eye = e
     return d
@@ -287,7 +292,7 @@ extension Color {
 private let ink = Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x16 / 255)
 private let bangRed = Color(red: 1, green: 0x5A / 255, blue: 0x5A / 255)
 
-/// A Crewmate at `size` pt, outline variant. Animates (breathing, blink, per-mood motion) at <= 30 fps while `animate`, else draws one still frame.
+/// A Crewmate at `size` pt. Outline variant by default (colored rim and eyes on a dark body; `hole` cuts the body out so the surface shows through instead of ink); `solid` is the light-theme variant (colored body, dark eyes). Animates (breathing, blink, per-mood motion) at <= 30 fps while `animate`, else draws one still frame.
 /// `time`/`age` pin the clock for --render and tests.
 public struct CrewmateView: View {
   var shape: MateShape
@@ -297,13 +302,15 @@ public struct CrewmateView: View {
   var seed: Int
   var animate: Bool
   var nudge: Bool
+  var solid: Bool
+  var hole: Bool
   var time: Double?
   var age: Double?
   @State private var since = Date.timeIntervalSinceReferenceDate
 
-  public init(shape: MateShape, color: String, mood: MateMood, size: CGFloat, seed: Int = 1, animate: Bool = true, nudge: Bool = true, time: Double? = nil, age: Double? = nil) {
+  public init(shape: MateShape, color: String, mood: MateMood, size: CGFloat, seed: Int = 1, animate: Bool = true, nudge: Bool = true, solid: Bool = false, hole: Bool = false, time: Double? = nil, age: Double? = nil) {
     self.shape = shape; self.color = color; self.mood = mood; self.size = size; self.seed = seed
-    self.animate = animate; self.nudge = nudge; self.time = time; self.age = age
+    self.animate = animate; self.nudge = nudge; self.solid = solid; self.hole = hole; self.time = time; self.age = age
   }
 
   public var body: some View {
@@ -335,11 +342,20 @@ public struct CrewmateView: View {
       g.translateBy(x: pose.dx, y: pose.dy)
       g.rotate(by: .degrees(pose.rot))
       g.scaleBy(x: pose.sx, y: pose.sy)
-      g.fill(Path(CrewGeo.bodyPath(shape)), with: .color(hex))
-      g.fill(Path(CrewGeo.bodyPath(shape, inset: CrewGeo.rim(size: Double(size)))), with: .color(ink))
+      let eye = solid ? ink : hex
+      if solid {
+        g.fill(Path(CrewGeo.bodyPath(shape)), with: .color(hex))
+      } else if hole {
+        var ring = Path(CrewGeo.bodyPath(shape))
+        ring.addPath(Path(CrewGeo.bodyPath(shape, inset: CrewGeo.rim(size: Double(size)))))
+        g.fill(ring, with: .color(hex), style: FillStyle(eoFill: true))
+      } else {
+        g.fill(Path(CrewGeo.bodyPath(shape)), with: .color(hex))
+        g.fill(Path(CrewGeo.bodyPath(shape, inset: CrewGeo.rim(size: Double(size)))), with: .color(ink))
+      }
       let (l, r) = CrewGeo.eyes(shape: shape, mood: mood, open: open, size: Double(size))
-      g.fill(Path(l), with: .color(hex))
-      g.fill(Path(r), with: .color(hex))
+      g.fill(Path(l), with: .color(eye))
+      g.fill(Path(r), with: .color(eye))
       if pose.bang > 0.01 { // a small red "!" over the top right; bigger at ear size so it reads
         var e = ctx
         let k = (size <= 24 ? 2.0 : 1.0) * pose.bang
