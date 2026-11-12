@@ -4,7 +4,7 @@ import { useApp } from '../../context'
 import { RAIL_AV } from '../../lib/railBots'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { moodLabel } from './mood'
-import { chatMood } from './mood'
+import { chatMood, rowMood } from './mood'
 import { useAvatarPref } from './prefs'
 
 /** Bounce signal for a sidebar Bot: 0 until the first event, then alternates 1/2 so CSS restarts the animation. Fires when the chat gets selected, a message lands while you are elsewhere, or a run finishes while you are elsewhere. */
@@ -34,7 +34,7 @@ export function RailAva({ agentId }: { agentId: string }) {
 }
 
 /** The small Bot in the chat's status row (slot chat-status). Its eyes follow the pointer; the status line beside it is what screen readers get. */
-export function MiniAva({ agentId }: { agentId: string }) {
+export function MiniAva({ agentId, mood }: { agentId: string; mood?: 'thinking' | 'working' }) {
   const agent = useApp().agents.find((a) => a.id === agentId)
-  return useAvatarPref() && agent ? <span className="ava-mini" aria-hidden="true"><BotCrewmate agent={agent} size={24} mood={agent.status === 'working' ? 'working' : 'thinking'} /></span> : null
+  return useAvatarPref() && agent ? <span className="ava-mini" aria-hidden="true"><BotCrewmate agent={agent} size={24} mood={mood ?? rowMood(agent.status, false)} dots /></span> : null
 }

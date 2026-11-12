@@ -227,6 +227,8 @@ export interface StepIn {
   shape: Shape; mood: Mood; size: number
   /** Dampens body motion to 20% and drops particles (reduced motion). */
   reduced?: boolean
+  /** Show the thinking dots at any size (larger, wider-spaced when small); reduced motion still drops them. */
+  dots?: boolean
   /** Gentle talk bob (the app's `speaking`). */
   talk?: boolean
   /** Wiggle (waiting) or shake (error) nudge; the caller sets it while the Bot needs the owner and its chat is not open. */
@@ -322,7 +324,7 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
   const wfS = sp(S, SI.wf, MD.wf, 8, 1, dt)
   const ringS = Math.max(0, sp(S, SI.ring, MD.ring, 8, 1, dt)) * M
   const fxOk = lod > 0 && !reduced
-  const dotsS = clamp(sp(S, SI.dots, fxOk ? MD.dots : 0, 10, 1, dt), 0, 1)
+  const dotsS = clamp(sp(S, SI.dots, (fxOk || (I.dots && !reduced)) ? MD.dots : 0, 10, 1, dt), 0, 1)
   const zzS = clamp(sp(S, SI.zz, fxOk ? MD.zz : 0, 10, 1, dt), 0, 1)
   const sparkS = clamp(sp(S, SI.spark, fxOk ? MD.spark : 0, 10, 1, dt), 0, 1)
   const errS = clamp(sp(S, SI.err, MD.err, 10, 1, dt), 0, 1)
@@ -471,7 +473,8 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
     const D = out.dots
     for (let i = 0; i < 3; i++) {
       const kd = Math.max(0, Math.sin((TAU * t) / 1.5 - i * 1.0))
-      D[i * 4] = -20 + 20 * i; D[i * 4 + 1] = f2(-102 - 6 * kd); D[i * 4 + 2] = f2(5 + 2.5 * kd); D[i * 4 + 3] = f2(dotsS * (0.35 + 0.65 * kd))
+      const dk = I.dots ? Math.max(1, 60 / size) : 1 // forced dots: ~2px across at any size
+      D[i * 4] = f2((-20 + 20 * i) * dk); D[i * 4 + 1] = f2(-102 - 6 * kd - (dk - 1) * 4); D[i * 4 + 2] = f2((5 + 2.5 * kd) * dk); D[i * 4 + 3] = f2(dotsS * (0.35 + 0.65 * kd))
     }
     const Z = out.zs
     for (let i = 0; i < 2; i++) {
