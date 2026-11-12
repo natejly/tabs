@@ -91,7 +91,7 @@ struct SidebarView: View {
             Button { showSettings = true } label: {
                 ZStack(alignment: .bottomTrailing) {
                     BHIcon(name: "user", size: 22).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
-                        .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+                        .glassSurface(Circle(), interactive: true)
                     Circle().fill(state.banner.message == nil ? Theme.ok : Theme.warn).frame(width: 11, height: 11)
                         .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2))
                 }
@@ -102,7 +102,7 @@ struct SidebarView: View {
                 Button { state.path.append(.inbox) } label: {
                     HStack(spacing: 6) { BHIcon(name: "bell", size: 18); Text("\(state.pendingList.count) need\(state.pendingList.count == 1 ? "s" : "") your OK").font(.system(size: 15, weight: .medium)) }
                         .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 44)
-                        .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1))
+                        .glassSurface(Capsule(), interactive: true, tint: Theme.accent.opacity(0.25))
                 }
             }
             Menu {
@@ -113,17 +113,17 @@ struct SidebarView: View {
                 Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
             } label: {
                 Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44)
-                    .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+                    .glassSurface(Circle(), interactive: true)
             }.accessibilityLabel("New bot, chat or crew")
         }
-        .padding(.horizontal, 20).padding(.vertical, 8).background(Theme.bg)
+        .padding(.horizontal, 20).padding(.vertical, 8)
     }
 
     private var bottom: some View {
         HStack(spacing: 8) {
             Button { showApps = true } label: {
                 BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 48, height: 48)
-                    .background(Theme.surface, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    .glassSurface(Circle(), interactive: true)
                     .overlay(alignment: .topTrailing) { if state.inboxBadge > 0 { CountDot(n: state.inboxBadge).offset(x: 4, y: -2) } }
             }.accessibilityLabel("Apps")
             HStack(spacing: 8) {
@@ -132,10 +132,9 @@ struct SidebarView: View {
                 if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
             }
             .padding(.horizontal, 16).frame(height: 48)
-            .background(Theme.surface, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+            .glassSurface(Capsule())
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
-        .background(Theme.bg.opacity(0.94))
     }
 }
 
