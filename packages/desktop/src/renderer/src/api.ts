@@ -327,7 +327,7 @@ export const api = {
   deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
   updateMemory: (id: string, text: string) => req<void>('PATCH', `/api/memories/${encodeURIComponent(id)}`, { text }),
   // library
-  library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number }) => req<LibraryPage>('GET', `/api/library${q(p)}`),
+  library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number; category?: string; deleted?: boolean }) => req<LibraryPage>('GET', `/api/library${q({ ...p, deleted: p.deleted ? 1 : undefined })}`),
   saveToLibrary: (b: { agentId: string; text: string; format: 'md' | 'code' | 'csv'; lang?: string; name?: string }) => req<BotFile>('POST', '/api/library/save', b),
   libraryAutoSave: () => req<{ autoSave: boolean }>('GET', '/api/library/settings'),
   setLibraryAutoSave: (autoSave: boolean) => req<{ autoSave: boolean }>('PUT', '/api/library/settings', { autoSave }),
