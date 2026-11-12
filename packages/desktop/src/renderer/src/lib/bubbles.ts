@@ -1,8 +1,8 @@
 import type { RenderItem } from './groupEntries'
 
-/** Resolve the "Message bubbles" setting; an old settings file without it counts as auto. */
+/** Resolve the "Message bubbles" setting; a settings file without it counts as off (Bot replies are plain prose). */
 export const bubblesOn = (setting: 'auto' | 'on' | 'off' | undefined, devMode: boolean) =>
-  setting === 'on' || ((setting ?? 'auto') === 'auto' && !devMode)
+  setting === 'on' || (setting === 'auto' && !devMode)
 
 export type Side = 'user' | 'agent' | null
 
