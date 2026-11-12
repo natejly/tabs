@@ -34,7 +34,7 @@ export function BotIdGallery() {
         <p>
           <BotChip agent={mailer} from /> <BotChip agent={scout} at /> <BotChip agent={ledger} at />
         </p>
-        <BotLabel agent={mailer} variant="inline" swatch />
+        <BotLabel agent={mailer} variant="inline" />
       </div>
     </div>
   )

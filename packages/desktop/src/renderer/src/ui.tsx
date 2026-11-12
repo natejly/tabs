@@ -1,5 +1,5 @@
 import type { AgentStatus, AvatarSpec } from '@boathouse/protocol'
-import { Pebble } from './components/Pebble'
+import { BotCrewmate } from './components/crewmate/BotCrewmate'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -41,14 +41,14 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
   </span>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
+/** Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle). Talking bobs while the voice call plays its reply. */
 export function Avatar({ agent, size = 'sm' }: {
   agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string; avatar?: AvatarSpec }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   const talking = useSpeaking(agent.id)
-  return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} talking={talking} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} talking={talking} />
+  return <BotCrewmate agent={agent} size={px} mood={talking ? 'speaking' : undefined} />
 }
 
 /** Floating top-left Bot identity (avatar + name) so the active Bot is obvious; draggable, no handlers. */

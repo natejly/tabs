@@ -68,6 +68,7 @@ const agentPatch = z.object({
     glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }),
     shape: z.enum(AVATAR_SHAPES).optional(), expression: z.enum(AVATAR_EXPRESSIONS).optional(), blush: z.boolean().optional(), outfit: z.enum(AVATAR_OUTFITS).optional(), prop: z.enum(AVATAR_PROPS).optional(), badge: z.enum(AVATAR_BADGES).optional(), background: z.enum(AVATAR_BACKGROUNDS).optional(),
     archetype: z.string().max(24).optional(), photo: z.unknown().optional(),
+    mate: z.unknown().optional(), // Crewmate look: shape and color are checked by cleanAvatar (unknown parts default)
   }).transform((a) => cleanAvatar(a)!),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
