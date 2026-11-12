@@ -459,14 +459,6 @@ export class Loop {
       if (!owner) throw new HttpError(400, 'Attachments are not available')
       attachments = owner.claimAttachments!(ctx, agent.id, req.attachments, agent.currentSessionId)
     }
-    // The owner's inline pictures become attachments too (ids, files, a note for the model); the bubble keeps showing them inline.
-    const shown = req.images?.length ? req.images : undefined
-    let images = shown
-    let adopted: AttachmentRef[] = []
-    if (shown && initiator === 'user' && !req.from && !req.wrapAs) {
-      const owner = ctx.plugins.list().find((p) => p.claimImages)
-      if (owner) try { const r = owner.claimImages!(ctx, agent.id, shown, agent.currentSessionId); adopted = r.refs; images = r.rest.length ? r.rest : undefined } catch (e) { log.error('plugin', `[plugin ${owner.id}] claimImages failed: ${errMsg(e)}`) }
-    }
     // P1: an owner message preempts a running lower-priority turn (routine/heartbeat/task); its queued followers survive.
     let carry: Queued[] = []
     const cur = this.runs.get(agent.id)
@@ -478,6 +470,12 @@ export class Loop {
       cur.abort.abort()
     }
     if (!this.allowWake(agent.id, initiator)) return { dispatched: true, mode: 'queued' }
+    // The owner's inline pictures also get attachment rows (id, file, a note for the model); the pictures themselves stay inline. After the last early return, so a dropped send leaves no rows.
+    const chips = attachments // the bubble shows the owner's uploads as cards, never these
+    if (req.images?.length && initiator === 'user' && !req.from && !req.wrapAs) {
+      const owner = ctx.plugins.list().find((p) => p.claimImages)
+      if (owner) try { attachments = [...(attachments ?? []), ...owner.claimImages!(ctx, agent.id, req.images, agent.currentSessionId)] } catch (e) { log.error('plugin', `[plugin ${owner.id}] claimImages failed: ${errMsg(e)}`) }
+    }
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
@@ -493,12 +491,12 @@ export class Loop {
       ...(turnModel ? { turnModel, turnModelBy: plugins[ti]!.id } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(preface ? { preface } : {}),
-      messageId: req.messageId, text: req.text, images, ...(attachments || adopted.length ? { attachments: [...(attachments ?? []), ...adopted] } : {}), initiator, at: Date.now(),
+      messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' ? { sid: agent.currentSessionId } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(shown ? { images: shown } : {}), ...(attachments ? { attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(agent.id)?.abort.signal.aborted) await this.unwind(agent.id) // (no await otherwise: a send stays synchronous up to the run's start)
     return routed ? this.route(agent, q) : this.place(agent, q, carry)

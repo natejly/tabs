@@ -24,6 +24,8 @@ export interface Attachment extends AttachmentRef {
   sessionId?: string
   /** The plugin whose untrusted content this file came from (reading it taints the turn). Owner uploads have none. */
   source?: string
+  /** The picture's bytes already travel inline in the owner's message (a pasted image): content() adds only the id note. */
+  inline?: boolean
 }
 const UNSENT_TTL_MS = 24 * 3_600_000
 
@@ -99,7 +101,7 @@ export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, 
 }
 
 /** `extra`: a stored file that is not a composer upload (Gmail): its source taints reads, and it counts as already sent so attachment_read is offered. */
-export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId'>> = {}): AttachmentRef {
+export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId' | 'inline'>> = {}): AttachmentRef {
   if (p.d.kind === 'image') { // same limits as a pasted image: the API refuses bigger ones
     const big = `"${p.name}" is too large; images can be up to ${MAX_IMAGE_BYTES / MB} MB and ${MAX_IMAGE_PX} px on a side`
     if (p.size > MAX_IMAGE_BYTES) throw new HttpError(400, big)
@@ -127,12 +129,12 @@ export function claim(ctx: Ctx, agentId: string, ids: string[], sessionId: strin
 }
 
 /**
- * The `claimImages` hook: each inline picture the owner sent becomes an already-sent attachment (same row, blob and box copy as a
- * composer upload), so attachment_read and the Bot's computer can open it. Sync, so the send path keeps its order. A picture that
- * can't be stored (not really an image, disk nearly full, store error) is returned in `rest` and stays inline, as before.
+ * The `claimImages` hook: each inline picture the owner sent also gets an already-sent attachment row, blob and box copy (flagged
+ * `inline`: the picture stays in the message, so the model sees it once and `content` adds only the id note). Sync, so the send path
+ * keeps its order. A picture that can't be stored (not really an image, disk nearly full, store error) just gets no ref.
  */
-export function claimImages(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): { refs: AttachmentRef[]; rest: ImageInput[] } {
-  const refs: AttachmentRef[] = [], rest: ImageInput[] = []
+export function claimImages(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): AttachmentRef[] {
+  const refs: AttachmentRef[] = []
   images.forEach((im, i) => {
     try {
       const bytes = Buffer.from(im.dataBase64, 'base64')
@@ -141,13 +143,13 @@ export function claimImages(ctx: Ctx, agentId: string, images: ImageInput[], ses
       assertRoom(ctx.cfg.dataRoot, bytes.length)
       const name = `pasted-${i + 1}.${d.mediaType === 'image/jpeg' ? 'jpg' : d.mediaType.slice(6)}`
       const blobId = putBlob(ctx.cfg.dataRoot, bytes)
-      const ref = addAttachment(ctx, agentId, { name, d, size: bytes.length, blobId, text: '' }, { sentAt: Date.now(), sessionId })
+      const ref = addAttachment(ctx, agentId, { name, d, size: bytes.length, blobId, text: '' }, { sentAt: Date.now(), sessionId, inline: true })
       ctx.audit.log('upload', agentId, { name, kind: 'image', size: bytes.length, sha256: blobId })
       materialize(ctx, attachments(ctx).get(ref.id)!)
       refs.push(ref)
-    } catch { rest.push(im) }
+    } catch { /* stays inline only */ }
   })
-  return { refs, rest }
+  return refs
 }
 
 const where = (a: { kind: UploadKind; pages?: number; sheets?: string[] }) =>
@@ -186,6 +188,7 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       const t: ContentBlock = { type: 'text', text: `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]` }
       history.push(t)
       native.push(t)
+      if (a.inline) continue // the message already carries the picture
       if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
       continue
     }
