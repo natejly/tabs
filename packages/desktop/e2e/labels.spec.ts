@@ -22,7 +22,7 @@ test('Settings: save long replies sits inline with its text', async ({ page }) =
 
 test('Models: the live activity switch sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Models') // Bots & Models is visible without Dev mode since #284
+  await openSettingsPage(page, 'Models') // Models is visible without Dev mode since #284
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // the live activity line sits under More
   const row = page.locator('.set-row', { hasText: 'Live activity line' })
   await expect(row).toBeVisible()

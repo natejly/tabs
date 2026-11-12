@@ -68,7 +68,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (stopped.length) {
     const names = stopped.slice(0, 3).map((r) => r.name).join(', ') + (stopped.length > 3 ? ', ...' : '')
     // First: the inbox summary is capped, and this is the one with a button.
-    out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Routines.` })
+    out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Bots.` })
   }
   return out
 }

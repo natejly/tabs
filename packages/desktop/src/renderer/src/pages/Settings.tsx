@@ -49,11 +49,14 @@ const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: 
 const CORE_PAGES: Record<SettingsPage, { label: string; icon: IconName }> = {
   general: { label: 'General', icon: 'settings' },
   appearance: { label: 'Appearance', icon: 'image' },
-  bots: { label: 'Bots & Models', icon: 'sparkle' },
+  models: { label: 'Models', icon: 'sparkle' },
+  bots: { label: 'Bots', icon: 'user' },
+  voice: { label: 'Voice', icon: 'mic' },
   memory: { label: 'Memory', icon: 'brain' },
   connections: { label: 'Connections', icon: 'apps' },
   notifications: { label: 'Notifications', icon: 'bell' },
   privacy: { label: 'Privacy & Approvals', icon: 'lock' },
+  usage: { label: 'Usage', icon: 'usage' },
   'advanced/context': { label: 'Context', icon: 'brain' },
   'advanced/loop': { label: 'Agent loop', icon: 'activity' },
   'advanced/computer': { label: 'Computer', icon: 'terminal' },
@@ -135,7 +138,6 @@ export function Settings() {
               <TimezoneSection save={save} />
               <ResumeSetting />
             </Sec>
-            <Placed title="Voice" place="voice" morePlace="voice-more" />
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
@@ -149,16 +151,10 @@ export function Settings() {
             </>
           )}
           {cur === 'appearance' && <><Appearance save={save} /><Placed title="Notch" place="notch" /><Placed title="Avatar" place="appearance" /><MoreSec><AppearanceMore save={save} /></MoreSec></>}
-          {cur === 'bots' && (
-            <>
-            <ModelDefaults save={save} />
-            <BotOverrides />
-            <ProvidersSec />
-            <Usage />
-            {blocks}
-            <MoreSec><ModelsMore save={save} /></MoreSec>
-            </>
-          )}
+          {cur === 'models' && <><ProvidersSec /><ModelDefaults save={save} /><MoreSec><ModelsMore save={save} /></MoreSec></>}
+          {cur === 'bots' && <><BotOverrides />{blocks}</>}
+          {cur === 'voice' && <Placed title="Voice" place="voice" morePlace="voice-more" />}
+          {cur === 'usage' && <Usage />}
           {cur === 'memory' && blocks}
           {cur === 'connections' && <><Apps onDetail={setAppOpen} />{!appOpen && blocks}</>}
           {cur === 'notifications' && (

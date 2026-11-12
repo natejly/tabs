@@ -6,7 +6,11 @@ import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
 import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
-  assert.equal(settingsPage('usage'), 'bots')
+  assert.equal(settingsPage('usage'), 'usage')
+  assert.equal(settingsPage('settings:usage'), 'usage')
+  assert.equal(settingsPage('settings:voice'), 'voice')
+  assert.equal(settingsPage('settings:providers'), 'models')
+  assert.equal(settingsPage('settings:routines'), 'bots')
   assert.equal(settingsPage('activity'), 'privacy')
   assert.equal(settingsPage('settings:system'), 'advanced/server')
   assert.equal(settingsPage('settings:computer'), 'advanced/computer')
@@ -26,8 +30,7 @@ test('every retired page id aliases to its new home, as a settings: link and as 
   const OLD: Record<string, string> = {
     autonomy: 'privacy', approvals: 'privacy', activity: 'privacy',
     apps: 'connections', plugins: 'connections', devices: 'connections',
-    models: 'bots', providers: 'bots', usage: 'bots', routines: 'bots', tasks: 'bots',
-    voice: 'general',
+    providers: 'models', routines: 'bots', tasks: 'bots',
     health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
     computer: 'advanced/computer', computers: 'advanced/computer',
     context: 'advanced/context',
@@ -43,11 +46,11 @@ test('every retired page id aliases to its new home, as a settings: link and as 
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
-  for (const p of ['general', 'appearance', 'memory']) assert.equal(resolvePage(p), p)
+  for (const p of ['general', 'appearance', 'models', 'bots', 'voice', 'usage', 'memory']) assert.equal(resolvePage(p), p)
 })
 
-test('seven everyday sections, then the Dev-only Advanced pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy'])
+test('ten everyday sections, then the Dev-only Advanced pages', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
   assert.ok(visibleSettingsPages(false).includes('memory'), 'Memory stays visible in plain mode')
@@ -125,9 +128,11 @@ test('every settings: target a plugin, server string or screen emits opens the p
     'settings:plugins': { dev: 'connections', plain: 'connections' },
     'settings:apps': { dev: 'connections', plain: 'connections' },
     'settings:devices': { dev: 'connections', plain: 'connections' },
-    'settings:models': { dev: 'bots', plain: 'bots' },
+    'settings:models': { dev: 'models', plain: 'models' },
+    'settings:providers': { dev: 'models', plain: 'models' },
+    'settings:usage': { dev: 'usage', plain: 'usage' },
     'settings:routines': { dev: 'bots', plain: 'bots' },
-    'settings:voice': { dev: 'general', plain: 'general' },
+    'settings:voice': { dev: 'voice', plain: 'voice' },
     'settings:context': { dev: 'advanced/context', plain: 'general' },
     'settings:crew': { dev: 'advanced/loop', plain: 'general' },
     'settings:computer': { dev: 'advanced/computer', plain: 'general' },

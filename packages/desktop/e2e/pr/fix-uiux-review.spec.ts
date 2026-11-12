@@ -45,7 +45,7 @@ test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', as
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Usage') // a section of Bots & Models; the caps are its Spending caps
+  await openSettingsPage(page, 'Usage') // the caps are its Spending caps
   const s = page.locator('.settings-page')
   await expect(s.getByRole('heading', { name: 'Spending caps' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)

@@ -9,7 +9,7 @@ import { openSettingsPage } from '../settingsNav'
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings-qa', SHOTS)
 
-const PLAIN = ['General', 'Appearance', 'Bots & Models', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals']
+const PLAIN = ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']
 const DEV = ['Context', 'Agent loop', 'Computer', 'Engines & plugins', 'Voice engines', 'Server', 'Logs']
 
 async function setDev(page: Page, on: boolean) {
@@ -56,7 +56,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await openSettingsPage(page, 'Notifications') // the morning note became the Briefings card's morning briefing
   await expect(page.getByLabel('Morning note')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
-  await openSettingsPage(page, 'General') // Voice is a section of General
+  await openSettingsPage(page, 'Voice')
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
   await setDev(page, true)
