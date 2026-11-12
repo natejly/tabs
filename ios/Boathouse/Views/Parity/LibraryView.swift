@@ -77,7 +77,7 @@ struct LibraryView: View {
                     }
                     Text(i.title).font(.subheadline.weight(.medium)).lineLimit(2)
                     Spacer()
-                    if let a = i.agentId { BotAvatar(agent: state.agent(a), size: 24) }
+                    if let a = i.agentId { BotCrewmate(agent: state.agent(a), size: 24) }
                 }
                 Text("\(Self.kinds.first { $0.0 == i.kind }?.1.dropLast() ?? "File")\(i.size.map { " · " + ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "") · \(i.author == "bot" ? "Made by the Bot" : "Yours")\(i.updatedAt.map { " · " + Fmt.relative(ms: $0) } ?? "")")
                     .font(.caption).foregroundStyle(Theme.text3)

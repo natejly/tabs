@@ -21,6 +21,9 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
 
     private var agent: Agent? { state.agent(agentId) }
+    /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
+    private var mate: Color { isCrew ? Theme.accent : Color(mateOf: agent) }
+    private var modeName: String { agent?.planMode == true ? "Plan" : agent?.skipPermissions == true ? "Skip permissions" : agent?.autoMode == true ? "Auto" : "Normal" }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
     /// Label color for Plan (warn) / Skip permissions (bad) / Auto (plain secondary text); nil in Normal (and crews). Label only: the composer stroke never changes with mode.
     private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Theme.warn : agent?.skipPermissions == true ? Theme.bad : agent?.autoMode == true ? Theme.text2 : nil }
@@ -43,14 +46,6 @@ struct ComposerView: View {
                 }
                 .padding(.horizontal, 12)
             }
-            if let tint = modeTint {
-                HStack {
-                    let title = agent?.planMode == true ? "Plan" : agent?.skipPermissions == true ? "Skip permissions" : "Auto"
-                    Button { cycleMode() } label: { Text(title).font(.caption.weight(.semibold)).foregroundStyle(tint) }
-                        .buttonStyle(.plain).accessibilityLabel("\(title) mode on").accessibilityHint("Changes mode").disabled(!state.canWrite || isCrew)
-                    Spacer()
-                }.padding(.horizontal, 16)
-            }
             if voice.recording {
                 HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
                     .foregroundStyle(Theme.bad).padding(.horizontal, 16).accessibilityElement(children: .ignore).accessibilityLabel("Recording")
@@ -60,7 +55,7 @@ struct ComposerView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 attachMenu
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
+                    TextField(state.halted ? "Stopped" : "Message \(state.name(of: agentId))…", text: $text, axis: .vertical)
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
                         .padding(.leading, 16).padding(.vertical, 11)
                         .disabled(state.halted)
@@ -77,10 +72,13 @@ struct ComposerView: View {
                         }
                     micButton
                 }
-                .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.53), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.13), lineWidth: 3).padding(-1.5))
                 actionButton
             }
             .padding(.horizontal, 12)
+            quietRow
         }
         .padding(.vertical, 6)
         .background { dictateKeys }
@@ -116,6 +114,33 @@ struct ComposerView: View {
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
+    }
+
+    /// Under the pill, quiet: the model and the permission mode (Auto / Normal / Plan / Skip permissions). Model opens the Bot's details; Mode cycles.
+    /// There is no reasoning-effort field on the phone's Bot yet, so that mockup chip is not drawn.
+    @ViewBuilder private var quietRow: some View {
+        if !isCrew {
+            HStack(spacing: 2) {
+                NavigationLink(value: NavDestination.botEditor(agentId)) { Text(Self.modelName(agent?.model)).quietChip() }.accessibilityLabel("Model")
+                Button { cycleMode() } label: { Text(modeName).quietChip(tint: modeTint) }
+                    .accessibilityLabel("\(modeName) mode").accessibilityHint("Changes mode").disabled(!state.canWrite)
+            }
+            .buttonStyle(.plain).frame(maxWidth: .infinity)
+        }
+    }
+
+    /// "claude-sonnet-5-5" -> "Claude Sonnet 5.5"; anything else is shown as stored.
+    static func modelName(_ id: String?) -> String {
+        guard let id, !id.isEmpty else { return "Default model" }
+        guard id.hasPrefix("claude-") else { return id }
+        var parts = id.split(separator: "-").map(String.init)
+        if let l = parts.last, l.count == 8, Int(l) != nil { parts.removeLast() } // a dated snapshot
+        var out: [String] = [], digits: [String] = []
+        for p in parts {
+            if Int(p) != nil { digits.append(p) } else { if !digits.isEmpty { out.append(digits.joined(separator: ".")); digits = [] }; out.append(p.capitalized) }
+        }
+        if !digits.isEmpty { out.append(digits.joined(separator: ".")) }
+        return out.joined(separator: " ")
     }
 
     /// Hidden hardware-keyboard shortcuts: ⌘D toggles dictation, Esc cancels it.
@@ -165,7 +190,7 @@ struct ComposerView: View {
     @ViewBuilder private var actionButton: some View {
         if hasContent {
             // Send always shows as Send. During a busy turn it steers; a stop-intent text aborts instead.
-            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", Theme.accent) }
+            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
                 .disabled(state.halted)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send")
@@ -190,7 +215,7 @@ struct ComposerView: View {
     }
 
     private func circle(icon: String, _ c: Color) -> some View {
-        BHIcon(name: icon, size: 20).foregroundStyle(Theme.accentFg).frame(width: 44, height: 44).background(c, in: Circle())
+        BHIcon(name: icon, size: 20).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: 44, height: 44).background(c, in: Circle())
     }
 
     private var chips: some View {
@@ -256,5 +281,11 @@ struct ComposerView: View {
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         files.append(PendingFile(name: url.lastPathComponent, mime: mime, url: dest))
+    }
+}
+
+private extension Text {
+    func quietChip(tint: Color? = nil) -> some View {
+        font(.system(size: 12, weight: .medium)).foregroundStyle(tint ?? Theme.text3).padding(.horizontal, 8).frame(minHeight: 30)
     }
 }
