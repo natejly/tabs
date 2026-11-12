@@ -10,7 +10,7 @@ import Foundation
 import SwiftUI
 
 public enum MateShape: String, CaseIterable, Sendable { case squircle, circle, pebble, triangle, drop, flower, hex, blob }
-public enum MateMood: String, CaseIterable, Sendable { case idle, working, waiting, error, done, thinking, sleepy }
+public enum MateMood: String, CaseIterable, Sendable { case idle, working, waiting, error, done, thinking, sleepy, happy }
 
 // MARK: pure geometry
 
@@ -156,7 +156,7 @@ public enum CrewGeo {
     case .working: e.w = 20; e.h = 24; e.dr = 0.28; e.sl = 10; e.lo = 0.08; e.ly = 4; e.y = 3; d.bl = 1.3
     case .waiting: e.w = 17; e.h = 36; d.bl = 1.4; d.bd = 0.32; d.rot = 3.5; d.by = 3
     case .error: e.w = 21; e.h = 27; e.sl = 40; e.dr = 0.2; e.gap = 46
-    case .done: e.w = 30; e.h = 9; e.gap = 48; e.y = -2; e.ar = 1
+    case .done, .happy: e.w = 30; e.h = 9; e.gap = 48; e.y = -2; e.ar = 1
     // The engine's thinking and sleepy eyes (no dots or z particles at this size).
     case .thinking: e.w = 15; e.h = 30; e.lx = 6; e.ly = -5; e.dr2 = 0.4; e.sl = 6; d.rot = 6
     case .sleepy: e.w = 24; e.h = 5; e.y = 7; d.by = 7; d.rot = 2.5; d.br = 2.2; d.brf = 0.1; d.bl = 0
