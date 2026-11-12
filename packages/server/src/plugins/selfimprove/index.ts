@@ -119,6 +119,7 @@ const selfimprove: PluginManifest = {
   suggestable: false,
   listed: true,
   defaultEnabled: true,
+  coreSection: 'Self-improvement', // listed under Core in Settings; keeps its own per-Bot switch
   // Once: existing Bots have an explicit plugin list, so defaultEnabled would never reach them. A later per-Bot disable sticks.
   migrate: (ctx) => {
     importOldGaps(ctx)
