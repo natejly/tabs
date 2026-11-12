@@ -30,25 +30,16 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
       take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
-  const out = (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
-  // Models a key would unlock: shown, never selectable. A model already offered above is not repeated.
-  const locked: ModelPickerOption[] = []
-  const lockedCli: ModelPickerOption[] = [] // the Claude plan is not ready: the row says why
-  for (const p of list) for (const m of p.unavailable ?? []) {
-    if (seen.has(m.id)) continue
-    seen.add(m.id)
-    ;(p.id === 'claude-cli' ? lockedCli : locked).push({ id: m.id, label: m.label, tag: p.id === 'claude-cli' ? PAY.claude.tag : p.name, disabled: true, reason: m.unavailable })
-  }
-  return [...out, ...(lockedCli.length ? [{ label: 'Claude plan (not ready)', options: lockedCli }] : []), ...(locked.length ? [{ label: 'Needs an API key', options: locked }] : [])]
+  return (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
 /** Quick-check rows in the same three groups. A plan model is not repeated under the key. */
 export function groupQuick(models: readonly QuickCheckModel[], planIds: ReadonlySet<string>, localOk: boolean): { label: string; options: ModelPickerOption[] }[] {
-  const rows = models.map((m) => {
+  const rows = models.flatMap((m) => {
     const local = m.id.startsWith('local:')
-    const plan = planIds.has(m.id)
-    const group: Pay = local ? 'local' : plan ? (m.id.startsWith('claude-cli:') ? 'claude' : 'plan') : 'key'
-    return { id: m.id, label: m.label, tag: PAY[group].tag, group, disabled: local ? !localOk : !!m.unavailable, reason: local && !localOk ? 'Not running' : m.unavailable }
+    if (local ? !localOk : m.unavailable) return [] // only usable models are listed
+    const group: Pay = local ? 'local' : planIds.has(m.id) ? (m.id.startsWith('claude-cli:') ? 'claude' : 'plan') : 'key'
+    return [{ id: m.id, label: m.label, tag: PAY[group].tag, group }]
   })
   return (['plan', 'claude', 'key', 'local'] as const).map((g) => ({ label: PAY[g].label, options: rows.filter((r) => r.group === g) })).filter((g) => g.options.length)
 }
@@ -90,10 +81,11 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
 }) {
   const devMode = useAppOptional()?.devMode ?? false
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
+  const nameOf = (mid: string) => list.flatMap((p) => [...p.models, ...(p.unavailable ?? [])]).find((m) => m.id === mid)?.label
   return (
     <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
-      groups={groupModels(list, devMode)} />
+      groups={groupModels(list, devMode)} nameOf={nameOf} />
   )
 }
 
