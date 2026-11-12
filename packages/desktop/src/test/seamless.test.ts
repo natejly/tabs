@@ -27,7 +27,7 @@ test('help me and what is this explain the current screen in one sentence', () =
   assert.equal(helpLine({ view: 'chat' }).includes('Hold fn'), false)
   assert.match(helpLine({ view: 'chat' }), /microphone/)
   assert.match(helpLine({ view: 'settings' }), /Dev mode/)
-  assert.equal(JARGON.test(helpLine({ view: 'inbox' })), false)
+  assert.equal(JARGON.test(helpLine({ view: 'library' })), false)
   assert.equal(showHelp('hello', { view: 'chat' }), null)
   clearHelp()
 })

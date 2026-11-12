@@ -23,7 +23,6 @@ function HelpNote() {
   return <div className="help-line" role="status"><p>{text}</p></div>
 }
 
-const Inbox = lazy(() => import('./pages/Inbox').then((m) => ({ default: m.Inbox })))
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ default: m.BotEditor })))
@@ -64,7 +63,6 @@ function Shell() {
               action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
             />
           ))}
-        {view === 'inbox' && <Suspense fallback={<PageFallback />}><Inbox /></Suspense>}
         {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
         {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
       </main>

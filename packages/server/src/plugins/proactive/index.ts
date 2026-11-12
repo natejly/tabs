@@ -159,7 +159,7 @@ const proactive: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['watches', 'nudges', 'proactive_config'],
-  settings: { fields: [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', desc: 'Leave a note in the Inbox when two events on your calendar overlap. Recurring events get one note for the whole series.', default: true }] },
+  settings: { fields: [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', desc: 'Leave a note in chat when two events on your calendar overlap. Recurring events get one note for the whole series.', default: true }] },
   inbox: {
     act,
     reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open' && (n.kind !== 'conflict' || overlapOn(ctx))).map((n) => rowOf(ctx, n)),

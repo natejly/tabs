@@ -68,12 +68,6 @@ export function handledKeys(entry: Entry): string[] {
   return b.kind === 'approval' && b.status !== 'pending' ? [`${entry.entryId}:pending`] : []
 }
 
-/** Inbox ids are `<kind>:<entryId>` for entry-backed items (`result:`, `widget:`); read/archived/removed ones retire that entry's notifications. */
-export const inboxKeys = (id: string, known: Iterable<string>): string[] => {
-  const entryId = id.slice(id.indexOf(':') + 1)
-  return [...known].filter((k) => k.startsWith(`${entryId}:`))
-}
-
 /** Remembered keys survive restarts so an SSE replay never re-notifies. Bounded: oldest drop first. */
 export const SEEN_MAX = 500
 export function parseSeen(raw: string | undefined): string[] {
@@ -112,8 +106,8 @@ export function groupNotes(notes: DeskNote[]): { agentId: string; title: string;
   ]
 }
 
-/** Where clicking a notification goes: the approval card itself, else the chat. */
-export const clickTarget = (n: { agentId: string; approvalId?: string }): string => (n.approvalId ? `inbox/approval:${n.approvalId}` : `chat:${n.agentId}`)
+/** Where clicking a notification goes: the chat that holds the card. */
+export const clickTarget = (n: { agentId: string }): string => `chat:${n.agentId}`
 
 /** Approvals notify unless the owner is already looking at that exact chat; everything else only while unfocused. */
 export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused: boolean; visible: boolean; visibleChat: string | null; agentId: string }): boolean {

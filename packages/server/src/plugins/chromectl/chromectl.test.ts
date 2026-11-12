@@ -786,10 +786,8 @@ test('disconnect notice: only unattended runs publish, once, kept read, retracte
   assert.equal(items().length, 0)
   await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }), /isn't connected/i)
   assert.equal(items().length, 1)
-  ctx.inbox.markRead(DISCONNECT_NOTICE, true)
   await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }))
   assert.equal(items().length, 1)
-  assert.equal(items()[0]!.read, true)
   const ext = connect()
   assert.equal(items().length, 0) // reconnect retracts
   ext.close()

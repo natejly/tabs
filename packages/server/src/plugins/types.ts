@@ -223,8 +223,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Sync, just before the turn's outcome is fixed: what only this plugin knows (open plan items, a passed check). Errors are logged and ignored. */
   outcomeHints?(ctx: Ctx, t: Target, turn: TurnState): OutcomeHints | undefined
   /**
-   * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
-   * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
+   * Notices. A plugin posts what is waiting on the owner (or just worth saying) with `ctx.inbox.publish(...)`: it lands as a card in the Bot's
+   * main chat. `ctx.inbox.retract(id)` closes it once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
    * `act` runs an inline action button through the plugin's normal path (same policy and audit as the full card); throw HttpError to refuse.
    */
   inbox?: {

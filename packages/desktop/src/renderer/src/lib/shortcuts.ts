@@ -29,7 +29,7 @@ export function agentForDigit(key: string, ids: string[]): string | undefined {
 /** Cheat sheet (the `?` modal): "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
 export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Go to', rows: [
-    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod K / Mod F', 'Search and switch'], ['Ctrl 1-4 (Mac)', 'Chat, Inbox, Files, Settings'],
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod K / Mod F', 'Search and switch'], ['Ctrl 1-3 (Mac)', 'Chat, Files, Settings'],
     ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [

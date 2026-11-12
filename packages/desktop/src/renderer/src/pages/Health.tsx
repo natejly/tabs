@@ -85,7 +85,7 @@ export function HealthPage({ save }: { save: Save }) {
         {s && <ErrorGroups recent={s.recent} />}
       </Sec>
       <Sec title="Daily digest">
-        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One inbox item a day when failures in the last 24 hours reach the threshold.">
+        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One message a day in the main Bot's chat when failures in the last 24 hours reach the threshold.">
           <Switch label="Daily digest" checked={digest.enabled} onChange={(v) => void save({ healthDigest: { ...digest, enabled: v } })} />
         </SettingRow>
         <SettingRow setting="rawhealth.digest-threshold" label="Failures needed">

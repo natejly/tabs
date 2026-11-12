@@ -364,11 +364,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     if (card) { revealCard(card); trackCard() }
   }, [tail, loadGen, entries, agentId, sessionId])
 
-  // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
+  // A notification or link to an entry: scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
     if (!loaded || focusEntry?.agentId !== agentId) return
     const el = document.getElementById(`entry-${focusEntry.entryId}`)
-    revealed.current = `${agentId}:${sessionId}` // the Inbox target wins over the open-time jump below
+    revealed.current = `${agentId}:${sessionId}` // the link target wins over the open-time jump below
     setFocusEntry(null)
     if (!el) return
     el.scrollIntoView({ block: 'center' })

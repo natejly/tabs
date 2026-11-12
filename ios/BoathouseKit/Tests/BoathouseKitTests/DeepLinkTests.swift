@@ -46,8 +46,8 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(DeepLink.parse(href: "chat/a?entry=e"), .chat(agentId: "a", entryId: "e"))
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk")!), .talk(agentId: nil))
         XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://talk/agent1")!), .talk(agentId: "agent1"))
-        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox/result:e1")!), .inbox("result:e1"))
-        XCTAssertNil(DeepLink.parse(URL(string: "boathouse://inbox")!))
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox/result:e1")!), .mainChat) // the Inbox is gone: old push links open the main chat
+        XCTAssertEqual(DeepLink.parse(URL(string: "boathouse://inbox")!), .mainChat)
     }
     func testBannerStateMachine() {
         XCTAssertEqual(Connection.banner(pathOK: false, hostReachable: nil, healthOK: nil, unauthorized: false), .offline)

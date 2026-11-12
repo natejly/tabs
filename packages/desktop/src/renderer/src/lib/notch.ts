@@ -36,7 +36,7 @@ export type FromHelper =
   | { v: 2; op: 'stop' }
   | { v: 2; op: 'openQuickChat' }
   | { v: 2; op: 'submit'; text: string }
-  /** Opens the approval card `id`, or the Inbox when absent. Never approves. */
+  /** Opens the approval card `id`, or the chat of the first pending one when absent. Never approves. */
   | { v: 2; op: 'open'; id?: string }
   /** Focus the app on this Bot's chat. */
   | { v: 2; op: 'openBot'; id: string }

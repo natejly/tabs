@@ -23,10 +23,7 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(st.layout.pins, ["a-1"])
     }
 
-    func testInboxTaskRoutineLibraryDecode() throws {
-        let inbox = try dec(InboxList.self, #"{"items":[{"id":"i1","agentId":"a1","kind":"approval","title":"Run ls","summary":"s","createdAt":1,"actionable":true,"read":false,"archived":false,"href":"chat/a1?entry=e9","actions":[{"id":"allow","label":"Allow","style":"primary"}]},{"id":"i2","agentId":"a1","crewId":"c1","kind":"result","title":"Done","summary":"s","createdAt":2,"actionable":false,"read":true,"archived":false}],"unread":1}"#)
-        XCTAssertEqual(inbox.items[0].actions?.first?.label, "Allow")
-        XCTAssertEqual(inbox.unread, 1)
+    func testTaskRoutineLibraryDecode() throws {
         let task = try dec(TaskItem.self, #"{"id":"t","agentId":"a1","kind":"shell","title":"make","status":"running","startedAt":5}"#)
         XCTAssertEqual(task.status, "running")
         let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","cron":"30 9 * * 1-5","timezone":"UTC","state":"active","trigger":{"kind":"cron","cron":"30 9 * * 1-5"},"nextRunAt":9,"lastResult":{"at":1,"outcome":"quiet"}}"#)
@@ -41,14 +38,6 @@ final class ParityTests: XCTestCase {
     }
 
     // MARK: lists and pages
-
-    func testInboxSectionsAndArchiveFilter() throws {
-        let inbox = try dec(InboxList.self, #"{"items":[{"id":"1","agentId":"a","kind":"approval","title":"t","summary":"s","createdAt":1,"actionable":true,"read":false,"archived":false},{"id":"2","agentId":"a","kind":"file","title":"t","summary":"s","createdAt":1,"actionable":false,"read":false,"archived":true}],"unread":1}"#)
-        XCTAssertEqual(InboxModel.sections(inbox.items).map(\.title), ["Needs you"])
-        XCTAssertEqual(InboxModel.sections(inbox.items, showArchived: true).map(\.title), ["Needs you", "Files"])
-        XCTAssertEqual(InboxModel.chatTarget("chat/a1?entry=e9")?.entryId, "e9")
-        XCTAssertNil(InboxModel.chatTarget("nope"))
-    }
 
     func testSettingsPagesHaveNoDevPage() {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
@@ -124,13 +113,12 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(try obj(CrewPatch(memberIds: ["a", "b"])), ["memberIds": ["a", "b"]])
     }
 
-    func testRoutinePauseBodyAndInboxActionRoute() throws {
+    func testRoutinePauseBody() throws {
         let api = BoathouseAPI(baseURL: URL(string: "https://mac.ts.net")!, token: "t")
         let body = try JSONEncoder().encode(["paused": true])
         let r = try api.request("PATCH", "/api/routines/r1", body: body)
         XCTAssertEqual(String(data: r.httpBody!, encoding: .utf8), #"{"paused":true}"#)
         XCTAssertEqual(RoutineText.humanCron("*/15 * * * *"), "Every 15 minutes")
-        XCTAssertEqual(InboxModel.route(try dec(InboxAction.self, #"{"id":"r","label":"Resume","ownerOnly":true}"#)), .hidden)
     }
 
     func testAuditSummary() throws {

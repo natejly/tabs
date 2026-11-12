@@ -43,12 +43,11 @@ const notify: PluginManifest = {
   guide: GUIDE,
   status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
   halt: () => 0, // start() only clears already-sent pushes; nothing in flight acts for the owner
-  // Generic inbox signal: once an item is retracted (approval decided anywhere, expiry, routine done) or read/archived, its phone push goes too.
+  // Generic signal: once a notice is retracted or an approval decided anywhere (expiry, routine done), its phone push goes too.
   start: (ctx) => ctx.hub.subscribe((ch, p) => {
     if (ch !== 'inbox') return
     const e = p as SseChannelMap['inbox']
-    const id = e.type === 'remove' ? e.id : e.item.read || e.item.archived ? e.item.id : ''
-    if (id) void clear(ctx, id)
+    void clear(ctx, e.id)
   }),
   purge: (ctx) => void configs(ctx).del('main'),
   routes: (app, ctx) => {

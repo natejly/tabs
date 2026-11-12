@@ -36,7 +36,7 @@ function applyEntry(e: Entry, connectedAt: number): boolean {
   return true
 }
 
-export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entry) => void, onInbox?: (id: string) => void): void {
+export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entry) => void): void {
   void (async () => {
     let dog: NodeJS.Timeout | undefined
     for (let attempt = 0; !lifecycle.isQuitting; ) {
@@ -94,11 +94,6 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
               if (typeof a.agentId === 'string') each(taps.activity, a.agentId, typeof a.line === 'string' ? a.line : null)
             } else if (f.event === 'task') {
               each(taps.task, data as Task)
-            } else if (f.event === 'inbox') {
-              // Read/archived/removed on any device retires the matching notification.
-              const ev = data as { type: 'upsert'; item: { id: string; read: boolean; archived: boolean } } | { type: 'remove'; id: string }
-              if (ev.type === 'remove') onInbox?.(ev.id)
-              else if (ev.item.read || ev.item.archived) onInbox?.(ev.item.id)
             }
           }
         }

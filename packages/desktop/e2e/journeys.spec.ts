@@ -122,15 +122,15 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await shot('newbot-collapsed')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // Inbox, pinned, bots, then Files, More, Settings. New crew and New bot live in More.
+  // Pinned, bots, then Files, More, Settings. New crew and New bot live in More.
   const nav = () => sh(page).locator('.rail-nav')
   await expect(nav().getByRole('button', { name: 'Files', exact: true })).toBeVisible()
   await expect(nav().getByRole('button', { name: 'More', exact: true })).toBeVisible()
   await expect(nav().getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
   const railOrder = await sh(page).locator('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
   const at = (name: string) => railOrder.indexOf(name)
-  expect(at('Inbox')).toBeGreaterThanOrEqual(0)
-  expect(at('Files')).toBeGreaterThan(at('Inbox'))
+  expect(at('Inbox')).toBe(-1) // no Inbox entry any more
+  expect(at('Files')).toBeGreaterThanOrEqual(0)
   expect(at('More')).toBeGreaterThan(at('Files'))
   expect(at('Settings')).toBeGreaterThan(at('More'))
   await expect(sh(page).getByRole('button', { name: 'Apps', exact: true })).toHaveCount(0)

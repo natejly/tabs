@@ -97,9 +97,9 @@ struct SidebarView: View {
                 }
             }.accessibilityLabel("Settings")
             Spacer()
-            // One tap from the Bot list to the waiting approvals.
+            // One tap from the Bot list to the chat holding the waiting approval.
             if !state.pendingList.isEmpty {
-                Button { state.path.append(.inbox) } label: {
+                Button { if let p = state.pendingList.first { state.open(agentId: p.botId) } } label: {
                     HStack(spacing: 6) { BHIcon(name: "bell", size: 18); Text("\(state.pendingList.count) need\(state.pendingList.count == 1 ? "s" : "") your OK").font(.system(size: 15, weight: .medium)) }
                         .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 44)
                         .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1))
@@ -124,7 +124,6 @@ struct SidebarView: View {
             Button { showApps = true } label: {
                 BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 48, height: 48)
                     .background(Theme.surface, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                    .overlay(alignment: .topTrailing) { if state.inboxBadge > 0 { CountDot(n: state.inboxBadge).offset(x: 4, y: -2) } }
             }.accessibilityLabel("Apps")
             HStack(spacing: 8) {
                 BHIcon(name: "search", size: 20).foregroundStyle(Theme.text3)
@@ -145,7 +144,6 @@ struct AppsGridSheet: View {
     @Environment(\.dismiss) private var dismiss
     private struct Tile: Identifiable { let id: String; let title: String; let icon: String; let dest: NavDestination }
     private let tiles = [
-        Tile(id: "inbox", title: "Inbox", icon: "bell", dest: .inbox),
         Tile(id: "library", title: "Library", icon: "library", dest: .library),
         Tile(id: "apps", title: "Apps", icon: "apps", dest: .apps),
         Tile(id: "settings", title: "Settings", icon: "settings", dest: .settings),
@@ -158,9 +156,6 @@ struct AppsGridSheet: View {
                     Button { dismiss(); state.path.append(t.dest) } label: {
                         VStack(spacing: 8) {
                             BHIcon(name: t.icon, size: 26).foregroundStyle(Theme.text2)
-                                .overlay(alignment: .topTrailing) {
-                                    if t.id == "inbox", state.inboxBadge > 0 { CountDot(n: state.inboxBadge).offset(x: 10, y: -6) }
-                                }
                             Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
                         }
                         .frame(maxWidth: .infinity).frame(height: 88)

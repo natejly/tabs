@@ -1285,7 +1285,7 @@ export interface AuditEvent { id: string; ts: number; kind: string; agentId?: st
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
 
-// ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
+// ---- Notices: what a plugin posts to a Bot's chat (`ctx.inbox.publish`); there is no Inbox page any more ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
 export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; /** Home device only: a paired device's click is refused. */ ownerOnly?: boolean; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
@@ -1301,7 +1301,7 @@ export interface InboxItem {
   createdAt: number
   /** Still waiting on the owner. Retracted (removed) once it is not. */
   actionable: boolean
-  /** Deep link to the card in its chat: `chat/<agentId>?entry=<entryId>`. */
+  /** Where the notice was posted: `chat/<agentId>?entry=<entryId>`. */
   href: string
   /** Inline actions that are safe without the full card. Absent: the row opens the card. */
   actions?: InboxAction[]
@@ -1309,11 +1309,8 @@ export interface InboxItem {
   actionHash?: string
   /** Publishing a different revision marks the row unread and moves it up; absent = upsert keeps read/position. */
   revision?: string
-  read: boolean
-  archived: boolean
 }
-export type InboxPublish = Omit<InboxItem, 'read' | 'archived' | 'createdAt'> & { createdAt?: number }
-export interface InboxList { items: InboxItem[]; unread: number }
+export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number }
 
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
@@ -1339,7 +1336,8 @@ export interface SseChannelMap {
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
   crews: CrewsState
-  inbox: { type: 'upsert'; item: InboxItem } | { type: 'remove'; id: string }
+  /** Server-internal (never sent to clients): a notice or approval push went stale. */
+  inbox: { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
   crewfloor: CrewFloor
   /** A Bot-to-Bot message changed (created, delivered, thinking, replied). */
@@ -1356,7 +1354,7 @@ export interface SseChannelMap {
   settings: Settings
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery', 'settings']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'

@@ -8,7 +8,6 @@ import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
-import { botNeedsYou, pendingApprovals } from '../lib/inbox'
 import { agentForDigit } from '../lib/shortcuts'
 import { crewsForRail, dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
@@ -102,7 +101,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, inboxUnread, inboxNeeds, inbox, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -201,7 +200,7 @@ export function Sidebar() {
 
   // ---- tiles ----
   const failed = (a: Agent) => a.status === 'idle' && failedChats[a.id]?.sessionId === a.currentSessionId // a new chat has a new session id
-  const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: botNeedsYou(a, inbox), status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
+  const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: a.status === 'waiting', status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
   /** The row's single status mark; same words as the tooltip and aria. */
   const mark = (s: RowState, status?: string) => s === 'none' ? null : <span className={`row-dot ${s}${s === 'unread' ? ' unread-dot' : ''}`} role="img" aria-label={rowWords(s, status)} />
   const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : undefined)} />
@@ -236,7 +235,7 @@ export function Sidebar() {
           </span>
           <span className="rail-row-txt">
             <b className="fade">{a.name}</b>
-            <span className="rail-row-prev fade">{botNeedsYou(a, inbox) ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
+            <span className="rail-row-prev fade">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
           </span>
         </button>
       </Tip>
@@ -411,11 +410,6 @@ export function Sidebar() {
     return () => window.removeEventListener('keydown', onKey)
   }, [select])
   const shownPins = model.pinned.length > 0 || !!dragId
-  const pendingOk = pendingApprovals(inbox).length
-  const badgeN = pendingOk || inboxNeeds
-  const badgeWhat = pendingOk ? `${pendingOk} waiting for approval` : `${inboxNeeds} need you`
-  const inboxTip = badgeN > 0 ? `Inbox · ${badgeWhat}` : inboxUnread > 0 ? 'Inbox · unread' : 'Inbox'
-  const inboxBadge = badgeN > 0 ? <span className={`badge rail-badge${pendingOk ? ' needs-you' : ''}`} aria-label={badgeWhat}>{badgeN > 99 ? '99+' : badgeN}</span> : inboxUnread > 0 ? <span className="rail-dot" aria-label="unread" /> : null
   const navBtn = (n: (typeof FOOT)[number]) => {
     const on = view === n.view
     const open = () => setView(n.view)
@@ -427,9 +421,6 @@ export function Sidebar() {
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
-      {wide
-        ? <Tip label={inboxTip} side="right"><button data-nav-item="" className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
-        : <Tile label="Inbox" tip={inboxTip} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}><Icon name="bell" size={20} />{inboxBadge}</Tile>}
       {wide ? (
         <div className="rail-scroll rail-rows">
           {model.pinned.length > 0 && (

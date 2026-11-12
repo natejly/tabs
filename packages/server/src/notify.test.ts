@@ -206,7 +206,6 @@ test('inbox retract / read clears the phone push; an unread upsert does not', as
     t.ctx.inbox.publish(item)
     await push(t.ctx, t.main.id, { message: 'hi', id: 'result:e1' })
     calls.length = 0
-    t.ctx.inbox.markRead('result:e1', true)
     t.ctx.inbox.retract('result:e1')
     await new Promise((r) => setTimeout(r, 20))
     assert.deepEqual(calls.map((c) => c.url), ['https://ntfy.example/my_own-topic1/result_e1/clear']) // once: the retract finds nothing left

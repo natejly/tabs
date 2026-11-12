@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
+import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -146,9 +146,7 @@ test('handledKeys: an answered approval retires its pending notification; a pend
   assert.deepEqual(handledKeys(entry({ kind: 'error', message: 'x' })), [])
 })
 
-test('inboxKeys matches by entry id; dropKeys closes only emptied groups', () => {
-  assert.deepEqual(inboxKeys('result:e9', ['e9:text', 'e8:text', 'e9:error']), ['e9:text', 'e9:error'])
-  assert.deepEqual(inboxKeys('approval:zzz', ['e9:text']), [])
+test('dropKeys closes only emptied groups', () => {
   const a = { keys: new Set(['k1']) }, b = { keys: new Set(['k2', 'k3']) }
   assert.deepEqual(dropKeys([a, b], ['k1', 'k2']), [a])
   assert.deepEqual([...b.keys], ['k3'])
@@ -176,7 +174,7 @@ test('approval notifications reach the owner', () => {
   const ap = { kind: 'approval', approvalId: 'x1', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
   const n = notificationFor(entry(ap), 'Bob')!
   assert.equal(n.approvalId, 'x1')
-  assert.equal(clickTarget({ agentId: 'a', approvalId: n.approvalId }), 'inbox/approval:x1')
+  assert.equal(clickTarget({ agentId: 'a' }), 'chat:a') // a notification opens the chat that holds the card
   assert.equal(clickTarget({ agentId: 'a' }), 'chat:a')
   const note = (approvalId?: string) => ({ agentId: 'a', agentName: 'Bob', title: 't', body: 'b', approvalId })
   const g = groupNotes([note('p1'), note('p2'), note(), note()])
