@@ -13,10 +13,10 @@ test('everyday: one welcome line, and settings lists the task pages', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage'])
   assert.equal(visibleSettingsPages(false).includes('advanced/computer'), false)
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'appearance', 'memory', 'connections', 'models', 'bots', 'voice', 'usage', 'privacy', 'notifications', 'advanced/computer', 'advanced/context', 'advanced/loop', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const) {
+  for (const id of ['general', 'memory', 'connections', 'models', 'bots', 'voice', 'usage', 'privacy', 'advanced/computer', 'advanced/tuning', 'advanced/engines', 'advanced/server', 'advanced/logs'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')

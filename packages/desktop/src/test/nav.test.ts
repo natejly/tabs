@@ -23,7 +23,7 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage('server'), null)
   assert.equal(settingsPage(viewTarget('routines')), 'bots')
   assert.equal(settingsPage(viewTarget('tasks')), 'bots')
-  assert.equal(settingsPage('settings:advanced/context'), 'advanced/context')
+  assert.equal(settingsPage('settings:advanced/context'), 'advanced/tuning')
 })
 
 test('every retired page id aliases to its new home, as a settings: link and as a persisted id', () => {
@@ -33,8 +33,8 @@ test('every retired page id aliases to its new home, as a settings: link and as 
     providers: 'models', routines: 'bots', tasks: 'bots',
     health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
     computer: 'advanced/computer', computers: 'advanced/computer',
-    context: 'advanced/context',
-    limits: 'advanced/loop', crew: 'advanced/loop',
+    context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
+    appearance: 'general', notifications: 'connections', briefings: 'bots', checkins: 'bots', 'advanced/voice': 'advanced/engines',
     loop: 'advanced/logs', rawhealth: 'advanced/logs',
   }
   assert.deepEqual(OLD, ALIASES)
@@ -46,12 +46,12 @@ test('every retired page id aliases to its new home, as a settings: link and as 
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
-  for (const p of ['general', 'appearance', 'models', 'bots', 'voice', 'usage', 'memory']) assert.equal(resolvePage(p), p)
+  for (const p of ['general', 'models', 'bots', 'voice', 'usage', 'memory']) assert.equal(resolvePage(p), p)
 })
 
-test('ten everyday sections, then the Dev-only Advanced pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage'])
-  assert.deepEqual([...ADVANCED_PAGES], ['advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'])
+test('eight everyday sections, then the five Dev-only pages', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage'])
+  assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
   assert.ok(visibleSettingsPages(false).includes('memory'), 'Memory stays visible in plain mode')
 })
@@ -134,14 +134,17 @@ test('every settings: target a plugin, server string or screen emits opens the p
     'settings:usage': { dev: 'usage', plain: 'usage' },
     'settings:routines': { dev: 'bots', plain: 'bots' },
     'settings:voice': { dev: 'voice', plain: 'voice' },
-    'settings:context': { dev: 'advanced/context', plain: 'general' },
-    'settings:crew': { dev: 'advanced/loop', plain: 'general' },
+    'settings:context': { dev: 'advanced/tuning', plain: 'general' },
+    'settings:crew': { dev: 'advanced/tuning', plain: 'general' },
     'settings:computer': { dev: 'advanced/computer', plain: 'general' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
     'settings:memory': { dev: 'memory', plain: 'memory' },
     'settings:bots': { dev: 'bots', plain: 'bots' },
     'settings:general': { dev: 'general', plain: 'general' },
-    'settings:appearance': { dev: 'appearance', plain: 'appearance' },
+    'settings:appearance': { dev: 'general', plain: 'general' },
+    'settings:notifications': { dev: 'connections', plain: 'connections' },
+    'settings:briefings': { dev: 'bots', plain: 'bots' },
+    'settings:advanced/voice': { dev: 'advanced/engines', plain: 'general' },
     'settings:connections': { dev: 'connections', plain: 'connections' },
   }
   for (const [t, want] of Object.entries(EMITTED)) {
