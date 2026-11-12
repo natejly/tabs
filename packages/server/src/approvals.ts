@@ -3,7 +3,8 @@ import { ntfyNotifier } from './plugins/notify/push.js'
 import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { Coll } from './db.js'
+import type { Block } from './claude.js'
+import { Coll, kvGet } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
 import { UNAVAILABLE, autoCached, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
@@ -188,6 +189,9 @@ interface ApprovalRec {
   rule: string
   actionHash?: string
 }
+/** A pending owner-turn card as stored for a restart (`approval_resume`, db.ts migration 3). `digest` is the card's actionHash. */
+interface ResumeRow { approval_id: string; bot_id: string; agent_id: string; session: string; tool_use_id: string; tool_name: string; surface: string; digest: string; source: string; forced: number; created_at: number; expires_at: number; state: 'pending' | 'approved' | 'consumed' | 'closed' }
+export const OUTCOME_UNKNOWN = 'The owner approved this call, but the server restarted while it was running, so it is not known whether it finished. It was not repeated. Check whether it happened before doing anything else, and do not just run it again.'
 /** Touch ID approvals expire after 2 minutes. */
 export const TOUCHID_TTL_MS = 120_000
 interface Waiter {
@@ -233,7 +237,9 @@ interface Waiter {
   recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Audit view of an input for this tool (redacted fields become `<key>Chars`). */
   audited: (input: Record<string, unknown>) => Record<string, unknown>
-  settle(r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', why?: string, edited?: Record<string, unknown>): void
+  /** Restored after a restart: no promise waits on it; settling it writes the tool's result (or hands the call to the replay) instead. */
+  revived?: boolean
+  settle(r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', why?: string, edited?: Record<string, unknown>, by?: DecidedBy): void
 }
 
 /**
@@ -270,6 +276,8 @@ export class Approvals {
   attendedTtlMs = ATTENDED_APPROVAL_TTL_MS
   private coll: Coll<ApprovalRec>
   private waiters = new Map<string, Waiter>()
+  /** tool_use id -> a card the owner approved after a restart, waiting for the replayed turn to run it once. Empty in normal operation, so gate() never reads the database for it. */
+  private approved = new Map<string, { approvalId: string; toolEntryId: string; session: string }>()
   /** Owner chat messages sent into a running turn that the model has not seen yet, per transcript (steering). */
   private steers = new Map<string, { id: string; text: string; session?: string }[]>()
   /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
@@ -365,6 +373,7 @@ export class Approvals {
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
+    if (this.approved.size) { const pre = this.preApproved(p); if (pre) return pre }
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
     const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
@@ -478,6 +487,11 @@ export class Approvals {
     const rv = await p.review?.().catch(() => undefined)
     const review = rv && JSON.stringify(rv.data).length <= REVIEW_MAX ? rv : undefined
     const approvalId = addEntry('pending', { expiresAt, ...(unattended ? { unattended: true, rule: ruleFor(p.toolName, p.auditInput ?? p.input) } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
+    // Owner-turn cards of the main chat survive a restart (see recover()). Unattended, Touch ID and side-thread cards do not: they are denied at boot as before.
+    if (!unattended && !touchid && t.agent.kind === 'bot' && t.tAgentId === t.agent.id && t.mSessionId === t.tSessionId && t.mSessionId === t.agent.currentSessionId) {
+      ctx.db.prepare('INSERT OR REPLACE INTO approval_resume(approval_id,bot_id,agent_id,session,tool_use_id,tool_name,surface,digest,source,forced,created_at,expires_at,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(approvalId, t.agent.id, home.id, t.mSessionId, p.toolUseId, p.toolName, p.surface, hash, 'user', p.force || strict ? 1 : 0, Date.now(), expiresAt, 'pending')
+    }
     p.onAsk?.(approvalId)
     const publish = () => ctx.inbox.publish({
       id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: cardTitle, summary: ((refined ? intent : '') || reviewIntent || p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
@@ -670,6 +684,7 @@ export class Approvals {
 
   /** H7: deny everything waiting on the owner. */
   denyAll(reason: string, by: DecidedBy = 'user'): number {
+    if (by !== 'user') this.dropApproved() // Stop all: an answered-but-not-yet-replayed card does not run either
     const ids = [...this.waiters.keys()]
     return ids.filter((id) => this.finish(id, 'denied', reason, by)).length
   }
@@ -688,40 +703,167 @@ export class Approvals {
       // One commit: a crash can't leave the record settled and the card pending (or the reverse). Waiter settles only after commit.
       this.ctx.db.transaction(() => {
         this.coll.put({ ...rec, status })
+        // approved: a live waiter hands the call out now ('consumed'); a revived one waits for the replay to claim it ('approved'). Either way a second approval of the same card cannot exist.
+        this.ctx.db.prepare("UPDATE approval_resume SET state=? WHERE approval_id=? AND state='pending'").run(status === 'approved' ? (this.waiters.get(approvalId)?.revived ? 'approved' : 'consumed') : 'closed', approvalId)
         this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}), ...edited })
         this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(rec.actionHash ? { actionHash: rec.actionHash } : {}), ...(edit?.hash ? { approvedHash: edit.hash } : {}), ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, proposed: this.waiters.get(approvalId)?.audited(this.waiters.get(approvalId)!.input), input: this.waiters.get(approvalId)?.audited(edit.input) ?? edit.input } : {}) })
       })()
     }
-    this.waiters.get(approvalId)?.settle(status, reason, edit?.keys.length ? edit.input : undefined)
+    this.waiters.get(approvalId)?.settle(status, reason, edit?.keys.length ? edit.input : undefined, decidedBy)
     return true
   }
 
   /**
-   * After a restart nothing is waiting: deny what was pending and cancel the tool calls it gated. Also reconciles a crash between finish()'s writes
-   * (older builds committed them separately): a pending card whose record is settled takes the record's status, and a record that says "approved"
-   * for a tool that never ran is denied, never replayed. Scans by status, not the last-200 page, so old stuck cards are caught too.
+   * After a restart no promise is waiting. Owner-turn cards of the main chat that are still within their lifetime (it counts the time spent down) are restored
+   * as pending and answerable; the interrupted turn stays parked until they are answered (loop.resume). Everything else is denied and its call cancelled, as before:
+   * unattended cards (their runs resume as `task` with the stricter 10 min rules, so a card from before the restart would outlive the run that asked), Touch ID cards (the nonce is memory only) and side threads.
+   * A card the owner approved whose tool was handed out ('consumed') but has no result is never re-run: the model is told the outcome is unknown.
+   * Also reconciles a crash between finish()'s writes (older builds committed them separately). Scans by status, not the last-200 page.
    */
   recover(): void {
     const now = Date.now()
+    const { ctx } = this
+    const keep = new Set<string>(), keepTools = new Set<string>()
+    const close = (id: string) => ctx.db.prepare("UPDATE approval_resume SET state='closed' WHERE approval_id=?").run(id)
+    for (const row of ctx.db.prepare("SELECT * FROM approval_resume WHERE state IN ('pending','approved','consumed')").all() as ResumeRow[]) {
+      const rec = this.coll.get(row.approval_id)
+      if (!rec) { close(row.approval_id); continue }
+      if (row.state === 'consumed') {
+        const tool = ctx.tx.get(rec.toolEntryId)
+        if (!(tool?.body.kind === 'tool_call' && ['done', 'error', 'denied'].includes(tool.body.status))) {
+          ctx.tx.update(rec.toolEntryId, { status: 'error', output: OUTCOME_UNKNOWN, endedAt: now }) // msgs.repair answers the dangling tool_use from this
+          ctx.audit.log('approval_outcome_unknown', row.bot_id, { approvalId: row.approval_id, toolName: row.tool_name })
+        }
+        close(row.approval_id)
+        continue
+      }
+      if (this.waiters.has(row.approval_id) || !this.reviveable(row)) { close(row.approval_id); continue } // below: denied / cancelled as today
+      if (row.state === 'pending' && now >= row.expires_at) {
+        close(row.approval_id)
+        this.coll.put({ ...rec, status: 'expired' })
+        ctx.inbox.retract(`approval:${rec.id}`)
+        ctx.tx.update(rec.entryId, { status: 'expired', decidedBy: 'mode', reason: EXPIRED_REASON })
+        ctx.tx.update(rec.toolEntryId, { status: 'error', output: EXPIRED_REASON, endedAt: now })
+        ctx.audit.log('approval_decided', rec.agentId, { approvalId: rec.id, surface: rec.surface, status: 'expired', decidedBy: 'mode', reason: EXPIRED_REASON, ...(rec.actionHash ? { actionHash: rec.actionHash } : {}) })
+        continue
+      }
+      keep.add(row.approval_id); keepTools.add(rec.toolEntryId)
+      if (row.state === 'approved') this.approved.set(row.tool_use_id, { approvalId: row.approval_id, toolEntryId: rec.toolEntryId, session: row.session })
+      else this.revive(row, rec)
+    }
     const deny = (rec: ApprovalRec) => {
       this.coll.put({ ...rec, status: 'denied' })
-      this.ctx.inbox.retract(`approval:${rec.id}`)
-      this.ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
-      this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
+      ctx.inbox.retract(`approval:${rec.id}`)
+      ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
+      ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }
-    for (const rec of this.coll.list()) if (rec.status === 'pending' || rec.status === 'approved') {
-      const e = this.ctx.tx.get(rec.entryId)
+    for (const rec of this.coll.list()) if ((rec.status === 'pending' || rec.status === 'approved') && !keep.has(rec.id)) {
+      const e = ctx.tx.get(rec.entryId)
       if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending')) deny(rec)
     }
     // Pending cards with no record (or a settled one): the record wins, otherwise deny.
-    for (const e of this.ctx.tx.byStatus('approval', ['pending'])) {
-      if (e.body.kind !== 'approval') continue
+    for (const e of ctx.tx.byStatus('approval', ['pending'])) {
+      if (e.body.kind !== 'approval' || keep.has(e.body.approvalId)) continue
       const rec = this.coll.get(e.body.approvalId)
       const st = rec && ['denied', 'expired', 'skipped', 'stopped', 'auto_blocked'].includes(rec.status) ? rec.status : 'denied'
-      this.ctx.tx.update(e.entryId, { status: st, decidedBy: 'mode', reason: 'server restarted' })
-      if (rec?.toolEntryId) this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
+      ctx.tx.update(e.entryId, { status: st, decidedBy: 'mode', reason: 'server restarted' })
+      if (rec?.toolEntryId) ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }
-    // Tool calls that were mid-run when the process died.
-    for (const e of this.ctx.tx.byStatus('tool_call', ['running', 'pending_approval'])) this.ctx.tx.update(e.entryId, { status: 'cancelled', endedAt: now })
+    // Tool calls that were mid-run when the process died (the ones behind a restored card are still waiting on the owner).
+    for (const e of ctx.tx.byStatus('tool_call', ['running', 'pending_approval'])) if (!keepTools.has(e.entryId)) ctx.tx.update(e.entryId, { status: 'cancelled', endedAt: now })
+  }
+
+  /** A stored card can come back only while the turn that asked is still parked on it: same chat session, the interrupted-turn marker, and its tool_use unanswered. */
+  private reviveable(row: ResumeRow): boolean {
+    const { ctx } = this
+    const a = ctx.agents.get(row.bot_id)
+    if (!a || a.kind !== 'bot' || a.currentSessionId !== row.session) return false
+    if ((JSON.parse(kvGet(ctx.db, `inflight:${a.id}`) || 'null') as { session?: string } | null)?.session !== row.session) return false
+    const last = ctx.msgs.last(row.session)
+    return last?.role === 'assistant' && Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use' && (b as { id?: string }).id === row.tool_use_id)
+  }
+
+  /** Put a stored card back among the waiters: same id, hash, expiry; answerable through resolve() and the same routes and events. No edits or Always after a restart. */
+  private revive(row: ResumeRow, rec: ApprovalRec): void {
+    const { ctx } = this
+    const id = row.approval_id
+    const a = ctx.agents.get(row.bot_id)!
+    const e = ctx.tx.get(rec.entryId)
+    const b = (e?.body.kind === 'approval' ? e.body : undefined) as { title?: string; summary?: string; intent?: string; presentation?: { title?: string } } | undefined
+    const surface = row.surface as Surface
+    const timer = setTimeout(() => this.finish(id, 'expired', EXPIRED_REASON, 'mode'), Math.max(0, row.expires_at - Date.now()))
+    timer.unref?.()
+    const settle: Waiter['settle'] = (r, why, _edited, by) => {
+      clearTimeout(timer)
+      this.waiters.delete(id)
+      if (r === 'approved') this.approved.set(row.tool_use_id, { approvalId: id, toolEntryId: rec.toolEntryId, session: row.session })
+      else ctx.tx.update(rec.toolEntryId, r === 'denied' ? { status: 'denied', output: `Denied${why ? `: ${why}` : ' by the owner'}`, endedAt: Date.now() } : r === 'expired' ? { status: 'error', output: EXPIRED_REASON, endedAt: Date.now() } : { status: 'cancelled', output: why ?? 'Cancelled', endedAt: Date.now() })
+      if (this.hasRevived(row.session)) return // the turn continues once every card it was parked on is answered
+      ctx.agents.setStatus(row.bot_id, 'idle')
+      // An owner's answer continues the turn as the owner's (the card click is the Resume click, so a holdResume plugin is released too). Expiry, Stop, Stop all and a steer leave it parked: the next message repairs it.
+      if (r === 'approved' || (r === 'denied' && by === 'user') || this.hasReplay(row.session)) ctx.loop.resumeHeld(row.bot_id, 'owner')
+    }
+    this.waiters.set(id, { agentId: row.agent_id, homeId: row.agent_id, session: row.session, botId: row.bot_id, surface, forced: !!row.forced, chat: `${row.agent_id}:${row.session}`, toolName: row.tool_name, title: approvalTitle({ title: b?.presentation?.title || b?.title || SURFACE_TITLES[surface], toolName: row.tool_name, surface }, a.name), summary: b?.summary ?? '', intent: b?.intent, entryId: rec.entryId, createdAt: row.created_at, hash: row.digest, expiresAt: row.expires_at, hashOf: () => row.digest, input: {}, audited: (i) => i, settle, revived: true })
+    ctx.agents.setStatus(row.bot_id, 'waiting')
+  }
+
+  hasRevived = (session: string): boolean => [...this.waiters.values()].some((w) => w.revived && w.session === session)
+  /** The owner approved a restored card in this session and the replayed turn has not run it yet. */
+  hasReplay = (session: string): boolean => [...this.approved.values()].some((a) => a.session === session)
+  /** The old tool card of an approved call: the replay reuses it instead of opening a second card for the same tool_use. */
+  reusableEntry = (toolUseId: string): string | undefined => this.approved.get(toolUseId)?.toolEntryId
+  /** The assistant message a restart left unanswered, when it holds an approved call: the loop replays it through the normal tool path instead of asking the model again. `ids` are the calls to run; the others take their recorded result. */
+  replayFor(session: string): { content: Block[]; ids: Set<string> } | undefined {
+    if (!this.approved.size || !this.hasReplay(session)) return undefined
+    const last = this.ctx.msgs.last(session)
+    if (last?.role !== 'assistant' || !Array.isArray(last.content)) return undefined
+    const ids = new Set(last.content.flatMap((b) => (b.type === 'tool_use' && this.approved.get((b as { id: string }).id)?.session === session ? [(b as { id: string }).id] : [])))
+    return ids.size ? { content: last.content as Block[], ids } : undefined
+  }
+
+  /** The owner sent a new message instead: restored and approved-but-unreplayed cards in this session are dropped (the turn's repair answers the call). */
+  dropRevived(session: string, reason: string): void {
+    this.dropApproved(session, reason)
+    for (const [id, w] of [...this.waiters]) if (w.revived && w.session === session) this.finish(id, 'skipped', reason, 'user')
+  }
+  /** Stop on a Bot: its restored cards are cancelled, like a live card is by the abort signal. */
+  stopFor(botId: string): void {
+    this.dropApproved(undefined, 'Cancelled', botId)
+    for (const [id, w] of [...this.waiters]) if (w.revived && w.botId === botId) this.finish(id, 'stopped', 'interrupted', 'mode')
+  }
+  private dropApproved(session?: string, reason = 'Cancelled', botId?: string): void {
+    for (const [tid, a] of [...this.approved]) {
+      if ((session && a.session !== session) || (botId && this.ctx.db.prepare('SELECT bot_id FROM approval_resume WHERE approval_id=?').pluck().get(a.approvalId) !== botId)) continue
+      this.approved.delete(tid)
+      this.ctx.db.prepare("UPDATE approval_resume SET state='closed' WHERE approval_id=?").run(a.approvalId)
+      this.ctx.tx.update(a.toolEntryId, { status: 'cancelled', output: reason, endedAt: Date.now() })
+    }
+  }
+
+  /**
+   * The replayed call of a card approved after a restart. Runs exactly once: the row moves approved -> consumed in one UPDATE (a second claim changes 0 rows), only if the call
+   * the loop rebuilt still hashes to what the owner saw and nothing is halted. Anything else is denied and nothing runs. A crash after this point leaves 'consumed' with no
+   * result, which recover() turns into OUTCOME_UNKNOWN. A different tool call (or none) falls through to the normal gate.
+   */
+  private preApproved(p: { t: Target; surface: Surface; toolName: string; toolUseId: string; toolEntryId: string; input: Record<string, unknown> }): GateResult | undefined {
+    const { ctx } = this
+    const a = this.approved.get(p.toolUseId)
+    const row = a && (ctx.db.prepare('SELECT * FROM approval_resume WHERE approval_id=?').get(a.approvalId) as ResumeRow | undefined)
+    if (!a || !row || row.state !== 'approved' || row.bot_id !== p.t.agent.id || row.tool_name !== p.toolName) return undefined
+    this.approved.delete(p.toolUseId)
+    const chat = `${p.t.tAgentId}:${p.t.tSessionId}`
+    const halted = ctx.settings.get().halted
+    const same = actionHash({ tool: p.toolName, surface: p.surface, bot: p.t.agent.id, chat, input: p.input }) === row.digest
+    if (same && !halted && ctx.db.prepare("UPDATE approval_resume SET state='consumed' WHERE approval_id=? AND state='approved'").run(row.approval_id).changes === 1) {
+      ctx.audit.log('approval_consumed', row.bot_id, { approvalId: row.approval_id, toolName: p.toolName, actionHash: row.digest })
+      ctx.tx.update(p.toolEntryId, { status: 'running' })
+      return { ok: true, authorizedBy: 'approval' }
+    }
+    ctx.db.prepare("UPDATE approval_resume SET state='closed' WHERE approval_id=?").run(row.approval_id)
+    const reason = halted ? 'Everything is halted; the action did not run.' : CHANGED_REASON
+    const rec = this.coll.get(row.approval_id)
+    if (rec) { this.coll.put({ ...rec, status: 'denied' }); ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason }) }
+    ctx.audit.log('approval_decided', row.bot_id, { approvalId: row.approval_id, surface: p.surface, status: 'denied', decidedBy: 'mode', reason, actionHash: row.digest })
+    return { ok: false, reason }
   }
 }

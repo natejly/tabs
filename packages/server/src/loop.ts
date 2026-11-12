@@ -810,6 +810,7 @@ export class Loop {
     let workers = 0
     if (!messageId) workers = this.stopWorkers(agentId)
     const sides = [...(this.sides.get(agentId) ?? [])]
+    if (!messageId) this.ctx.approvals.stopFor(agentId) // cards restored after a restart have no abort signal
     if (!messageId) { const b = this.bursts.get(agentId); if (b) { b.stopped = true; this.bursts.delete(agentId) } }
     if (messageId) {
       const ac = sides.find((s) => s.messageId === messageId)?.ac ?? (this.runs.get(agentId)?.turn?.messageId === messageId ? this.runs.get(agentId)!.turn!.ac : undefined)
@@ -949,12 +950,15 @@ export class Loop {
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
-      // A plugin may hold the interrupted turn for the owner (resumeHeld runs it later); queued messages still restore.
-      const held = !!left && ctx.plugins.list().some((p) => { try { return p.holdResume?.(ctx, agent, left) === true } catch { return false } })
+      // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.
+      // Otherwise a plugin may hold the interrupted turn for the owner (resumeHeld runs it later); queued messages still restore.
+      const waiting = !!left && ctx.approvals.hasRevived(agent.currentSessionId)
+      const replay = !!left && !waiting && ctx.approvals.hasReplay(agent.currentSessionId)
+      const held = !!left && (waiting || (!replay && ctx.plugins.list().some((p) => { try { return p.holdResume?.(ctx, agent, left) === true } catch { return false } })))
       if (!queue.length && (!left || held)) continue
       const run = new Run()
       run.queue = queue
-      if (left && !held) run.resume = { source: resumeSource(left.source, false) }
+      if (left && !held) run.resume = { source: resumeSource(left.source, replay) }
       this.runs.set(agent.id, run)
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       run.done = this.drain(agent.id, run)
@@ -1096,7 +1100,8 @@ export class Loop {
     const ids = [...new Set([t.agent.id, t.tAgentId])]
     for (const id of ids) this.live.set(id, (this.live.get(id) ?? 0) + 1)
     try {
-      ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart')
+      if (m) ctx.approvals.dropRevived(t.mSessionId, 'The owner sent a new message first.') // a restored card is declined by the next message, like a live one
+      if (m || !ctx.approvals.replayFor(t.mSessionId)) ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart') // an approved call is replayed by converse, not answered here
       if (m && t.mSessionId === t.agent.currentSessionId && !m.keepPlan) clearCheckpoint(ctx.db, t.agent.id)
       else if (!m) {
         const cp = loadCheckpoint(ctx.db, t.agent.id)
@@ -1380,6 +1385,7 @@ export class Loop {
       const seenText = streams.seen()
       if (seenText && ctx.msgs.last(t.mSessionId)?.role === 'user') ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: seenText }, { type: 'text', text: why }] })
     }
+    const replay = ctx.approvals.replayFor(t.mSessionId) // a call the owner approved after a restart: round 0 replays its assistant message
     let awaiting = false // the last tool round left a question card up for the owner
     let carry = '' // text of replies cut off and continued: the turn's final text is all of it
 
@@ -1394,6 +1400,7 @@ export class Loop {
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro, o.hold, () => turn.replyTo ?? answers)
       ;(seen.streams ??= []).push(streams)
+      const replayed = round === 0 && !!replay
       let msg: BetaMessage
       let paid: TurnRequest['paid']
       let answeredBy: string | undefined
@@ -1421,7 +1428,7 @@ export class Loop {
           return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; answeredBy = request.answeredBy; return msg })
         }
         // Context too long: clear old tool results harder in the request view and retry once; a second failure ends with the usual error card.
-        const attempt = () => call().catch((e) => {
+        const attempt = () => replayed ? Promise.resolve({ id: 'replay', type: 'message', role: 'assistant', model: 'replay', content: replay!.content, stop_reason: 'tool_use', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } as unknown as BetaMessage) : call().catch((e) => {
           if (signal.aborted || overflow !== undefined || !isContextOverflow(e)) throw e
           overflow = e
           return call()
@@ -1465,7 +1472,7 @@ export class Loop {
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
         streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
-      streams.finish(msg.content)
+      if (!replayed) streams.finish(msg.content)
       if (o.child) {
         const m = /^sub:([^:]+)/.exec(t.mSessionId)
         if (m) ctx.tasks.touchHandle(`sub:${m[1]}`)
@@ -1500,8 +1507,10 @@ export class Loop {
 
       // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
       const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
-      ctx.msgs.append(t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
-      this.serverToolEntries(t, msg.content, snap, turn)
+      if (!replayed) { // a replayed message is already in the history, and its cards are already shown
+        ctx.msgs.append(t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
+        this.serverToolEntries(t, msg.content, snap, turn)
+      }
       if (msg.stop_reason === 'pause_turn') continue
       if (empty) {
         if (awaiting) return carry + finalText // the card is the reply; the answer arrives as the next message
@@ -1592,7 +1601,7 @@ export class Loop {
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u, i) => (stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!))))
+      const results = await Promise.all(uses.map((u, i) => (replayed && !replay!.ids.has(u.id) ? this.settledCall(u) : stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!))))
       uses.forEach((u, i) => {
         const p = stuck.calls[i]!
         if (p.block) return stuckEvent('repeat', 'block', u.name)
@@ -1654,6 +1663,12 @@ export class Loop {
     const e = openCall(this.ctx, t, { toolUseId: u.id, name: u.name, input: u.input })
     closeCall(this.ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'error', output: BLOCKED })
     return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: BLOCKED }
+  }
+
+  /** A call of a replayed message that was not the approved one: what it recorded before the restart, else "interrupted" (what msgs.repair says). */
+  private settledCall(u: ToolUse): ToolResult {
+    const k = this.recorded(u.id)
+    return { type: 'tool_result', tool_use_id: u.id, content: k ? k.content || '(empty)' : 'Interrupted by restart', ...(k && !k.isError ? {} : { is_error: true }) }
   }
 
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
