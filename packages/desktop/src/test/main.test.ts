@@ -226,3 +226,18 @@ test('pipeToLog: a failing log neither throws nor stalls the child', async () =>
   child.stdout.end()
   rmSync(dir, { recursive: true, force: true })
 })
+
+test('tray state: needs > working > done > idle; halted is idle; short runs leave no done glyph', async () => {
+  const { trayState, doneAfter, trayImageName } = await import('../main/trayState')
+  const b = { halted: false, approvals: 0, working: 0, doneUntil: 0, now: 100 }
+  assert.equal(trayState(b), 'idle')
+  assert.equal(trayState({ ...b, working: 1 }), 'working')
+  assert.equal(trayState({ ...b, working: 1, approvals: 2 }), 'needs')
+  assert.equal(trayState({ ...b, doneUntil: 200 }), 'done')
+  assert.equal(trayState({ ...b, doneUntil: 50 }), 'idle')
+  assert.equal(trayState({ ...b, approvals: 1, halted: true }), 'idle')
+  assert.equal(doneAfter(0, 5_000, 0), 0)
+  assert.equal(doneAfter(0, 30_000, 0), 150_000)
+  assert.equal(trayImageName('needs'), 'trayNeedsTemplate.png')
+  assert.equal(badgeLabel(2, false), '2')
+})

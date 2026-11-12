@@ -1,5 +1,6 @@
 import type { Agent } from '@boathouse/protocol'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties as _C } from 'react'
+import { botStyleOf } from '../lib/botColor'
 import { rankAgents } from '../lib/groupEntries'
 import { Avatar, Modal } from '../ui'
 
@@ -22,7 +23,7 @@ export function BotPicker({ bots, title, onPick, onClose }: { bots: Agent[]; tit
         <ul className="bot-picker" role="listbox" aria-label="Bots">
           {shown.map((a, i) => (
             <li key={a.id} role="option" aria-selected={i === cur}>
-              <button type="button" className="lib-row" aria-current={i === cur ? 'true' : undefined} onClick={() => onPick(a.id)}><Avatar agent={a} size={24} /><span className="truncate grow">{a.name}</span></button>
+              <button type="button" className="lib-row bot-scope" style={botStyleOf(a) as _C} aria-current={i === cur ? 'true' : undefined} onClick={() => onPick(a.id)}><Avatar agent={a} size={24} /><span className="truncate grow">{a.name}</span></button>
             </li>
           ))}
           {!shown.length && <li className="hint">No Bots match.</li>}

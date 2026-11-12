@@ -1,5 +1,5 @@
 import type { Agent, LibraryItem, LibraryPage } from '@boathouse/protocol'
-import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, libraryCategory, mateFor, type LibraryCategory } from '@boathouse/protocol'
+import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, libraryCategory, type LibraryCategory } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../api'
 import { BotPicker } from '../components/BotPicker'
@@ -10,6 +10,7 @@ import { Icon } from '../components/icons'
 import { useFileDrop } from '../components/useFileDrop'
 import { useApp } from '../context'
 import { requestAttach } from '../lib/bus'
+import { botStyleOf } from '../lib/botColor'
 import { uploadTarget } from '../lib/drop'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
@@ -91,7 +92,7 @@ function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: Libra
 function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; onSelect(): void; onAdd(): void }) {
   const drop = useFileDrop((files) => enqueueUploads(a.id, files))
   return (
-    <li className={`lib-row-wrap${drop.over ? ' drop-over' : ''}`} {...drop.handlers}>
+    <li className={`lib-row-wrap bot-scope${drop.over ? ' drop-over' : ''}`} style={botStyleOf(a) as React.CSSProperties} {...drop.handlers}>
       <button type="button" className="lib-row" data-nav-item="" aria-current={current ? 'page' : undefined} onClick={onSelect}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
       <button type="button" className="btn ghost sm icon lib-add" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={onAdd}><Icon name="plus" size={14} /></button>
     </li>
@@ -189,7 +190,7 @@ export function Library() {
             </div> : <span className="grow" />}
             <button type="button" className="btn sm lib-upload" disabled={target.kind === 'none'} title={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)}><Icon name="plus" size={14} />Upload</button>
           </div>
-          {dropZone.over && <div className="lib-drop" aria-hidden="true" style={dropBot ? { '--bot': mateFor(dropBot.id, dropBot.avatar, dropBot.isMain).color } as React.CSSProperties : undefined}>
+          {dropZone.over && <div className={`lib-drop${dropBot ? ' bot-scope' : ''}`} aria-hidden="true" style={dropBot ? botStyleOf(dropBot) as React.CSSProperties : undefined}>
             {dropBot ? <><Avatar agent={dropBot} size={40} /><span>Drop to add to {dropBot.name}'s library</span></> : <span>Drop to choose which Bot's library</span>}
           </div>}
           <div className="lib-scroll">

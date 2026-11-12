@@ -14,7 +14,7 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 .app::before { content: ''; position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: var(--s-2); -webkit-app-region: drag; } /* drag strip above the inset panel */
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  margin: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel);
   background: var(--bg); overflow: hidden; box-shadow: 0 1px 2px rgba(20, 16, 40, 0.05);
 }
 html.vibrant .main { background: var(--bg); }

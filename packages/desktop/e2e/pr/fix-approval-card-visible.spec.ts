@@ -132,7 +132,7 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await openSettingsPage(page, 'Autonomy')
     const sec = page.getByRole('region', { name: 'Needs your OK' })
     await expect(sec).toContainText('waiting in Inbox')
-    await expect(sec.getByRole('button', { name: /^(Approve|Deny)/ })).toHaveCount(0)
+    await expect(sec.getByRole('button', { name: /^(Approve|Deny|Not now)/ })).toHaveCount(0)
     await sec.getByRole('button', { name: 'Open Inbox' }).click()
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   })
