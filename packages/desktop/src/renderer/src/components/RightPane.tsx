@@ -226,12 +226,6 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const showTasks = devMode && jobs.length > 0
-  if (!showPlan && !showWorkers && !showTasks) return (
-    <div className="stack">
-      {mine.length === 0 && <div className="empty-state">Nothing here yet</div>}
-      <RoutineList routines={mine} pane />
-    </div>
-  )
   return (
     <>
       {plan && showPlan && (

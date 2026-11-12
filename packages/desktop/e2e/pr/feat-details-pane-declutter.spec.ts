@@ -17,6 +17,8 @@ test('empty routines: no empty text, no orphan heading, no Add routine', async (
   await expect(pane.getByText('No routines')).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+  await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
+  await expect(pane.locator('#pane-body')).toHaveText('') // no text at all
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
@@ -51,6 +53,7 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
+  await expect(pane.locator('#pane-body')).toHaveText('') // deleting the last routine leaves no heading and no empty text
 })
 
 test('the Routines page keeps its own Run and Delete buttons', async ({ page, env }) => {
