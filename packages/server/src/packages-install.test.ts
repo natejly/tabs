@@ -372,7 +372,7 @@ test('network discipline: boot, recover and every listing make no network call',
 
 test('health warns about a tampered package, a changed skill and a re-review MCP server; the audit logs each flip once', async () => {
   const t = mk()
-  const bins = { cursor: true, claude: true }
+  const bins = { claude: true }
   const count = (kind: string) => (t.ctx.db.prepare('SELECT COUNT(*) n FROM audit WHERE kind=?').get(kind) as { n: number }).n
   const ids = () => collectHealth(t.ctx, bins).map((f) => f.id)
   await installGood(t)

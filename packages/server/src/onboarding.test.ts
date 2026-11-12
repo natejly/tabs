@@ -168,8 +168,8 @@ test('setup: check fails, skip, pause, resume, defaults, tasks stay in scope, fi
     assert.equal(resumed.paused, false)
     assert.equal(resumed.step, 'calendar')
     e = await act(a.entryId, 'skip')
-    assert.equal(e.body.data.step, 'cursor')
-    for (const step of ['claude', 'model', 'defaults']) {
+    assert.equal(e.body.data.step, 'claude')
+    for (const step of ['model', 'defaults']) {
       e = await act(a.entryId, 'skip')
       assert.equal(e.body.data.step, step)
     }

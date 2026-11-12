@@ -99,7 +99,6 @@ test('coding rows: supervisor status, worktree, activity, commit; no status with
     [session(), session({ id: 'old', title: 'Old', state: 'stopped', live: false, createdAt: 1, cwd: '/repo' })],
     [
       job({ handle: 'claude-code:s1', result: 'editing app.ts', commit: 'abc123 add greeting', cwd: '/wt' }),
-      job({ id: 'c1', handle: 'cursor:c1', title: 'Cursor job', status: 'done', cwd: '/repo/.cursor/wt', result: 'cursor-agent finished', startedAt: 4, commit: 'def456 cursor' }),
       job({ id: 'shell', kind: 'shell', title: 'not a session', handle: 'shell' }),
     ],
     [{ id: 'r', label: 'Repo', path: '/repo' }],
@@ -107,11 +106,10 @@ test('coding rows: supervisor status, worktree, activity, commit; no status with
   )
   assert.deepEqual(rows.map((r) => [r.cli, r.title, r.status, r.place, r.commit, r.sessionId ?? '']), [
     ['Claude Code', 'Fix it', 'Running', '/wt', 'abc123 add greeting', 's1'],
-    ['Cursor', 'Cursor job', 'Done', '/repo/.cursor/wt', 'def456 cursor', ''],
     ['Claude Code', 'Old', null, 'Repo', '', 'old'],
   ])
   assert.equal(rows[0]!.activity, 'editing app.ts')
-  assert.equal(rows[2]!.status, null)
+  assert.equal(rows[1]!.status, null)
 })
 
 test('subagents: the panel lists who is running; a finished row is gone', () => {
@@ -165,9 +163,7 @@ test('Coding list shows the row and opens a Claude Code session on click', () =>
   assert.equal(opened, '')
 })
 
-test('codex runs become Codex rows, found by handle or by the .codex worktree', () => {
+test('old cursor and codex runs left in the task list are not Coding rows', () => {
   const t = (id: string, over: Partial<Task>) => ({ id, agentId: 'a', kind: 'cli', title: id, status: 'running', startedAt: 1, ...over }) as Task
-  const rows = codingRows([], [t('h', { handle: 'codex:h' }), t('w', { cwd: '/r/.codex/worktrees/x' }), t('c', { handle: 'cursor:c' })], [], 'a')
-  assert.deepEqual(rows.filter((r) => r.cli === 'Codex').map((r) => r.id).sort(), ['h', 'w'])
-  assert.equal(rows.filter((r) => r.cli === 'Cursor').length, 1)
+  assert.deepEqual(codingRows([], [t('h', { handle: 'codex:h' }), t('w', { cwd: '/r/.codex/worktrees/x' }), t('c', { handle: 'cursor:c' })], [], 'a'), [])
 })

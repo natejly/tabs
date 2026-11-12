@@ -1,17 +1,17 @@
 # Local fallbacks (no OpenAI key)
 
-Boathouse works with only a ChatGPT or Codex sign-in. Without an OpenAI API key these features run on this computer.
+Boathouse works with only a ChatGPT sign-in. Without an OpenAI API key these features run on this computer.
 
 | Feature | Runs with no key | Lower quality than the cloud |
 |---|---|---|
 | Dictation (hold fn) and meeting transcription | whisper.cpp, `base.en` model | Less accurate with accents and noise; English-only model |
 | Hands-free talk | Local whisper per turn, then the normal chat turn, spoken with the macOS voice | No Realtime voice: turn by turn, replies start later |
 | Memory and file search | EmbeddingGemma 2 (270M, Q8_0) through llama-server | Smaller embedder than a cloud model; fewer loosely worded matches |
-| Chat models | ChatGPT plan models, or Codex sign-in | n/a |
+| Chat models | ChatGPT plan models | n/a |
 
 Users see this in a one-time dismissible banner, inline hints in Settings > Voice and Settings > Memory (each with an "Add API key" button that opens Settings > Models), and the iOS Voice settings (text only; the phone has no Models page). The text comes from `localFallbacks()` in `packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/.../LocalFallbacks.swift`. Change both together.
 
-The model picker lists models a key would unlock as disabled rows in a last group, "Needs an API key" (`ProviderInfo.unavailable`, separate from `models`, so no router or validator can pick one). OpenAI rows say "Sign in with ChatGPT in Settings → Models" when Codex is already signed in with ChatGPT.
+The model picker lists models a key would unlock as disabled rows in a last group, "Needs an API key" (`ProviderInfo.unavailable`, separate from `models`, so no router or validator can pick one). OpenAI rows say "Needs an OpenAI API key".
 
 ## Bundle vs download
 

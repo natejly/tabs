@@ -42,6 +42,12 @@ test('toolLabel: human labels, unknown ids are worded', () => {
   assert.equal(toolLabel('some_new_tool', {}), 'Some new tool')
 })
 
+test('old cursor_run and codex_run calls in a saved transcript still read as plain past tool calls', () => {
+  assert.equal(toolLabel('cursor_run', { repo: '/r', prompt: 'secret brief' }), 'Cursor run')
+  assert.equal(toolLabel('codex_run', { repo: '/r', prompt: 'secret brief' }), 'Codex run')
+  assert.equal(stepPhrase('cursor_run'), null)
+})
+
 test('stepPhrase: plain phrases per family, null for unknown', () => {
   assert.deepEqual(stepPhrase('gcal_list_events'), { doing: 'Reading your calendar', done: 'Read your calendar' })
   assert.equal(stepPhrase('calendar_freebusy')?.doing, 'Reading your calendar')

@@ -97,7 +97,7 @@ const ROUTES: [string, (n: string) => boolean][] = [
   ['the browser (computer tool)', (n) => n === 'computer'],
   ['the owner\'s Mac (host_*, needs approval)', (n) => n.startsWith('host_')],
   ['a skill or more tools (skill, tool search)', (n) => n === 'skill' || n === 'tool_search' || n.startsWith('tool_search_') || n.startsWith('load_')],
-  ['a worker (task), or a coding CLI for real repo coding (claude_code_start, codex_run, cursor_run)', (n) => ['task', 'run_in_background', 'claude_code_start', 'codex_run', 'cursor_run'].includes(n)],
+  ['a worker (task), or a coding CLI for real repo coding (claude_code_start)', (n) => ['task', 'run_in_background', 'claude_code_start'].includes(n)],
 ]
 
 /** Route groups that are offered (available) but not used yet this turn. */
