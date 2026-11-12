@@ -6,7 +6,7 @@ import { discard, pollPrs, refresh } from './finish.js'
 import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
-import { haltSessions, liveRec, recoverAll, resume, steer, stop, tick, watch } from './runner.js'
+import { haltSessions, liveRec, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
@@ -40,6 +40,9 @@ const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['
   return { note }
 }
 const act = (f: (...a: Parameters<NonNullable<WidgetAction['run']>>) => Promise<unknown>, note: string): WidgetAction['run'] => async (...a) => (await f(...a), { note })
+
+/** Handed from migrate to start. */
+let pending: Recovery[] = []
 
 const plugin: PluginManifest = {
   id: 'claude-code',
@@ -80,15 +83,18 @@ const plugin: PluginManifest = {
     config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Claude Code is set to use an Anthropic API key and none is saved. Add one, or switch Claude Code back to your Claude login.' }
     : { state: 'ready' },
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
-  migrate: async (ctx) => {
+  migrate: (ctx) => {
     syncCodeConfig(ctx)
-    await recoverAll(ctx) // state, then facts + phase + the restart notice; also gives every old record its phase
+    pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },
   start: (ctx) => {
     let sweeping = false
+    let recovering = true
+    void measureRecovered(ctx, pending).finally(() => { recovering = false })
+    pending = []
     const t = setInterval(() => {
       tick(ctx)
-      void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping
+      if (!recovering) void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping; not while boot facts are being written to the same records
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
