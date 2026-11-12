@@ -1,0 +1,63 @@
+import { z } from 'zod'
+import { ownerOnly } from '../../auth.js'
+import { HttpError } from '../../util.js'
+import type { PluginManifest } from '../types.js'
+import { clearGrants } from '../chromectl/policy.js'
+import { findBrowser } from './binary.js'
+import { controlFor, handBack } from './control.js'
+import * as B from './session.js'
+import { browserTool, NAME } from './tool.js'
+
+const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
+const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
+
+const boathouseBrowser: PluginManifest = {
+  id: B.ID, name: 'Boathouse browser', icon: 'globe', version: '1.0.0',
+  description: "The Bot's own Chrome on this Mac, with its own profile. You can watch it and take over.",
+  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own'],
+  tools: [browserTool], hot: [], outbound: [],
+  // Off by default. Page content is untrusted; the site allowlist and the `browser` approval surface are the gate (same as `chrome`).
+  defaultEnabled: false, suggestable: false, listed: true,
+  untrusted: [NAME],
+  status: ready,
+  provides: [{ slot: 'browser', id: 'host', label: "Boathouse browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
+  settings: { fields: [
+    { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
+    { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
+    { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
+  ] },
+  start(ctx) {
+    const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => controlFor(ctx).active(id) || controlFor(ctx).handoffPending(id)), 60_000)
+    t.unref()
+    return () => { clearInterval(t); B.browsersOf(ctx).closeAll() }
+  },
+  halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
+  haltAgent: (ctx, id) => (B.browsersOf(ctx).close(id) ? 1 : 0),
+  onAgentDelete: (ctx, id) => { B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
+  inbox: {
+    async act(ctx, item, action) {
+      const id = item.agentId
+      if (action.id === 'done') handBack(ctx, id)
+      else if (action.id === 'cancel') controlFor(ctx).cancelHandoff(id)
+      else throw new HttpError(400, 'Unknown action')
+    },
+  },
+  routes(app, ctx) {
+    app.use('/api/boathouse-browser/*', ownerOnly)
+    const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
+    const live = (id: string) => { const s = B.browsersOf(ctx).sessions.get(id); if (!s) throw new HttpError(404, "That Bot's browser is not running"); return s }
+    app.get('/api/boathouse-browser/status', async (c) => c.json({ browsers: await Promise.all([...B.browsersOf(ctx).sessions.values()].map(async (s) => ({
+      agentId: s.agentId, name: ctx.agents.get(s.agentId)?.name ?? '', held: controlFor(ctx).active(s.agentId), url: (await B.pages(s).catch(() => []))[0]?.url ?? '', startedAt: s.startedAt }))) }))
+    app.post('/api/boathouse-browser/:id/control', async (c) => {
+      const id = bot(c.req.param('id')).id
+      const { on, note } = z.object({ on: z.boolean(), note: z.string().max(500).optional() }).parse(await c.req.json())
+      const s = live(id)
+      if (on) { controlFor(ctx).start(id); await B.bringToFront(s, (await B.tabOf(s)).targetId) } else handBack(ctx, id, note)
+      ctx.audit.log('browser_control', id, { agentId: id, on })
+      return c.json({ held: controlFor(ctx).active(id) })
+    })
+    app.post('/api/boathouse-browser/:id/show', async (c) => { const s = live(bot(c.req.param('id')).id); await B.bringToFront(s, (await B.tabOf(s)).targetId); return c.json({ ok: true }) })
+    app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
+  },
+}
+export default boathouseBrowser
