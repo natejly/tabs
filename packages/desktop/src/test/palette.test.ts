@@ -25,8 +25,8 @@ test('settingsEntries: empty by default, Dev mode pages gated', () => {
   assert.deepEqual(settingsEntries('', true), [])
   assert.ok(settingsEntries('bots', false).some((s) => s.id === 'bots'))
   assert.ok(settingsEntries('priv', false).some((s) => s.id === 'privacy'))
-  assert.ok(!settingsEntries('context', false).some((s) => s.id === 'advanced/context'))
-  assert.ok(settingsEntries('context', true).some((s) => s.id === 'advanced/context'))
+  assert.ok(!settingsEntries('tuning', false).some((s) => s.id === 'advanced/tuning'))
+  assert.ok(settingsEntries('tuning', true).some((s) => s.id === 'advanced/tuning'))
 })
 
 test('layout: skips empty sections, flags the first row of each, keeps keyboard order', () => {
