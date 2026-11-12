@@ -902,6 +902,9 @@ button.sysline:hover { color: var(--text-2); }
 
 /* ===== side panel / viewer ===== */
 .right-pane-in.pane-viewer { overflow: hidden; padding-inline: 0; padding-bottom: 0; }
+/* a canvas is an app, not a page: it fills the pane edge to edge under the header (the pane's own corners clip it); the header keeps its old inset */
+.right-pane-in.pane-bleed { padding: 0; gap: 0; overflow: hidden; }
+.pane-bleed .viewer-head { padding: calc(var(--s-4) + 2px) calc(var(--s-4) + var(--s-1)) 2px; }
 .pane-viewer > .pane-tabs { padding-left: var(--s-4); top: 0; margin-top: 0; }
 .side-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .right-pane { animation: panel-in var(--dur-2) var(--ease); }
@@ -1872,6 +1875,18 @@ button.bchip { cursor: pointer; }
 .bot-picker .bot-picker-none { color: var(--text-3); cursor: default; justify-content: center; }
 .av-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-2) 0; }
 .av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-3); align-items: end; }
+.crew-pick { display: flex; gap: var(--s-4); align-items: center; flex-wrap: wrap; }
+.crew-preview { width: 150px; height: 150px; display: grid; place-items: center; flex: none; border-radius: var(--radius-lg); background: var(--surface-2); }
+.crew-opts { display: grid; gap: var(--s-3); min-width: 0; }
+.crew-row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.crew-opt { display: inline-grid; place-items: center; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+.crew-moods { gap: var(--s-1); }
+.crew-moods-h { font-size: var(--fs-0); color: var(--text-3); }
+.crew-mood { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; min-width: 56px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-0); }
+.crew-mood.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
+.crew-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-strong); }
+.crew-opt.on, .crew-swatch.on { border-color: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.crew-opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pat-grid, .badge-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pat-grid button, .badge-pick button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); }
 .pat-grid button.on, .badge-pick button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
@@ -2348,3 +2363,14 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-group { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
 @media (prefers-reduced-motion: reduce) { .thread-state.working { animation: none; } }
 @media (max-width: 720px) { .thread-new span { display: none; } }
+
+/* Empty thread: the Bot speaks first (BotGreeting). */
+.greet { padding: var(--s-4) 0; }
+.greet-row { display: flex; gap: var(--s-3); align-items: flex-start; }
+.greet-ava { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+.greet-body { min-width: 0; flex: 1; }
+.greet-role { color: var(--text-3); font-size: var(--fs-1); margin-top: var(--s-1); }
+.greet-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-1); max-width: 480px; }
+.greet-opt { width: 100%; min-height: 44px; padding: var(--s-2) var(--s-3); text-align: left; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-2); font-size: var(--fs-1); }
+.greet-opt:hover { background: var(--surface-hover); color: var(--text); }
+.greet-opt:active { background: var(--surface-2); }

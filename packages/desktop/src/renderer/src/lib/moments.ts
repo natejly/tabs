@@ -1,4 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
 
 /**
  * Character hooks. The chrome does not animate for these; a Bot's character does.
@@ -37,4 +38,23 @@ export function createMoments(since: number, fire: (d: MomentDetail) => void = (
       } else if (!runStart.has(a.id)) runStart.set(a.id, now)
     },
   }
+}
+
+/** Brief moods the Crewmate wears for a moment (existing engine moods via APP_MOOD: celebrating -> done, listening -> thinking). Approval needs none: the Bot's `waiting` status already drives it. */
+const PULSE: Partial<Record<MomentKind, { mood: 'celebrating' | 'listening'; ms: number }>> = { 'run-done': { mood: 'celebrating', ms: 1800 }, sent: { mood: 'listening', ms: 700 } }
+
+/** The mood override for one Bot while a moment plays, else null. */
+export function useMomentMood(agentId: string): 'celebrating' | 'listening' | null {
+  const [m, setM] = useState<'celebrating' | 'listening' | null>(null)
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<MomentDetail>).detail, p = PULSE[d.kind]
+      if (d.agentId !== agentId || !p) return
+      setM(p.mood); clearTimeout(t); t = setTimeout(() => setM(null), p.ms)
+    }
+    window.addEventListener(MOMENT_EVENT, on)
+    return () => { window.removeEventListener(MOMENT_EVENT, on); clearTimeout(t) }
+  }, [agentId])
+  return m
 }

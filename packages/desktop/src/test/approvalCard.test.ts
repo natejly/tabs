@@ -66,7 +66,7 @@ test('a Bot item shows that Bot (avatar, name, role); an unknown Bot id falls ba
   const p: Presentation = { title: 'Ask Budget?', items: [{ icon: 'bot', primary: 'Budget', secondary: 'Spending tracker', bot: 'b1' }, { icon: 'bot', primary: 'Ghost', bot: 'nope' }] }
   const h = html(mk(p), false, { agents: [bot] })
   assert.ok(h.includes('Budget') && h.includes('Spending tracker') && h.includes('Ghost'))
-  assert.equal((h.match(/class="pres-icon"><svg/g) ?? []).length, 1, 'only the unknown Bot gets the icon')
+  assert.equal((h.match(/class="pres-icon"><svg(?! class="crewmate)/g) ?? []).length, 1, 'only the unknown Bot gets the icon')
 })
 
 test('one card: the plugin review wins, the presentation gives the title and summary, Dev mode still gets Technical details', () => {
