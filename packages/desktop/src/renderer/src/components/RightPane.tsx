@@ -135,7 +135,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
       {!showing && doc ? (
         <div className="right-pane-in pane-doc">
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull /><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull icon /><Tip label="Fullscreen"><button type="button" className="btn sm ghost icon" aria-label="Fullscreen" onClick={() => showFull(true)}><Icon name="expand" size={14} /></button></Tip><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
           {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
@@ -162,7 +162,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       </div>
       {showing ? (
         <div className="side-panel" aria-label="Viewer">
-          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} actions={<PopOutButton item={vActive} />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} actions={<PopOutButton item={vActive} icon />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">

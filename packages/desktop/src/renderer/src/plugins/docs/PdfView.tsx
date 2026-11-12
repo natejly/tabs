@@ -2,6 +2,7 @@ import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { Skeleton } from '../../ui'
 
@@ -23,7 +24,7 @@ export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
   } finally { void d.destroy() }
 }
 
-const ZOOMS = [['fit', 'Fit width'], ['1', '100%'], ['1.5', '150%']] as const
+const ZOOMS = [['fit', 'Fit'], ['1', '100%'], ['1.5', '150%']] as const
 
 function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: number; scale: number; est: { w: number; h: number }; root: React.RefObject<HTMLDivElement>; onSeen(n: number): void }) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -65,7 +66,8 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
 }
 
 /** Pages render to <canvas> as they scroll into view. `text` is the server's extraction, used for find (no scripts or links from the PDF run). */
-export default function PdfView({ load, text }: { load(): Promise<ArrayBuffer>; text: string }) {
+/** `bar`: the viewer header's slot, so page and zoom controls share its one row; without it they render above the pages. */
+export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuffer>; text: string; bar?: HTMLElement | null }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [zoom, setZoom] = useState<(typeof ZOOMS)[number][0]>('fit')
@@ -100,7 +102,7 @@ export default function PdfView({ load, text }: { load(): Promise<ArrayBuffer>; 
     return () => ro.disconnect()
   }, [doc])
 
-  const scale = zoom === 'fit' ? Math.max(0.2, (width - 32) / base.w) : Number(zoom)
+  const scale = zoom === 'fit' ? Math.max(0.2, (width - 8) / base.w) : Number(zoom)
   const est = { w: base.w * scale, h: base.h * scale }
   // Page-split extraction ("--- page N ---") for find: plain substring, one hit per page.
   const pages = useMemo(() => text.split(/--- page \d+ ---/).slice(1).map((t) => t.toLowerCase()), [text])
@@ -115,20 +117,20 @@ export default function PdfView({ load, text }: { load(): Promise<ArrayBuffer>; 
 
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!doc) return <Skeleton lines={6} />
-  return (
-    <div className="pdf-view">
-      <div className="pdf-bar">
+  const controls = <>
         <button className="btn sm ghost" disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page">‹</button>
-        <span className="tnum hint">Page {cur} of {doc.numPages}</span>
+        <span className="tnum hint" aria-label={`Page ${cur} of ${doc.numPages}`}>{cur} / {doc.numPages}</span>
         <button className="btn sm ghost" disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page">›</button>
         <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
           {ZOOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <span className="grow" />
         <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1) }} />
         {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : 'No matches'}</span>}
-      </div>
+  </>
+  return (
+    <div className="pdf-view">
+      {bar ? createPortal(controls, bar) : <div className="pdf-bar">{controls}</div>}
       <div ref={root} className="pdf-pages">
         {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={setCur} />)}
       </div>
