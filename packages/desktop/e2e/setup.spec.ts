@@ -84,8 +84,6 @@ test('fresh setup: fail a check, skip, pause, resume from the card, finish', asy
     await card(page, 'Setup paused').getByRole('button', { name: 'Resume', exact: true }).click()
     await expect(card(page, 'Connect Calendar')).toBeVisible({ timeout: 15_000 })
     await card(page, 'Connect Calendar').getByRole('button', { name: 'Skip', exact: true }).click()
-    await expect(card(page, 'Cursor CLI')).toBeVisible()
-    await card(page, 'Cursor CLI').getByRole('button', { name: 'Skip', exact: true }).click()
     await expect(card(page, 'Claude CLI')).toBeVisible()
     await card(page, 'Claude CLI').getByRole('button', { name: 'Skip', exact: true }).click()
     const model = card(page, 'Model API key')

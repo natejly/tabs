@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { api, ApiError } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, EmptyState, Skeleton, Spinner, Tip, useNow } from '../ui'
+import { Avatar, EmptyState, Skeleton, Spinner, Tip, useNow, type MenuItem } from '../ui'
+import { isBinaryFile } from '../lib/uploads'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
@@ -62,6 +63,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
   const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
+  const vmenu = useRef<(() => MenuItem[]) | null>(null) // the doc viewer's items, merged into its FileMenu: one ⋯
   const id = (agent ?? crew)!.id
   const { sessions } = useBotSessions(id, codingOn && !crew)
   const TABS = useMemo(() => paneTabs({
@@ -135,7 +137,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
       {!showing && doc ? (
         <div className="right-pane-in pane-doc">
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull /><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen menuHost={vmenu} lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull icon /><Tip label="Fullscreen"><button type="button" className="btn sm ghost icon" aria-label="Fullscreen" onClick={() => showFull(true)}><Icon name="expand" size={14} /></button></Tip><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout', ...(isBinaryFile(doc.kind ?? '') ? [] : ['history' as const])]} extra={() => vmenu.current?.() ?? []} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
           {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
@@ -146,8 +148,8 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
           const on = showing && t === vActive
           return (
             <div key={k} className={`panel-tab${on ? ' on' : ''}`}>
-              <button role="tab" aria-selected={on} className="truncate" onClick={() => { viewer.dispatch({ t: 'open', item: t }); viewer.onShow() }}>
-                <Icon name={t.type === 'canvas' || t.type === 'ui' ? 'panel' : 'file'} size={12} /> {t.title}
+              <button role="tab" aria-selected={on} title={t.title} onClick={() => { viewer.dispatch({ t: 'open', item: t }); viewer.onShow() }}>
+                <Icon name={t.type === 'canvas' || t.type === 'ui' ? 'panel' : 'file'} size={12} /> <span className="truncate">{t.title}</span>
               </button>
               <Tip label="Close tab"><button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => viewer.dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button></Tip>
             </div>
@@ -162,7 +164,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       </div>
       {showing ? (
         <div className="side-panel" aria-label="Viewer">
-          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} actions={<PopOutButton item={vActive} />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} tabbed actions={<PopOutButton item={vActive} icon />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
@@ -212,10 +214,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
         <h3 className="pane-title">Files</h3>
         <BotFiles section={crew} viewOnly onView={onView} {...fo} />
       </section>
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
+      <RoutineList routines={mine} pane />
     </>
   )
 }
@@ -229,15 +228,6 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const showTasks = devMode && jobs.length > 0
-  if (!showPlan && !showWorkers && !showTasks) return (
-    <div className="stack">
-      <div className="empty-state">Nothing here yet</div>
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
-    </div>
-  )
   return (
     <>
       {plan && showPlan && (
@@ -253,10 +243,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
           <TaskList tasks={jobs} />
         </section>
       )}
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
+      <RoutineList routines={mine} pane />
     </>
   )
 }
@@ -384,7 +371,6 @@ function Computer({ agent }: { agent: Agent }) {
           </div>
         )}
         <div className="row gap">
-          <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
           <button className="btn sm" disabled={stopping || box?.state !== 'running'} aria-busy={stopping} onClick={stop}>Stop</button>
           <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
           {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}

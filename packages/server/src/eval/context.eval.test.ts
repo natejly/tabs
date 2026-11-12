@@ -56,7 +56,7 @@ test('tool schemas keep required fields and clip long property descriptions', ()
 })
 
 test('product prompt keeps the feel rules and does not embed the clock', () => {
-  for (const s of ['Never go silent', 'one ask_owner', 'Confirmed memory', 'create the routine and say so', 'Correction memory', 'cursor_run']) {
+  for (const s of ['Never go silent', 'one ask_owner', 'Confirmed memory', 'create the routine and say so', 'Correction memory']) {
     assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
   assert.doesNotMatch(PRODUCT_PROMPT, /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2}/)

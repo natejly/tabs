@@ -199,9 +199,6 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .pane-file { height: 60vh; min-height: 280px; display: flex; flex-direction: column; }
 .pane-file > .viewer { flex: 1; min-height: 0; }
 .pane-doc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.pane-doc-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; }
-.viewer-top { align-items: center; gap: var(--s-2); }
-.viewer-top .viewer-title { flex: 1 1 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .pane-doc > .viewer { flex: 1; min-height: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
@@ -775,7 +772,7 @@ button.sysline:hover { color: var(--text-2); }
 /* The wrap is height:0 (it floats over the transcript), so children must not flex-shrink or the slash popup collapses to an empty bar. */
 .composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
-.composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
+.composer { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
 /* flex-end on purpose (owner decision): plus, mic and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
@@ -800,6 +797,16 @@ button.sysline:hover { color: var(--text-2); }
 .composer-model select:hover:not(:disabled), .composer-model select:focus-visible { border-color: var(--border-strong); background-color: var(--surface); }
 .composer textarea, .composer textarea:hover:not(:disabled) { width: auto; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 4px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
 .composer .btn.icon.send { border-radius: var(--radius-full); flex: none; }
+/* Narrow chat column (side pane dragged wide): the fixed controls take ~290px, so the text area gets its own full-width line above them and the placeholder never wraps. */
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 400px) {
+  .composer-row { flex-wrap: wrap; }
+  .composer textarea, .composer textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
+  .composer .btn.icon.send { margin-left: auto; }
+  .composer-model { flex: 1 1 64px; max-width: 11rem; } /* 64px = "Default" whole (the most the 198px row leaves): the row wraps on this basis, then the select grows into spare room or shrinks for a long name */
+  .composer-row { gap: 2px; }
+  .composer-model select { width: 100%; max-width: none; text-overflow: ellipsis; padding-left: 2px; padding-right: 15px; background-position: calc(100% - 8px) 11px, calc(100% - 3px) 11px; } /* full value in the select's title */
+}
 .reply-chip { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0 var(--s-1) var(--s-1); padding: 2px var(--s-2); border-left: 2px solid var(--accent); font-size: var(--fs-2); color: var(--text-2); }
 .reply-chip .hint { flex: none; }
 .reply-chip .truncate { flex: 1; }
@@ -866,16 +873,27 @@ button.sysline:hover { color: var(--text-2); }
 .panel-tab button { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; padding: var(--s-1) var(--s-2); background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .panel-tab .panel-tab-x { padding: var(--s-1); opacity: 0.6; }
 .panel-tab .panel-tab-x:hover { opacity: 1; }
-.viewer { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-.viewer-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); }
-.viewer-head .viewer-title { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 0; min-width: 0; padding: 0; background: none; border: none; cursor: pointer; font-weight: 600; color: inherit; text-align: left; }
+.viewer { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.viewer-head { flex: none; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 2px; padding: 2px var(--s-1); } /* one thin row, no rule under it: the paper's own edge divides */
+.viewer-head .viewer-title { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 6rem; min-width: 0; padding: 0; background: none; border: none; cursor: pointer; font-size: var(--fs-1); font-weight: 600; color: inherit; text-align: left; }
+.viewer-head span.viewer-title { display: block; cursor: default; }
+.viewer-slot { display: contents; }
+.viewer-head .btn.sm { padding-inline: 6px; }
+/* pop out + ⋯ only: float over the page's top-right corner, shown on hover or keyboard focus (always tabbable) */
+.viewer-head.float { position: absolute; top: var(--s-1); right: var(--s-3); z-index: 3; flex-wrap: nowrap; padding: 2px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.viewer:has(> .viewer-head.float) .sheet-banner { padding-right: 72px; } /* the floating controls must not cover a banner's text */
+.viewer:hover > .viewer-head.float, .viewer-head.float:focus-within { opacity: 1; }
+.viewer-head .hint { white-space: nowrap; }
+.viewer-head .select { width: auto; min-width: 0; flex: 0 1 auto; }
+.viewer-head .input { width: 64px; min-width: 0; flex: 0 1 64px; transition: width var(--dur-1) var(--ease); }
+.viewer-head .input:focus, .viewer-head .input:not(:placeholder-shown) { width: 140px; flex-basis: 140px; }
 .viewer-head .btn[aria-pressed='true'] { background: var(--surface-hover); color: var(--text); }
 .viewer-err { padding: var(--s-2) var(--s-3); }
 .viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .viewer-body:has(> .chunk-scroll), .editor-prev:has(> .chunk-scroll) { overflow: hidden; }
 .viewer-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--surface); }
-.viewer-source { margin: 0; padding: var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
-.viewer-doc { padding: var(--s-4); flex: 1 0 auto; } /* in a column pane, short docs still fill the height */
+.viewer-source { margin: 0; padding: var(--s-2) var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.viewer-doc { padding: var(--s-3); flex: 1 0 auto; } /* in a column pane, short docs still fill the height */
 .md { padding: var(--s-3) var(--s-4); border-radius: var(--radius-lg); }
 .viewer-doc .md { padding: 0; border-radius: 0; }
 .viewer-history { padding: var(--s-2); }
@@ -1448,11 +1466,11 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .file-body > .viewer-doc { flex-shrink: 1; } /* .file-body clips, so the doc must shrink to scroll (the base rule's flex-grow fill stops it) */
 
 .pdf-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.pdf-bar { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3); flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--surface); }
+.pdf-bar { flex: none; display: flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-2); flex-wrap: wrap; }
 .pdf-bar .hint { white-space: nowrap; }
 .pdf-bar .select { width: auto; min-width: 0; flex: 0 1 auto; }
 .pdf-bar .input { width: 140px; min-width: 0; flex: 0 1 140px; }
-.pdf-pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-4); background: var(--surface-2); }
+.pdf-pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); } /* 4px gutter */
 .pdf-page { flex: none }
 .pdf-page, .md, .viewer-doc { background: #fff } /* paper stays white in both themes */
 .bubbles .bub-agent .assistant > .md { background: transparent } /* the bubble is the surface (dark) or the paper (light, below) */
@@ -1476,8 +1494,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .sheet-tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .sheet-tabs button:focus-visible { outline: 2px solid var(--text-2); outline-offset: -2px; }
 
-.image-view { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: var(--s-3); background: var(--surface-2); }
-.image-view img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; border-radius: var(--radius-sm); }
+.image-view { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 0; background: var(--surface-2); }
+.image-view img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
 .image-view.full { place-items: start; }
 .image-view.full img { max-width: none; max-height: none; cursor: zoom-out; }
 
@@ -2186,18 +2204,18 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .sheet-cell.fx::after { content: ''; position: absolute; top: 0; right: 0; border-top: 6px solid var(--text-2); border-left: 6px solid transparent; }
 .sheet-cell.sel { outline: 2px solid var(--text-2); outline-offset: -2px; }
 .slides-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.slides-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); }
+.slides-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1); }
 .slide-pic { align-self: flex-start; max-width: 256px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.slide-card { position: relative; flex: none; min-height: 96px; padding: var(--s-4) var(--s-4) var(--s-4) var(--s-9); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
-.slide-num { position: absolute; top: var(--s-4); left: var(--s-3); color: var(--text-2); font-size: var(--fs-0); }
+.slide-card { position: relative; flex: none; min-height: 96px; padding: var(--s-3) var(--s-3) var(--s-3) var(--s-9); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.slide-num { position: absolute; top: var(--s-3); left: var(--s-3); color: var(--text-2); font-size: var(--fs-0); }
 .slide-title { margin: 0 0 var(--s-2); font-size: var(--fs-3); }
 .slide-card p { margin: 0 0 var(--s-1); font-size: var(--fs-1); overflow-wrap: anywhere; }
 .slide-table { border-collapse: collapse; margin: var(--s-2) 0; font-size: var(--fs-0); }
 .slide-table td { padding: var(--s-1) var(--s-2); border: 1px solid var(--border-strong); }
 .slide-notes { margin-top: var(--s-2); color: var(--text-2); font-size: var(--fs-0); }
 .slide-notes summary { cursor: pointer; }
-.docx-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s-4); }
-.docx-page { box-sizing: border-box; max-width: 72ch; margin: 0 auto; padding: var(--s-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); font-family: var(--font); font-size: var(--fs-3); line-height: 1.6; overflow-wrap: anywhere; }
+.docx-scroll { flex: 1; min-height: 0; overflow: auto; }
+.docx-page { box-sizing: border-box; max-width: 72ch; margin: 0 auto; padding: var(--s-4); background: var(--surface); color: var(--text); font-family: var(--font); font-size: var(--fs-3); line-height: 1.6; overflow-wrap: anywhere; }
 .docx-page table { border-collapse: collapse; margin: var(--s-3) 0; }
 .docx-page th, .docx-page td { padding: var(--s-1) var(--s-2); border: 1px solid var(--border-strong); vertical-align: top; }
 .docx-page img { max-width: 100%; height: auto; }

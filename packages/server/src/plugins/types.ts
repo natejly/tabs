@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -193,6 +193,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
   claimAttachments?(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[]
+  /** The owner's inline pictures (pasted or dropped, base64) in a prompt: also store what can be stored as already-sent attachments and return their refs. The images stay inline in the message. Sync; must never throw. */
+  claimImages?(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): AttachmentRef[]
   /**
    * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
@@ -237,6 +239,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   start?(ctx: Ctx): () => unknown
   /** Called at the end of recover(), after the main Bot exists. */
   booted?(ctx: Ctx): void
+  /**
+   * Routines whose `feed` is this plugin's id get this text appended to their prompt (as data, not instructions) on every run, scheduled or Run now.
+   * The plugin gathers deterministically; the routine's own prompt, which the owner can edit, only says what to do with it.
+   * Return null when there is nothing to say: the run is skipped without a model call. A throw is a failed run.
+   */
+  routineFeed?(ctx: Ctx, routine: Routine, now: number): Promise<string | null>
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
   holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
   /**

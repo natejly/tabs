@@ -21,7 +21,7 @@ export function ModelPicker({ id, label, value, options, groups, onChange }: {
   const text = (o: ModelPickerOption) => `${o.label}${o.tag ? ` · ${o.tag}` : ''}${o.disabled && o.reason ? ` — ${o.reason}` : ''}`
   const row = (o: ModelPickerOption) => <option key={o.id} value={o.id} disabled={o.disabled}>{text(o)}</option>
   return (
-    <select id={id} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select id={id} aria-label={label} title={text(flat.find((o) => o.id === value) ?? { id: value, label: value })} value={value} onChange={(e) => onChange(e.target.value)}>
       {!known && value ? <option value={value}>{value}</option> : null}
       {options.map(row)}
       {groups?.map((g) => <optgroup key={g.label} label={g.label}>{g.options.map(row)}</optgroup>)}

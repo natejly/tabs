@@ -49,10 +49,3 @@ export function followUp(user: string, assistant: string): { name: string; promp
   if (name.length < 3) return null
   return { name, prompt: user.trim().slice(0, 500), cron: '0 9 * * 1', reason: `Run this on a schedule? ${name}`.slice(0, 200) }
 }
-
-/** Inbox morning digest. Empty sections are left out. Nothing at all is null. */
-export function digestBody(o: { overnight: string[]; waiting: string[]; today: string[] }): string | null {
-  const bit = (label: string, xs: string[]) => (xs.length ? `${label}: ${xs.slice(0, 5).join('; ')}` : '')
-  const parts = [bit('Overnight', o.overnight), bit('Waiting on you', o.waiting), bit('Today', o.today)].filter(Boolean)
-  return parts.length ? parts.join(' · ') : null
-}

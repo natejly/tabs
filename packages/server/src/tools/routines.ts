@@ -164,6 +164,8 @@ export const routineReportTool: ToolDef = {
   summary: () => 'Report to the owner',
   async run(i, c) {
     if (!c.routine) throw new Error('routine_report only works inside a triggered routine run')
-    return c.ctx.triggers.report(c, { message: str(i.message, 'message').slice(0, 500), notify: i.notify === true, done: i.done === true })
+    // a routine fed by a plugin (the daily brief) writes a screenful, not a status line
+    const max = (c.ctx.scheduler.get(c.routine.id) as { feed?: string } | undefined)?.feed ? 2000 : 500
+    return c.ctx.triggers.report(c, { message: str(i.message, 'message').slice(0, max), notify: i.notify === true, done: i.done === true })
   },
 }

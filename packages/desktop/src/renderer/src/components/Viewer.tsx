@@ -5,6 +5,7 @@ import { isBinaryFile, isHtmlName, markdownNotes } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Skeleton } from '../ui'
+import type { MenuHost } from '../plugins/docs/ViewerMore'
 
 const CodeSessionPage = lazy(() => import('../plugins/coding/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
@@ -15,6 +16,10 @@ const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ defau
 const FileViewer = lazy(() => import('../plugins/docs/FileViewer'))
 
 interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode; fullscreen?: boolean
+  /** The host is a side-pane tab: the tab already shows the title and a close, so the header repeats neither. */
+  tabbed?: boolean
+  /** The host merges the viewer's overflow items into its own menu (see ViewerMenu). */
+  menuHost?: MenuHost
   /** Top row before the title (e.g. a back arrow); the title and version move up into it. */
   lead?: ReactNode }
 

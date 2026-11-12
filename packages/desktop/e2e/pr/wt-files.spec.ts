@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 import { openSettingsPage } from '../settingsNav'
 
 test('files: browse and recent share a search, and a file opens full screen', async ({ page }) => {
@@ -24,7 +25,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
-  await main.getByRole('button', { name: 'Side by side' }).click()
+  await viewerMenu(page, main, 'Side by side')
   const editor = main.getByLabel('Edit notes.md')
   await editor.click()
   await page.keyboard.type('SPLIT-LIVE')
