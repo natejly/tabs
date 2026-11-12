@@ -9,6 +9,7 @@ import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered } from '../files/deliver.js'
 import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
+import { taintReadable } from '../files/readable.js'
 
 /**
  * Approval: sandboxAutoAllow (toolpipeline.ts) lets this tool, by exact name and only as the `python` plugin's, skip the card, like the deck
@@ -16,17 +17,17 @@ import { taint } from '../files/tools.js'
  * the owner's Ask and blocked policies are never skipped. `write` keeps the plan dedupe and per-resource lock.
  */
 const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
-const OUT = 'runs', SCRIPT = 'run.py', IN = 'in'
+const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
 const MAX_SCRIPT = 500_000, MAX_INPUTS = 20, MAX_ADOPT = 25, OUT_CAP = 200 << 20
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 
-/** Every regular file under `dir` as `rel -> mtime:size`, skipping what is never an output (dot names, the script, the inputs folder). */
+/** Every regular file under `dir` as `rel -> mtime:size`, skipping dot names (the script, the inputs folder, and anything else hidden). */
 function snapshot(dir: string): Map<string, string> {
   const m = new Map<string, string>()
   const walk = (rel: string) => {
     for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
       const r = rel ? `${rel}/${e.name}` : e.name
-      if (e.name.startsWith('.') || r === SCRIPT || r === IN) continue
+      if (e.name.startsWith('.')) continue
       if (e.isDirectory()) walk(r)
       else if (e.isFile()) { const st = fs.statSync(path.join(dir, r)); m.set(r, `${st.mtimeMs}:${st.size}`) }
     }
@@ -36,7 +37,7 @@ function snapshot(dir: string): Map<string, string> {
 }
 
 /**
- * Copy each input (an attachment id, or a path in the Bot's files folder) into `<job>/in/` as a plain file, never a link: the script can
+ * Copy each input (an attachment id, or a path in the Bot's files folder) into `<job>/.in/` as a plain file, never a link: the script can
  * write there, and a link would let it reach the original. Paths go through resolveIn (links, `..`, dot folders refused). A name already
  * taken gets a numeric suffix. Returns what landed where, and the bytes (so inputs never count against the output cap).
  */
@@ -79,15 +80,15 @@ const run: ToolDef = {
   name: 'python_run',
   write: true,
   description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell. Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
-    + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its in/ subfolder, so open them by relative name ("in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
+    + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its hidden .in/ subfolder, so open them by relative name (".in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
     + 'The env var FILES is your whole files folder (read-only except the job folder); an attachment is also at $FILES/.attachments/<id>/<name>, but pass its id in inputs so it is certain to exist. '
-    + 'Everything the script writes (outside in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout. '
+    + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout. '
     + 'Pass the same job again to keep working in the same folder: earlier inputs and outputs are still there, and a rewritten output becomes a new version of the same file.',
   properties: {
     script: S('The full Python script'),
     description: S('One line: what this run does'),
     job: S('Folder name under runs/ (letters, digits, - _); default: a new one'),
-    inputs: { type: 'array', items: { type: 'string' }, description: `Attachment ids or files-folder paths to copy into in/ (at most ${MAX_INPUTS})` },
+    inputs: { type: 'array', items: { type: 'string' }, description: `Attachment ids or files-folder paths to copy into .in/ (at most ${MAX_INPUTS})` },
   },
   required: ['script', 'description'],
   summary: (i) => `Run Python: ${String(i.description ?? '').slice(0, 80)}`,
@@ -99,6 +100,7 @@ const run: ToolDef = {
     if (!JOB.test(job)) throw new Error('"job" must be 1-60 letters, digits, - or _')
     if (i.inputs !== undefined && (!Array.isArray(i.inputs) || i.inputs.length > MAX_INPUTS)) throw new Error(`"inputs" must be a list of at most ${MAX_INPUTS} ids or paths`)
     const dataRoot = c.ctx.cfg.dataRoot, botId = c.t.agent.id
+    taintReadable(c)
     const { rt, lock } = await ensureRuntime(dataRoot)
     const { files, outDir } = prepareOutDir(dataRoot, botId, OUT, job)
     const staged = stageInputs(c, files, outDir, (i.inputs as unknown[] | undefined) ?? [])
@@ -107,14 +109,15 @@ const run: ToolDef = {
     const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes })
     if (r.killedFor === 'size') for (const [rel, key] of snapshot(outDir)) if (before.get(rel) !== key) fs.rmSync(path.join(outDir, rel), { force: true }) // a bomb's partial output must not linger for the files scanner to adopt
     if (r.code !== 0 || r.killedFor) throw failure('The script', r)
-    const out: string[] = [], skipped: string[] = []
+    const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0] // outputs of a tainted turn stay tainted
+
     for (const [rel, key] of [...snapshot(outDir)].sort(([a], [b]) => a.localeCompare(b))) {
       if (before.get(rel) === key) continue
       const size = fs.statSync(path.join(outDir, rel)).size
       if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); continue }
       if (size > COPY_FILE_MAX) { skipped.push(`${rel}: over ${kb(COPY_FILE_MAX)}, left in the job folder`); continue }
       try {
-        const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`)
+        const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`, { source })
         out.push(`${row.path} (id ${row.id}, ${kb(size)})`)
       } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`) }
     }
