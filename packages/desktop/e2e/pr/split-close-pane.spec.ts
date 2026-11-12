@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { boxOf, expect, test } from '../fixtures'
 
-/** Tile minimize/close live in the tile's chat head, so the right panel's own X (hide details) never sits under them. Drag is synthetic: see tiles.spec.ts. */
+/** Tile close lives in the tile's chat head, so the right panel's own X (hide details) never sits under them. Drag is synthetic: see tiles.spec.ts. */
 const rail = (page: Page, name: string) => page.locator(`.rail-tile[aria-label="${name}"]`)
 const tile = (page: Page, name: string) => page.getByRole('group', { name: `${name} tile` })
 
@@ -21,7 +21,7 @@ test('closing the details pane inside a tile keeps the split; tile close removes
   await expect(page.locator('.tile')).toHaveCount(2)
   const t = tile(page, 'Bot 02')
   await expect(t.locator('.chat-head .tile-close')).toHaveCount(1)
-  await expect(t.locator(':scope > .tile-close, :scope > .tile-min')).toHaveCount(0)
+  await expect(t.locator(':scope > .tile-close')).toHaveCount(0)
   // Open the details pane in the tile, then close it with its own X: the split must survive.
   await t.getByRole('button', { name: /side panel/i }).first().click() // was Show details
   const x = t.locator('.pane-close')

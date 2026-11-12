@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
-import { TileClose, TileControls } from '../renderer/src/components/TileClose'
+import { TileClose } from '../renderer/src/components/TileClose'
 import { withMotion } from '../renderer/src/lib/motion'
-import { COMPACT_H, COMPACT_W, gridOf, gridShape, insert, leafRects, leaves, MIN_H, MIN_W, neighbor, openIds, remove, sanitize, setRatio, stacked, zoneAt, type TileNode } from '../renderer/src/lib/tiles'
+import { COMPACT_H, COMPACT_W, gridOf, gridShape, insert, leafRects, leaves, MIN_H, MIN_W, neighbor, remove, sanitize, setRatio, stacked, zoneAt, type TileNode } from '../renderer/src/lib/tiles'
 
 const L = (bot: string): TileNode => ({ bot })
 const two = insert(null, 'a', 'b', 'right')!
@@ -114,11 +114,6 @@ test('gridOf: fills the stage, compacts under the minimum, scrolls at the compac
   for (const r of Object.values(scrolled.rects)) assert.ok(r.w + 8 >= COMPACT_W && r.h + 8 >= COMPACT_H)
 })
 
-test('openIds: minimized bots leave the grid and an unknown id is ignored', () => {
-  assert.deepEqual(openIds(['a', 'b', 'c', 'd'], ['b', 'd', 'z']), ['a', 'c'])
-  assert.deepEqual(openIds(['a'], []), ['a'])
-})
-
 test('TileClose: one button, same label contract for every tile', () => {
   const html = renderToStaticMarkup(createElement(TileClose, { label: 'Bot 05', onClose() {} }))
   assert.match(html, /class="tile-close"/)
@@ -126,13 +121,9 @@ test('TileClose: one button, same label contract for every tile', () => {
   assert.equal(html.match(/tile-close/g)?.length, 1)
 })
 
-test('TileControls: minimize + close live in the chat head, not as overlays on the tile', () => {
-  const html = renderToStaticMarkup(createElement(TileControls, { label: 'Bot 05', onMinimize() {}, onClose() {} }))
-  assert.match(html, /aria-label="Minimize Bot 05"/)
-  assert.match(html, /aria-label="Close Bot 05"/)
+test('Chat head renders the tile close next to the pane toggle', () => {
   const rd = (f: string) => readFileSync(new URL(`../renderer/src/components/${f}`, import.meta.url), 'utf8')
-  assert.doesNotMatch(rd('Tiles.tsx'), /className="tile-min"/) // Leaf no longer overlays them over the right panel
-  assert.match(rd('Chat.tsx'), /<TileControls[\s\S]*?\{toggle\}\s*<\/header>/)
+  assert.match(rd('Chat.tsx'), /<TileClose[\s\S]*?\{toggle\}\s*<\/header>/)
 })
 
 test('remove: 2 tiles collapse to none, 3 keep the other 2', () => {
