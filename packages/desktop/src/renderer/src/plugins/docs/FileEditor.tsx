@@ -4,6 +4,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, ApiError, errText } from '../../api'
 import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/editing'
 import { findMatches, replaceAll, step } from '../../lib/find'
@@ -20,7 +21,9 @@ export type DocView = 'live' | 'split' | 'source'
  * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
  * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
+export function FileEditor({ file, title, view, bar, onSaved, onExit, onSeen }: {
+  /** The viewer header's slot: status and Done share its row. Without it they render in a bar above the editor. */
+  bar?: HTMLElement | null
   /** Latest server copy (the viewer refreshes it when the Bot writes). */
   file: BotFile
   title: string
@@ -247,16 +250,16 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
     else if (e.code === 'KeyG' && find) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
   }
 
+  const bits = <>
+    <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
+      {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
+    </span>
+    {!live && <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>}
+  </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
   return (
     <div className="file-editor" ref={rootEl} tabIndex={-1} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <div className="editor-bar row gap">
-        <span className="grow" />
-        <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
-          {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
-        </span>
-        {!live && <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>}
-      </div>
+      {bar ? createPortal(bits, bar) : <div className="editor-bar row gap"><span className="grow" />{bits}</div>}
       {find && (
         <FindBar q={find.q} onQ={(q) => setFind({ ...find, q, idx: 0, nav: find.nav + 1 })} rep={find.rep} onRep={(rep) => setFind({ ...find, rep })} showRep={find.showRep} onShowRep={(showRep) => setFind({ ...find, showRep })}
           count={count} idx={idx} onStep={stepFind} onClose={closeFind} onReplace={replaceOne} onReplaceAll={replaceEvery} input={findInput} />

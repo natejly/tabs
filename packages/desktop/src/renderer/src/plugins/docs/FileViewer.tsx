@@ -5,8 +5,9 @@ import type { PanelItem } from '../../lib/panel'
 import { displayName, fmtSize, viewerFor } from '../../lib/uploads'
 import { pushedFor } from '../../lib/fileview'
 import { useApp } from '../../context'
-import { Skeleton } from '../../ui'
+import { Skeleton, type MenuItem } from '../../ui'
 import { FileBody } from './FileBody'
+import { ViewerClose, ViewerMore } from './ViewerMore'
 
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
@@ -24,6 +25,7 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const isAtt = item.type === 'attachment'
 
   const load = useCallback(() => {
@@ -57,7 +59,7 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
   const view = f ? viewerFor(f.kind) : undefined
   const body = gone ? <p className="hint">This {isAtt ? 'attachment' : 'file'} was deleted.</p>
     : !f ? (!err && <Skeleton lines={6} />)
-    : view === 'pdf' ? <PdfView load={() => api.bytes(f.blob!)} text={f.text} />
+    : view === 'pdf' ? <PdfView load={() => api.bytes(f.blob!)} text={f.text} bar={slot} />
     : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
     : view === 'slides' ? <SlidesView path={`${f.base}/slides`} thumb={{ type: isAtt ? 'attachment' : 'file', id: item.id, version: isAtt ? undefined : item.version }} />
     : view === 'docx' ? <DocxView path={`${f.base}/docx`} text={f.text} />
@@ -67,16 +69,16 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
 
   return (
     <div className="viewer">
-      {lead && <div className="pane-doc-bar">{lead}</div>}
       <header className="viewer-head">
-        <strong className="truncate grow" title={f?.name ?? item.title}>{displayName(f?.name ?? item.title)}</strong>
-        {f && <span className="badge">{BADGE[f.kind] ?? f.kind}</span>}
-        {f?.pages ? <span className="badge tnum">{f.pages} page{f.pages === 1 ? '' : 's'}</span> : null}
-        {f && <span className="hint tnum">{fmtSize(f.size)}</span>}
-        {f && <button className="btn sm ghost" onClick={download}>Download</button>}
-        {isAtt && f && <button className="btn sm ghost" disabled={saved} onClick={save}>{saved ? 'Added to Files' : 'Add to Files'}</button>}
+        {lead}
+        <strong className="viewer-title truncate" title={f ? `${f.name} · ${BADGE[f.kind] ?? f.kind}${f.pages ? ` · ${f.pages} page${f.pages === 1 ? '' : 's'}` : ''} · ${fmtSize(f.size)}` : item.title}>{displayName(f?.name ?? item.title)}</strong>
+        <span className="viewer-slot" ref={setSlot} />
         {actions}
-        {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
+        {f && <ViewerMore items={[
+          { label: 'Download', icon: 'arrowIn', onSelect: () => void download() },
+          ...(isAtt ? [{ label: saved ? 'Added to Files' : 'Add to Files', icon: 'plus', onSelect: () => { if (!saved) void save() } } as MenuItem] : []),
+        ]} />}
+        {onClose && <ViewerClose onClose={onClose} />}
       </header>
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-body file-body">
