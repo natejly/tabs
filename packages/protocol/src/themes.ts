@@ -22,13 +22,13 @@ const T = (id: string, label: string, base: 'light' | 'dark', v: string): ThemeD
 }
 // Token order = THEME_TOKENS: bg surface surface2 hover border borderStrong text text2 text3 accent accentHover accentFg ok warn bad info codeBg synKw synStr synCmt synNum
 export const THEMES: readonly ThemeDef[] = [
-  T('dark', 'Dark', 'dark', '#13101b #1a1624 #241f30 #2b2539 #2b2538 #40395a #f0f0f4 #c3c3cc #a6a6b2 #ececf2 #ffffff #15121c #4cc38a #e5a93d #f57a75 #8d97ff #1a1624 #c4a1ff #8fd9a8 #a6a6b2 #f0b27a'),
-  T('light', 'Light', 'light', '#f9f9fb #ffffff #f0f0f4 #ececf2 #dbdbe5 #c0c0d1 #15151f #41414a #5c5c65 #1b1b26 #33333f #ffffff #13693f #7d5200 #b0242a #4750c4 #f4f4f8 #7b3fd0 #146b41 #5c5c65 #9c4a1a'),
+  T('dark', 'Dark', 'dark', '#111117 #17171f #1d1d27 #1f1f29 #24242f #3a3a4a #ededf3 #c4c4d2 #9b9bb0 #ececf2 #ffffff #111117 #4cc38a #e5a93d #f57a75 #8d97ff #17171f #c4a1ff #8fd9a8 #9b9bb0 #f0b27a'),
+  T('light', 'Light', 'light', '#ffffff #f0eee9 #f3f1ec #f3f1ec #e4e2dc #cfccc4 #1a1a22 #44444f #5c5c6e #1a1a22 #33333f #ffffff #13693f #7d5200 #b0242a #4750c4 #f0eee9 #7b3fd0 #146b41 #5c5c6e #9c4a1a'),
   T('cream', 'Cream', 'light', '#faf6ee #f3ede0 #ece4d3 #e8dfcc #e4dccb #cbbfa6 #2b2218 #55483a #67594d #91451b #8c3f14 #fffaf0 #2c673a #7e5200 #ac241d #1f5e97 #f3ede0 #8a3f9e #2f6f3e #6b5d50 #9e4b1d'),
   T('midnight', 'Midnight', 'dark', '#000000 #0a0a0b #131315 #17171a #1f1f23 #34343a #ececee #b4b8bf #8d929b #7c93f0 #93a6f4 #0b0d18 #4cc38a #e5a93d #f2706b #62a8ff #0a0a0b #c4a1ff #8fd9a8 #8d929b #f0b27a'),
   T('solarized-light', 'Solarized Light', 'light', '#fdf6e3 #eee8d5 #e6dfc8 #e2dbc3 #d9d2bd #b8b095 #073642 #36525b #455c64 #1a5c8b #185a89 #fdf6e3 #4f5f00 #7a4f00 #a8211b #1a5d8c #eee8d5 #a8326f #566700 #4a636b #9a4608'),
   T('solarized-dark', 'Solarized Dark', 'dark', '#002b36 #073642 #0d4150 #114958 #0f4552 #2f6573 #eee8d5 #b9c4c2 #b2c1c1 #8dc5ea #6fb8e8 #002b36 #b4c662 #deb75a #f6a7a2 #8dc5ea #073642 #f092bf #a4b940 #a0b3b3 #ea9e5a'),
-  T('nord', 'Nord', 'dark', '#2e3440 #3b4252 #434c5e #485164 #3b4252 #5b667b #eceff4 #d8dee9 #ced5e0 #badbe4 #8fbcbb #2e3440 #cadabd #eed29a #f5cbce #c9d7e5 #272c36 #d4bdcf #b4caa1 #bcc5d4 #e4bbad'),
+  T('nord', 'Nord', 'dark', '#2e3440 #3b4252 #434c5e #485164 #4c566a #5b667b #eceff4 #d8dee9 #ced5e0 #badbe4 #8fbcbb #2e3440 #cadabd #eed29a #f5cbce #c9d7e5 #272c36 #d4bdcf #b4caa1 #bcc5d4 #e4bbad'),
   T('rose-pine', 'Rosé Pine', 'dark', '#191724 #1f1d2e #26233a #28253d #26233a #403d52 #e0def4 #c3bfdc #9d99b8 #c4a7e7 #d4bcf0 #191724 #9ccfd8 #f6c177 #eb7294 #9ccfd8 #1f1d2e #c4a7e7 #f6c177 #9d99b8 #ebbcba'),
   T('catppuccin-mocha', 'Catppuccin Mocha', 'dark', '#1e1e2e #252537 #2c2c40 #2f2f42 #313244 #45475a #cdd6f4 #bac2de #a1a6bc #cba6f7 #d9bdfa #1e1e2e #a6e3a1 #f9e2af #f38ba8 #89b4fa #181825 #cba6f7 #a6e3a1 #9399b2 #fab387'),
   T('catppuccin-latte', 'Catppuccin Latte', 'light', '#eff1f5 #e6e9ef #dce0e8 #d4d8e1 #ccd0da #acb0be #4c4f69 #4f5266 #52556a #6834c2 #6a30c8 #ffffff #25631a #784e00 #a71235 #174fbd #e6e9ef #713bd0 #276a1a #5a5d75 #9a430c'),

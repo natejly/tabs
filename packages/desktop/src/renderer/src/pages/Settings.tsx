@@ -221,8 +221,8 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.font" label="Font">
         {(id) => (
           <select id={id} value={settings.fontFamily ?? 'system'} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
-            <option value="system">System</option>
-            <option value="inter">Inter</option>
+            <option value="system">Default (Inter)</option>
+            <option value="inter">System font</option>
             <option value="serif">Serif</option>
             <option value="mono">Monospace</option>
           </select>
@@ -284,7 +284,7 @@ function AppearanceMore({ save }: { save: Save }) {
       </SettingRow>
       <SettingRow setting="appearance.bubbles" label="Message bubbles">
         {(id) => (
-          <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
+          <select id={id} value={settings.messageBubbles ?? 'off'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
             <option value="auto">Auto</option>
             <option value="on">On</option>
             <option value="off">Off</option>

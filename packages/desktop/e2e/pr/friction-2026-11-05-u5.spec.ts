@@ -84,7 +84,7 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     await expect(hint).toHaveCount(0)
     expect(await compTop(page) - top0, 'hint cleared').toBe(0)
 
-    await card.getByRole('button', { name: /^Deny/ }).first().click()
+    await card.getByRole('button', { name: /^Not now/ }).first().click()
     await expect(card).toHaveCount(0)
     expect(await compTop(page) - top0, 'card resolved').toBe(0)
   })
