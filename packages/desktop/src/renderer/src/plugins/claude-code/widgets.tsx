@@ -1,5 +1,5 @@
 import type { CodeCardData } from '@boathouse/protocol'
-import { useState, type FC } from 'react'
+import { useEffect, useRef, useState, type FC } from 'react'
 import { useApp } from '../../context'
 import { formatElapsed } from '../../lib/talk/pill'
 import { Markdown } from '../../components/Markdown'
@@ -21,6 +21,12 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   const m = cardModel(d, { dev: devMode })
   const [text, setText] = useState('')
   const [full, setFull] = useState(false)
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => { // the overflow is a popover: a click anywhere else closes it
+    const off = (e: PointerEvent) => { const el = menuRef.current; if (el?.open && !el.contains(e.target as Node)) el.open = false }
+    document.addEventListener('pointerdown', off)
+    return () => document.removeEventListener('pointerdown', off)
+  }, [])
   const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId ?? undefined)
   const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
   const run: Record<ActionId, () => void> = {
@@ -29,7 +35,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     // A question or a post-restart card is already in this chat: go to it. A terminal prompt has no card: the Log is where it is answered.
     answer: () => (d.waiting?.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${d.waiting.entryId}`) : openLog()),
   }
-  const menu = (id: MenuId) => ({ diff: openDiff, log: openLog, refresh: () => void act('refresh'), discard: () => void act('discard') })[id]()
+  const menu = (id: MenuId) => { if (menuRef.current) menuRef.current.open = false; ({ diff: openDiff, log: openLog, refresh: () => void act('refresh'), discard: () => void act('discard') })[id]() }
   const steer = () => {
     const t = text.trim()
     if (t) void act('steer', { text: t }).then((ok) => { if (ok) setText('') })
@@ -68,7 +74,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
         <Actions>
           {m.actions.map((a) => <button key={a.id} type="button" className={`btn sm${a.primary ? ' primary' : ''}`} onClick={run[a.id]}>{a.label}</button>)}
           {m.menu.length > 0 && (
-            <details className="cc-more">
+            <details className="cc-more" ref={menuRef}>
               <summary aria-label="More">⋯</summary>
               <div className="cc-menu">
                 {m.menu.map((i) => (
@@ -85,7 +91,8 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     </Card>
   )
 }
-;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true // Open PR, Diff and Log still work once the card is done
+;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean; ownFailure?: boolean }).alwaysEnabled = true // Open PR, Diff and Log still work once the card is done
+;(CodingCard as FC<WidgetProps> & { ownFailure?: boolean }).ownFailure = true // the chip and the error line say it failed; the frame's red "Failed" bar would repeat it
 
 interface PickData { brief: { prompt: string; title?: string }; asked?: string; choices: { path: string; label: string; configured: boolean }[]; result?: { sessionId: string; repo: string; title: string } }
 
