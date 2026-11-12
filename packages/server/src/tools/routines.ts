@@ -34,7 +34,7 @@ export const routineTools: ToolDef[] = [
   {
     name: 'routine_create',
     description:
-      'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done.',
+      'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done. Call routine_list first so you do not create a duplicate; afterwards tell the owner when it next runs (the result gives the time).',
     properties: { name: S('Short name'), prompt: S('What to do each time (omit for a plain reminder)'), reminder: S('Plain reminder only: the exact message to send the owner when it fires, written now ("Time to look for jobs."). Nothing runs at fire time; no prompt needed.'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
     required: ['name'],
     surface: 'automation_write',
