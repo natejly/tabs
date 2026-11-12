@@ -1,4 +1,4 @@
-import { QUICK_CHECK_MODELS, type ProviderInfo, type QuickCheckModel } from '@boathouse/protocol'
+import type { ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAppOptional } from '../context'
@@ -33,23 +33,9 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
   return (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
-/** Quick-check rows in the same groups. OpenAI rows (decisions: and openai:) run on an OpenAI key or the ChatGPT plan (server decisions.ts quickCheckEngine), so both need the same access. */
-export function groupQuick(models: readonly QuickCheckModel[], list: ProviderInfo[], localOk: boolean): { label: string; options: ModelPickerOption[] }[] {
-  const oa = list.find((p) => p.id === 'openai')
-  const planIds = new Set(list.flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
-  const openaiOk = !!oa && (oa.connected || oa.models.some((m) => m.pays === 'plan'))
-  const rows = models.flatMap((m) => {
-    const local = m.id.startsWith('local:')
-    if (local ? !localOk : m.unavailable || !openaiOk) return [] // only usable models are listed
-    const group: Pay = local ? 'local' : planIds.has(m.id) ? (m.id.startsWith('claude-cli:') ? 'claude' : 'plan') : 'key'
-    return [{ id: m.id, label: m.label, tag: PAY[group].tag, group }]
-  })
-  return (['plan', 'claude', 'key', 'local'] as const).map((g) => ({ label: PAY[g].label, options: rows.filter((r) => r.group === g) })).filter((g) => g.options.length)
-}
-
 /** Friendly name for a stored id, including models the owner cannot use right now (for "(not connected)"). */
 export const modelName = (list: ProviderInfo[]) => (id: string): string | undefined =>
-  list.flatMap((p) => [...p.models, ...(p.unavailable ?? [])]).find((m) => m.id === id)?.label ?? QUICK_CHECK_MODELS.find((m) => m.id === id)?.label
+  list.flatMap((p) => [...p.models, ...(p.unavailable ?? [])]).find((m) => m.id === id)?.label
 
 /** Plain names for the compact picker. Prices only when Dev mode asks for them. */
 export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOption[] {

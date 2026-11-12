@@ -1,4 +1,4 @@
-import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
@@ -10,7 +10,6 @@ import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, us
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
-import { QuickChecks } from './SettingsVoice'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -29,7 +28,7 @@ export function ModelDefaults({ save }: { save: Save }) {
   return (
     <Sec title="Default model">
       {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your default model is not connected. Pick another, or connect its provider above.</Banner>}
-      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your default model', settings.model], ['Your safety check model', settings.reviewerModel]] as const).map(([name, id]) => (
+      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your default model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
       <SettingRow setting="models.default" label="Default model" desc="The model your Bots use unless a Bot has its own.">
@@ -77,8 +76,8 @@ export function ModelsMore({ save }: { save: Save }) {
       <SettingRow setting="models.fallback" label="Backup model" desc="Used once if the main model is down.">
         {(id) => (list ? <ModelPicker id={id} label="Backup model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      <SettingRow setting="models.reviewer" label="Safety check model" desc="A second model checks risky actions before they run.">
-        {(id) => (list ? <ModelPicker id={id} label="Safety check model" value={settings.reviewerModel} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Used for quick behind-the-scenes jobs: titles, activity summaries, memory, quick checks, auto-approval, routing, background workers.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (the Bot's cheapest model)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
       <LocalFallbackHint feature="background" />
@@ -92,15 +91,6 @@ export function ModelsMore({ save }: { save: Save }) {
       <SettingRow setting="models.activity" label="Show what the Bot is doing" desc="A short status line while a Bot works.">
         <Switch label="Show what the Bot is doing" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
       </SettingRow>
-      {settings.activity.enabled && rowShown('models.activity-model', devMode) && (
-        <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes that line.">
-          {(id) => (list
-            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
-            : <Skeleton lines={1} />)}
-        </SettingRow>
-      )}
-      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
-      {rowShown('models.quick-model', devMode) && <QuickChecks save={save} part="model" setting="models.quick-model" />}
     </>
   )
 }
