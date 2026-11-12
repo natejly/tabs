@@ -55,7 +55,7 @@ const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0,
 export const useTalk = (): TalkCtx => useContext(Ctx)
 
 /** One call: mic -> VAD -> transcribe -> send, and the Bot's reply -> sentences -> speech. Everything is decided by talkReduce. */
-async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; dev: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; toast(t: string): void; help?(text: string): string | null }) {
+async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; dev: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; onCaption?(text: string): void; toast(t: string): void; help?(text: string): string | null }) {
   const settings = await window.desktop!.voice.getSettings()
   const info = await voiceInfo().catch(() => null)
   const pttMode = settings.handsFree === 'ptt'
@@ -188,12 +188,13 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const queue = createSpeechQueue({
     speak: async (text, signal) => {
       const abort = () => engine.interrupt()
+      h.onCaption?.(text) // the sentence being spoken, for the call screen and the notch
       signal.addEventListener('abort', abort)
       try { if (outputOn) await engine.speak(text) } finally { signal.removeEventListener('abort', abort) }
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
     prefetch: (text, signal) => readSettings().then((s) => { if (pickEngine(s, !!info?.transcriber.openaiReady) === 'openai') return loadAudio(text, s.openaiVoice, s.speechWpm, signal) }).catch(() => {}),
-    onState: (playing) => { if (playing) { if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); logLat(lat.report()); cont.settled(); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
+    onState: (playing) => { if (playing) { if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); logLat(lat.report()); cont.settled(); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening'); h.onCaption?.('') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
     onError: () => {},
   })
 
@@ -446,11 +447,11 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       if (hint && mic !== 'granted') return setToast(hint.text)
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
-        level, held: heldRef, dev, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }),
-        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
+        level, held: heldRef, dev, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }), onCaption: (caption) => patchPanel({ caption }),
+        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
-      patchPanel({ active: true, agentId, listen: c.listen, muted: false, phase: 'listening', lines: [] })
+      patchPanel({ active: true, agentId, listen: c.listen, muted: false, phase: 'listening', caption: '', lines: [] })
       voiceLive(agentId, true)
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })

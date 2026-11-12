@@ -168,7 +168,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
               <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
-              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} routine={routine} frame={frame} source={mode === 'source'} tools={canvasTools}>
+              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} routine={routine} frame={frame} source={mode === 'source'} tools={canvasTools} version={canvas.version} title={title}>
                 {(zoom) => mode === 'source'
                   ? <pre className="viewer-source">{canvas.html}</pre>
                   : <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" style={zoom} title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />}
