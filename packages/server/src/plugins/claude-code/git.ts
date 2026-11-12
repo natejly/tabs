@@ -16,7 +16,7 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 /** The only git invocations the plugin can make; anything else throws before spawning. */
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
-  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
+  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
   ['merge-base', ref, 'HEAD'],
   ['worktree', 'list', '--porcelain'],
   ['worktree', 'remove', pathArg], ['branch', '-d', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-')], // no --force / -D: only clean, merged leftovers go
@@ -26,9 +26,7 @@ const SHAPES: Pat[][] = [
   // read-only facts for a finished task (phase.ts / facts.ts)
   ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref], ['merge-base', '--is-ancestor', ref, ref],
   ['diff', '--numstat', '--no-renames', ref],
-  ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'], ['reset', '--hard', 'ORIG_HEAD'], // reset: only undoes our own post-merge QA failure
-  ['push'],
-  ['diff', '--name-status', '--no-renames', '-z', ref], ['diff', '--name-only', '--diff-filter=U'],
+  ['diff', '--name-status', '--no-renames', '-z', ref],
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
   ['ls-files', '--others', '--exclude-standard', '-z'],
 ]

@@ -828,7 +828,6 @@ export class Loop {
     const agent = this.ctx.agents.get(agentId)
     if (agent) for (const q of run.queue) {
       if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. ${droppedResultPlace(q.why)}` })
-      else if (q.initiator === 'agent' && q.why && !q.from) this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A report arrived while the Bot was stopped and was not passed on: ${q.why}. The session and its last message are in the Coding tab.` }) // a Claude Code report (the only hidden agent hand-off that carries a why)
       else if (q.initiator === 'user') this.ctx.tx.add(agentId, q.sid ?? agent.currentSessionId, { kind: 'notice', text: 'You stopped the Bot before it got to this message, so it was not sent to the Bot. Send it again if you still want it.' }) // the chat the message was sent in
     }
     run.queue.length = 0

@@ -2194,6 +2194,7 @@ export interface CodeSession {
   createdAt: number
   startedAt?: number
   endedAt?: number
+  /** Deprecated: the local merge pipeline is gone. Old records keep it so the phase migration can read merged/pushed as done. */
   merge?: { jobId: string; state: CodeMergeJob['state'] }
   /** Stored task phase, written on every save. Old records get it at boot. */
   phase?: CodePhase
@@ -2248,7 +2249,6 @@ export interface CodeCardData {
   startedAt: number
   endedAt?: number
   waiting?: CodeWaiting
-  merge?: { jobId: string; state: CodeMergeJob['state'] }
   phase?: CodePhase
   base?: string
   reviewOn?: CodeResult['reviewOn']
@@ -2266,7 +2266,7 @@ export interface CodeCardData {
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
-export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
+export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */
 export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }
