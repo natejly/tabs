@@ -1,13 +1,17 @@
-import type { LibraryItem, LibraryPage } from '@boathouse/protocol'
-import { isWidgetUrl, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, libraryCategory, type LibraryCategory } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Agent, LibraryItem, LibraryPage } from '@boathouse/protocol'
+import { isWidgetUrl, LIBRARY_ACCEPT, LIBRARY_CATEGORIES, LIBRARY_CATEGORY_LABEL, libraryCategory, mateFor, type LibraryCategory } from '@boathouse/protocol'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../api'
+import { BotPicker } from '../components/BotPicker'
 import { FileMenu } from '../components/FileMenu'
 import { thumbUrl } from '../components/FileThumb'
 import { QuickLook } from '../components/QuickLook'
 import { Icon } from '../components/icons'
+import { useFileDrop } from '../components/useFileDrop'
 import { useApp } from '../context'
 import { requestAttach } from '../lib/bus'
+import { uploadTarget } from '../lib/drop'
+import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { Avatar, EmptyState, SkeletonList } from '../ui'
@@ -26,7 +30,7 @@ const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spr
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
 /** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
-function Card({ i, bot, delay, onQuick, onBeside, onChanged }: { i: LibraryItem; bot?: string; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
+function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
@@ -77,8 +81,19 @@ function Card({ i, bot, delay, onQuick, onBeside, onChanged }: { i: LibraryItem;
     </button>
   )
   return (
-    <li className="lib-card" ref={ref} style={delay === undefined ? undefined : { '--d': `${delay}ms` } as React.CSSProperties}>
+    <li className="lib-card" ref={ref} data-fresh={fresh || undefined} style={delay === undefined ? undefined : { '--d': `${delay}ms` } as React.CSSProperties}>
       {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind }} onChanged={onChanged}>{card}</FileMenu> : card}
+    </li>
+  )
+}
+
+/** One Bot in the rail: select it, "+" adds files, and files dropped on the row go to that Bot. */
+function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; onSelect(): void; onAdd(): void }) {
+  const drop = useFileDrop((files) => enqueueUploads(a.id, files))
+  return (
+    <li className={`lib-row-wrap${drop.over ? ' drop-over' : ''}`} {...drop.handlers}>
+      <button type="button" className="lib-row" data-nav-item="" aria-current={current ? 'page' : undefined} onClick={onSelect}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
+      <button type="button" className="btn ghost sm icon lib-add" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={onAdd}><Icon name="plus" size={14} /></button>
     </li>
   )
 }
@@ -134,11 +149,16 @@ export function Library() {
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: key(i), at: from }); else beside(i) }
   const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((q) => q && { ...q, key: key(list[n]!) }) }
   const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId) }
-  const upload = (files: FileList | null) => {
-    const id = upTo.current
-    if (!files?.length || !id) return
-    void Promise.all([...files].map((f) => api.uploadFile(id, f))).then(() => load()).catch((e) => { setErr(e); load() })
+  const target = uploadTarget(bot, bots)
+  const [pending, setPending] = useState<{ files: File[] | null } | null>(null) // asking which Bot: with the dropped files, or null to open the chooser after
+  const choose = (id: string) => { upTo.current = id; pick.current?.click() }
+  const addFor = (files: File[] | null) => {
+    if (target.kind === 'bot') { if (files) enqueueUploads(target.id, files); else choose(target.id) } else if (target.kind === 'ask') setPending({ files })
   }
+  const dropZone = useFileDrop((files) => addFor(files), target.kind !== 'none')
+  const dropBot = target.kind === 'bot' ? bots.find((x) => x.id === target.id) : undefined
+  const fresh = useSyncExternalStore(subscribeUploads, freshIds)
+  useEffect(() => { if (fresh.length) document.querySelector('.lib-card[data-fresh]')?.scrollIntoView({ block: 'nearest' }) }, [fresh, page])
   const counts = page?.counts
   const shown = LIBRARY_CATEGORIES.filter((c) => (counts?.[c] ?? 0) > 0) // zero-count chips are noise
   useEffect(() => { if (counts && cat !== 'all' && !counts[cat]) setCat('all') }, [counts, cat])
@@ -152,33 +172,37 @@ export function Library() {
           <ul className="lib-bots">
             <li><button type="button" className="lib-row" data-nav-item="" aria-current={bot === 'all' ? 'page' : undefined} onClick={() => setBot('all')}><Icon name="library" size={16} /><span className="truncate grow">All files</span></button></li>
             {bots.map((a) => (
-              <li key={a.id} className="lib-row-wrap">
-                <button type="button" className="lib-row" data-nav-item="" aria-current={bot === a.id ? 'page' : undefined} onClick={() => setBot(a.id)}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
-                <button type="button" className="btn ghost sm icon lib-add" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={() => { upTo.current = a.id; pick.current?.click() }}><Icon name="plus" size={14} /></button>
-              </li>
+              <BotRow key={a.id} a={a} current={bot === a.id} onSelect={() => setBot(a.id)} onAdd={() => choose(a.id)} />
             ))}
             {!!page?.deleted && <li><button type="button" className="lib-row" data-nav-item="" aria-current={bot === 'deleted' ? 'page' : undefined} onClick={() => setBot('deleted')}><Icon name="trash" size={16} /><span className="truncate grow">Deleted agents</span></button></li>}
           </ul>
-          <input ref={pick} type="file" multiple hidden aria-label="Choose files to add" onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+          <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label="Choose files to add" onChange={(e) => { const id = upTo.current; if (id && e.target.files?.length) enqueueUploads(id, Array.from(e.target.files)); e.target.value = '' }} />
         </nav>
-        <main className="lib-main" aria-label="Files">
-          {shown.length > 0 && <div className="lib-chips" role="group" aria-label="Category">
-            {(['all', ...shown] as const).map((c) => (
-              <button key={c} type="button" className="lib-chip" data-nav-item="" aria-pressed={cat === c} onClick={() => setCat(c)}>
-                {c === 'all' ? 'All' : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
-              </button>
-            ))}
+        <main className="lib-main" aria-label="Files" {...dropZone.handlers}>
+          <div className="lib-bar">
+            {shown.length > 0 ? <div className="lib-chips" role="group" aria-label="Category">
+              {(['all', ...shown] as const).map((c) => (
+                <button key={c} type="button" className="lib-chip" data-nav-item="" aria-pressed={cat === c} onClick={() => setCat(c)}>
+                  {c === 'all' ? 'All' : LIBRARY_CATEGORY_LABEL[c]}{counts && <span className="lib-count tnum"> {counts[c]}</span>}
+                </button>
+              ))}
+            </div> : <span className="grow" />}
+            <button type="button" className="btn sm lib-upload" disabled={target.kind === 'none'} title={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)}><Icon name="plus" size={14} />Upload</button>
+          </div>
+          {dropZone.over && <div className="lib-drop" aria-hidden="true" style={dropBot ? { '--bot': mateFor(dropBot.id, dropBot.avatar, dropBot.isMain).color } as React.CSSProperties : undefined}>
+            {dropBot ? <><Avatar agent={dropBot} size={40} /><span>Drop to add to {dropBot.name}'s library</span></> : <span>Drop to choose which Bot's library</span>}
           </div>}
           <div className="lib-scroll">
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
             {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 ? (
               <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
-                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} onQuick={quick} onBeside={beside} onChanged={load} />)}
+                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onChanged={load} />)}
               </ul>
             ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
             {page && page.total > page.items.length && <button type="button" className="btn sm lib-more" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
           </div>
         </main>
+        {pending && <BotPicker bots={bots} title="Add to which Bot's library?" onClose={() => setPending(null)} onPick={(id) => { const f = pending.files; setPending(null); if (f) enqueueUploads(id, f); else choose(id) }} />}
         {ql && at >= 0 && <QuickLook list={list} index={at} bots={bots} at={ql.at} onStep={step} onClose={() => setQl(null)} onBeside={beside} onAsk={ask} onChanged={load} />}
       </div>
     </div>

@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
+import { LIBRARY_ACCEPT, type Agent, type BoxResponse, type Crew, type BoxState, type Canvas, type PlanItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
 import { useApp } from '../context'
@@ -11,6 +11,8 @@ import { libraryRows } from '../lib/library'
 import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
+import { useFileDrop } from './useFileDrop'
+import { enqueueUploads } from '../lib/libraryUpload'
 import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
@@ -263,6 +265,8 @@ function Subagents({ agent }: { agent: Agent }) {
 
 function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {
   const { setEditor, devMode } = useApp()
+  const pick = useRef<HTMLInputElement>(null)
+  const drop = useFileDrop((files) => enqueueUploads(agent.id, files))
   return (
     <>
       {devMode && (
@@ -274,8 +278,13 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
           {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
         </section>
       )}
-      <section className="pane-section">
-        <h3 className="pane-title">Files</h3>
+      <section className={`pane-section${drop.over ? ' drop-over' : ''}`} {...drop.handlers}>
+        <div className="row gap">
+          <h3 className="pane-title grow">Files</h3>
+          <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>
+          <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files)); e.target.value = '' }} />
+        </div>
+        {drop.over && <p className="row gap hint pane-drop-hint"><Avatar agent={agent} size={20} />Drop to add to {agent.name}'s library</p>}
         <BotFiles agent={agent} viewOnly onView={onView} {...fo} />
       </section>
       <section className="pane-section">
