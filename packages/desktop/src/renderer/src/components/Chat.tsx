@@ -45,7 +45,7 @@ import { ScreenThumb } from '../plugins/computer/ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
-import { TileControls } from './TileClose'
+import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
 import { splitThreads, stepThread, threadsOf, useThreadState } from '../lib/threads'
@@ -444,7 +444,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       </div>
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
-      <TileControls label={name} onMinimize={tile.minimize} onClose={tile.close} />
+      <TileClose label={name} onClose={tile.close} />
       {toggle}
     </header>
   ) : (
