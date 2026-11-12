@@ -12,6 +12,7 @@ import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
 import { askConfirm, Skeleton, useNow, type MenuItem } from '../../ui'
 import { Markdown } from '../../components/Markdown'
 import { Icon } from '../../components/icons'
+import { CanvasSurface } from './CanvasSurface'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
@@ -155,11 +156,17 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
     : [pick('View', !editing, () => setEditing(false)), pick('Source', editing, () => setEditing(true))]
   const historyItem = pick('History', mode === 'history', () => toggle('history'))
   const closeBtn = !tabbed && onClose && <ViewerClose onClose={onClose} />
-  const menu: MenuItem[] = isFile ? [...viewItems, historyItem] : [
+  // A canvas keeps its quick tools on the surface itself (CanvasSurface); the header menu only holds History.
+  const menu: MenuItem[] = isFile ? [...viewItems, historyItem] : isCanvas ? [historyItem] : [
     { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
-    ...(isCanvas ? [historyItem] : []),
     ...(text !== undefined ? [pick('View source', mode === 'source', () => toggle('source'))] : []),
-    isCanvas ? { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, onSelect: () => { if (html !== undefined) save() } } : { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+    { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+  ]
+  const canvasTools = [
+    { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
+    { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
+    { label: 'View source', icon: 'code' as const, pressed: mode === 'source', onClick: () => toggle('source') },
+    { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, icon: 'file' as const, onClick: save },
   ]
   return (
     <div className="viewer">
@@ -170,6 +177,12 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
         <div className="viewer-body" ref={body}>
           {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : (mdFile || editing) && file && mode === 'view' ? (
             <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
+          ) : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
+            <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} frame={frame} source={mode === 'source'} tools={canvasTools}>
+              {(zoom) => mode === 'source'
+                ? <pre className="viewer-source">{canvas.html}</pre>
+                : <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" style={zoom} title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />}
+            </CanvasSurface>
           ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
             : mode === 'history' ? (
               <>
@@ -203,9 +216,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
               </ul>
               </>
             )
-            : isCanvas ? (canvas
-              ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
-              : !err && <Skeleton lines={6} />)
+            : isCanvas ? (!err && <Skeleton lines={6} />)
             : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
             : doc ? (doc.format === 'html'
               ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
