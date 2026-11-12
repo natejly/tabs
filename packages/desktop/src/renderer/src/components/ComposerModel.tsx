@@ -134,7 +134,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
       <Tip label={tipText} side="top">
         <button ref={trigger} type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list || routes.length === 0} onClick={toggle}>
-          <ProviderLogo model={current} fallback={<Mark id={cur?.mark ?? 'custom'} />} />
+          <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
         </button>
