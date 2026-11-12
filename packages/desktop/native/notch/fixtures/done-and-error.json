@@ -16,10 +16,9 @@
       {
         "id": "b2",
         "name": "Juniper",
-        "avatar": {
-          "color": "#7fc8a9",
-          "pattern": "hoops"
-        },
+        "shape": "pebble",
+        "color": "#5ED3A6",
+        "mood": "error",
         "state": "error",
         "phrase": "Something went wrong",
         "startedAt": null,
@@ -31,10 +30,9 @@
       {
         "id": "b1",
         "name": "Sage",
-        "avatar": {
-          "color": "#6fa8dc",
-          "pattern": "stripes"
-        },
+        "shape": "drop",
+        "color": "#FF8A6B",
+        "mood": "done",
         "state": "done",
         "phrase": "Finished",
         "startedAt": null,
