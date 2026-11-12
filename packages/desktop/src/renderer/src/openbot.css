@@ -134,6 +134,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* Reduced motion keeps the fades and drops the movement. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes fade-only { from { opacity: 0; } }
-  .modal, .palette, .toast, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
+  .modal, .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
   .tool-row.status-running .tool-head { animation: none !important; }
 }

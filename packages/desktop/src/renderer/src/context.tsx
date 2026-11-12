@@ -6,6 +6,7 @@ import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
+import { createMoments } from './lib/moments'
 import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
@@ -167,13 +168,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [devMode, setDevModeState] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [toastMs, setToastMs] = useState(2000)
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
+  // The toast leaves the way it came: `toastOn` drops first (motion.css slides it out), the text clears once that has played.
+  const [toastOn, setToastOn] = useState(false)
+  useEffect(() => { if (!toast) return; setToastOn(true); const t = setTimeout(() => setToastOn(false), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
+  useEffect(() => { if (toastOn || !toast) return; const t = setTimeout(() => setToast(null), 200); return () => clearTimeout(t) }, [toastOn, toast])
   useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast(m) }; return () => { toastSink = null } }, [])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
   const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())
+  const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
@@ -348,6 +353,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        moments.current.entry(e)
         seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
@@ -357,7 +363,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
-      } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      } else if (m.channel === 'agent') { moments.current.agent(m.data); setAgents((l) => upsertById(l, m.data, (x) => x.id)) }
       else if (m.channel === 'threads') setThreads(m.data.agentId, m.data.threads)
       else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
@@ -441,7 +447,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
-      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast}</div></div>}
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />
