@@ -10,17 +10,34 @@ export function blockTitles(blocks: Block[]): string[] {
   return blocks.map((b, i) => i === 0 ? 'Product prompt' : i === 1 ? "This Bot's persona and instructions" : isConnection(b) ? 'Connection state' : plugin > 1 ? `Plugin context ${++n}` : 'Plugin context')
 }
 
-/** Tag-like text such as <Checkbox> would be read as HTML and dropped; a backslash keeps it literal. Code spans and fences are left as they are. */
-const escapeTags = (t: string) => t.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/</g, '\\<'))).join('')
+/** Tag-like text such as <Checkbox> would be read as HTML and dropped; a backslash keeps it literal. Inline code spans are left as they are. */
+const escapeTags = (t: string) => t.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/</g, '\\<'))).join('')
 
-const isItem = (l: string) => /^(- |\d+\. )/.test(l)
+type Kind = 'blank' | 'fence' | 'table' | 'indent' | 'item' | 'plain'
+const kindOf = (l: string): Kind => (l.trim() === '' ? 'blank' : /^[ \t]/.test(l) ? 'indent' : /^\|/.test(l) ? 'table' : /^([-*] |\d+\. )/.test(l) ? 'item' : 'plain')
 
-/** For the Rendered view only: a standalone "Rules:" style line becomes bold, and every source line stays its own paragraph (a single newline becomes a blank line unless both lines are list items). */
+/**
+ * For the Rendered view only. Fenced code (``` and ~~~), table rows, indented lines and list items keep their structure; every other
+ * source line stays its own paragraph and a standalone "Rules:" style line becomes bold. Tag-like text is escaped everywhere except
+ * fences and indented code.
+ */
 export function forRendering(t: string): string {
-  const lines = escapeTags(t).replace(/^([^\n-][^\n]{0,60}:)$/gm, '**$1**').split('\n')
+  const src = t.split('\n')
+  let fence = ''
+  const kinds: Kind[] = []
+  const lines = src.map((l, i) => {
+    const m = /^\s*(```|~~~)/.exec(l)
+    if (fence) { kinds[i] = 'fence'; if (m && m[1] === fence) fence = ''; return l }
+    if (m) { fence = m[1]!; kinds[i] = 'fence'; return l }
+    const k = (kinds[i] = kindOf(l))
+    if (k === 'indent') return l
+    const e = escapeTags(l)
+    return k === 'plain' ? e.replace(/^([^\n-][^\n]{0,60}:)$/, '**$1**') : e
+  })
   return lines.map((l, i) => {
-    const next = lines[i + 1]
-    if (next === undefined) return l
-    return l + (l === '' || next === '' || (isItem(l) && isItem(next)) ? '\n' : '\n\n')
+    if (i === lines.length - 1) return l
+    const a = kinds[i]!, b = kinds[i + 1]!
+    const together = a === 'blank' || b === 'blank' || (a === b && a !== 'plain') || (a === 'item' && b === 'indent') || (a === 'indent' && b === 'item')
+    return l + (together ? '\n' : '\n\n')
   }).join('')
 }

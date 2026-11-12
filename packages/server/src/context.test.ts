@@ -40,6 +40,11 @@ test('GET /api/agents/:id/context/system: the blocks the loop would send, behind
     assert.ok([PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX].includes(r.blocks[0]!.text))
     assert.ok(r.blocks[1]!.text.startsWith(`Your name is ${a.name}.`) && r.blocks[1]!.cached)
     assert.equal(r.chars, r.blocks.reduce((n, b) => n + b.text.length, 0))
+    // A secret-looking value in the Bot's instructions comes back scrubbed.
+    ctx.agents.update(a.id, { instructions: 'Use ghp_SuperSecretValue1234567890 for the repo.' })
+    const r2 = await (await app.request(`/api/agents/${a.id}/context/system`, { headers: h })).json() as { blocks: { text: string }[] }
+    const all = r2.blocks.map((b) => b.text).join('\n')
+    assert.ok(all.includes('Use ') && !all.includes('ghp_SuperSecret'))
   } finally {
     cleanup()
   }
