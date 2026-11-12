@@ -119,22 +119,22 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-m
 .lib-chip:active { scale: 0.96; transition-duration: var(--dur-btn-press), var(--dur-hover); }
 .lib-row:active, .mp-trigger:active:not(:disabled) { scale: 0.98; transition-duration: var(--dur-btn-press), var(--dur-hover); }
 
-/* 6. A Bot's empty chat: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the starters wave in with shrinking steps. */
+/* 6. A Bot's first greeting in an empty thread: a rare, first-time moment, so it gets the delight budget. The character leads (spring), the words follow, the suggestions wave in with shrinking steps. */
 @keyframes pop-spring { from { opacity: 0; scale: 0.88; } }
 @keyframes rise-in { from { opacity: 0; translate: 0 6px; } }
-.transcript-col > .empty-state > .empty-icon { animation: pop-spring var(--dur-spring) var(--spring-bouncy) backwards; }
-.transcript-col > .empty-state > :is(.empty-title, .empty-desc) { animation: rise-in var(--dur-reveal) var(--ease-out) 60ms backwards; }
-.starters .chip { animation: rise-in var(--dur-reveal) var(--ease-out) 100ms backwards; }
-.starters .chip:nth-child(2) { animation-delay: 130ms; }
-.starters .chip:nth-child(3) { animation-delay: 156ms; }
-.starters .chip:nth-child(4) { animation-delay: 178ms; }
-.starters .chip:nth-child(n + 5) { animation-delay: 196ms; }
+.greet-ava { animation: pop-spring var(--dur-spring) var(--spring-bouncy) backwards; }
+.greet-body > .assistant, .greet-role { animation: rise-in var(--dur-reveal) var(--ease-out) 60ms backwards; }
+.greet-opt { animation: rise-in var(--dur-reveal) var(--ease-out) 100ms backwards; }
+.greet-list > li:nth-child(2) .greet-opt { animation-delay: 130ms; }
+.greet-list > li:nth-child(3) .greet-opt { animation-delay: 156ms; }
+.greet-list > li:nth-child(4) .greet-opt { animation-delay: 178ms; }
+.greet-list > li:nth-child(n + 5) .greet-opt { animation-delay: 196ms; }
 
 @media (prefers-reduced-motion: reduce) {
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-menu) { scale: none; } }
   @starting-style { .toast { translate: none; } }
   .toast.leaving { translate: none; }
   .approval.settled .approval-tick { animation-name: fade; }
-  .lib-grid[data-intro] > .lib-card, .transcript-col > .empty-state > :is(.empty-icon, .empty-title, .empty-desc), .starters .chip, .starters .chip:nth-child(n) { animation-name: fade; animation-delay: 0ms; }
+  .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
   .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
 }
