@@ -1,15 +1,19 @@
-import type { VoiceOverlayState, VoiceSettings } from '@boathouse/protocol'
-import { MAX_WPM, MIN_WPM } from '@boathouse/protocol'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { VoiceSettings } from '@boathouse/protocol'
+import { MAX_WPM, MIN_WPM, mateFor } from '@boathouse/protocol'
+import type { Agent } from '@boathouse/protocol'
+import { useEffect, useRef, useState } from 'react'
 import { voiceInfo } from '../../api'
 import { useTalk } from '../../components/TalkProvider'
 import { Icon } from '../../components/icons'
-import { BoathouseMark } from '../../ui'
 import { outputLevel } from '../../lib/speaker'
 import { useVoiceSettings, vd } from './voiceApi'
 import { VOICE_THREAD_KEY, voiceThreadOpen, voiceThreadStored } from './thread'
 import { pushLine, usePanel } from '../../lib/talk/panel'
-import { nearBottom } from '../../lib/talk/scroll'
+import { Crewmate, seedFromId } from '../../components/crewmate'
+import { useApp } from '../../context'
+import { CALL_VIEW, callStage } from '../../lib/talk/callView'
+import { CallScreen } from './CallScreen'
+import { VoiceLog } from './VoiceLog'
 import { WAVE_BARS, waveLevels, waveSource, type WaveSource } from '../../lib/talk/wave'
 
 type WaveWin = Window & { __voiceMockAudio?: boolean; __voiceWave?: { mic?: number; out?: number }; __voicePush?: (who: 'user' | 'assistant' | 'status', text: string) => void }
@@ -61,36 +65,59 @@ export function VoiceThreadButton({ open, onToggle }: { open: boolean; onToggle:
   return <button type="button" className="btn ghost icon" aria-label="Voice thread" aria-pressed={open} onClick={onToggle}><Icon name="chat" size={18} /></button>
 }
 
-/** The voice thread. Follows the newest line unless the reader has scrolled up. */
-export function VoiceLog({ lines }: { lines: VoiceOverlayState['lines'] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const onScroll = () => {
-    const el = ref.current
-    if (el) stick.current = nearBottom(el)
-  }
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [lines])
+export { VoiceLog }
+
+/** Live voice: speed, voice and how long a pause ends a turn. Shared by the call screen and the compact dock. */
+function CallSettings({ className }: { className?: string }) {
+  const [vs, update] = useVoiceSettings()
+  const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
+  const [openai, setOpenai] = useState<string[]>([])
+  useEffect(() => {
+    vd().listVoices().then(setVoices).catch(() => {})
+    voiceInfo().then((i) => setOpenai(i.openaiVoices)).catch(() => {})
+  }, [])
+  if (!vs) return null
+  const save = (p: Partial<VoiceSettings>) => { void update(p) }
   return (
-    <div className="vover-log" ref={ref} onScroll={onScroll} role="log" aria-live="polite">
-      {lines.map((l) => l.who === 'status'
-        ? <p key={l.id} className="vover-status hint">{l.text}</p>
-        : <div key={l.id} className={l.who === 'user' ? 'vover-user' : 'vover-bot'}><span className={l.who === 'user' ? 'bubble user' : 'bubble'}>{l.text}</span></div>)}
-    </div>
+    <form className={className ?? 'vover-set'} aria-label="Voice settings" onSubmit={(e) => e.preventDefault()}>
+      <label className="field">Speed
+        <input type="range" aria-label="Voice speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => save({ speechWpm: Number(e.target.value) })} />
+        <span className="hint">{vs.speechWpm} words per minute</span>
+      </label>
+      <label className="field">Voice
+        <select aria-label="Voice" value={vs.tts === 'local' ? vs.sayVoice ?? '' : `openai:${vs.openaiVoice}`} onChange={(e) => {
+          const v = e.target.value
+          if (v.startsWith('openai:')) save({ tts: 'openai', engine: 'openai', openaiVoice: v.slice(7) })
+          else save({ tts: 'local', engine: 'local', sayVoice: v || undefined })
+        }}>
+          <option value="">System voice</option>
+          {voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+          {(openai.length ? openai : [vs.openaiVoice]).map((v) => <option key={v} value={`openai:${v}`}>{v}</option>)}
+        </select>
+      </label>
+      <label className="field">Pause before done
+        <select aria-label="Pause before done" value={vs.vadSilenceMs} onChange={(e) => save({ vadSilenceMs: Number(e.target.value) })}>
+          {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}
+        </select>
+      </label>
+    </form>
   )
 }
 
-/** Hands-free call, drawn inside the chat. Settings here are the live voice, not the app Settings. */
+/** After hang-up the call screen stays up this long showing "Finished", with Call again. */
+const ENDED_MS = 2200
+
+/** Hands-free call, drawn inside the chat: the call screen (the Bot large, state, captions, controls, transcript drawer), or the compact dock after "Switch to text". */
 export function VoicePanel({ agentId }: { agentId: string }) {
   const s = usePanel()
   const talk = useTalk()
-  const [vs, update] = useVoiceSettings()
-  const [open, setOpen] = useState(false)
+  const { agents } = useApp()
+  const [settings, setSettings] = useState(false)
   const [thread, toggleThread] = useVoiceThread()
-  const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
-  const [openai, setOpenai] = useState<string[]>([])
+  const [minimized, setMinimized] = useState(false)
+  const [ended, setEnded] = useState(false)
+  const was = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => {
     const w = window as WaveWin
     if (!w.__voiceMockAudio) return
@@ -98,50 +125,34 @@ export function VoicePanel({ agentId }: { agentId: string }) {
     return () => { delete w.__voicePush }
   }, [])
   useEffect(() => {
-    if (!open) return
-    vd().listVoices().then(setVoices).catch(() => {})
-    voiceInfo().then((i) => setOpenai(i.openaiVoices)).catch(() => {})
-  }, [open])
-  if (!s.active || s.agentId !== agentId) return null
-  const mark = s.phase === 'thinking' ? 'thinking' : 'idle'
-  const save = (p: Partial<VoiceSettings>) => { void update(p) }
-  return (
-    <div className="vover vover-dock" role="dialog" aria-label="Voice">
-      <div className="vover-top">
-        <BoathouseMark size={36} status={mark} talking={s.phase === 'speaking'} />
-        <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : null}<VoiceWave /></span>
-        <div className="vover-actions">
-          <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Icon name="settings" size={18} /></button>
-          <VoiceThreadButton open={thread} onToggle={toggleThread} />
-          <button type="button" className={`btn ghost icon${s.muted ? ' on' : ''}`} aria-label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={() => talk.mute(!s.muted)}><Icon name="mic" size={18} /></button>
-          <button type="button" className="btn icon end-call" aria-label="End call" onClick={() => talk.end('owner')}><Icon name="x" size={18} /></button>
+    if (s.active && !was.current) { clearTimeout(timer.current); setEnded(false); setMinimized(false); setSettings(false) }
+    if (!s.active && was.current && s.agentId === agentId) { setEnded(true); clearTimeout(timer.current); timer.current = setTimeout(() => setEnded(false), ENDED_MS) }
+    was.current = s.active
+  }, [s.active, s.agentId, agentId])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  if (!(s.active || ended) || s.agentId !== agentId) return null
+  const agent: Pick<Agent, 'id' | 'name' | 'avatar' | 'isMain'> = agents.find((a) => a.id === agentId) ?? { id: agentId, name: 'Bot', isMain: false }
+  if (s.active && minimized) {
+    const stage = callStage(s.phase, s.muted, false)
+    const v = CALL_VIEW[stage]
+    const c = mateFor(agent.id, agent.avatar, agent.isMain)
+    return (
+      <div className="vover vover-dock" role="dialog" aria-label="Voice">
+        <div className="vover-top">
+          <Crewmate shape={c.shape} color={c.color} mood={v.mood} talk={v.talk} size={36} seed={seedFromId(agent.id)} track={false} label={`${agent.name}, ${stage}`} />
+          <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : null}<VoiceWave /></span>
+          <div className="vover-actions">
+            <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={settings} onClick={() => setSettings((v) => !v)}><Icon name="settings" size={18} /></button>
+            <VoiceThreadButton open={thread} onToggle={toggleThread} />
+            <button type="button" className="btn ghost icon" aria-label="Expand call" onClick={() => setMinimized(false)}><Icon name="expand" size={18} /></button>
+            <button type="button" className={`btn ghost icon${s.muted ? ' on' : ''}`} aria-label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={() => talk.mute(!s.muted)}><Icon name="mic" size={18} /></button>
+            <button type="button" className="btn icon end-call" aria-label="End call" onClick={() => talk.end('owner')}><Icon name="x" size={18} /></button>
+          </div>
         </div>
+        {settings && <CallSettings />}
+        {thread && <VoiceLog lines={s.lines} />}
       </div>
-      {open && vs && (
-        <form className="vover-set" aria-label="Voice settings" onSubmit={(e) => e.preventDefault()}>
-          <label className="field">Speed
-            <input type="range" aria-label="Voice speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => save({ speechWpm: Number(e.target.value) })} />
-            <span className="hint">{vs.speechWpm} words per minute</span>
-          </label>
-          <label className="field">Voice
-            <select aria-label="Voice" value={vs.tts === 'local' ? vs.sayVoice ?? '' : `openai:${vs.openaiVoice}`} onChange={(e) => {
-              const v = e.target.value
-              if (v.startsWith('openai:')) save({ tts: 'openai', engine: 'openai', openaiVoice: v.slice(7) })
-              else save({ tts: 'local', engine: 'local', sayVoice: v || undefined })
-            }}>
-              <option value="">System voice</option>
-              {voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
-              {(openai.length ? openai : [vs.openaiVoice]).map((v) => <option key={v} value={`openai:${v}`}>{v}</option>)}
-            </select>
-          </label>
-          <label className="field">Pause before done
-            <select aria-label="Pause before done" value={vs.vadSilenceMs} onChange={(e) => save({ vadSilenceMs: Number(e.target.value) })}>
-              {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}
-            </select>
-          </label>
-        </form>
-      )}
-      {thread && <VoiceLog lines={s.lines} />}
-    </div>
-  )
+    )
+  }
+  return <CallScreen agent={agent} ended={!s.active} drawer={thread} onDrawer={toggleThread} onText={() => setMinimized(true)} onSettings={() => setSettings((v) => !v)} settings={settings ? <CallSettings className="call-settings" /> : null} />
 }

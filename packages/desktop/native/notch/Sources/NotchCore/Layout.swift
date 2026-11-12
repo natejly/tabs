@@ -110,6 +110,41 @@ public enum Words {
   }
 }
 
+/// How a call reads: the Bot's mood, the status word and the line under it, from the phase and mute.
+public enum CallLook {
+  /// Muted is sleepy; listening and thinking are the thinking face; speaking is happy; ended is done.
+  public static func mood(_ v: VoiceInfo) -> MateMood {
+    if v.phase == .ended { return .done }
+    if v.muted { return .sleepy }
+    switch v.phase ?? (v.mode == .speaking ? .speaking : .listening) {
+    case .listening, .thinking: return .thinking
+    case .speaking: return .happy
+    case .ended: return .done
+    }
+  }
+
+  public static func status(_ v: VoiceInfo) -> String {
+    if v.phase == .ended { return "Call ended" }
+    if v.muted { return "Muted" }
+    switch v.phase ?? (v.mode == .speaking ? .speaking : .listening) {
+    case .listening: return "Listening"
+    case .thinking: return "Thinking"
+    case .speaking: return "Speaking"
+    case .ended: return "Call ended"
+    }
+  }
+
+  /// The line under the header: what the Bot is saying, what was heard, or the plain state when nothing is.
+  public static func line(_ v: VoiceInfo) -> String? {
+    if v.phase == .ended { return "The call is in the voice thread." }
+    if v.muted { return "Mic is off. Unmute to keep talking." }
+    return v.caption ?? v.partial.map { "You: \($0)" }
+  }
+
+  /// Bars show life only while the mic or the Bot is live.
+  public static func barsLive(_ v: VoiceInfo) -> Bool { v.phase != .ended && !v.muted }
+}
+
 /// Where things are on screen. Coordinates are the screen's own (bottom-left origin), so each display uses its own frame.
 public enum NotchGeometry {
   /// DynamicNotchKit insets each ear by 8 pt and pads the black shape by 6 pt a side when collapsed, 15 pt when expanded.
@@ -153,7 +188,11 @@ public enum EarLayout {
     (Array(crew.prefix(maxShown)), max(0, crew.count - maxShown))
   }
 
-  public static func leftWidth(_ crew: [CrewMember]) -> CGFloat {
+  /// A call that names its Bot shows that Bot's character alone in the left ear (20 pt).
+  public static let callSize: CGFloat = 20
+
+  public static func leftWidth(_ crew: [CrewMember], voice: VoiceInfo = VoiceInfo()) -> CGFloat {
+    if voice.showsMate { return callSize }
     let s = shown(crew)
     guard !s.mates.isEmpty else { return 0 }
     return mateSize + step * CGFloat(s.mates.count - 1) + (s.more > 0 ? moreWidth : 0)

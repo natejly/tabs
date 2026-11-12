@@ -20,6 +20,7 @@ Main to helper: `state`, `settings`, `reply`, `flash`, `status`, `quit`.
 ```
 state { voice, meeting, crew }
   voice   { mode: off | listening | speaking | call | dictating | wake-armed, muted?, level? 0..1, partial? <= 80 chars }
+          call only, all optional: { phase: listening | thinking | speaking | ended, name, shape, color #rrggbb, caption <= 80 chars, startedAt }
   meeting { recording, transcribing, startedAt }
   crew    [ <= 6 of { id, name, shape, color #rrggbb, mood: idle | working | waiting | error | done,
                       state: needs | error | running | done,
@@ -27,6 +28,8 @@ state { voice, meeting, crew }
 ```
 
 `shape` is a Crewmate shape id (squircle, circle, pebble, triangle, drop, flower, hex, blob) and `color` its palette hex, both from the Bot's `avatar.mate` or derived from its id (`mateFor`); `mood` follows the state (running = working, needs = waiting, error, done). Main validates all three. The helper decodes them with defaults so an older sender still renders: no `shape` is a squircle, no `color` is lavender (or the v1 `avatar.color`), no or unknown `mood` is the mood of `state`.
+
+A call that names its Bot (`shape` and `color`) is drawn as that Bot's Crewmate instead of the crew: collapsed, the Crewmate alone in the left ear (20 pt) in the mood of the phase (listening and thinking: thinking face, speaking: happy, muted: sleepy, ended: done) with level bars in the right ear (the Bot's color while you talk, green while it talks, gray when muted or ended); expanded, a 36 pt Crewmate, the Bot's name, status and call clock, bars, Mute and End (the Bot's color) and a caption line (what the Bot is saying, else what was heard, else the plain state). `ended` holds for 2 s after hang-up ("Call ended"), then the voice section goes off and the notch shrinks. Senders without these fields still get the plain voice block. The mapping is `CallLook` in `Sources/NotchCore/Layout.swift`.
 
 Helper to main: `ready`, `mute`, `end`, `stop` (meeting), `openQuickChat`, `submit`, `open{id?}` (the approval card, or Inbox), `openBot{id}`, `stopBot{id}`, `openInbox`. There is no approve or deny from the notch.
 
