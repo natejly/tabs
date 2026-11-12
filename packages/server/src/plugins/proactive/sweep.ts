@@ -36,7 +36,7 @@ export const calSignal = (e: GEv, start: number, end: number): Signal => {
   const title = e.summary ?? '(no title)'
   return {
     source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
-    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}), ...(e.recurringEventId ? { series: e.recurringEventId } : {}),
+    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}),
   }
 }
 
@@ -97,13 +97,13 @@ export const sources = {
   },
 }
 
-export const overlapOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('proactive', 'calendarOverlap') !== false
-
-/** Open conflict cards that no longer apply: the rule is off, or a pre-series per-occurrence row. Deleted, not handled, so nothing stays suppressed; the owner's dismissed/muted records survive. */
-export function retireConflicts(ctx: Ctx): void {
-  const off = !overlapOn(ctx), store = nudges(ctx)
+/** One-time startup cleanup: the calendar-overlap check was removed, so drop any stored 'conflict' cards and retract their Inbox rows. */
+export function dropConflicts(ctx: Ctx): void {
+  const store = nudges(ctx)
   for (const n of store.list()) {
-    if (n.status === 'open' && n.kind === 'conflict' && (off || (n.seriesFp == null && /_\d{8}T\d{6}Z/.test(n.id)))) { store.del(n.id); ctx.inbox.retract(n.id) }
+    if ((n.kind as string) !== 'conflict') continue
+    store.del(n.id)
+    if (n.status === 'open') ctx.inbox.retract(n.id)
   }
 }
 
@@ -155,20 +155,10 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       }
     }
     const store = nudges(ctx)
-    retireConflicts(ctx)
-    const cands = classify(signals, now, ctx.settings.timezone()).filter((c) => c.kind !== 'conflict' || overlapOn(ctx))
-    for (const c of cands) { // an open series card follows its next occurrence; no retract, so read state stays
-      const rec = c.seriesFp != null ? store.get(`nudge:${c.key}`) : undefined
-      if (rec?.status !== 'open' || rec.deadline === c.deadline) continue
-      const next = { ...rec, title: c.title, why: c.why, at: c.at, deadline: c.deadline, updatedAt: now }
-      store.put(next)
-      ctx.inbox.publish(rowOf(ctx, next))
-    }
-    const live = new Set(cands.map((c) => `nudge:${c.key}`)) // a running multi-day series occurrence keeps its card
+    const cands = classify(signals, now, ctx.settings.timezone())
     for (const rec of store.list()) {
-      if (rec.status !== 'open' || !expired(rec, now) || (rec.seriesFp != null && live.has(rec.id))) continue
-      if (rec.seriesFp != null) store.del(rec.id) // 'handled' would silence the series forever (stable fp); it can come back
-      else store.put({ ...rec, status: 'handled', updatedAt: now })
+      if (rec.status !== 'open' || !expired(rec, now)) continue
+      store.put({ ...rec, status: 'handled', updatedAt: now })
       ctx.inbox.retract(rec.id)
     }
     const recOf = (c: Candidate, status: Nudge['status']): Nudge => {
