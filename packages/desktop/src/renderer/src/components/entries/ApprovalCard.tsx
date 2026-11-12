@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../../context'
 import { loadWidgets, reviews, widgetsReady } from '../../widgets/registry'
 import { ApprovalCardView } from './ApprovalCardView'
+import './approval-fidelity.css'
 
 /** Reads Dev mode and the Bots from the app; the view itself takes them as props so it renders (and tests) without the provider. */
 export function ApprovalCard({ approval, agentId }: { approval: Extract<EntryBody, { kind: 'approval' }>; agentId?: string }) {

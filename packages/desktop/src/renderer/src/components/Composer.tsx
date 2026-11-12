@@ -13,6 +13,7 @@ import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/up
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
+import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
 /** /model choices: the shared usable-model list, tagged with who pays. */
@@ -434,7 +435,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           )}
           {voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
-            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send" aria-label="Start live voice" disabled={halted}
+            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send voice" aria-label="Start live voice" disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
               onPointerUp={() => { if (push) talk.hold(false) }}
               onPointerLeave={() => { if (push) talk.hold(false) }}
@@ -453,7 +454,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         <div className={`composer-meta${mode !== 'normal' ? ` mode-${mode}` : ''}`} role="group" aria-label="Model and permissions">
           <ComposerModel agentId={agentId} />
           <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>
-          {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </div>
       )}
     </div>
