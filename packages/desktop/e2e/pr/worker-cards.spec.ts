@@ -30,33 +30,12 @@ async function openDetails(page: import('@playwright/test').Page, id: string) {
   // Details is the default tab
 }
 
-test('running cli worker renders as a session card in Details pane', async ({ page, env }) => {
-  await withWorker(page, env.throwaway)
-  await openDetails(page, env.throwaway)
-
-  const card = page.locator('.session-card').filter({ hasText: 'Claude Code connection test' })
-  await expect(card).toBeVisible()
-  // title is left-aligned inside the card
-  await expect(card.locator('.item-title')).toHaveText('Claude Code connection test')
-  // kind badge shows
-  await expect(card.locator('.badge')).toHaveText('Coding')
-  // running spinner is present
-  await expect(card.locator('.spinner')).toBeVisible()
-  // whole card is the button; no nested button
-  await expect(card).toHaveRole('button')
-  await expect(card.locator('button')).toHaveCount(0)
-})
-
-test('clicking a cli worker card switches to the Coding tab', async ({ page, env }) => {
+test('a running coding (cli) worker is not a row in Details: its task is a card in the chat, and there is no Coding tab', async ({ page, env }) => {
   await withWorker(page, env.throwaway, true)
   await openDetails(page, env.throwaway)
-
-  // wait for Coding tab to appear (sessions polled after pane opens)
-  await expect(page.getByRole('tab', { name: 'Coding' })).toBeVisible({ timeout: 10000 })
-
-  const card = page.locator('.session-card').filter({ hasText: 'Claude Code connection test' })
-  await expect(card).toBeVisible()
-  await card.click()
-
-  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  await page.waitForTimeout(1500) // past a poll
+  await expect(page.locator('.session-card').filter({ hasText: 'Claude Code connection test' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
 })

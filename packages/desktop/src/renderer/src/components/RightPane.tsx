@@ -20,10 +20,7 @@ import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } 
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
-import { codingRows } from '../plugins/coding/rows'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
-import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
-import { CodingSessions, useBotSessions } from '../plugins/coding/BotCoding'
+import { PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
 import { useRecorder } from '../plugins/meetings/hooks'
 import { notePane, on } from '../lib/bus'
 import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
@@ -34,7 +31,6 @@ import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from '../plugins/computer/ScreenCard'
-import { CodingTerminals } from '../plugins/coding/CodingTerminals'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -48,8 +44,7 @@ const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try {
     const raw = localStorage.getItem(tabKey(id))
-    const t = raw === 'Coding sessions' ? 'Coding' : raw
-    return tabs.find((x) => x === t) ?? 'Details'
+    return tabs.find((x) => x === raw) ?? 'Details'
   } catch { return 'Details' }
 }
 
@@ -61,20 +56,16 @@ export interface RightViewer { state: PanelState; dispatch: Dispatch<PanelAction
 export function RightPane({ agent, crew, request, plan, onClose, viewer }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void; viewer?: RightViewer }) {
   const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
   const { devMode, tasks } = useApp()
-  const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
   const vmenu = useRef<(() => MenuItem[]) | null>(null) // the doc viewer's items, merged into its FileMenu: one ⋯
   const id = (agent ?? crew)!.id
-  const { sessions } = useBotSessions(id, codingOn && !crew)
   const TABS = useMemo(() => paneTabs({
     dev: devMode,
     crew: !!crew,
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
-    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []), // a live or last-week session
-  }), [devMode, crew, rec.meeting, rec.phase, id, tasks, sessions, codingOn])
+  }), [devMode, crew, rec.meeting, rec.phase, id, tasks])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
-  const [focus, setFocus] = useState<string | undefined>()
   // A file opened from Files fills the whole pane, with a back arrow to the list.
   const ps = useRef<PaneState>(loadPaneState(id)) // remembered per Bot/crew: doc, fullscreen, scroll, open folders
   const idRef = useRef(id)
@@ -97,22 +88,21 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
   useEffect(() => { const f = () => savePaneState(idRef.current, ps.current); window.addEventListener('pagehide', f); return () => { f(); window.removeEventListener('pagehide', f) } }, [])
   useEffect(() => { if (doc) return; const t = setTimeout(() => { if (bodyRef.current && ps.current.scroll) bodyRef.current.scrollTop = ps.current.scroll }, 150); return () => clearTimeout(t) }, [doc])
   const seenReq = useRef<number | null>(null)
-  useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)); setFocus(undefined) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
     if (t !== tabRef.current) ps.current.scroll = 0
     setTab(t)
     try { localStorage.setItem(tabKey(id), t) } catch { /* private mode */ }
-    if (t !== 'Coding') { setFocus(undefined); notePane(t) }
+    notePane(t)
   }, [id])
   tabRef.current = tab
   useEffect(() => { document.getElementById(`pane-tab-${tab}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }) }, [tab]) // narrow window: the strip scrolls
-  useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
+  useEffect(() => { notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
     if (!TABS.includes(request.tab)) return
     seenReq.current = request.n
     pick(request.tab)
-    setFocus(request.focus)
     if (request.doc) showDoc(request.doc)
   }, [request, TABS, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -171,7 +161,6 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
         {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
-        {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
         {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
         {agent && tab === 'Computer' && <Computer agent={agent} />}
         {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
@@ -222,11 +211,10 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
 function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTab?: (t: Tab) => void }) {
   const { tasks, routines, devMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
-  const codingOn = useDesktopPlugins().enabled.includes('coding')
-  const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
+  const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && t.kind !== 'cli') // coding tasks are cards in the chat
   const mine = routines.filter((r) => r.agentId === agent.id)
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
-  const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
+  const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && t.kind !== 'cli')
   const showTasks = devMode && jobs.length > 0
   return (
     <>
@@ -236,7 +224,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
           <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
-      <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={(t) => onTab?.(t.kind === 'cli' ? 'Coding' : 'Computer')} />
+      <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={() => onTab?.('Computer')} />
       {showTasks && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
@@ -387,8 +375,7 @@ function Computer({ agent }: { agent: Agent }) {
     {(view === 'terminal' || agent.kind !== 'bot') && (
       <section className="pane-section">
         <h3 className="pane-title">Terminal sessions</h3>
-        <CodingTerminals key={agent.id} agentId={agent.id} />
-        {shell.length > 0 && <TaskList tasks={shell} />}
+        {shell.length > 0 ? <TaskList tasks={shell} /> : <p className="hint" data-testid="term-empty">No terminal sessions</p>}
       </section>
     )}
     {agent.kind === 'bot' && view === 'screen' && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}

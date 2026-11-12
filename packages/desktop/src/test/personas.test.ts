@@ -28,11 +28,10 @@ test('everyday: one welcome line, and settings lists the task pages', () => {
 })
 
 test('everyday and coder: activity tabs show only while that work is on', () => {
-  const idle = { dev: false, meeting: false, subagents: false, coding: false }
+  const idle = { dev: false, meeting: false, subagents: false }
   assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer', 'Context'])
   assert.deepEqual(paneTabs({ ...idle, dev: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.equal(paneTabs({ ...idle, dev: true }).includes('Coding'), false)
-  assert.ok(paneTabs({ ...idle, coding: true }).includes('Coding'))
+  assert.equal((paneTabs({ ...idle, dev: true }) as string[]).includes('Coding'), false) // coding work is a chat card, not a tab
   assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 

@@ -38,10 +38,18 @@ const agents: PluginManifest = {
     const me = ctx.agents.get(e.agentId)
     if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, e.sources)
   },
-  // The cursor and codex coding backends were removed: Agents.update rejects unknown plugin ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot.
+  // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
   migrate: (ctx) => {
     migrateIdentity(ctx); pruneExchanges(ctx)
-    for (const a of ctx.agents.list()) if (a.plugins?.some((p) => p === 'cursor' || p === 'codex')) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== 'cursor' && p !== 'codex') })
+    const gone = new Set(['cursor', 'codex', 'coding'])
+    const mine = ctx.skills.get('coding')?.source
+    if (mine === 'builtin') ctx.skills.remove('coding')
+    const dropSkill = mine === 'builtin' || mine === undefined
+    for (const a of ctx.agents.list()) {
+      const plugins = a.plugins?.some((p) => gone.has(p)) ? a.plugins.filter((p) => !gone.has(p)) : undefined
+      const skills = dropSkill && a.skills?.includes('coding') ? a.skills.filter((k) => k !== 'coding') : undefined
+      if (plugins || skills) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}) })
+    }
   },
   routes: (app, ctx) => {
     botidRoutes(app, ctx)

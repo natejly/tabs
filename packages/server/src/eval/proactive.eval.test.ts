@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { routineIntent } from '../feel.js'
 import { PRODUCT_PROMPT } from '../prompt.js'
 import { guideText } from '../plugins/core/guide.js'
-import { codingBody } from '../plugins/coding/skill.js'
 import { followUp, promiseOf, worthReporting } from '../plugins/proactive/decide.js'
 
 const NOW = Date.parse('2026-10-23T14:00:00Z')
@@ -52,8 +51,6 @@ test('eval: the coding skill and the context guidance name these behaviors', () 
   assert.match(PRODUCT_PROMPT, /No filler updates/)
   assert.match(PRODUCT_PROMPT, /scheduled follow-up/)
   assert.match(PRODUCT_PROMPT, /create the routine and say so/)
-  assert.match(codingBody(), /end condition and check interval/)
-  assert.match(codingBody(), /wait for a yes/)
   assert.match(guideText(), /daily brief/i)
   assert.match(guideText(), /waiting on you/i)
 })

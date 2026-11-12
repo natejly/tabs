@@ -1,16 +1,5 @@
-/** Shared by the coding skill, the shell guard, and Claude Code's memory gate. */
-export const CODING_SKILL = 'coding'
-export const CODING_FREE_PCT = 30
-
-export const hasCodingSkill = (a?: { skills?: string[] } | null): boolean => !!a?.skills?.includes(CODING_SKILL)
-
-/** Coding goes through claude_code_start. Shell and tmux must not drive claude. */
-export function blockDelegatedCli(command: string, skillOn: boolean): void {
-  if (!skillOn) return
-  if (/\bclaude\b/.test(command)) throw new Error('Use claude_code_start for claude (in a worktree). Do not drive it from the shell or tmux.')
-}
-
-export const QUICK_FILE_ERROR = "Not started: this is a quick file or shell task. Do it directly with one shell or file tool call (host_shell / host_read_file / host_list_directory on the owner's Mac, or box_shell on your computer). A delete still needs the owner's approval. Coding CLIs are only for real multi-file coding work in a repo."
+/** Rejects a quick file or shell chore before claude_code_start raises its approval card. */
+export const QUICK_FILE_ERROR = "Not started: this is a quick file or shell task. Do it directly with one shell or file tool call (host_shell / host_read_file / host_list_directory on the owner's Mac, or box_shell on your computer). A delete still needs the owner's approval. Claude Code is only for real multi-file coding work in a repo."
 
 const QUICK_VERB = /^(?:(?:please|can you|could you|go|just)\s+)*(?:copy|cp|move|mv|rename|duplicate|unzip|extract|untar|decompress|read|cat|show|list|ls|find|locate|open|grab|fetch|mkdir|delete|rm|remove|trash|(?:make|create)\s+(?:a\s+|the\s+)?(?:new\s+)?(?:folder|directory))\b/i
 const CODING_SIGNAL = /\b(fix(?:es|ed)?|bugs?|tests?|failing|features?|implement\w*|refactor\w*|build|compil\w*|commits?|pull requests?|prs?|merge|debug\w*|deploy\w*|lint\w*|typecheck\w*|migrat\w*|code|coding|functions?|components?|endpoints?|write|edit|change the code|why|crash\w*|errors?|broken|investigat\w*|repro\w*)\b/i

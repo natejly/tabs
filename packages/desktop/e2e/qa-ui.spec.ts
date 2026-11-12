@@ -57,7 +57,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
     return r.json() as Promise<any>
   })
 
-test('Claude Code sessions open as a read-only transcript, not under Code', async ({ page, env }) => {
+test('a Claude Code task is one card in the chat, with no Coding tab', async ({ page, env }) => {
   const repo = join(env.root, 'code-repo')
   mkdirSync(repo, { recursive: true })
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
@@ -76,22 +76,12 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
   try {
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code', exact: true })).toHaveCount(0)
+    // The task is one card in the chat (no Coding tab); Log opens on demand in the side viewer.
+    const card = page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card.getByText('Add greeting').first()).toBeVisible()
     await page.getByRole('button', { name: 'Show side panel' }).click()
-    await page.getByRole('tab', { name: 'Coding' }).click()
-    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
-    await expect(row).toBeVisible({ timeout: 30_000 })
-    await row.click()
-    const panel = page.locator('.side-panel')
-    await expect(panel).toBeVisible()
-    await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
-    await expect(panel.locator('.code-activity')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Tests' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
     expect(a.id).toBeTruthy()
   } finally { restore() }
 })

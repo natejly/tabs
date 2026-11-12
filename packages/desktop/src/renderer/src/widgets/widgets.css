@@ -13,6 +13,9 @@
 .wg-fallback { color: var(--text-2); }
 .wg-chip { padding: 0 var(--s-2); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--text-2); font-size: var(--fs-1); white-space: nowrap; }
 .wg-chip.bad { background: var(--bad-soft); color: var(--bad); }
+.wg-chip.ok { background: var(--ok-soft); color: var(--ok); }
+.wg-chip.warn { background: var(--warn-soft); color: var(--warn); }
+.wg-chip.info { background: var(--info-soft); color: var(--info); }
 .wg-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--text-2); font-size: 11px; font-weight: 600; }
 .wg-people { gap: calc(var(--s-1) / 2); }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; padding-top: var(--s-1); }
@@ -149,3 +152,24 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-q { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-1); }
 .wg-q + .wg-q { border-top: 1px solid var(--border); }
 .wg-q-head { align-self: flex-start; font-size: var(--fs-2); color: var(--text-2); background: var(--surface-3, var(--accent-soft)); border-radius: var(--radius-full); padding: 0 var(--s-2); }
+
+/* ===== Claude Code task card (tokens only) ===== */
+.cc-label { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: var(--s-1); }
+.cc-facts { color: var(--text); overflow-wrap: anywhere; }
+.cc-summary { display: flex; flex-direction: column; gap: 2px; padding-top: var(--s-1); border-top: 1px solid var(--border); }
+.cc-text { margin: 0; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.cc-md { max-height: 320px; overflow: auto; font-size: var(--fs-1); }
+.cc-note { color: var(--text-2); overflow-wrap: anywhere; }
+.cc-wait { display: flex; flex-direction: column; gap: 2px; padding: var(--s-1) var(--s-2); background: var(--warn-soft); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.cc-detail { color: var(--text-2); white-space: pre-wrap; font-family: var(--font-mono, monospace); font-size: 12px; }
+.cc-error { color: var(--bad); overflow-wrap: anywhere; }
+.cc-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; border-radius: var(--radius-sm); }
+.cc-link:hover { text-decoration: underline; }
+.cc-link:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.cc-steer { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--fs-1); padding: var(--s-1) var(--s-2); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.cc-more { margin-left: auto; position: relative; }
+.cc-more > summary { list-style: none; cursor: pointer; color: var(--text-2); padding: 0 var(--s-2); border-radius: var(--radius-sm); user-select: none; }
+.cc-more > summary::-webkit-details-marker { display: none; }
+.cc-more > summary:hover, .cc-more[open] > summary { background: var(--surface-hover); }
+.cc-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; gap: var(--s-1); width: 240px; max-width: 70vw; padding: var(--s-2); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+.cc-menu-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }

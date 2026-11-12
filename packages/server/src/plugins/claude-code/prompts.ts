@@ -8,11 +8,12 @@ import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, cardDetail, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
+import { autoAllowed, cardDetail, editsAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
+import { shipAllowed } from './ship.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -206,6 +207,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
+  if (!risky && shipAllowed(rec, toolName, input)) return (note(ctx, rec, `Approved at start: ${said()}`), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
   const ck = callKey(toolName, input)
   if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)
@@ -223,6 +225,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
     if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
+    if (!noAuto && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input

@@ -10,8 +10,8 @@ import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number }
-/** Every session event, for claude_code_wait: (sessionId, event). */
+export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** The server's brief contract (ship.ts) was appended to the first turn. */ contractSent?: boolean; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** The untrusted sources the creating/steering turns had read (old records: none); their output keeps carrying them. */ taintSources?: string[]; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number }
+/** Every session event: (sessionId, event). Read by the recovery plugin. */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
 export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
@@ -19,7 +19,7 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 /** lastText is kept to 16 KB for the Bot (claude_code_status); the UI keeps its 2 KB. */
-export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}) })
+export const pub = ({ cardId: _c, stderrTail: _s, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
@@ -59,7 +59,7 @@ const valid = (raw: unknown): Record<string, unknown> => {
 }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
-  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
 const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
@@ -95,16 +95,29 @@ export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
   ...(s.step ? { step: s.step } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
-  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), ...(s.merge ? { merge: s.merge } : {}),
+  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}),
+  ...(s.phase ? { phase: s.phase } : {}), ...(s.editsAuto ? { editsAuto: true as const } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
 })
-export const fallback = (s: Rec): string =>
-  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}`.slice(0, 600)
+/** The result facts a card shows; the worker's message is an excerpt (the notice and status carry all of it). */
+const resultCard = (r: Rec['result']): Partial<CodeCardData> => !r ? {} : {
+  ...(r.base ? { base: r.base } : {}), ...(r.reviewOn ? { reviewOn: r.reviewOn } : {}),
+  ...(r.commitsAhead !== undefined ? { commitsAhead: r.commitsAhead } : {}), ...(r.filesChanged !== undefined ? { filesChanged: r.filesChanged, insertions: r.insertions ?? 0, deletions: r.deletions ?? 0 } : {}),
+  ...(r.dirty !== undefined ? { dirty: r.dirty } : {}), ...(r.pushed !== undefined ? { pushed: r.pushed } : {}),
+  ...(r.mergedLocally ? { mergedLocally: true } : {}), ...(r.pr ? { pr: r.pr } : {}), ...(r.prNote ? { prNote: r.prNote } : {}), ...(r.message ? { message: r.message.slice(0, 1500) } : {}),
+}
+/** The plain-text twin of the card: the aria label, and what a model or a text-only client sees. Repo, branch and the worker's summary are in it so a past task can be found by them. */
+export const fallback = (s: Rec, repo?: string): string => {
+  const where = [repo, s.branch].filter(Boolean).join(' · ')
+  const said = s.result?.message ? ` · ${s.result.message.replace(/\s+/g, ' ').slice(0, 200)}` : ''
+  return `Coding "${s.title}"${where ? ` · ${where}` : ''} · ${s.phase ?? s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}${said}`.slice(0, 600)
+}
 
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
   try {
+    const repo = repoOf(ctx, s.repoId)?.label ?? s.repoId
     const body = {
-      data: cardData(s, repoOf(ctx, s.repoId)?.label ?? s.repoId), fallback: fallback(s),
+      data: cardData(s, repo), fallback: fallback(s, repo),
       state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),
     }
     if (s.cardId && ctx.tx.update(s.cardId, body)) return

@@ -2090,7 +2090,9 @@ export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[]
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
 // ---- claude code (plugins/claude-code) ----
-export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string
+  /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
+  permissionMode?: 'ask' | 'edits' }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2126,6 +2128,44 @@ export interface CodeConfig {
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
+/** The task's stored phase (plugins/claude-code/phase.ts derives it; `state` stays the process state). */
+export const CODE_PHASES = ['running', 'needs_you', 'ready', 'no_changes', 'failed', 'stopped', 'done'] as const
+export type CodePhase = (typeof CODE_PHASES)[number]
+/** What the server measured at the end of a turn (git and gh), plus the worker's claim in `message`. Never the worker's word for facts. */
+export interface CodeResult {
+  at: number
+  /** The worker's full final message (cap 100,000 chars, with an explicit cut marker). This is its claim. */
+  message?: string
+  branch?: string
+  /** Base recorded at start. `baseStale` = the fetch failed (offline) and a local ref was used. */
+  base?: string
+  baseSha?: string
+  baseStale?: boolean
+  commitsAhead?: number
+  filesChanged?: number
+  insertions?: number
+  deletions?: number
+  /** First 30. */
+  files?: { path: string; status: string; add: number; del: number }[]
+  dirty?: boolean
+  /** origin/<branch> exists and contains HEAD. */
+  pushed?: boolean
+  ship?: { mode: 'pr' | 'branch'; why?: string }
+  /** Parsed from the message (github.com/<o>/<r>/pull/<n>). */
+  claimedPrUrl?: string
+  pr?: { url: string; number: number; state: 'open' | 'merged' | 'closed'; draft: boolean; checks: 'pending' | 'passed' | 'failed' | 'none'; verifiedAt: number }
+  /** Plain sentences about the PR or why there is none. */
+  prNote?: string
+  reviewOn?: 'pr' | 'branch' | 'local'
+  /** Why a finished worktree was not removed. */
+  worktreeKept?: string
+  /** The last PR poll failed (network, auth): plain reason. Cleared by the next good poll; never changes the phase. */
+  lastPollError?: string
+  mergedLocally?: boolean
+  worktreeGone?: boolean
+}
+/** What was possible at start, and what the owner's start approval authorised. */
+export interface CodeShip { mode: 'pr' | 'branch'; why?: string; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
 export interface CodeSession {
   id: string
@@ -2156,7 +2196,16 @@ export interface CodeSession {
   createdAt: number
   startedAt?: number
   endedAt?: number
+  /** Deprecated: the local merge pipeline is gone. Old records keep it so the phase migration can read merged/pushed as done. */
   merge?: { jobId: string; state: CodeMergeJob['state'] }
+  /** Stored task phase, written on every save. Old records get it at boot. */
+  phase?: CodePhase
+  result?: CodeResult
+  ship?: CodeShip
+  /** The owner discarded the task. */
+  discardedAt?: number
+  /** The repo's 'edits' mode was on when the task started in its own worktree. */
+  editsAuto?: true
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
@@ -2204,12 +2253,30 @@ export interface CodeCardData {
   startedAt: number
   endedAt?: number
   waiting?: CodeWaiting
-  merge?: { jobId: string; state: CodeMergeJob['state'] }
+  phase?: CodePhase
+  editsAuto?: true
+  base?: string
+  reviewOn?: CodeResult['reviewOn']
+  commitsAhead?: number
+  filesChanged?: number
+  insertions?: number
+  deletions?: number
+  dirty?: boolean
+  pushed?: boolean
+  pr?: CodeResult['pr']
+  prNote?: string
+  /** The worker's final message, first 1,500 characters. */
+  message?: string
+  /** Why it failed (capped), for the failed card. */
+  error?: string
+  /** The owner discarded it. */
+  discarded?: boolean
+  mergedLocally?: boolean
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */
 export interface CodeNeedsConfirm { needsConfirmation: true; freeMemoryPct: number }
-export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number; mergeRunning: boolean; mergeReady: number }
+export interface CodeSummary { active: number; queued: number; waiting: number; memoryPct: number }
 export interface UpcomingMeeting { id: string; title: string; startsAt: number; attendees: string[]; link?: string }
 /** One `audio-capture` provider as the server declares it (platforms absent = any client). */
 export interface CaptureProviderInfo { id: CaptureProviderId; label: string; platforms?: string[]; available: boolean; reason?: string }

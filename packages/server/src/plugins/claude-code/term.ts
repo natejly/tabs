@@ -196,7 +196,7 @@ export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 12
   }
 }
 
-/** tmux argv wrapper: `env -i` + the given vars, never secrets (argv is visible in `ps`). Tmux fallback relies on cursor-agent login. */
+/** tmux argv wrapper: `env -i` + the given vars, never secrets (argv is visible in `ps`). Tmux fallback relies on the CLI's own login. */
 export function tmuxEnvCmd(cmd: string, args: string[], env: Record<string, string | undefined>): [string, string[]] {
   const pairs = Object.entries(env).flatMap(([k, v]) => (v === undefined || SECRET_ENV_NAME.test(k) ? [] : [`${k}=${v}`]))
   return ['env', ['-i', ...pairs, cmd, ...args]]

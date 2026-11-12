@@ -1,35 +1,99 @@
 import type { CodeCardData } from '@boathouse/protocol'
-import type { FC } from 'react'
+import { useEffect, useRef, useState, type FC } from 'react'
 import { useApp } from '../../context'
-import { openEventLine } from '../../lib/eventline'
-import { stateLabel, usd } from './text'
+import { formatElapsed } from '../../lib/talk/pill'
+import { Markdown } from '../../components/Markdown'
+import { useNow } from '../../ui'
 import { Questions } from '../core/widgets'
-import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { cardModel, type ActionId, type MenuId } from './cardModel'
+import { usd } from './text'
 
-const SHOWN = 5
+const MESSAGE_CAP = 1500 // the server sends the first 1,500 characters of the worker's message
 
-/** Status, plus Open (the session page beside the chat) and Stop while it is live or queued. The frame disables the card while an action is in flight. */
+/** Elapsed time, ticking once a second while the task runs. */
+const Clock: FC<{ since: number }> = ({ since }) => <span className="tnum">{formatElapsed(Math.max(0, useNow(1000) - since))}</span>
+
+/** One living card per coding task, for its CURRENT phase only (`cardModel` decides what shows). Log and Diff open on demand in the side viewer. */
 const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   const d = data as CodeCardData
-  const { devMode, navigate, openBeside, tasks } = useApp()
-  const open = () => openEventLine({ kind: 'code', id: d.sessionId }, navigate, undefined, (id) => openBeside({ type: 'code', id, title: d.title }))
-  const tone = d.state === 'failed' ? 'bad' : d.state === 'running' ? 'ok' : undefined
-  const more = d.filesCount - Math.min(d.files.length, SHOWN)
+  const { devMode, openBeside, openHref, selectedId } = useApp()
+  const m = cardModel(d, { dev: devMode })
+  const [text, setText] = useState('')
+  const [full, setFull] = useState(false)
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => { // the overflow is a popover: a click anywhere else closes it
+    const off = (e: PointerEvent) => { const el = menuRef.current; if (el?.open && !el.contains(e.target as Node)) el.open = false }
+    document.addEventListener('pointerdown', off)
+    return () => document.removeEventListener('pointerdown', off)
+  }, [])
+  const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId ?? undefined)
+  const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
+  const run: Record<ActionId, () => void> = {
+    stop: () => void act('stop'), approve: () => void act('approve'), deny: () => void act('deny'), resume: () => void act('resume'),
+    open_pr: () => { if (m.pr?.url) void window.desktop.openExternal(m.pr.url) }, open_diff: openDiff,
+    // A question or a post-restart card is already in this chat: go to it. A terminal prompt has no card: the Log is where it is answered.
+    answer: () => (d.waiting?.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${d.waiting.entryId}`) : openLog()),
+  }
+  const menu = (id: MenuId) => { if (menuRef.current) menuRef.current.open = false; ({ diff: openDiff, log: openLog, refresh: () => void act('refresh'), discard: () => void act('discard') })[id]() }
+  const steer = () => {
+    const t = text.trim()
+    if (t) void act('steer', { text: t }).then((ok) => { if (ok) setText('') })
+  }
   return (
     <Card>
-      <Row><strong className="wg-title truncate">{d.title}</strong><Chip tone={tone}>{stateLabel(d)}</Chip></Row>
-      <Row><Meta>{d.repo}{d.branch ? ` · ${d.branch}` : ''}</Meta></Row>
-      {d.step && <Row><Meta>{d.step}</Meta></Row>}
-      {d.filesCount > 0 && <Row><Meta>{d.files.slice(0, SHOWN).join(', ')}{more > 0 ? ` +${more}` : ''}</Meta></Row>}
-      {devMode && <Row><Meta>{usd(d.costUsd)} · {d.turns} {d.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
-      <Actions>
-        {(d.live || d.state === 'queued') && <button type="button" className="btn sm" onClick={() => void act('stop')}>Stop</button>}
-        <button type="button" className="btn sm primary" onClick={open}>Open</button>
-      </Actions>
+      <Row><strong className="wg-title truncate">{m.title}</strong><Chip tone={m.chip.tone}>{m.chip.label}</Chip></Row>
+      <Row><Meta>{m.where}</Meta></Row>
+      {m.editsLine && <Row><Meta>{m.editsLine}</Meta></Row>}
+      {m.clock && <Row><Meta>{m.step ? `${m.step} · ` : ''}<Clock since={d.startedAt} /></Meta></Row>}
+      {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}</div>}
+      {m.error && <div className="cc-error" role="alert">{m.error}</div>}
+      {m.facts && <div className="cc-facts"><span className="cc-label">Measured</span> {m.facts}</div>}
+      {m.pr && (
+        <Row>
+          <button type="button" className="cc-link" onClick={run.open_pr}>PR #{m.pr.number}</button>
+          <Meta>{m.pr.state}{m.pr.draft ? ' · draft' : ''}</Meta>
+          {m.pr.checks !== 'none' && <Chip tone={m.pr.checks === 'passed' ? 'ok' : m.pr.checks === 'failed' ? 'bad' : 'warn'}>checks {m.pr.checks}</Chip>}
+        </Row>
+      )}
+      {m.prNote && <div className="cc-note">{m.prNote}</div>}
+      {m.summary && (
+        <div className="cc-summary">
+          <span className="cc-label">Worker's summary</span>
+          {full ? <div className="cc-md"><Markdown text={d.message ?? ''} /></div> : <p className="cc-text">{m.summary.text}</p>}
+          {(m.summary.more || full) && <button type="button" className="cc-link" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Show less' : 'Show more'}</button>}
+          {full && (d.message?.length ?? 0) >= MESSAGE_CAP && <span className="cc-note">The rest is in the chat notice.</span>}
+        </div>
+      )}
+      {m.doneLine && <Row><Meta>{m.doneLine}</Meta></Row>}
+      {m.dev && <Row><Meta>{usd(m.dev.costUsd)} · {m.dev.turns} {m.dev.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
+      {m.steer && (
+        <input className="cc-steer" aria-label="Tell it something" placeholder="Tell it something" value={text} maxLength={4000}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); steer() } }} />
+      )}
+      {(m.actions.length > 0 || m.menu.length > 0) && (
+        <Actions>
+          {m.actions.map((a) => <button key={a.id} type="button" className={`btn sm${a.primary ? ' primary' : ''}`} onClick={run[a.id]}>{a.label}</button>)}
+          {m.menu.length > 0 && (
+            <details className="cc-more" ref={menuRef}>
+              <summary aria-label="More">⋯</summary>
+              <div className="cc-menu">
+                {m.menu.map((i) => (
+                  <div key={i.id} className="cc-menu-row">
+                    {i.id === 'discard' ? <ActionButton label={i.label} confirm onClick={() => menu(i.id)} /> : <button type="button" className="btn sm ghost" onClick={() => menu(i.id)}>{i.label}</button>}
+                    {i.note && <span className="cc-note">{i.note}</span>}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </Actions>
+      )}
     </Card>
   )
 }
-;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true // Open still works once the card is done
+;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean; ownFailure?: boolean }).alwaysEnabled = true // Open PR, Diff and Log still work once the card is done
+;(CodingCard as FC<WidgetProps> & { ownFailure?: boolean }).ownFailure = true // the chip and the error line say it failed; the frame's red "Failed" bar would repeat it
 
 interface PickData { brief: { prompt: string; title?: string }; asked?: string; choices: { path: string; label: string; configured: boolean }[]; result?: { sessionId: string; repo: string; title: string } }
 
