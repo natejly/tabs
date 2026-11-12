@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme, session, shell } from 'electron'
+import { BrowserWindow, nativeTheme, session, shell, systemPreferences } from 'electron'
 import { join } from 'node:path'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl } from './canvas'
@@ -80,19 +80,24 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash: hash.replace(/^#/, '') } : undefined)
 }
 
+/** macOS sidebar vibrancy behind a transparent page; the renderer keeps .main solid. Off elsewhere and under Reduce Transparency (the page then paints opaque). */
+const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !systemPreferences.accessibilityDisplayShouldReduceTransparency
+
 export function createWindow(): BrowserWindow {
+  const vibrant = wantVibrancy()
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 760,
     minHeight: 480,
-    backgroundColor: windowBg(),
+    backgroundColor: vibrant ? '#00000000' : windowBg(),
+    ...(vibrant && { vibrancy: 'sidebar' as const, visualEffectState: 'followWindow' as const }),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...darwinFrame(process.platform),
-    webPreferences: webPreferences(),
+    webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
-  const sync = () => win.setBackgroundColor(windowBg())
+  const sync = () => win.setBackgroundColor(vibrant ? '#00000000' : windowBg())
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))

@@ -5,7 +5,8 @@
  *   --text --text-2 --text-3 --accent --accent-hover --accent-fg --accent-soft
  *   --ok --warn --bad --info (+ -soft variants) --radius-sm (4) --radius-lg (8) (md/xl alias them) --radius-full --radius-icon
  *   --s-1..--s-12 (4px multiples) --fs-0 (12) --fs-1 (13) --fs-3 (15) --fs-5 (20); --fs-00/2/4 alias 12/13/15; --lh-1..5 --font --mono
- *   --ease --dur-1 (120ms); --dur-2 --dur-hover --dur-spring clamp to 120ms --spring --spring-soft (= --ease) --lift (0)
+ *   --ease --dur-1 (140ms) --dur-spring (280ms); springs in motion.css --spring --spring-snappy --lift (0)
+ *   --glass-bg --glass-bg-strong --glass-rail-bg --glass-border --glass-highlight --glass-shadow --glass-blur --glass-saturate (glass.css)
  *   --shadow-1 (none) --shadow-2 (floating only) --rail-w --col-w
  *   --st-idle --st-thinking --st-working --st-waiting (avatar ring colors)
  *
@@ -61,13 +62,26 @@
   --scroll-thumb: rgba(255, 255, 255, 0.14);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.26);
 
-  --radius-sm: 4px;
-  --radius-md: var(--radius-sm);
-  --radius-lg: 8px;
-  --radius-xl: var(--radius-lg);
-  --radius-bubble: 20px; /* chat message bubbles only */
+  /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
+  --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  --glass-rail-bg: color-mix(in srgb, var(--bg) 82%, transparent);
+  --glass-fill-hover: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.32), 0 24px 56px rgba(0, 0, 0, 0.28);
+  --glass-blur: 24px;
+  --glass-saturate: 1.6;
+
+  /* Continuous, concentric scale: inner radius = outer radius - padding (--r-inner). Settings > radius still overrides sm..xl inline. */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-bubble: 22px; /* chat message bubbles only */
   --radius-full: 999px;
-  --radius-icon: 4px;
+  --radius-icon: 6px;
+  --r-inner: calc(var(--radius-xl) - var(--s-2)); /* a child inset by --s-2 inside an xl panel */
 
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
   --s-7: 28px; --s-8: 32px; --s-9: 36px; --s-10: 40px; --s-11: 44px; --s-12: 48px;
@@ -120,6 +134,10 @@
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);
   --scroll-thumb-hover: rgba(20, 22, 26, 0.32);
+  --glass-fill-hover: rgba(20, 22, 26, 0.06);
+  --glass-border: rgba(20, 22, 26, 0.1);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  --glass-shadow: 0 1px 2px rgba(20, 22, 26, 0.08), 0 8px 24px rgba(20, 22, 26, 0.12), 0 24px 56px rgba(20, 22, 26, 0.12);
   --code-bg: initial; /* a dark theme's inline code bg / syntax colours would land on paper; (<html>'s own inline values still win) */
   --syn-keyword: var(--hl-kw); --syn-string: var(--hl-str); --syn-comment: var(--hl-comment); --syn-number: var(--hl-num);
   color-scheme: light;

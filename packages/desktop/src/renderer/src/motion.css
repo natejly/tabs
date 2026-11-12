@@ -1,19 +1,20 @@
-/* Grain motion tokens (Personal OS motion.css / motion-playground). Physical, short, one overshoot.
+/* Motion tokens. Liquid Glass: springs (linear() easing, one small overshoot) for panels and presses, short durations.
    Loaded after styles.css. prefers-reduced-motion collapses the tokens; styles.css also kills animation. */
 :root {
   --dur-press: 90ms;
   --dur-btn-press: 50ms;
-  --dur-btn-release: 120ms;
-  --dur-btn-launch: 120ms;
-  --dur-hover: 120ms;
-  --dur-snap: 120ms;
-  --dur-spring: 120ms;
-  --dur-window: 120ms;
+  --dur-btn-release: 220ms;
+  --dur-btn-launch: 200ms;
+  --dur-hover: 140ms;
+  --dur-snap: 160ms;
+  --dur-spring: 280ms;
+  --dur-window: 200ms;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --spring: var(--ease-out);
-  --spring-snappy: var(--ease-out);
-  --spring-bouncy: var(--ease-out);
+  /* damped springs sampled as linear(): bouncy zeta 0.7 (4.6% overshoot), snappy 0.85 (0.6%) */
+  --spring-bouncy: linear(0, 0.043, 0.146, 0.28, 0.423, 0.561, 0.685, 0.79, 0.874, 0.938, 0.984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1);
+  --spring-snappy: linear(0, 0.041, 0.138, 0.26, 0.388, 0.509, 0.618, 0.71, 0.786, 0.847, 0.895, 0.93, 0.956, 0.975, 0.988, 0.996, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1);
+  --spring: var(--spring-bouncy);
   --spring-gentle: var(--ease-out);
 
   --press-sink: 1px;
@@ -34,7 +35,7 @@
 
 @keyframes msg-rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes card-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes send-launch { 0% { translate: 0 0; } 35% { translate: 0 -5px; } 100% { translate: 0 0; } }
 
 /* View change: fade the surface, not the chrome. */
@@ -49,7 +50,7 @@
 .transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
 .approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
 
-/* No hover lift (design-spec.md). Press sinks on `translate` so a transform elsewhere still composes. */
+/* No hover lift. Press sinks on `translate` and squeezes on `scale` (glass.css) so a transform elsewhere still composes. */
 .btn, .chip, .card.interactive {
   transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
 }

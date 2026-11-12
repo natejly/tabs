@@ -1,0 +1,143 @@
+/* Liquid Glass. Loaded after styles.css and motion.css; tokens (--glass-*, radius scale) live in styles.css, spring motion in motion.css.
+ *
+ * Rule of the layer: glass is the navigation and control layer (sidebar, floating bars, composer, popovers, sheets, toasts, controls).
+ * Content (chat bubbles, documents, viewers, Library grid, cards, tables) stays on solid surfaces: no text is ever blurred behind text.
+ *
+ * Utilities (also applied below by selector, so no component needs editing):
+ *   .glass          regular material, blurs what is behind it
+ *   .glass-strong   floating, text-bearing material (menus, sheets, toasts): 90% fill + layered shadow
+ *   .glass-capsule  .glass with a pill radius
+ * Blur is spent only where something can scroll or sit behind the element. In-flow controls (buttons, chips, segments, inputs)
+ * get the glass look (soft edge, top highlight, tint) without a backdrop-filter, because a solid page is all they would blur.
+ */
+
+/* ---------- materials ---------- */
+.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .pane-tabs {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+.glass-strong, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+.glass-capsule { border-radius: var(--radius-full); }
+
+/* Concentric corners: outer radius minus the padding between it and the child. */
+.modal, .palette { border-radius: var(--radius-xl); }
+.toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
+.quick-card { border-radius: var(--radius-xl); }
+.palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
+.slash-pop li, .combo-list li, .bot-picker li, .cmp-suggest li, .ctx-menu button, .ctx-menu [role='menuitem'], .bar-pop button { border-radius: calc(var(--radius-lg) - var(--s-1)); }
+.composer { border-radius: var(--radius-xl); box-shadow: var(--glass-highlight), var(--glass-shadow); border-color: var(--control-border); /* the input's boundary stays >= 3:1 (WCAG 1.4.11) */ }
+.composer-model select { border-radius: var(--r-inner); }
+.chat-float .btn, .viewer-head.float { border-radius: var(--radius-full); }
+.viewer-head.float .btn { border-radius: var(--radius-full); }
+.pane-tabs { border-width: 0 0 1px; border-radius: 0; box-shadow: none; background: var(--glass-bg-strong); }
+.pane-tabs [role='tab'] { border-radius: var(--radius-full); }
+
+.modal-backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.modal-head, .modal-foot { background: transparent; }
+.tip { box-shadow: var(--glass-highlight), 0 4px 16px rgba(0, 0, 0, 0.25); }
+
+/* ---------- main window: native sidebar vibrancy ---------- */
+/* main/window.ts puts NSVisualEffectView (sidebar) behind a transparent page; only the rail lets it show. The content pane stays solid. */
+html.vibrant, html.vibrant body, html.vibrant #root, html.vibrant .app { background: transparent; }
+html.vibrant .main { background: var(--bg); }
+.rail { border-right: 1px solid var(--glass-border); }
+html.vibrant .rail { background: var(--glass-rail-bg); }
+.rail-tile { border-radius: var(--radius-lg); transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
+.rail-tile:hover { background: var(--glass-fill-hover); }
+.rail-tile.active { background: var(--glass-bg-strong); box-shadow: var(--glass-highlight), 0 1px 3px rgba(0, 0, 0, 0.18); }
+.rail-tile:active { scale: 0.94; }
+
+/* ---------- controls ---------- */
+.btn, .chip, .seg, .badge { border-radius: var(--radius-full); }
+.btn.sm, .btn.small, .btn.icon.pane-close, .tile-min, .tile-close { border-radius: var(--radius-full); }
+.btn {
+  border-color: var(--glass-border); background-color: var(--glass-bg); box-shadow: var(--glass-highlight);
+  transition: background-color var(--dur-hover) var(--ease-out), background-image var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy), scale var(--dur-btn-release) var(--spring-snappy);
+}
+.btn:hover:not(:disabled) { background-color: var(--glass-bg); background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
+.btn:active:not(:disabled) { scale: 0.97; }
+.btn.primary {
+  background-color: var(--accent); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%);
+  border-color: color-mix(in srgb, var(--accent) 70%, #000); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%); border-color: color-mix(in srgb, var(--accent-hover) 70%, #000); }
+.btn.danger { background-color: transparent; background-image: none; box-shadow: none; }
+.btn.danger.primary { background-color: var(--bad); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
+.btn.ghost, .btn.ghost:hover:not(:disabled) { box-shadow: none; }
+.btn.ghost { background-color: transparent; border-color: transparent; }
+.btn.ghost:hover:not(:disabled) { background-color: transparent; background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
+.chat-float .btn, .viewer-head.float .btn { border-color: transparent; box-shadow: none; }
+.chat-float .btn { background: transparent; }
+.chat-float, .viewer-head.float { filter: none; }
+
+.chip { border-color: var(--glass-border); background: var(--glass-bg); box-shadow: var(--glass-highlight); transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
+.chip:hover { background: var(--glass-bg); background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
+.chip:active:not(:disabled) { scale: 0.96; }
+.chip.active { background: var(--accent-soft); box-shadow: none; }
+.starters .chip { border-color: var(--glass-border); }
+
+.seg { padding: 3px; gap: 2px; border-color: var(--glass-border); background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14); }
+.seg > button { height: 26px; border-radius: var(--radius-full); transition: background var(--dur-snap) var(--ease-out), color var(--dur-snap) var(--ease-out), box-shadow var(--dur-snap) var(--ease-out); }
+.seg > button[aria-pressed='true'], .seg > button[aria-checked='true'], .seg > button.active { background: var(--glass-bg-strong); box-shadow: var(--glass-highlight), 0 1px 3px rgba(0, 0, 0, 0.22); }
+
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='search']),
+.input, .select, select { border-radius: var(--radius-full); padding-inline: var(--s-4); }
+input[type='search'] { border-radius: var(--radius-full); padding-inline: var(--s-4); }
+select, .select { padding-right: var(--s-8); background-position: calc(100% - 20px) 14px, calc(100% - 15px) 14px; }
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), .input, .select, .textarea, select, textarea {
+  background-color: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+textarea, .textarea { border-radius: var(--radius-md); }
+.composer textarea, .composer textarea:hover:not(:disabled), .palette-input input, .palette-input input:hover:not(:disabled) { border-radius: 0; background-color: transparent; box-shadow: none; padding-inline: 0; }
+input[type='color'] { border-radius: var(--radius-full); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-2) 28%, transparent), inset 0 1px 2px rgba(0, 0, 0, 0.14); }
+.composer textarea:focus-visible, .palette-input input:focus-visible { box-shadow: none; }
+.composer:focus-within { box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px color-mix(in srgb, var(--text-2) 22%, transparent); }
+
+.switch, input[type='checkbox'].switch { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18); }
+.switch::after, input[type='checkbox'].switch::after { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+
+/* ---------- accessibility fallbacks ---------- */
+/* Reduce Transparency: opaque surfaces, no blur. The main process also skips native vibrancy then (the page paints opaque). */
+@media (prefers-reduced-transparency: reduce) {
+  :root, [data-theme] {
+    --glass-bg: var(--surface-2);
+    --glass-bg-strong: var(--surface-2);
+    --glass-rail-bg: var(--surface);
+    --glass-blur: 0px;
+    --glass-saturate: 1;
+  }
+  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .pane-tabs, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  html.vibrant, html.vibrant body, html.vibrant #root, html.vibrant .app { background: var(--bg); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root, [data-theme] { --glass-bg: var(--surface-2); --glass-bg-strong: var(--surface-2); }
+}
+/* Increase Contrast: opaque fills, a hard edge, no highlights, a thicker focus ring. */
+@media (prefers-contrast: more) {
+  :root, [data-theme] {
+    --glass-bg: var(--surface-2);
+    --glass-bg-strong: var(--surface-2);
+    --glass-rail-bg: var(--surface);
+    --glass-border: var(--control-border);
+    --glass-highlight: inset 0 0 0 0 transparent;
+    --glass-blur: 0px;
+    --glass-saturate: 1;
+  }
+  .btn.primary { background-image: none; }
+  :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .chip:active:not(:disabled), .rail-tile:active { scale: none; }
+}
