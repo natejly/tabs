@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
-import { emit, on } from '../lib/bus'
+import { consumeAttach, emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
@@ -239,6 +239,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary
+  useEffect(() => { // Library Quick Look's "Ask <Bot> about this"
+    const take = () => { const id = consumeAttach(agentId); if (!id) return; void attachRef.current(id).catch((err) => setAttachErr(errText(err))); area.current?.focus() }
+    take()
+    return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
+  }, [agentId])
   useEffect(() => {
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
