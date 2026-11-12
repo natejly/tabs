@@ -18,8 +18,8 @@ const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.
 const CREW = ' (crew)'
 
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
-export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, children }: {
-  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; children?: ReactNode
+export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, trigger = 'more', children }: {
+  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. */ trigger?: 'more' | 'share'; children?: ReactNode
 }) {
   const { openBeside } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
@@ -71,7 +71,9 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   return (
     <span style={{ display: 'contents' }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }) }}>
       {children}
-      {button && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
+      {button && trigger === 'share' && <Tip label="Share and export"><button type="button" className="btn ghost sm vh-share" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
+        onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }}><Icon name="share" size={14} /><span className="vh-share-label">Share</span></button></Tip>}
+      {button && trigger === 'more' && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
         onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}

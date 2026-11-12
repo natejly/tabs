@@ -338,7 +338,7 @@ test('shared .md: file viewer (Files page and side panel), crew chat, full-width
     await openBot(page, 'Bot 01')
     const pane = page.getByRole('complementary', { name: 'Bot panel' })
     if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
-    const back = pane.getByRole('button', { name: 'Back to Files' })
+    const back = pane.getByRole('button', { name: 'Close', exact: true })
     await back.or(pane.getByRole('tab', { name: 'Library' })).first().waitFor()
     if (!(await back.isVisible())) { await pane.getByRole('tab', { name: 'Library' }).click(); await pane.getByText(name, { exact: true }).first().click() }
     await expect(pane.locator('.viewer-doc .md-table')).toBeVisible()
