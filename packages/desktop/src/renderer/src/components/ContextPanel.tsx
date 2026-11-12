@@ -1,4 +1,5 @@
 import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import { ProviderLogo } from './ProviderLogo'
 import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
@@ -153,7 +154,7 @@ export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
           </li>
         ))}
       </ul>
-      <p className="hint">{ctx.model}</p>
+      <p className="hint row gap"><ProviderLogo model={ctx.model} size={12} />{ctx.model}</p>
       {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
     </section>
   )
