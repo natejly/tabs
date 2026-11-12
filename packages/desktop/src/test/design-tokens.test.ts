@@ -31,7 +31,7 @@ test('radius tokens are 4px and 8px', () => {
 
 test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
   assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
-  assert.match(css, /:is\(\.md:not\(\.bubbles [^)]*\), \.viewer-doc\),\s*\[data-theme='light'\]\s*\{\s*--bg:/ /* a dark chat bubble's .md is excluded: it keeps the dark tokens */)
+  assert.match(css, /:is\(\.md:not\(\.transcript [^)]*\), \.viewer-doc\),\s*\[data-theme='light'\]\s*\{\s*--bg:/ /* a Bot reply in the transcript (prose or bubble) is excluded: it keeps the theme's tokens */)
 })
 
 test('a long doc in the clipping .file-body can still shrink and scroll', () => {
