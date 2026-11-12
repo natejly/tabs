@@ -5,7 +5,7 @@ import { openSettingsPage } from '../settingsNav'
 async function setCoding(page: Page, enabled: boolean) {
   await page.evaluate(async (on) => {
     const { url, token } = await window.desktop.getServerConnection()
-    const r = await fetch(`${url}/api/plugins/coding/enabled`, {
+    const r = await fetch(`${url}/api/plugins/claude-code/enabled`, {
       method: 'PUT',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ enabled: on }),

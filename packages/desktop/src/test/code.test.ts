@@ -89,7 +89,7 @@ test('poll interval: 5 s visible, 1.5 s with a code panel open, none while hidde
 })
 
 test('store schedules by visibility and panel state, and stops with no subscribers', async () => {
-  const sum: CodeSummary = { active: 1, queued: 0, waiting: 0, memoryPct: 30, mergeRunning: false, mergeReady: 0 }
+  const sum: CodeSummary = { active: 1, queued: 0, waiting: 0, memoryPct: 30 }
   let visible = true
   let fetches = 0
   const delays: number[] = []
@@ -136,7 +136,7 @@ test('eventsToEntries: capped string input becomes a { text } object', () => {
 })
 
 test('store: 404/409 clears the summary, network errors keep it', async () => {
-  const sum: CodeSummary = { active: 1, queued: 0, waiting: 0, memoryPct: 30, mergeRunning: false, mergeReady: 0 }
+  const sum: CodeSummary = { active: 1, queued: 0, waiting: 0, memoryPct: 30 }
   let fail: unknown
   const store = createCodeStore({
     fetchSummary: async () => { if (fail) throw fail; return sum },
