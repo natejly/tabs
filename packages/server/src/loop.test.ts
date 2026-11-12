@@ -3,8 +3,6 @@ import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
-import { newRec } from './plugins/claude-code/fakesdk.js'
-import { report } from './plugins/claude-code/runner.js'
 import { createApp } from './http.js'
 import { BlockStreams } from './loop.js'
 import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
@@ -1006,7 +1004,7 @@ test('G2: a full Stop that drops a queued Claude Code report names the session a
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u1', 'work on it')
     await waitFor(() => hung === 1)
-    report(ctx, newRec(main.id, '/w', { id: 'sess-42', title: 'Fix login', lastText: 'done' }), 'finished its turn')
+    void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'cc-1', text: '[Claude Code] Session "Fix login" (sess-42) finished its turn.', initiator: 'agent', why: 'Claude Code session "Fix login" (sess-42) finished its turn', hidden: true, queue: true })
     await waitFor(() => (ctx.loop as unknown as { runs: Map<string, { queue: unknown[] }> }).runs.get(main.id)!.queue.length === 1)
     assert.equal(ctx.loop.interrupt(main.id), true)
     await ctx.loop.idle(main.id)

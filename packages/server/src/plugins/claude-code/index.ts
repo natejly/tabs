@@ -1,12 +1,11 @@
 import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
-import { wakeRuns } from '../../errors.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
-import { haltSessions, liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
+import { haltSessions, liveRec, recoverAll, resume, steer, stop, tick, watch } from './runner.js'
 import { CODE_SETTINGS, config, merges, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
@@ -18,7 +17,7 @@ const GUIDE = [
   'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, status, steer, interrupt, note, wait, resume, logs, stop); the owner does not start them by hand.',
   'If no repo is named or configured, claude_code_start posts a Choose repo card, so never ask for a path. Write a clear, self-contained brief.',
   'status shows the worker tree (turn id, last brief); pass its turn id as expectedTurnId when steering. Use wait instead of polling.',
-  'Sessions run in the background; report in chat when a turn ends or the owner asks. The owner can type into a live session (it shows as Owner); do not stop or restart it to deliver that.',
+  'Sessions run in the background. When one ends the owner gets the full result in chat by itself (you are not woken): do not promise to report back and do not retell it unless asked. The owner can type into a live session (it shows as Owner); do not stop or restart it to deliver that.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
   'Do QA, open PRs or merge only when the owner asks. Never claim a merge or push happened unless claude_code_status says so.',
 ].join(' ')
@@ -28,7 +27,7 @@ const parseCard = (v: unknown): CodeCardData => {
   const d = v as Partial<CodeCardData>
   if (!d || typeof d !== 'object' || typeof d.sessionId !== 'string' || typeof d.title !== 'string' || typeof d.repo !== 'string' || !CODE_SESSION_STATES.includes(d.state as never) || typeof d.live !== 'boolean') throw new Error('Invalid coding card')
   if (!Array.isArray(d.files) || d.files.some((f) => typeof f !== 'string') || typeof d.filesCount !== 'number' || typeof d.costUsd !== 'number' || typeof d.turns !== 'number' || typeof d.startedAt !== 'number') throw new Error('Invalid coding card')
-  return { ...d, title: d.title.slice(0, 200), files: d.files.slice(0, 30) } as CodeCardData
+  return { ...d, title: d.title.slice(0, 200), files: d.files.slice(0, 30), ...(typeof d.message === 'string' ? { message: d.message.slice(0, 1500) } : {}) } as CodeCardData
 }
 
 const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCardData).sessionId
@@ -50,10 +49,6 @@ const plugin: PluginManifest = {
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
-  // Where a finished session only posts a notice (wakeRuns false), the Bot must not promise to report back: it never gets the turn.
-  context: (ctx, agent, has) => has('claude_code_status') && !wakeRuns(ctx, agent.id)
-    ? "On this plan, a finished Claude Code session won't start a turn for you. Don't promise to report back on your own; tell the owner to ask, or check with claude_code_status when they do."
-    : undefined,
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
@@ -84,7 +79,7 @@ const plugin: PluginManifest = {
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: async (ctx) => {
     syncCodeConfig(ctx)
-    recoverSessions(ctx)
+    await recoverAll(ctx) // state, then facts + phase + the restart notice; also gives every old record its phase
     await recoverMerges(ctx)
   },
   start: (ctx) => {

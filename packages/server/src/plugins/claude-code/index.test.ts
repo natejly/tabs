@@ -32,16 +32,6 @@ test('deleting a Bot prunes its sessions\' clean worktree and merged branch, and
   } finally { fs.rmSync(repo, { recursive: true, force: true }); cleanup() }
 })
 
-test('context tells a Bot whose finished sessions cannot wake it not to promise a report, and stays silent otherwise', () => {
-  const claude = Object.assign(new FakeClaude([]), { runsUnattended: (m: string, s: string) => !(m.startsWith('claude-cli:') && s !== 'user') })
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const a = ctx.agents.ensureMain()
-    const has = () => true
-    assert.equal(plugin.context!(ctx, a, has), undefined)
-    ctx.agents.update(a.id, { model: 'claude-cli:claude-sonnet-5-5' })
-    const t = plugin.context!(ctx, ctx.agents.get(a.id)!, has) as string
-    assert.match(t, /won't start a turn for you/)
-    assert.match(t, /claude_code_status/)
-  } finally { cleanup() }
+test('no "report back" context: a finished session never starts a Bot turn, so nothing is promised or withheld per backend', () => {
+  assert.equal(plugin.context, undefined)
 })

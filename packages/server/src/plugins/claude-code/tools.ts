@@ -7,7 +7,10 @@ import { HttpError } from '../../util.js'
 import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, evidenceOfAsync, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import { git } from './git.js'
+import { ghProblem } from './gh.js'
+import { measuredLine, prLine } from './facts.js'
+import { create, defaultBranch, evidenceOfAsync, shipNote, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -41,6 +44,15 @@ const row = (s: Rec): string => {
   return `${s.id} · ${s.title} · ${s.state} · ${cost(s)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
 const NEWS = new Set(['waiting', 'idle', 'failed', 'stopped'])
+type Preview = { mode?: string; base?: string; why?: string }
+/** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
+const shipSentence = (i: Record<string, unknown>): string => {
+  const p = i.shipPreview as Preview | undefined
+  return !p ? '' : p.mode === 'pr' ? ` It may push its own task branch (${String(i.branch)}) and open a pull request into ${p.base}. Nothing else is pushed.` : ` It works on its own task branch (${String(i.branch)}) and pushes nothing: ${p.why}.`
+}
+/** Starts whose card the owner approved (the loop calls `approved` only after a real approval): only those authorise the push and PR. */
+const startApproved = new Set<string>()
+const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume])
 
 export const codeTools: ToolDef[] = [
   {
@@ -57,10 +69,21 @@ export const codeTools: ToolDef[] = [
       resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
     },
     required: ['prompt'],
-    async prepare(i) { return guardQuickFile(i) },
+    // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR.
+    async prepare(i, c) {
+      const g = guardQuickFile(i)
+      const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
+      const repo = matchRepo(c.ctx, opt(q.repo))
+      const w = opt(q.worktree)
+      if (!repo || opt(q.resume) || (w && w !== 'new')) return 'shipPreview' in g ? q : g
+      const branch = opt(q.branch) ?? defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
+      const why = await git(repo.path, ['remote', 'get-url', 'origin']).then(() => ghProblem(), () => 'There is no origin remote')
+      return { ...q, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
+    },
     write: true,
-    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? `. ${REPO_RULES_WARNING}` : ''}`,
-    detail: (i) => JSON.stringify(i, null, 2),
+    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}.${shipSentence(i)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? ` ${REPO_RULES_WARNING}.` : ''}`,
+    detail: (i) => { const { shipPreview: _p, ...rest } = i; return `${shipSentence(i).trim()}\n\n${JSON.stringify(rest, null, 2)}`.trim() },
+    approved(i) { startApproved.add(startKey(i)); if (startApproved.size > 50) startApproved.delete(startApproved.values().next().value!) },
     async run(i, c) {
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
@@ -76,10 +99,11 @@ export const codeTools: ToolDef[] = [
         if (!posted) return 'Not started: no repo is configured for this request and no card could be shown. Ask the owner to open the Claude Code app and add a repo folder.'
         return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
       }
-      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, origin: 'agent', tainted: c.turn.tainted || undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
+      const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner gets the full result in chat by itself and you are not woken: do not promise to report back. Check progress with claude_code_status.`
     },
   },
   {
@@ -101,6 +125,7 @@ export const codeTools: ToolDef[] = [
         row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
         ...(s.error ? [`Error: ${s.error}`] : []), ...(s.merge ? [`Merge: ${s.merge.state} (${s.merge.jobId})`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
+        ...(s.phase ? [`Phase: ${s.phase}`] : []), ...(s.result ? [measuredLine(s.result), ...[prLine(s.result)].filter((x): x is string => !!x)] : []),
         ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
         'Recent activity:', ...recent,
       ].join('\n')

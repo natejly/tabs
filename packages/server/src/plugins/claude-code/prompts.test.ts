@@ -669,3 +669,40 @@ t('a paired device keeps Always allow for this session (by "device" adds rec.all
   assert.equal((await p).behavior, 'allow')
   assert.deepEqual(x.rec.allow, ['Bash:pnpm test'])
 })
+
+// ---- ship authorisation: what the owner's start approval pre-allows, and nothing else ----
+const SHIP = { cwd: '/r/.claude/worktrees/fix-ab12', branch: 'fix-ab12', ship: { mode: 'pr' as const, base: 'origin/main', authorised: true } }
+
+t('ship: an authorised task pushes its own branch and opens its PR with no card; the audit says why', async (x) => {
+  for (const command of ['git push -u origin fix-ab12', "gh pr create --base main --head fix-ab12 --title 'Fix it' --body 'Because; R&D'"]) {
+    assert.equal((await x.ask('Bash', { command })).behavior, 'allow')
+  }
+  assert.equal(x.ctx.approvals.pending().length, 0)
+  assert.deepEqual(x.audit().map((a) => [a.toolName, a.decision, a.decidedBy, a.reason]), [['Bash', 'allow', 'rule', 'approved at start: push task branch / open PR'], ['Bash', 'allow', 'rule', 'approved at start: push task branch / open PR']])
+}, { rec: SHIP })
+
+for (const command of ['git push origin main', 'git push upstream fix-ab12', 'git push origin fix-ab12:main', 'gh pr merge 3', 'gh pr create --base main --web', 'git push origin fix-ab12 && echo hi']) {
+  t(`ship: ${command} still gets the owner's card`, async (x) => {
+    const p = x.ask('Bash', { command })
+    await waitFor(() => !!x.rec.waiting?.approvalId)
+    assert.equal(x.ctx.approvals.pending().length, 1)
+    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+    assert.equal((await p).behavior, 'deny')
+    assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy]), [['deny', 'owner']])
+  }, { rec: SHIP })
+}
+
+t('ship: a force push is still the hard card, authorised or not', async (x) => {
+  const p = x.ask('Bash', { command: 'git push --force origin fix-ab12' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  assert.match(x.rec.waiting!.title, /force-push\/hard reset/)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  await p
+}, { rec: SHIP })
+
+t('ship: without the start authorisation the same push gets the normal card (default mode unchanged)', async (x) => {
+  const p = x.ask('Bash', { command: 'git push -u origin fix-ab12' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+}, { rec: { ...SHIP, ship: { ...SHIP.ship, authorised: false } } })
