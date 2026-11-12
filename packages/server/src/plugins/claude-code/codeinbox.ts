@@ -5,7 +5,7 @@ import { redactSecrets } from '../../redact.js'
 import { measuredLine } from './facts.js'
 import { repoOf, sessions, type Rec } from './store.js'
 
-/** The one Inbox item (`code:<sessionId>`) a task has while it waits on the owner; undefined when it does not. */
+/** The one Inbox item (`code:<sessionId>`) a task has while it waits on the owner; undefined when it does not. Titles lead with the card's state word (the desktop's PHASE_VOCAB), so a phone reads the same vocabulary. */
 export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const phase = s.phase
   if (phase !== 'needs_you' && phase !== 'ready' && phase !== 'failed') return undefined
@@ -14,10 +14,10 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const r = s.result
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${s.branch ? ` · ${s.branch}` : ''}`
   const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }
-  if (phase === 'needs_you') return { ...base, kind: 'question', title: `Claude Code needs you: ${s.title}`, summary: `${where}. ${s.waiting?.kind === 'resume' ? 'It was cut off by a restart: Resume continues it.' : s.waiting?.title ?? s.step ?? 'It is waiting for your answer.'}` }
-  if (phase === 'failed') return { ...base, kind: 'result', title: `Claude Code failed: ${s.title}`, summary: `${where}. ${s.error ?? 'It failed.'}` }
+  if (phase === 'needs_you') return { ...base, kind: 'question', title: `Needs you: ${s.title}`, summary: `${where}. ${s.waiting?.kind === 'resume' ? 'It was cut off by a restart: Resume continues it.' : s.waiting?.title ?? s.step ?? 'It is waiting for your answer.'}` }
+  if (phase === 'failed') return { ...base, kind: 'result', title: `Failed: ${s.title}`, summary: `${where}. ${s.error ?? 'It failed.'}` }
   const review = r?.pr ? `PR ${r.pr.url} (${r.pr.state}${r.pr.draft ? ', draft' : ''})` : r?.reviewOn === 'branch' ? 'Pushed, no pull request' : 'Not pushed: the work is local only'
-  return { ...base, kind: 'result', title: `Ready to review: ${s.title}`, summary: `${where}. ${review}. ${measuredLine(r)}`, ...(r?.pr ? { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary' as const, url: r.pr.url }] } : {}) }
+  return { ...base, kind: 'result', title: `Ready for review: ${s.title}`, summary: `${where}. ${review}. ${measuredLine(r)}`, ...(r?.pr ? { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary' as const, url: r.pr.url }] } : {}) }
 }
 
 /** Publish, update or retract the task's item to match its phase. Idempotent; a no-op when nothing changed. Never throws. */
@@ -26,7 +26,7 @@ export function syncInbox(ctx: Ctx, s: Rec): void {
     const want = itemOf(ctx, s)
     const have = ctx.inbox.get(`code:${s.id}`)
     if (!want) return have ? ctx.inbox.retract(`code:${s.id}`) : undefined
-    if (have && have.title === want.title && have.revision === want.revision && have.actions?.[0]?.url === want.actions?.[0]?.url && have.summary === clean(redactSecrets(want.summary), 300)) return
+    if (have && have.title === want.title && have.revision === want.revision && have.href === want.href && have.actions?.[0]?.url === want.actions?.[0]?.url && have.summary === clean(redactSecrets(want.summary), 300)) return
     ctx.inbox.publish(want)
   } catch { /* the Inbox must never break a session */ }
 }

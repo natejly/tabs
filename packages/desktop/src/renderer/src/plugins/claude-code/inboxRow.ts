@@ -2,8 +2,8 @@ import type { CodePhase, InboxItem } from '@boathouse/protocol'
 import type { InboxRowMeta } from '../../lib/inboxRows'
 import { PHASE_VOCAB } from './cardModel'
 
-// The server titles an item "Ready to review: <task>" for phones and pushes; the row shows the same state as a chip and just the task.
-const PREFIX = /^(Claude Code needs you|Ready to review|Claude Code failed): /
+// The server titles an item "Ready for review: <task>" so a phone reads the state; the row shows it as a chip and just the task. The older wordings are still stripped.
+const PREFIX = /^(Needs you|Ready for review|Failed|Claude Code needs you|Ready to review|Claude Code failed): /
 
 /** An Inbox row for a coding task (`code:<sessionId>`; its `revision` is the phase): the shared state chip, the task title. */
 export function inboxRow(i: InboxItem): InboxRowMeta | undefined {

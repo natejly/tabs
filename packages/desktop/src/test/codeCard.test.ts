@@ -135,12 +135,12 @@ test('card render: each phase draws its own sections; markup in worker text stay
   assert.doesNotMatch(nc, /<button/)
 })
 
-const item = (o: Partial<InboxItem>): InboxItem => ({ id: 'code:s1', pluginId: 'claude-code', agentId: 'a1', kind: 'result', title: 'Ready to review: Add greeting', summary: 's', createdAt: 1, actionable: true, href: 'chat/a1?entry=e1', revision: 'ready', read: false, archived: false, ...o })
+const item = (o: Partial<InboxItem>): InboxItem => ({ id: 'code:s1', pluginId: 'claude-code', agentId: 'a1', kind: 'result', title: 'Ready for review: Add greeting', summary: 's', createdAt: 1, actionable: true, href: 'chat/a1?entry=e1', revision: 'ready', read: false, archived: false, ...o })
 
 test('Inbox rows: coding items use the shared state words and the bare task title; other items are untouched', () => {
   assert.deepEqual(inboxRow(item({})), { chip: { label: 'Ready for review', tone: 'ok' }, title: 'Add greeting' })
-  assert.deepEqual(inboxRow(item({ kind: 'question', revision: 'needs_you', title: 'Claude Code needs you: Add greeting' })), { chip: { label: 'Needs you', tone: 'warn' }, title: 'Add greeting' })
-  assert.deepEqual(inboxRow(item({ revision: 'failed', title: 'Claude Code failed: Add greeting' })), { chip: { label: 'Failed', tone: 'bad' }, title: 'Add greeting' })
+  assert.deepEqual(inboxRow(item({ kind: 'question', revision: 'needs_you', title: 'Needs you: Add greeting' })), { chip: { label: 'Needs you', tone: 'warn' }, title: 'Add greeting' })
+  assert.deepEqual(inboxRow(item({ revision: 'failed', title: 'Failed: Add greeting' })), { chip: { label: 'Failed', tone: 'bad' }, title: 'Add greeting' })
   assert.equal(inboxRow(item({ id: 'approval:x', pluginId: 'core' })), undefined)
   assert.equal(inboxRow(item({ revision: 'nope' })), undefined)
   assert.equal(rowMetaFrom([{ inboxRow }], item({}))?.chip?.label, 'Ready for review')
@@ -149,7 +149,7 @@ test('Inbox rows: coding items use the shared state words and the bare task titl
 
 test('Inbox list: a task that finished and merged is removed by the server\'s retract (SSE remove), and a phase change replaces the item in place', () => {
   let l = applyInbox([], { type: 'upsert', item: item({}) })
-  l = applyInbox(l, { type: 'upsert', item: item({ kind: 'question', revision: 'needs_you', title: 'Claude Code needs you: Add greeting' }) })
+  l = applyInbox(l, { type: 'upsert', item: item({ kind: 'question', revision: 'needs_you', title: 'Needs you: Add greeting' }) })
   assert.deepEqual(l.map((i) => [i.id, i.revision]), [['code:s1', 'needs_you']])
   assert.deepEqual(applyInbox(l, { type: 'remove', id: 'code:s1' }), [])
 })
