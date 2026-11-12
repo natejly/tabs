@@ -381,14 +381,14 @@ export function BotEditor() {
                 <div className="crew-pick">
                   <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={128} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>
                   <div className="crew-opts">
-                    <div className="crew-row" role="radiogroup" aria-label="Shape">
+                    <div className="crew-row" role="radiogroup" aria-label="Crewmate shape">
                       {MATE_SHAPES.map((sh) => (
                         <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
                           <Crewmate shape={sh} color={crew.color} size={36} seed={3} track={false} label="" />
                         </button>
                       ))}
                     </div>
-                    <div className="crew-row" role="radiogroup" aria-label="Color">
+                    <div className="crew-row" role="radiogroup" aria-label="Crewmate color">
                       {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
                     </div>
                     <div className="crew-row crew-moods" role="group" aria-label="Preview a mood">
