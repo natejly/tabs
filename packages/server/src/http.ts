@@ -10,7 +10,7 @@ import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS
 import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
-import { contextReport } from './context.js'
+import { contextReport, systemPromptReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
@@ -238,6 +238,12 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(await contextReport(ctx, a))
+  })
+  // Dev mode: the exact system prompt blocks for this Bot.
+  app.get('/api/agents/:id/context/system', async (c) => {
+    const a = ctx.agents.get(c.req.param('id'))
+    if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+    return c.json(await systemPromptReport(ctx, a))
   })
   // Dev mode › Context live preview: the prompt's weight under unsaved settings.
   app.post('/api/agents/:id/context/preview', async (c) => {
