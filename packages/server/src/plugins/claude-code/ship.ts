@@ -24,6 +24,10 @@ export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base'>, branc
   ].join('\n')
 }
 
+/** The session runs in a task worktree of its own (named for its branch), never the repo checkout or someone else's worktree. */
+export const ownWorktree = (rec: { cwd: string; branch?: string }): boolean =>
+  !!rec.branch && path.basename(rec.cwd) === rec.branch && rec.cwd.includes(`${path.sep}worktrees${path.sep}`)
+
 /** Plain text only outside single quotes: no expansion, redirect, pipe, chaining, glob, escape or comment can hide there. */
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/
 const isPlain = (cmd: string): boolean => PLAIN.test(cmd.replace(/'[^']*'/g, "''").replace(/"[^"$`\\!]*"/g, '""'))
@@ -38,7 +42,7 @@ export function shipAllowed(rec: { cwd: string; branch?: string; ship?: CodeShip
   const { ship, branch } = rec
   const cmd = typeof input.command === 'string' ? input.command.trim() : ''
   if (toolName !== 'Bash' || !cmd || !ship?.authorised || ship.mode !== 'pr' || !branch) return false
-  if (path.basename(rec.cwd) !== branch || !rec.cwd.includes(`${path.sep}worktrees${path.sep}`)) return false // only a task worktree of its own
+  if (!ownWorktree(rec)) return false // only a task worktree of its own
   const base = baseName(ship.base)
   if (!base || branch === base || !isPlain(cmd)) return false
   const cmds = parse(cmd)

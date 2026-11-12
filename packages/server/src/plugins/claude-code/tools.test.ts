@@ -156,6 +156,16 @@ t('routes: config validation rejects a path that is not a git work tree', () => 
   assert.equal((await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main' }] })).status, 200)
 })
 
+t('routes: repo permissionMode accepts ask/edits and rejects anything else', () => [], async (x) => {
+  const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
+  const put = (permissionMode: unknown) => x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main', permissionMode }] })
+  assert.equal((await put('edits')).status, 200)
+  assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos[0]!.permissionMode, 'edits')
+  assert.equal((await put('ask')).status, 200)
+  assert.equal((await put('auto')).status, 400)
+  assert.equal((await put('bypass')).status, 400)
+})
+
 t('routes: config permissions round trip, defaults kept when omitted, validated', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
   assert.deepEqual(cfg.permissions, { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true })
