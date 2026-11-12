@@ -6,7 +6,7 @@ import { dictateLabel } from '../lib/dictateHold'
 import { speak, stopSpeaking } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../plugins/voice/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
-import { groupQuick, useProviders } from '../components/ModelSelect'
+import { groupQuick, modelName, useProviders } from '../components/ModelSelect'
 import { TranscriberFields } from '../components/TranscriberFields'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { Switch } from '../ui'
@@ -25,7 +25,6 @@ export function QuickChecks({ save, part, setting }: { save: Save; part: 'switch
     if (part !== 'model') return
     api.localRuntimes().then((r) => setLocalOk(r.runtimes.some((x) => x.id === r.active && x.logprobs && (x.running || (x.id === 'llama' && x.installed))))).catch(() => setLocalOk(false))
   }, [part])
-  const planIds = new Set((list ?? []).flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
   if (part === 'switch') {
     return (
       <>
@@ -38,7 +37,7 @@ export function QuickChecks({ save, part, setting }: { save: Save; part: 'switch
   }
   return (
     <SettingRow setting={setting} label="Quick check model">
-      {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
+      {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, list ?? [], localOk)} nameOf={modelName(list ?? [])} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
     </SettingRow>
   )
 }

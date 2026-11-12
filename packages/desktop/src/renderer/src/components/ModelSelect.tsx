@@ -1,4 +1,4 @@
-import type { ProviderInfo, QuickCheckModel } from '@boathouse/protocol'
+import { QUICK_CHECK_MODELS, type ProviderInfo, type QuickCheckModel } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAppOptional } from '../context'
@@ -30,28 +30,26 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
       take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
-  const out = (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
-  // Models a key would unlock: shown, never selectable. A model already offered above is not repeated.
-  const locked: ModelPickerOption[] = []
-  const lockedCli: ModelPickerOption[] = [] // the Claude plan is not ready: the row says why
-  for (const p of list) for (const m of p.unavailable ?? []) {
-    if (seen.has(m.id)) continue
-    seen.add(m.id)
-    ;(p.id === 'claude-cli' ? lockedCli : locked).push({ id: m.id, label: m.label, tag: p.id === 'claude-cli' ? PAY.claude.tag : p.name, disabled: true, reason: m.unavailable })
-  }
-  return [...out, ...(lockedCli.length ? [{ label: 'Claude plan (not ready)', options: lockedCli }] : []), ...(locked.length ? [{ label: 'Needs an API key', options: locked }] : [])]
+  return (['plan', 'claude', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
 }
 
-/** Quick-check rows in the same three groups. A plan model is not repeated under the key. */
-export function groupQuick(models: readonly QuickCheckModel[], planIds: ReadonlySet<string>, localOk: boolean): { label: string; options: ModelPickerOption[] }[] {
-  const rows = models.map((m) => {
+/** Quick-check rows in the same groups. OpenAI rows (decisions: and openai:) run on an OpenAI key or the ChatGPT plan (server decisions.ts quickCheckEngine), so both need the same access. */
+export function groupQuick(models: readonly QuickCheckModel[], list: ProviderInfo[], localOk: boolean): { label: string; options: ModelPickerOption[] }[] {
+  const oa = list.find((p) => p.id === 'openai')
+  const planIds = new Set(list.flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
+  const openaiOk = !!oa && (oa.connected || oa.models.some((m) => m.pays === 'plan'))
+  const rows = models.flatMap((m) => {
     const local = m.id.startsWith('local:')
-    const plan = planIds.has(m.id)
-    const group: Pay = local ? 'local' : plan ? (m.id.startsWith('claude-cli:') ? 'claude' : 'plan') : 'key'
-    return { id: m.id, label: m.label, tag: PAY[group].tag, group, disabled: local ? !localOk : !!m.unavailable, reason: local && !localOk ? 'Not running' : m.unavailable }
+    if (local ? !localOk : m.unavailable || !openaiOk) return [] // only usable models are listed
+    const group: Pay = local ? 'local' : planIds.has(m.id) ? (m.id.startsWith('claude-cli:') ? 'claude' : 'plan') : 'key'
+    return [{ id: m.id, label: m.label, tag: PAY[group].tag, group }]
   })
   return (['plan', 'claude', 'key', 'local'] as const).map((g) => ({ label: PAY[g].label, options: rows.filter((r) => r.group === g) })).filter((g) => g.options.length)
 }
+
+/** Friendly name for a stored id, including models the owner cannot use right now (for "(not connected)"). */
+export const modelName = (list: ProviderInfo[]) => (id: string): string | undefined =>
+  list.flatMap((p) => [...p.models, ...(p.unavailable ?? [])]).find((m) => m.id === id)?.label ?? QUICK_CHECK_MODELS.find((m) => m.id === id)?.label
 
 /** Plain names for the compact picker. Prices only when Dev mode asks for them. */
 export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOption[] {
@@ -93,7 +91,7 @@ export function ModelSelect({ id, list, value, onChange, none, label }: {
   return (
     <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
-      groups={groupModels(list, devMode)} />
+      groups={groupModels(list, devMode)} nameOf={modelName(list)} />
   )
 }
 
