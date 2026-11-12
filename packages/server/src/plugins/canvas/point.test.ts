@@ -29,3 +29,10 @@ test('viewing note carries the pointed element for the owning Bot only; an edit 
     assert.equal(writeVersion(ctx, { ...cv, html: '<p>b</p>' }, 'agent').version, 2) // undo = restore v1, which versioning already keeps
   } finally { m.cleanup() }
 })
+
+test('parseViewing: keeps a valid point, rejects a malformed one, ignores refs without one', () => {
+  assert.equal(canvas.parseViewing!({}), undefined)
+  const point = { sel: '#a', tag: 'div', kind: 'card' }
+  assert.deepEqual(canvas.parseViewing!({ point, extra: 1 }), { point })
+  assert.throws(() => canvas.parseViewing!({ point: { sel: 'x'.repeat(301), tag: 'div', kind: 'card' } }), /viewing\.point/)
+})

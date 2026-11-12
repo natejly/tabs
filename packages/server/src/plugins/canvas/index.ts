@@ -8,6 +8,8 @@ import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, LINKS } 
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 
 /** The element the owner pointed at (frame-reported, so every field is data): sanitised and quoted. */
+const pointSchema = z.object({ sel: z.string().max(300), tag: z.string().max(32), kind: z.string().max(24), name: z.string().max(100).optional(), role: z.string().max(40).optional(), text: z.string().max(200).optional() })
+
 export const pointNote = (p: ViewingRef['point']): string => {
   if (!p) return ''
   const d = (t: string | undefined, n: number) => JSON.stringify(dataTitle(t ?? '', n))
@@ -38,6 +40,12 @@ const canvas: PluginManifest = {
   opened: (ctx, _a, tool, i) => (tool === 'canvas_read' ? [opened('canvas', 'canvas', String(i.id), canvases(ctx).get(String(i.id))?.title ?? String(i.id))] : []),
   index: (ctx, agent) => canvases(ctx).list(agent.id).map((c) => ({ kind: 'canvas', id: c.id, title: c.title, text: c.html, updatedAt: c.updatedAt, ...(c.source ? { untrusted: { source: c.source } } : {}) })),
   migrate: migrateCanvas,
+  parseViewing: (raw) => {
+    if (raw.point === undefined) return undefined
+    const p = pointSchema.safeParse(raw.point)
+    if (!p.success) throw new HttpError(400, 'viewing.point is invalid')
+    return { point: p.data }
+  },
   viewing: (ctx, agent, r) => {
     const cv = r.kind === 'canvas' ? canvases(ctx).get(r.id) : undefined
     if (!cv || cv.agentId !== agent.id) return undefined
