@@ -5,20 +5,20 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { DANGER_IDS } from '@boathouse/protocol'
-import { FakeClaude, makeCtx, waitFor } from '../../testutil.js' // first: loads the plugin graph in its normal order
-import { treeHash, runtimeDir, ensureRuntime, inputsHash } from '../../sandbox/runtime.js'
-import { irreversible } from '../../checkpoint.js'
-import { dangerHit } from '../../feel.js'
-import { sandboxAutoAllow, gateDecision, isOutbound, surfaceOf, targetOf } from '../../toolpipeline.js'
-import type { Block } from '../../claude.js'
-import type { Ctx } from '../../ctx.js'
-import type { PluginManifest } from '../types.js'
-import type { ToolCtx, ToolDef } from '../../tools/types.js'
-import { attachments } from '../files/attach.js'
-import { files } from '../files/tools.js'
-import google from '../google/index.js'
-import routines from '../routines/index.js'
-import deck from './index.js'
+import { FakeClaude, makeCtx, waitFor } from '../../../testutil.js' // first: loads the plugin graph in its normal order
+import { treeHash, runtimeDir, ensureRuntime, inputsHash } from '../../../sandbox/runtime.js'
+import { irreversible } from '../../../checkpoint.js'
+import { dangerHit } from '../../../feel.js'
+import { sandboxAutoAllow, gateDecision, isOutbound, surfaceOf, targetOf } from '../../../toolpipeline.js'
+import type { Block } from '../../../claude.js'
+import type { Ctx } from '../../../ctx.js'
+import type { PluginManifest } from '../../types.js'
+import type { ToolCtx, ToolDef } from '../../../tools/types.js'
+import { attachments } from '../../files/attach.js'
+import { files } from '../../files/tools.js'
+import google from '../../google/index.js'
+import routines from '../../routines/index.js'
+import genui from '../index.js'
 import { deckTools, SOFFICE_MISSING } from './tools.js'
 
 const NAMES = ['deck_build', 'deck_render', 'deck_check', 'deck_view']
@@ -49,24 +49,24 @@ function fakeRuntime(root: string, body?: string): void {
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(100, 1)])
 
 // ---- registration ----
-test('deck plugin is built in, off by default, offers four tools and gates nothing as outbound', () => {
+test('decks are part of Generative UI (Core): always on, no plugin of their own, four tools, nothing outbound', () => {
   const { ctx, cleanup } = setup()
   try {
-    assert.equal(deck.defaultEnabled, false)
+    assert.ok(genui.partOfCore && genui.coreSection === 'Generative UI')
     assert.deepEqual(deckTools.map((t) => t.name), NAMES)
-    assert.deepEqual(deck.outbound, [])
-    assert.ok(ctx.plugins.get('deck'))
+    assert.deepEqual(genui.outbound, [])
+    assert.equal(ctx.plugins.get('deck'), undefined)
     const bot = ctx.agents.create({ name: 'School' })
-    assert.ok(!ctx.plugins.idsFor(bot).includes('deck'), 'new Bots do not get it by default')
-    const noBox = ctx.agents.update(bot.id, { plugins: [...ctx.plugins.idsFor(bot), 'deck'].filter((i) => i !== 'computer') })!
+    const noBox = ctx.agents.update(bot.id, { plugins: ['core'] })!
     assert.ok(!ctx.plugins.idsFor(noBox).includes('computer'))
-    assert.ok(ctx.plugins.idsFor(noBox).includes('deck'))
-    assert.deepEqual(ctx.plugins.activeFor(noBox).find((m) => m.id === 'deck')!.tools.map((t) => (t as ToolDef).name), NAMES)
+    assert.ok(ctx.plugins.idsFor(noBox).includes('genui'), 'on for every Bot')
+    const names = ctx.plugins.activeFor(noBox).find((m) => m.id === 'genui')!.tools.map((t) => (t as ToolDef).name)
+    for (const n of NAMES) assert.ok(names.includes(n), n)
   } finally { cleanup() }
 })
 
 // ---- approval: no card for deck_*, nothing else loosened ----
-const cardFor = (def: ToolDef, listed: boolean, input: Record<string, unknown>, taint: boolean, policy = 'allow', decide = false, owner = 'deck') => {
+const cardFor = (def: ToolDef, listed: boolean, input: Record<string, unknown>, taint: boolean, policy = 'allow', decide = false, owner = 'genui') => {
   const outbound = isOutbound(def, listed, input, taint)
   const surface = surfaceOf(def, outbound, policy, input)
   const destructive = !!def.destructive?.(input)
@@ -79,11 +79,11 @@ const cardFor = (def: ToolDef, listed: boolean, input: Record<string, unknown>, 
 }
 test('deck_* open no approval card, in normal or tainted sessions', () => {
   for (const def of deckTools) for (const taint of [false, true]) for (const decide of [false, true])
-    assert.equal(cardFor(def, deck.outbound.includes(def.name), { script: 'x', lang: 'python', file: 'decks/j/d.pptx', page: 'decks/j/p.png' }, taint, 'allow', decide), false, `${def.name} taint=${taint} decide=${decide}`)
+    assert.equal(cardFor(def, genui.outbound.includes(def.name), { script: 'x', lang: 'python', file: 'decks/j/d.pptx', page: 'decks/j/p.png' }, taint, 'allow', decide), false, `${def.name} taint=${taint} decide=${decide}`)
 })
 test('the rule is exact name + owning plugin; Ask, outbound and other plugins\' tools still card', () => {
   const lookalike: ToolDef = { name: 'deck_buildx', description: '', properties: {}, required: [], write: true, summary: () => '', run: async () => '' }
-  assert.equal(cardFor(lookalike, false, {}, false, 'allow', false, 'deck'), true, 'name is not in the set')
+  assert.equal(cardFor(lookalike, false, {}, false, 'allow', false, 'genui'), true, 'name is not in the set')
   assert.equal(cardFor({ ...lookalike, name: 'deck_build' }, false, {}, false, 'allow', false, 'otherplugin'), true, 'owned by another plugin')
   assert.equal(cardFor({ ...lookalike, name: 'deck_build' }, false, {}, false, 'ask', false, 'mcp'), true)
   assert.equal(cardFor(deckTools[0]!, false, {}, false, 'ask'), true, 'the owner\'s Ask override still applies')
@@ -91,12 +91,12 @@ test('the rule is exact name + owning plugin; Ask, outbound and other plugins\' 
   const send = google.tools.find((t) => t.name === 'gmail_send')!, rc = routines.tools.find((t) => t.name === 'routine_create')!
   assert.equal(cardFor(send, google.outbound.includes('gmail_send'), { to: 'a@b.co', subject: 's', body: 'b' }, false, 'allow', true, 'google'), true)
   assert.equal(cardFor(rc, routines.outbound.includes('routine_create'), { name: 'r', prompt: 'p', cron: '0 9 * * *' }, true, 'allow', true, 'routines'), true)
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: true, destructive: false, policy: 'allow', blocked: false }), false)
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: true, policy: 'allow', blocked: false }), false)
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: true }), false, 'a blocked surface stays blocked')
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hit: true }), false, 'a danger-pattern hit still cards')
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hard: true }), false)
-  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false }), true)
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: true, destructive: false, policy: 'allow', blocked: false }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: false, destructive: true, policy: 'allow', blocked: false }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: false, destructive: false, policy: 'allow', blocked: true }), false, 'a blocked surface stays blocked')
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: false, destructive: false, policy: 'allow', blocked: false, hit: true }), false, 'a danger-pattern hit still cards')
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: false, destructive: false, policy: 'allow', blocked: false, hard: true }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'genui', { outbound: false, destructive: false, policy: 'allow', blocked: false }), true)
 })
 
 // ---- paths ----
@@ -195,7 +195,7 @@ test('loop: in a tainted turn deck_build asks nobody, a look-alike from another 
     try {
       const { ctx } = m, main = ctx.agents.ensureMain()
       ctx.settings.put({ approvalModes: { writes: 'needs-approval', outbound: 'needs-approval' } })
-      ctx.agents.update(main.id, { plugins: ['core', 'files', 'deck', 'other'] })
+      ctx.agents.update(main.id, { plugins: ['core', 'files', 'genui', 'other'] })
       fakeRuntime(m.root)
       void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
       if (expectCard) { await waitFor(() => cards(ctx, main.id).length > 0, 15_000) } else {

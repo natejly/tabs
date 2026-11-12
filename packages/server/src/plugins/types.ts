@@ -56,6 +56,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   suggestable?: boolean
   /** Always on for every Bot and the whole app; shown under the Core card instead of having its own switch. */
   partOfCore?: boolean
+  /** Which section of the Core card this plugin is listed under (Settings > Plugins, Bot capabilities). Set on `partOfCore` plugins (always on) and on plugins that keep their own per-Bot switch. A plugin with a section has no card of its own. */
+  coreSection?: string
   /** Still shown on the Plugins page (with its on/off switch) although `suggestable: false` keeps it out of the Bot's prompt. */
   listed?: boolean
   /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */

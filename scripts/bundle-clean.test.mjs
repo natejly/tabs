@@ -34,7 +34,7 @@ test('findJunk finds pycache/pyc; empty after a filtered copy', () => {
 test('package.mjs stages every sandbox runtime file and the deck scripts, and each exists in the source tree', () => {
   const src = join(import.meta.dirname, '../packages/server/src')
   for (const f of SANDBOX_FILES) assert.ok(existsSync(join(src, 'sandbox', f)), f)
-  assert.ok(['render.py', 'grid.py', 'check.py'].every((f) => existsSync(join(src, 'plugins/deck/py', f))))
+  assert.ok(['render.py', 'grid.py', 'check.py'].every((f) => existsSync(join(src, 'plugins/genui/deck/py', f))))
   const pkg = readFileSync(join(import.meta.dirname, 'package.mjs'), 'utf8')
   assert.match(pkg, /for \(const f of SANDBOX_FILES\) cpSync\(resolve\(root, 'packages\/server\/src\/sandbox', f\), `\$\{stage\}\/sandbox\/\$\{f\}`/)
   assert.match(pkg, /cpSync\(resolve\(root, 'packages\/server\/src\/plugins\/deck\/py'\), `\$\{stage\}\/deck\/py`/)
