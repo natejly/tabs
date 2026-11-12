@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { api, errText, getConnection } from './api'
 import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
-import { upsertById } from './lib/entries'
+import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
@@ -341,20 +341,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   const seenAt = useRef<Record<string, number>>({})
+  const watcher = useRef(unreadWatcher(startedAt.current))
   const connected = useEvents({
+    getSince: () => watcher.current.since(),
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        const { view: v, selectedId: sel } = viewRef.current
+        const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
         seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         setFailedChats((m) => failedAfter(m, e))
-        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
-        const { view: v, selectedId: sel } = viewRef.current
-        if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
+        if (flag) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
