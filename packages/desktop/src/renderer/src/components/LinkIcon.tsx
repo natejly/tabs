@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { rawFetch } from '../api'
 import { linkIconPlan } from '../lib/linkicons/known'
 
@@ -57,4 +57,10 @@ export function LinkIcon({ href }: { href?: string }) {
   const shown = useLinkIcon(href)
   if (!shown) return null
   return <img className="link-icon" src={shown} alt="" width={14} height={14} />
+}
+
+/** The site's mark when there is one, else `fallback` (the generic glyph). For chips and tool rows that already carry an icon. */
+export function SiteIcon({ href, fallback }: { href?: string; fallback: ReactNode }) {
+  const shown = useLinkIcon(href)
+  return shown ? <img className="link-icon" src={shown} alt="" width={14} height={14} /> : <>{fallback}</>
 }

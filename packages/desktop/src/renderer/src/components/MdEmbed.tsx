@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { SiteIcon } from './LinkIcon'
 import { api } from '../api'
 import { useApp } from '../context'
 import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
@@ -95,7 +96,7 @@ export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: 
   if (ctx && name && isEmbedSrc(name)) return <Embed name={name} />
   const { alt: a, w, h } = imgSize(alt)
   const remote = ctx?.html ? null : remoteImg(src) // a static export keeps <img>: markdownToHtml inlines each one as a data uri
-  if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(remote.href).catch(() => {}) }}><Icon name="image" size={13} /><span>{a.trim() || remote.hostname}</span></a>
+  if (remote) return <a className="md-img-chip" href={remote.href} title={remote.href} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(remote.href).catch(() => {}) }}><SiteIcon href={remote.href} fallback={<Icon name="image" size={13} />} /><span>{a.trim() || remote.hostname}</span></a>
   const img = <img src={src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
   return !rz ? img : (
     <span className="md-img">
