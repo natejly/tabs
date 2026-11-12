@@ -37,7 +37,7 @@ test('a fresh install shows onboarding and the main Bot has no seeded entry', as
     detected: { models: false, google: false, phone: false, bot: false },
     templates: (await get()).templates,
   })
-  assert.deepEqual((await get()).templates.map((t) => t.id), ['coding', 'inbox', 'research'])
+  assert.deepEqual((await get()).templates.map((t) => t.id), ['coding', 'inbox', 'research', 'voice', 'calendar', 'writing'])
   cleanup()
 })
 
@@ -280,7 +280,7 @@ test('template route creates the preset Bot and rejects unknown ids', async () =
   assert.equal((await a.post('template', { id: 'nope' })).status, 400)
   const r = await a.post('template', { id: 'research' })
   assert.equal(r.status, 201)
-  assert.equal(((await r.json()) as { name: string }).name, 'Research')
+  assert.equal(((await r.json()) as { name: string }).name, 'Kite')
   assert.equal((await a.get()).detected.bot, true)
   a.cleanup()
 })

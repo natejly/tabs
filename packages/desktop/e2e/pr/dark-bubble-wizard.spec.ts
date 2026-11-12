@@ -70,7 +70,7 @@ test('wizard: Skip setup is on step 1 only, the phone step follows Tailscale, st
   await call(env, 'POST', '/api/onboarding/reset')
   await boot()
   const dlg = page.getByRole('dialog')
-  await expect(dlg.getByText('Welcome to Boathouse')).toBeVisible()
+  await expect(dlg.getByText("Hi, I'm Pebble.")).toBeVisible()
   await expect(dlg.getByRole('button', { name: 'Skip setup', exact: true })).toHaveCount(1)
   // the fixture cannot toggle Tailscale (contextBridge is read-only), so assert against whatever this Mac reports
   const ts = await page.evaluate(() => (window as any).desktop.tailscaleIp().catch(() => null)) as { ip?: string } | null
@@ -78,7 +78,7 @@ test('wizard: Skip setup is on step 1 only, the phone step follows Tailscale, st
   const seen: string[] = []
   const total = Number(/of (\d+)/.exec((await dlg.getByRole('img', { name: /^Step \d+ of \d+$/ }).getAttribute('aria-label')) ?? '')?.[1])
   for (let i = 0; i < 10; i++) {
-    const t = (await dlg.locator('h2').first().textContent())?.trim() ?? `step${i}`
+    const t = (await dlg.locator('h2').first().textContent({ timeout: 10_000 }))?.trim() ?? `step${i}`
     seen.push(t)
     await expect(dlg.getByRole('img', { name: `Step ${i + 1} of ${total}` })).toBeVisible()
     await expect(dlg.getByRole('button', { name: 'Skip setup', exact: true })).toHaveCount(i === 0 ? 1 : 0)
