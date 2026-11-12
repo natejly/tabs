@@ -169,6 +169,15 @@ export class SettingsStore {
       if (!s.trustedDomains && (raw || seed.length)) kvSet(db, 'settings', JSON.stringify({ ...s, trustedDomains: seed }))
       kvSet(db, 'settings_trusted_migrated', '1')
     }
+    // Bot replies are plain prose now (default 'off'): flip owners still on the old default ('auto'); 'on' and 'off' are explicit choices and stay.
+    if (!kvGet(db, 'settings_bubbles_prose_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.messageBubbles === 'auto') kvSet(db, 'settings', JSON.stringify({ ...s, messageBubbles: 'off' }))
+      }
+      kvSet(db, 'settings_bubbles_prose_migrated', '1')
+    }
     // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
     if (!kvGet(db, 'settings_autonomy_source_migrated')) {
       const raw = kvGet(db, 'settings')

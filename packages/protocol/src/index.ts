@@ -389,7 +389,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
-  messageBubbles: 'auto',
+  messageBubbles: 'off',
   docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',

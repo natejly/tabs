@@ -1,6 +1,6 @@
-import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
+import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
@@ -9,15 +9,17 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
-import { crewsForRail, dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { crewsForRail, dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
 import { CALLS } from '../lib/bean'
 import './rail-bots.css'
-import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
+import './rail-fidelity.css'
+import { BotCrewmate } from './crewmate/BotCrewmate'
+import { ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
-import { Icon, type IconName } from './icons'
+import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { Splitter, usePane } from './Splitter'
@@ -25,24 +27,24 @@ import { appKey } from '../lib/inEditor'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
-const FOOT: { view: View; label: string; icon: IconName }[] = [
+const FOOT: { view: View; label: string; icon: 'library' | 'settings' }[] = [
   { view: 'library', label: 'Files', icon: 'library' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
 type TileProps = {
-  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
 /** Marks a sidebar Bot/crew drag (rail tile or wide row); ChatArea's split-screen drop zone reads this MIME type. */
 const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData('application/x-boathouse-bot', id) }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, description, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
+function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   return (
     <Tip label={tip} side="right">
       <button
-        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined}
+        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
@@ -120,6 +122,17 @@ export function Sidebar() {
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ id: string; zone: Zone | 'pin' } | null>(null)
   const refocus = useRef<string | null>(null)
+  // Pending approval counts per Bot for the tile's count bubble; fetched only while some Bot is waiting.
+  const waitingKey = agents.filter((a) => a.status === 'waiting').map((a) => a.id).join()
+  const [pending, setPending] = useState<Record<string, number>>({})
+  useEffect(() => {
+    if (!waitingKey) { setPending((p) => (Object.keys(p).length ? {} : p)); return }
+    let live = true
+    const load = () => { api.pendingApprovals().then((l) => { if (!live) return; const m: Record<string, number> = {}; for (const p of l) m[p.botId] = (m[p.botId] ?? 0) + 1; setPending(m) }).catch(() => {}) }
+    load()
+    const t = setInterval(load, 5000)
+    return () => { live = false; clearInterval(t) }
+  }, [waitingKey])
 
   const allBots = agents.filter((a) => a.kind === 'bot')
   // The mark is the default chat: the main Bot, else the first Bot.
@@ -207,15 +220,22 @@ export function Sidebar() {
   /** The row's single status mark; same words as the tooltip and aria. */
   const mark = (s: RowState, status?: string) => s === 'none' ? null : <span className={`row-dot ${s}${s === 'unread' ? ' unread-dot' : ''}`} role="img" aria-label={rowWords(s, status)} />
   const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={s === 'needs' ? `${CALLS.waiting} · ${rowWords(s, a.status)}` : rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : CALLS.idle)} />
+  /** The Bot's character with its status as the mood. */
+  const face = (a: Agent) => <BotCrewmate agent={a} size={RAIL_AV} mood={railMood(a, failed(a))} />
+  /** Count bubble in the given color: approvals pending, else a plain dot for unread. */
+  const bubble = (b: ReturnType<typeof railBubble>, hex: string) => b && (
+    <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? 'Unread messages' : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
+  )
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
     const st = stateOf(a, active)
+    const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
-        <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={RAIL_AV} />} />
-        {mark(st, a.status)}
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+        <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
+        {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
     )
   }
@@ -233,7 +253,7 @@ export function Sidebar() {
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
-            <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={RAIL_AV} />} />
+            <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
             {mark(st, a.status)}
           </span>
           <span className="rail-row-txt">
@@ -273,12 +293,14 @@ export function Sidebar() {
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={RAIL_FOLDER_AV} /></span>
-          {mark(rowState({ unread: unread.has(c.id) && !active }))}
+          {bubble(unread.has(c.id) && !active ? 'dot' : null, 'var(--sec)')}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
       </div>
     )
   }
+  /** The lone section's label (the mockup's "CREW"): plain text, nothing to collapse. */
+  const legend = (text: string) => <div className="rail-legend" aria-hidden="true">{text}</div>
   const head = (g: Group, count?: number) => (
     <Tip key={`h-${g}`} label={GROUP_LABEL[g]} side="right">
       <button className="rail-head" aria-expanded={isOpen(g)} onClick={() => toggle(g)} aria-label={`${GROUP_LABEL[g]}${count ? `, ${count}` : ''}`}>
@@ -413,12 +435,14 @@ export function Sidebar() {
     return () => window.removeEventListener('keydown', onKey)
   }, [select])
   const shownPins = model.pinned.length > 0 || !!dragId
+  // One section: show a plain label, not a collapsible heading.
+  const single = !shownPins && model.crews.length === 0 && !(devMode && benchAgents.length > 0) && unlisted.length === 0
   const navBtn = (n: (typeof FOOT)[number]) => {
     const on = view === n.view
     const open = () => setView(n.view)
     return wide
-      ? <Tip key={n.label} label={n.label} side="right"><button data-nav-item="" className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}</button></Tip>
-      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} /></Tile>
+      ? <Tip key={n.label} label={n.label} side="right"><button data-nav-item="" className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} onClick={open}><DuoIcon name={n.icon} size={20} />{n.label}</button></Tip>
+      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={on} onClick={open}><DuoIcon name={n.icon} /></Tile>
   }
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
@@ -453,6 +477,7 @@ export function Sidebar() {
         </div>
       ) : (
       <div className="rail-scroll" onKeyDown={arrows}>
+        {single && legend(devMode ? 'Recent' : 'Crew')}
         {shownPins && head('pinned', model.pinned.length)}
         {shownPins && (isOpen('pinned') || !!dragId) && (
           <div className={`rail-pins${over?.id === 'pin' ? ' over' : ''}${model.pinned.length === 0 ? ' empty' : ''}`} {...pinZone} aria-label="Pinned">
@@ -461,8 +486,8 @@ export function Sidebar() {
         )}
         {model.crews.length > 0 && head('crews', model.crews.length)}
         {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
-        {recentIds.length > 0 && head('recent', recentIds.length)}
-        {isOpen('recent') && recentIds.map((id) => item(id, 'rail'))}
+        {!single && recentIds.length > 0 && head('recent', recentIds.length)}
+        {(single || isOpen('recent')) && recentIds.map((id) => item(id, 'rail'))}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
             <span className="bench-n tnum">{unlisted.length}</span>
@@ -480,8 +505,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="switcher" label="More" tip={`Search · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><DuoIcon name="search" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="switcher" label="More" tip={`Search · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}

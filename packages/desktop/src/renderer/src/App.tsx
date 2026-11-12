@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
@@ -11,6 +11,7 @@ import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
 import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
+import { botColorOf, botStyle } from './lib/botColor'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, Banner, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
@@ -34,6 +35,8 @@ for (const d of pluginDesktops) desktopPlugins.setEnabled(d.id, true)
 
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
+  const color = botColorOf(selected ?? undefined)
+  const botVars = useMemo(() => botStyle(color), [color])
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -43,7 +46,7 @@ function Shell() {
     return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
   }, [])
   return (
-    <div className="app" data-offline={offline || undefined}>
+    <div className="app" data-offline={offline || undefined} style={botVars}>
       <Sidebar />
       <main className="main">
         <div className="main-drag" />

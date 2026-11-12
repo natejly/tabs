@@ -52,3 +52,34 @@ test('every accent swatch works on every theme of its base', () => {
   }
 })
 
+
+const hue = (h: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b)
+  if (!d) return 0
+  const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return (x * 60 + 360) % 360
+}
+const apart = (a: string, b: string): number => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d) }
+
+test('every preset is coherent: layered surfaces, quiet-but-visible borders, distinguishable status hues', () => {
+  for (const { id, t } of THEMES) {
+    // ground -> raised -> overlay read as layers (WCAG ratio steps; ~3-6% luminance)
+    atLeast(`${id} bg/surface step`, t.surface, t.bg, 1.05)
+    atLeast(`${id} surface/surface2 step`, t.surface2, t.surface, 1.02)
+    // hairlines show on the panel and on cards; strong borders clearly
+    atLeast(`${id} border/bg`, t.border, t.bg, 1.15)
+    atLeast(`${id} border/surface`, t.border, t.surface, 1.08)
+    atLeast(`${id} borderStrong/bg`, t.borderStrong, t.bg, 1.5)
+    // text and muted text on the panel and on raised cards
+    for (const b of ['bg', 'surface'] as const) for (const k of ['text', 'text2', 'text3'] as const) atLeast(`${id} ${k}/${b}`, t[k], t[b], 4.5)
+    // ok / warn / bad differ in hue, not only lightness
+    for (const [x, y] of [['ok', 'warn'], ['ok', 'bad'], ['warn', 'bad']] as const) assert.ok(apart(t[x], t[y]) >= 25, `${id} ${x}/${y} hue ${apart(t[x], t[y]).toFixed(0)}deg`)
+  }
+})
+
+test('the default presets are the redesign mockup palette', () => {
+  const d = themeById('dark').t, l = themeById('light').t
+  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#111117', '#17171f', '#24242f', '#ededf3', '#9b9bb0'])
+  assert.deepEqual([l.bg, l.surface, l.border, l.text, l.text3], ['#ffffff', '#f0eee9', '#e4e2dc', '#1a1a22', '#5c5c6e'])
+})
