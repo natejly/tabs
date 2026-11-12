@@ -109,3 +109,12 @@ test('only waiting/error move on a nudge; reduced motion pulses scale, never rot
   assert.ok(Math.abs(rot(tf('waiting', true, true)) - rot(tf('waiting', false, true))) < 0.01)
   assert.ok(sc(tf('waiting', true, true)) < sc(tf('waiting', false, true)))
 })
+
+test('dots option: thinking dots show and are sized up at 20px; reduced motion still drops them', () => {
+  const run = (o: { dots?: boolean; reduced?: boolean }) => { const S = createSim(1); let f = step(S, { shape: 'squircle', mood: 'thinking', size: 20, ...o }, 0.016); for (let i = 0; i < 90; i++) f = step(S, { shape: 'squircle', mood: 'thinking', size: 20, ...o }, 0.016); return f.dots }
+  const off = run({}), on = run({ dots: true }), red = run({ dots: true, reduced: true })
+  assert.ok(Math.max(off[3]!, off[7]!, off[11]!) < 0.01, 'LOD drops dots by default')
+  assert.ok(Math.max(on[3]!, on[7]!, on[11]!) > 0.3, 'forced dots visible')
+  assert.ok(on[2]! * 20 / 240 >= 1, 'about 2px across or more')
+  assert.ok(Math.max(red[3]!, red[7]!, red[11]!) < 0.01, 'reduced motion drops them')
+})
