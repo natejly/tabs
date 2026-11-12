@@ -14,3 +14,9 @@ test('block titles follow systemBlocks order', () => {
   const b = (text: string) => ({ text, cached: false })
   assert.deepEqual(blockTitles([b('p'), b('persona'), b('Not connected: x'), b('m1'), b('m2')]), ['Product prompt', "This Bot's persona and instructions", 'Connection state', 'Plugin context 1', 'Plugin context 2'])
 })
+
+test('rendering: tag-like text stays visible, code stays untouched', () => {
+  const out = forRendering('Kit: <Section id>, <Checkbox>, <Table> and `<code>`')
+  for (const n of ['Section', 'Checkbox', 'Table']) assert.ok(out.includes(`\\<${n}`))
+  assert.ok(out.includes('`<code>`'))
+})
