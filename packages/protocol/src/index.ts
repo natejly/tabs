@@ -2157,6 +2157,8 @@ export interface CodeResult {
   reviewOn?: 'pr' | 'branch' | 'local'
   /** Why a finished worktree was not removed. */
   worktreeKept?: string
+  /** The last PR poll failed (network, auth): plain reason. Cleared by the next good poll; never changes the phase. */
+  lastPollError?: string
   mergedLocally?: boolean
   worktreeGone?: boolean
 }

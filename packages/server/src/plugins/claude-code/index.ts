@@ -3,6 +3,8 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
+import { discard, pollPrs, refresh } from './finish.js'
+import { reconcileItems } from './codeinbox.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, recoverAll, resume, steer, stop, tick, watch } from './runner.js'
@@ -69,6 +71,8 @@ const plugin: PluginManifest = {
         approve: { run: answer('allow-once', 'Approved') },
         deny: { run: answer('deny', 'Denied') },
         merge: { confirm: true, run: act(async (ctx, w) => void enqueue(ctx, sid(w), 'merge'), 'Queued for QA and merge; you will get a push prompt when it is ready') },
+        refresh: { run: act((ctx, w) => refresh(ctx, sid(w)), 'Refreshed') },
+        discard: { confirm: true, run: act((ctx, w) => discard(ctx, sid(w)), 'Discarded') },
         resume: { run: async (ctx, w) => { const r = await resume(ctx, sid(w)); if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Resume it again once memory is free.`); return { note: 'Resumed' } } },
       },
     },
@@ -86,6 +90,7 @@ const plugin: PluginManifest = {
     let sweeping = false
     const t = setInterval(() => {
       tick(ctx)
+      void pollPrs(ctx).catch(() => {}) // about every 2 min per session, never overlapping
       if (sweeping) return
       sweeping = true
       void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
@@ -102,10 +107,12 @@ const plugin: PluginManifest = {
       if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
         await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
+      ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
     }
   },
   inbox: {
+    reconcile: reconcileItems,
     act: async (ctx, item, action) => {
       if (action.id !== 'push') throw new HttpError(400, 'Unknown action')
       const job = merges(ctx).get(item.id.replace(/^merge:/, ''))
