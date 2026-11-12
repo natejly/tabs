@@ -8,10 +8,8 @@ import { agentBoxLabel } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
 import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
-import { BladeSwatch } from './BotId'
 import { Icon } from './icons'
 import { OverlapDialog } from './OverlapDialog'
-import { BADGE_ICON } from './RoleBadge'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
@@ -21,6 +19,7 @@ import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 
+const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 
 /** Who drives the owner's Chrome. OpenAI Decisions needs an OpenAI key; the fallback is used when the key can't reach the Decisions model. */
@@ -365,16 +364,6 @@ export function BotEditor() {
                 {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
               </div>
             </fieldset>
-            <fieldset>
-              <legend>Pattern</legend>
-              <div className="pat-grid" role="radiogroup" aria-label="Pattern">
-                {BLADE_PATTERNS.map((p) => (
-                  <button key={p} type="button" role="radio" aria-checked={blade === p} className={blade === p ? 'on' : ''} onClick={() => setBlade(p)}>
-                    <BladeSwatch color={color} pattern={p} width={28} />{BLADE_PATTERN_LABELS[p]}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
             {!existing?.isMain && (
               <fieldset className="av-pick">
                 <legend>Look</legend>
@@ -391,10 +380,12 @@ export function BotEditor() {
                     <div className="crew-row" role="radiogroup" aria-label="Crewmate color">
                       {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
                     </div>
-                    <div className="crew-row crew-moods" role="group" aria-label="Preview a mood">
+                    <div className="crew-moods-h" id="crew-moods-h">Preview a mood</div>
+                    <div className="crew-row crew-moods" role="group" aria-labelledby="crew-moods-h">
                       {MOOD_IDS.map((m) => (
-                        <button key={m} type="button" aria-pressed={previewMood === m} aria-label={m} title={m} className={previewMood === m ? 'crew-opt on' : 'crew-opt'} onClick={() => setPreviewMood(m)}>
+                        <button key={m} type="button" aria-pressed={previewMood === m} aria-label={MOOD_LABEL[m]} title={MOOD_LABEL[m]} className={previewMood === m ? 'crew-mood on' : 'crew-mood'} onClick={() => setPreviewMood(m)}>
                           <Crewmate shape={crew.shape} color={crew.color} mood={m} size={28} seed={5} track={false} label="" />
+                          <span aria-hidden="true">{MOOD_LABEL[m]}</span>
                         </button>
                       ))}
                     </div>
@@ -407,13 +398,6 @@ export function BotEditor() {
                 </div>
               </fieldset>
             )}
-            <fieldset>
-              <legend>Badge</legend>
-              <div className="badge-pick" role="radiogroup" aria-label="Badge">
-                {([['', 'Auto'], ['none', 'None']] as const).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={badge === v} className={badge === v ? 'on' : ''} onClick={() => setBadge(v)}>{l}</button>)}
-                {BADGES.map((b) => <button key={b.id} type="button" role="radio" aria-checked={badge === b.id} className={badge === b.id ? 'on' : ''} onClick={() => setBadge(b.id)}><Icon name={BADGE_ICON[b.id]} size={14} />{b.label}</button>)}
-              </div>
-            </fieldset>
             <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
             <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
             <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />

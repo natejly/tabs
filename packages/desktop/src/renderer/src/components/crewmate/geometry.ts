@@ -169,7 +169,7 @@ export const MOODS: Record<Mood, MoodDef> = {
   waiting: mk({ w: 17, h: 36, sac: 0, trk: 1, bl: 1.4, bd: 0.32, rot: 3.5, by: 3 }),
   surprised: mk({ w: 34, h: 37, gap: 52, sac: 0.1, trk: 1, sq: -0.1, wob: 1.5, bl: 2 }),
   sad: mk({ w: 18, h: 30, sl: -32, dr: 0.12, ly: 5, y: 5, sq: 0.1, by: 6, sac: 0.25, trk: 0.3, wob: 0.9, br: 0.6, brf: 0.18 }),
-  error: mk({ w: 21, h: 27, sl: 40, dr: 0.2, gap: 46, sac: 0.15, trk: 1, err: 1, wob: 2.2, wf: 2.5 }),
+  error: mk({ w: 21, h: 27, sl: 40, dr: 0.2, gap: 46, sac: 0.15, trk: 1, err: 1 }),
   sleepy: mk({ w: 24, h: 5, y: 7, sq: 0.05, by: 7, rot: 2.5, sac: 0, trk: 0.3, br: 2.2, brf: 0.1, wob: 0.5, zz: 1, bl: 0 }),
   done: mk({ w: 30, h: 9, gap: 48, y: -2, ar: 1, spark: 1, wob: 1.5, sac: 0.2, trk: 1 }),
   love: mk({ w: 36, h: 33, gap: 52, he: 1, sac: 0.2, trk: 1, wob: 1.2 }),
@@ -183,6 +183,22 @@ const LOD_N = [28, 40, 72], LOD_EN = [20, 24, 32], LOD_P = [10, 20, 100]
 export function targetFps(size: number, mood: Mood, gazing: boolean): number {
   const base = [15, 30, 60][lodFor(size)]
   return mood === 'idle' && !gazing ? Math.min(base, size > 64 ? 30 : 20) : base
+}
+
+// ---- nudge ----------------------------------------------------------------------
+// The wiggle/shake is reserved for a Bot that needs the owner (waiting, error) while its chat is not open: a burst on entering, then repeats.
+export const NUDGE = { waiting: { every: 7, dur: 0.4 }, error: { every: 10, dur: 0.35 } } as const
+export interface NudgeState { on: boolean; next: number; burstT: number; dur: number; amp: number; n: number }
+export const newNudge = (): NudgeState => ({ on: false, next: 0, burstT: -1, dur: 0, amp: 1, n: 0 })
+/** Advance the schedule by dt. `want` = the caller's nudge prop. Fires on entering, repeats every `every` seconds while wanted, stops (and cancels a running burst) when not. Error repeats at half strength. */
+export function nudgeTick(s: NudgeState, want: boolean, mood: Mood, dt: number): void {
+  const cfg = mood === 'waiting' ? NUDGE.waiting : mood === 'error' ? NUDGE.error : null
+  if (!want || !cfg) { s.on = false; s.burstT = -1; s.n = 0; return }
+  const fire = () => { s.burstT = 0; s.dur = cfg.dur; s.amp = mood === 'error' && s.n > 0 ? 0.5 : 1; s.n++; s.next = cfg.every }
+  if (!s.on) { s.on = true; fire(); return }
+  if (s.burstT >= 0) { s.burstT += dt; if (s.burstT >= s.dur) s.burstT = -1 }
+  s.next -= dt
+  if (s.next <= 0) fire()
 }
 
 // ---- sim -------------------------------------------------------------------------
@@ -205,7 +221,7 @@ export interface Sim {
   bph: number; wph: number; rph: number; sacT: number; sx: number; sy: number
   blT: number; blP: number; blDur: number; dbl: boolean; bo: number
   eyeKey: Float64Array; fxWas: boolean; bodyStale: boolean; wobWas: boolean
-  talkT: number; rand: () => number; out: Frame
+  talkT: number; nudge: NudgeState; rand: () => number; out: Frame
 }
 export interface StepIn {
   shape: Shape; mood: Mood; size: number
@@ -213,6 +229,8 @@ export interface StepIn {
   reduced?: boolean
   /** Gentle talk bob (the app's `speaking`). */
   talk?: boolean
+  /** Wiggle (waiting) or shake (error) nudge; the caller sets it while the Bot needs the owner and its chat is not open. */
+  nudge?: boolean
   /** Draw the ring variant: the frame also carries the inner path. */
   outline?: boolean
   /** Pointer gaze, -1..1 per axis (see gazeFrom), and its weight 0..1 (fades to 0 about 2s after the pointer stops). */
@@ -228,7 +246,7 @@ export function createSim(seed = 1, rand: () => number = Math.random): Sim {
     cur: null, vel: null, tgt: null,
     bph: seed * 1.3, wph: seed * 2.1, rph: 0, sacT: 0.3 + (seed % 5) * 0.2, sx: 0, sy: 0,
     blT: 1 + (seed % 7) * 0.45, blP: -1, blDur: 0.12, dbl: false, bo: 1,
-    eyeKey: new Float64Array(14).fill(NaN), fxWas: false, bodyStale: true, wobWas: false, talkT: 0, rand,
+    eyeKey: new Float64Array(14).fill(NaN), fxWas: false, bodyStale: true, wobWas: false, talkT: 0, nudge: newNudge(), rand,
     out: { bodyD: '', bodyChanged: true, eyeL: '', eyeR: '', eyesChanged: true, tf: '', exTf: '', exO: 0, tintOp: 0, fxChanged: true, dots: f(12), zs: f(10), sparks: f(24) },
   }
 }
@@ -343,10 +361,7 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
       dy -= 3 * Math.sin(TAU * q); rot += 2.5 * Math.sin(TAU * q + 1.2); dx += 2 * Math.sin(TAU * q + 0.6)
       break
     case 'waiting':
-      tt = mod(tl, 2)
-      if (tt < 0.5) { dy -= 5 * Math.abs(Math.sin((tt * Math.PI) / 0.25)) * (1 - (tt / 0.5) * 0.4); sqp += 0.03 * Math.abs(Math.sin((tt * Math.PI) / 0.25)) }
-      rot += 1 * Math.sin(TAU * 0.15 * tl + ph)
-      break
+      break // calm: the nudge below is its only motion
     case 'surprised':
       tt = mod(S.moodT, 3.6)
       if (tt < 1.1) { hop(tt / 1.1, 14, hp); dy += hp.y; sqp += hp.s * 0.6 }
@@ -355,9 +370,7 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
       dy += 1.2 * Math.sin(TAU * 0.12 * tl); rot += 1.2 * Math.sin(TAU * 0.09 * tl + ph)
       break
     case 'error':
-      env = clamp((Math.sin((TAU * tl) / 1.8 + ph) - 0.3) * 2.2, 0, 1)
-      dx += env * 4 * Math.sin(TAU * 22 * tl); rot += env * 2.5 * Math.sin(TAU * 17 * tl + 1); sqp += env * 0.04 * Math.sin(TAU * 25 * tl)
-      break
+      break // still: the shake below is its only motion
     case 'sleepy':
       rot += 1 * Math.sin(TAU * 0.05 * tl + ph); dy += 2 * Math.sin(TAU * 0.07 * tl)
       break
@@ -375,11 +388,20 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
       break
     }
   }
+  // nudge burst (see nudgeTick): waiting wiggles +-6 deg with a settling overshoot, error shakes +-4px; reduced motion pulses scale 0.96 -> 1 instead
+  nudgeTick(S.nudge, !!I.nudge, mood, dt)
+  let pulse = 1
+  if (S.nudge.burstT >= 0) {
+    const nu = S.nudge.burstT / S.nudge.dur, a = S.nudge.amp, e = 1 - nu
+    if (reduced) pulse = 1 - 0.04 * Math.sin(Math.PI * nu)
+    else if (mood === 'waiting') rot += (6 * Math.sin(2 * TAU * nu) * e) / M
+    else { env = e * a; dx += (env * 4 * Math.sin(TAU * 22 * t)) / M }
+  }
   // talking: a small rhythmic bob on top of idle (the eyes bounce with it below)
   let talkB = 0
   if (I.talk) { S.talkT += dt; talkB = Math.sin(TAU * 3.1 * S.talkT) * 0.5 + 0.5 * Math.sin(TAU * 4.7 * S.talkT + 1); dy -= 1.6 * talkB; sqp += 0.012 * talkB } else S.talkT = 0
   rot += lean; dx += lean * 0.4
-  dx *= M; dy *= M; rot *= M; sqp *= M; uni = 1 + (uni - 1) * M
+  dx *= M; dy *= M; rot *= M; sqp *= M; uni = (1 + (uni - 1) * M) * pulse
   sqp = sp(S, SI.sqp, sqp, 34, 0.7, dt)
   const sqT = clamp(sqb + sqp, -0.3, 0.35)
   const sx = (1 + sqT) * uni, sy = (1 - 0.9 * sqT) * uni

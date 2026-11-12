@@ -80,3 +80,32 @@ test('eyePath emits a closed finite path; heart and arc recipes differ from the 
   const bb = eyeBounds(lastEyePoints(32)); assert.ok(bb.maxX > 10)
   assert.equal(seedFromId('x'), seedFromId('x'))
 })
+
+import { newNudge, nudgeTick } from '../renderer/src/components/crewmate/geometry'
+test('nudge: fires on enter, repeats while unseen, stops when seen', () => {
+  const s = newNudge(), fires: number[] = []
+  let t = 0, last = -1
+  const run = (secs: number, want: boolean, mood: 'waiting' | 'error' | 'idle' = 'waiting') => { for (let i = 0; i < secs * 60; i++) { t += 1 / 60; nudgeTick(s, want, mood, 1 / 60); if (s.burstT === 0 && last !== 0) fires.push(Math.round(t * 10) / 10); last = s.burstT } }
+  run(1, false); assert.equal(fires.length, 0, 'no nudge while seen')
+  run(15, true)
+  assert.equal(fires.length, 3, 'enter, +7s, +14s'); assert.ok(fires[1] - fires[0] > 6.9 && fires[1] - fires[0] < 7.1)
+  run(0.1, true); run(3, false)
+  assert.equal(s.burstT, -1, 'seen cancels the burst'); const n = fires.length
+  run(20, false); assert.equal(fires.length, n, 'nothing while the chat is open')
+  run(0.1, true); assert.equal(fires.length, n + 1, 'fires again on re-entering')
+  run(1, true, 'idle'); assert.equal(s.on, false, 'other moods never nudge')
+  const e = newNudge(); nudgeTick(e, true, 'error', 1 / 60); assert.equal(e.amp, 1); e.next = 0; nudgeTick(e, true, 'error', 1 / 60); assert.equal(e.amp, 0.5)
+})
+
+test('only waiting/error move on a nudge; reduced motion pulses scale, never rotates', () => {
+  const tf = (mood: 'waiting' | 'idle' | 'error', nudge: boolean, reduced = false) => {
+    const S = createSim(1, rng()); let o = ''
+    for (let i = 0; i < 12; i++) o = step(S, { shape: 'circle', mood, size: 160, nudge, reduced }, 1 / 60).tf
+    return o
+  }
+  assert.notEqual(tf('waiting', true), tf('waiting', false)); assert.notEqual(tf('error', true), tf('error', false))
+  assert.equal(tf('idle', true), tf('idle', false))
+  const rot = (s: string) => Number(s.match(/rotate\(([-\d.]+)\)/)![1]), sc = (s: string) => Number(s.match(/scale\(([-\d.]+) /)![1])
+  assert.ok(Math.abs(rot(tf('waiting', true, true)) - rot(tf('waiting', false, true))) < 0.01)
+  assert.ok(sc(tf('waiting', true, true)) < sc(tf('waiting', false, true)))
+})
