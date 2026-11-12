@@ -25,7 +25,7 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   const find = async () => ((await call('GET', `/api/files?agentId=${id}`)) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
   const before = await find()
   const full = await openFromFiles(page, 'notes.md')
-  const live = full.locator('.lp-scroll') // live preview is showing (the view switch is in the overflow menu, since viewer-minimal-chrome)
+  const live = full.locator('.viewer-doc .md') // the page is showing (View mode); Side by side opens the source editor next to it
   const edit = { click: () => viewerMenu(page, full, 'Side by side') }
   await expect(live).toBeVisible()
   await edit.click()
@@ -47,20 +47,20 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
 
   await edit.click()
   await expect(editor).toBeVisible()
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await full.getByRole('radio', { name: 'View' }).click() // the toggle is Done
   await expect(editor).toHaveCount(0)
   await expect(live).toBeVisible()
 })
 
-test('fullscreen X goes to the Files page; Back returns to the picker', async ({ page }) => {
+test('fullscreen X goes to the Files page; Esc returns to the picker', async ({ page }) => {
   let full = await openFromFiles(page, 'notes.md')
-  await full.locator('.fullview-bar').getByRole('button', { name: 'Close', exact: true }).click()
+  await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(full).toHaveCount(0)
   await expect(page.getByRole('searchbox', { name: 'Search titles and contents' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible()
 
   full = await openFromFiles(page, 'notes.md')
-  await full.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.keyboard.press('Escape')
   await expect(full).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
 })
@@ -71,10 +71,10 @@ test('html file renders in a canvas:// frame; Edit source / Rendered toggle', as
   const full = await openFromFiles(page, 'files-computer-page.html')
   const frame = full.locator('iframe.viewer-frame')
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await viewerMenu(page, full, 'Edit source')
+  await full.getByRole('radio', { name: 'Edit' }).click()
   await expect(page.getByLabel('Edit files-computer-page.html')).toContainText('<h1>Hello QA</h1>')
   await expect(frame).toHaveCount(0)
-  await viewerMenu(page, full, 'Rendered')
+  await full.getByRole('radio', { name: 'View' }).click()
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
 })
 
@@ -87,8 +87,8 @@ test('Bot panel Library: html Edit source toggles; Back to Files returns to the 
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByRole('button', { name: 'files-computer-side.html', exact: true }).click()
   await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await viewerMenu(page, pane, 'Edit source')
+  await pane.getByRole('radio', { name: 'Edit' }).click()
   await expect(pane.getByLabel('Edit files-computer-side.html')).toContainText('<p>Side QA</p>')
-  await pane.getByRole('button', { name: 'Back to Files', exact: true }).click()
+  await pane.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(pane.getByRole('button', { name: 'files-computer-side.html', exact: true })).toBeVisible()
 })

@@ -22,9 +22,11 @@ test('doc card actions row carries a plain Pop out button', () => {
   assert.match(html, /<button type="button" class="btn sm ghost">Pop out<\/button>/)
 })
 
-test('every surface wires Pop out: cards, library menu and tiles, side panel, library and files fullscreen bars', () => {
+test('every surface wires Pop out: cards, library menu and tiles, and every viewer through the one shell header', () => {
   const r = (p: string) => src(`renderer/src/${p}`)
-  for (const f of ['components/entries/EntryView.tsx', 'plugins/canvas/CanvasCard.tsx', 'components/RightPane.tsx', 'pages/Library.tsx', 'pages/FilesBrowse.tsx', 'components/BotFiles.tsx']) assert.match(r(f), /<PopOutButton /, f)
+  for (const f of ['components/entries/EntryView.tsx', 'plugins/canvas/CanvasCard.tsx']) assert.match(r(f), /<PopOutButton /, f)
+  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
+  for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
   assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
@@ -39,7 +41,7 @@ test('popOut: desktop bridge opens a window; without it the caller falls back to
     g.window = {}
     assert.equal(popOut(item), false)
   } finally { delete g.window }
-  assert.match(src('renderer/src/components/PopOutButton.tsx'), /FullView[\s\S]*<Viewer item=\{item\} fullscreen/)
+  assert.match(src('renderer/src/components/PopOutButton.tsx'), /FullView[\s\S]*<Viewer item=\{item\} noPopOut/)
 })
 
 test('item validation: type allowlist, short safe ids, bounded strings', () => {
