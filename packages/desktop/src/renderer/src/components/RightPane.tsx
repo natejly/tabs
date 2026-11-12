@@ -311,10 +311,11 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
       <ul className="list compact">
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col pane-tile">
-            <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id }} onChanged={load}>
+            <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id, pinned: r.pinned }} onChanged={load}>
               <button data-nav-item="" className="pane-row" onClick={() => onView(r)}>
                 <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
                 <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+                {r.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
                 <span className="hint">{formatRelative(r.updatedAt, now)}</span>
               </button>
             </FileMenu>

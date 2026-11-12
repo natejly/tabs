@@ -731,6 +731,10 @@ export interface Canvas {
   updatedAt: number
   /** First untrusted source of the turn that last wrote it (v3 P6 purge). */
   source?: string
+  /** Pinned for its Bot: listed first in the Library and in the viewer's Pinned card. Absent = not pinned. */
+  pinned?: boolean
+  /** Set by the API when a routine keeps it updated ("Keep this updated"). */
+  refresh?: { routineId: string }
 }
 export interface CanvasVersion {
   id: string // `${canvasId}:${version}`
@@ -759,6 +763,8 @@ export interface LibraryItem {
   author: 'bot' | 'owner'
   autoSaved?: boolean
   delivered?: boolean
+  /** Pinned canvas: sorts first in its Bot's Library. */
+  pinned?: boolean
   /** Search only: the line of the text that matched, when the title did not. */
   match?: string
   /** First bit of the text, for a row thumbnail. */
@@ -1372,7 +1378,7 @@ export interface SseChannelMap {
   task: Task
   routine: Routine
   machine: Machine
-  canvas: { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+  canvas: { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
   crews: CrewsState
   /** Server-internal (never sent to clients): a notice or approval push went stale. */
   inbox: { type: 'remove'; id: string }
