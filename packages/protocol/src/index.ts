@@ -2090,7 +2090,9 @@ export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[]
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
 // ---- claude code (plugins/claude-code) ----
-export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
+export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string
+  /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
+  permissionMode?: 'ask' | 'edits' }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
   mode: 'ask' | 'auto' | 'allowed'
@@ -2202,6 +2204,8 @@ export interface CodeSession {
   ship?: CodeShip
   /** The owner discarded the task. */
   discardedAt?: number
+  /** The repo's 'edits' mode was on when the task started in its own worktree. */
+  editsAuto?: true
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
@@ -2250,6 +2254,7 @@ export interface CodeCardData {
   endedAt?: number
   waiting?: CodeWaiting
   phase?: CodePhase
+  editsAuto?: true
   base?: string
   reviewOn?: CodeResult['reviewOn']
   commitsAhead?: number

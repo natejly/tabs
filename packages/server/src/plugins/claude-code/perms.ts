@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
-import type { CodePermissions, Surface } from '@boathouse/protocol'
+import type { CodePermissions, CodeRepo, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
 import { forceOrReset } from '../../gateapi.js'
@@ -9,6 +9,7 @@ import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import { cap } from '../../util.js'
 import { ask } from './prompts.js'
+import { ownWorktree } from './ship.js'
 import type { Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
@@ -90,6 +91,31 @@ export function autoAllowed(perms: CodePermissions, cwd: string, toolName: strin
   const cmd = str(input.command)
   if (!cmd.trim() || /\$\(|`|>|<\(/.test(cmd) || /(^|[^&])&([^&]|$)/.test(cmd)) return false // a lone & backgrounds the next command
   return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e))) && parse(cmd).every((argv) => perms.allowedTools.some((e) => { const w = words(e); return w.length > 0 && w.every((x, n) => argv[n] === x) }))
+}
+
+/** Where a worktree edit would run on someone's machine later (hooks, CI, installs, build scripts): these stay carded even in 'edits' mode. Matched per path segment, case-insensitively. */
+const SENSITIVE_SEG = /^(\.git.*|\.claude|\.husky|\.vscode|\.idea|\.env.*|\.npmrc|\.yarnrc.*|\.netrc|package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|makefile|scripts)$/i
+const sensitive = (rel: string): boolean => rel.split(path.sep).some((s) => SENSITIVE_SEG.test(s))
+
+/**
+ * Per-repo mode 'edits': may this call run without a card? Pure policy, evaluated only inside `prompts.ask` (after rule denies, the force/reset floor, skip, and
+ * never when noAuto). Why here and not `--permission-mode acceptEdits`: that flag turns on Claude Code's own broader behaviour (it also auto-approves
+ * mkdir/touch/mv/rm/sed style shell). The CLI flag and SDK options stay derived from the GLOBAL mode only, so this feature enables exactly the list below.
+ *
+ * Permitted without a card, ALL of:
+ *  - repo.permissionMode === 'edits' (absent or 'ask' = never)
+ *  - tool is exactly Edit, Write, MultiEdit or NotebookEdit (never Bash, WebFetch, MCP, reads, Agent)
+ *  - the session is in its OWN task worktree (cwd under /worktrees/, basename = branch; not the checkout, not a foreign worktree)
+ *  - the target resolves (realpath of the existing part) inside that worktree: no `..`, absolute or symlink escape
+ *  - the session is not tainted
+ *  - no path segment (lexical or after symlinks) is .git*, .claude, .husky, .vscode, .idea, .env*, .npmrc, .yarnrc*, .netrc, package.json,
+ *    pnpm-lock.yaml, package-lock.json, yarn.lock, Makefile or scripts
+ */
+export function editsAllowed(rec: { cwd: string; branch?: string; tainted?: boolean }, repo: CodeRepo | undefined, toolName: string, input: Record<string, unknown>): boolean {
+  const p = pathIn(input)
+  if (repo?.permissionMode !== 'edits' || !EDITS.includes(toolName) || !p || rec.tainted || !ownWorktree(rec) || !inside(rec.cwd, p)) return false
+  const c = real(path.resolve(rec.cwd))
+  return ![path.relative(path.resolve(rec.cwd), path.resolve(rec.cwd, p)), path.relative(c, real(path.resolve(rec.cwd, p)))].some(sensitive)
 }
 
 /** Builds the SDK `canUseTool` callback for one session; the decision itself is `ask` (shared with the TUI's PermissionRequest hook). `rec` is the live shared record. */

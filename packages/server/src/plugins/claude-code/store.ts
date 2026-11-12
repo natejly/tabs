@@ -59,7 +59,7 @@ const valid = (raw: unknown): Record<string, unknown> => {
 }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
-  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
 const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
@@ -96,7 +96,7 @@ export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   ...(s.step ? { step: s.step } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}),
-  ...(s.phase ? { phase: s.phase } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
+  ...(s.phase ? { phase: s.phase } : {}), ...(s.editsAuto ? { editsAuto: true as const } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
 })
 /** The result facts a card shows; the worker's message is an excerpt (the notice and status carry all of it). */
 const resultCard = (r: Rec['result']): Partial<CodeCardData> => !r ? {} : {
