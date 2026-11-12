@@ -25,6 +25,8 @@ const Mark = ({ id, size = 16 }: { id: string; size?: number }) => (
   </svg>
 )
 
+/** Rail routes whose maker we have a logo for (ProviderLogo resolves these names); others keep their glyph. */
+const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: 'claude', chatgpt: 'openai', openai: 'openai' }
 interface Route { key: string; mark: string; title: string; tip: string; pays: string }
 const FIXED: Route[] = [
   { key: 'claude-cli', mark: 'claude-cli', title: 'Claude', tip: 'Claude plan', pays: 'Claude plan' },
@@ -140,7 +142,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
               <Tip key={r.key} label={r.tip} side="right">
-                <button type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><Mark id={r.mark} size={18} /></button>
+                <button type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={18} fallback={<Mark id={r.mark} size={18} />} /></button>
               </Tip>
             ))}
             <span className="spacer" />
@@ -160,7 +162,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               {visible.map((r, i) => (
                 <div key={r.id} id={`${uid}-o${i}`} role="option" aria-selected={r.id === current} className={`mp-opt${i === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(i)}>
                   <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                  <ProviderLogo model={r.id} size={14} /><span className="truncate">{r.label}</span>
+                  <span className="truncate">{r.label}</span>
                   {r.id === defaultId && <span className="mp-pill">default</span>}
                   {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
                 </div>
