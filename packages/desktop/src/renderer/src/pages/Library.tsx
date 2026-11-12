@@ -155,7 +155,7 @@ export function Library() {
             {page && page.total > page.items.length && <button type="button" className="btn sm lib-more" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
           </div>
         </main>
-        {full && sel && <FullView actions={<><PopOutButton item={sel.item} inFull /><FileMenu f={{ type: sel.item.type as 'file', id: sel.item.id, name: sel.item.title, version: sel.item.version, agentId: sel.agentId, kind: sel.item.kind }} hide={['open', 'popout']} onChanged={load} onDeleted={() => { setFull(false); setSel(null) }} /></>} onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen /></FullView>}
+        {full && sel && <FullView onEscape={() => setFull(false)}><Viewer item={sel.item} onClose={() => setFull(false)} /></FullView>}
       </div>
     </div>
   )

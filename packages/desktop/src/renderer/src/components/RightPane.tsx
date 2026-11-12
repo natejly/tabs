@@ -12,10 +12,8 @@ import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { FileMenu } from './FileMenu'
-import { PopOutButton } from './PopOutButton'
 import { FileThumb } from './FileThumb'
-import { Viewer } from './Viewer'
-import { FullView } from './FullView'
+import { ExpandableViewer } from './viewer/ExpandableViewer'
 import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
@@ -57,7 +55,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
   const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
   const { devMode, tasks } = useApp()
   const rec = useRecorder()
-  const vmenu = useRef<(() => MenuItem[]) | null>(null) // the doc viewer's items, merged into its FileMenu: one ⋯
+  const [tabFull, setTabFull] = useState(false) // the active viewer tab expanded over the main panel
   const id = (agent ?? crew)!.id
   const TABS = useMemo(() => paneTabs({
     dev: devMode,
@@ -122,13 +120,14 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
   const showing = !!viewer?.showing
   const vTabs = viewer?.state.tabs ?? []
   const vActive = vTabs.find((t) => itemKey(t) === viewer?.state.active) ?? vTabs.at(-1)
+  const vKey = vActive ? itemKey(vActive) : ''
+  useEffect(() => setTabFull(false), [vKey])
   return (
     <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
       {!showing && doc ? (
         <div className={`right-pane-in pane-doc${doc.type === 'canvas' ? ' pane-bleed' : ''}`}>
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen menuHost={vmenu} lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull icon /><Tip label="Fullscreen"><button type="button" className="btn sm ghost icon" aria-label="Fullscreen" onClick={() => showFull(true)}><Icon name="expand" size={14} /></button></Tip><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout', ...(isBinaryFile(doc.kind ?? '') ? [] : ['history' as const])]} extra={() => vmenu.current?.() ?? []} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
-          {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
+          <ExpandableViewer item={doc} expanded={docFull} onExpand={showFull} onClose={() => showDoc(null)} />
         </div>
       ) : (
       <div className={`right-pane-in${showing ? ' pane-viewer' : ''}`}>
@@ -154,7 +153,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       </div>
       {showing ? (
         <div className="side-panel" aria-label="Viewer">
-          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} tabbed actions={<PopOutButton item={vActive} icon />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+          {vActive ? <ExpandableViewer item={vActive} expanded={tabFull} onExpand={setTabFull} onClose={() => { setTabFull(false); viewer!.dispatch({ t: 'close', id: itemKey(vActive) }) }} /> : viewer!.live}
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">

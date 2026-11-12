@@ -69,7 +69,7 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
 }
 
 /** Pages render to <canvas> as they scroll into view. `text` is the server's extraction, used for find (no scripts or links from the PDF run). */
-/** `bar`: the viewer header's slot, so page and zoom controls share its one row; without it they render above the pages. */
+/** `bar`: the viewer header's kind slot, which holds the page pager; zoom and find stay in the page area. Without it the pager joins them above the pages. */
 export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuffer>; text: string; bar?: HTMLElement | null }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -123,10 +123,12 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
 
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!doc) return <Skeleton lines={6} />
-  const controls = <>
+  const pager = <>
         <button className="btn sm ghost" disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page">‹</button>
         <span className="tnum hint" aria-label={`Page ${cur} of ${doc.numPages}`}>{cur} / {doc.numPages}</span>
         <button className="btn sm ghost" disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page">›</button>
+  </>
+  const tools = <>
         <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
           {ZOOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -138,7 +140,8 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   </>
   return (
     <div className="pdf-view">
-      {bar ? createPortal(controls, bar) : <div className="pdf-bar">{controls}</div>}
+      {bar && createPortal(pager, bar)}
+      <div className="pdf-bar">{!bar && pager}{tools}</div>
       <div ref={root} className="pdf-pages">
         {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={onSeen} />)}
       </div>
