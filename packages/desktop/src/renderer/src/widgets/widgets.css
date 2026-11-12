@@ -38,6 +38,12 @@
 .wg-card > .wg-file:first-child { border-top: 0; } /* a card that opens with its file (handoff) has nothing above to divide from */
 .wg-file .wg-actions { padding: var(--s-1) 0 0 24px; }
 .wg-name { min-width: 0; font-weight: 500; }
+/* Delivered files: the row is the open button; Save as and Reveal overlay its right end on hover or focus (always on touch). */
+.wg-df { position: relative; }
+.wg-df-open { align-items: center; }
+.wg-df-sec { position: absolute; inset: 0 0 0 auto; display: flex; align-items: center; gap: var(--s-1); padding-left: var(--s-2); background: var(--surface-2); opacity: 0; pointer-events: none; }
+.wg-df:hover .wg-df-sec, .wg-df:focus-within .wg-df-sec { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .wg-df-sec { position: static; opacity: 1; pointer-events: auto; padding-left: 24px; } .wg-df { display: block; } }
 .wg-meta-line { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
 .wg-shot { display: block; width: 100%; margin: var(--s-1) 0; padding: 0; border: 0; background: none; cursor: pointer; }
 .wg-shot:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: var(--radius-lg); }
