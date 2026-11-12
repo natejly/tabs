@@ -36,6 +36,8 @@ const FIXED: Route[] = [
 ]
 interface Row { id: string; label: string; route: string }
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
+/** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
+const short = (r: Row) => r.label.replace(/^Claude\s+/i, '')
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 
@@ -138,14 +140,10 @@ export function HeaderModelPicker({ agentId }: { agentId: string }) {
         <div className="mp-pop" role="dialog" aria-label="Choose a model" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
-              <Tip key={r.key} label={r.tip} side="right">
-                <button type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><Mark id={r.mark} size={18} /></button>
-              </Tip>
+              <button key={r.key} type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} title={r.tip} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><Mark id={r.mark} size={16} /><span className="mp-route-name">{r.title}</span></button>
             ))}
             <span className="spacer" />
-            <Tip label="Connect another provider" side="right">
-              <button type="button" className="mp-route" aria-label="Connect another provider" onClick={() => { setOpen(false); emit('navigate', 'settings:models') }}><Icon name="plus" size={18} /></button>
-            </Tip>
+            <button type="button" className="mp-route" title="Connect another provider" aria-label="Connect another provider" onClick={() => { setOpen(false); emit('navigate', 'settings:models') }}><Icon name="plus" size={16} /><span className="mp-route-name">Add</span></button>
           </div>
           <div className="mp-main">
             <div className="mp-head"><strong>{needle ? 'All models' : shown.title}</strong><span className="mp-sub">{needle ? 'Every connected route' : sub}</span></div>
@@ -159,7 +157,7 @@ export function HeaderModelPicker({ agentId }: { agentId: string }) {
               {visible.map((r, i) => (
                 <div key={r.id} id={`${uid}-o${i}`} role="option" aria-selected={r.id === current} className={`mp-opt${i === active ? ' act' : ''}`} onClick={() => pick(r.id)} onPointerMove={() => setActive(i)}>
                   <span className={`mp-radio${r.id === current ? ' on' : ''}`} aria-hidden="true">{r.id === current && <Icon name="check" size={12} />}</span>
-                  <ProviderLogo model={r.id} size={14} /><span className="truncate">{r.label}</span>
+                  <span className="truncate">{short(r)}</span>
                   {r.id === defaultId && <span className="mp-pill">default</span>}
                   {needle && <span className="mp-via">{routes.find((x) => x.key === r.route)?.tip}</span>}
                 </div>

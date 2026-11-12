@@ -4,7 +4,7 @@ import { api } from '../api'
 import { notifyError } from '../context'
 import { splitThreads, threadTitle, useThreads } from '../lib/threads'
 import { Icon } from './icons'
-import { ContextMenu, type MenuItem } from '../ui'
+import { askConfirm, ContextMenu, type MenuItem } from '../ui'
 
 type Menu = { x: number; y: number; t: ThreadInfo }
 
@@ -47,6 +47,7 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
   const items = (t: ThreadInfo): MenuItem[] => [
     { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(t.id) },
     { label: 'Archive', icon: 'folder', onSelect: () => { api.patchThread(agent.id, t.id, { archived: true }).catch(notifyError) } },
+    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => { void askConfirm({ title: `Delete "${threadTitle(t)}"?`, body: 'The thread and its messages are removed for good.', confirmLabel: 'Delete', danger: true }).then((ok) => { if (ok) api.deleteThread(agent.id, t.id).catch(notifyError) }) } },
   ]
 
   return (
