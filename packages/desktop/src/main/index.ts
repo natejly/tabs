@@ -9,7 +9,7 @@ import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
-import { clearBounces, dismissAll, dismissHandled, dismissInbox, notifyEntry } from './notify'
+import { clearBounces, dismissAll, dismissHandled, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
@@ -182,11 +182,11 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   app.on('open-url', (e, url) => {
     e.preventDefault()
     const p = parsePairLink(url)
-    const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s))
+    const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
     if (p) void handlePairLink(p)
     else if (parseChatLink(url)) navigate(`chat:${parseChatLink(url)}`)
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
-    else if (inbox) navigate(`inbox${url.slice(inbox.length)}`)
+    else if (inbox) navigate('chat')
     else showMain()
   })
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
@@ -239,7 +239,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
-        startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled, dismissInbox)
+        startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled)
         startHaltedPoll()
       })
       .catch(() => {})

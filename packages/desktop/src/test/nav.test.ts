@@ -63,8 +63,9 @@ test('autonomy is one mode, or mixed when surfaces disagree', () => {
   assert.deepEqual(AUTONOMY.map((m) => m.id), ['needs-approval', 'auto-review', 'always-allow', 'blocked'])
 })
 
-test('inbox is a navigable view', () => {
-  assert.ok((VIEWS as readonly string[]).includes('inbox'))
+test('there is no inbox view; an old inbox link opens the chat', () => {
+  assert.ok(!(VIEWS as readonly string[]).includes('inbox'))
+  assert.equal(viewTarget('inbox/approval:x'), 'chat')
   assert.ok(!(VIEWS as readonly string[]).includes('apps'))
   assert.ok(!(VIEWS as readonly string[]).includes('tasks'))
   assert.ok(!(VIEWS as readonly string[]).includes('routines'))

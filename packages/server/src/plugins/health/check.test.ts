@@ -107,7 +107,7 @@ const quiet = () => {
   const pass = (b: { claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
   const mk = (name: string) => m.ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
   const row = () => m.ctx.inbox.get('health:daily')
-  const read = () => m.ctx.inbox.markRead('health:daily', true)
+  const read = () => undefined // no read state: the chat's own unread badge replaced it
   const tick = () => new Promise((r) => setTimeout(r, 5))
   const stopAll = (...ids: string[]) => { for (const id of ids) m.ctx.scheduler.update(id, { paused: true, pausedBy: 'halt' }) }
   return { ...m, main, pass, mk, row, read, tick, stopAll, cleanup: () => { if (saved[0] === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.CLAUDE_KEY = saved[1]; m.cleanup() } }
@@ -117,23 +117,21 @@ test('health row: a new finding re-alerts a read row and moves it up; unchanged 
   const s = quiet()
   try {
     s.pass({ claude: false })
-    assert.equal(s.row()!.read, false)
     s.read()
     const t0 = s.row()!.createdAt
     const rev0 = s.row()!.revision
     s.pass({ claude: false }) // unchanged
-    assert.deepEqual([s.row()!.read, s.row()!.createdAt, s.row()!.revision], [true, t0, rev0])
+    assert.deepEqual([s.row()!.createdAt, s.row()!.revision], [t0, rev0])
     await s.tick()
     const a = s.mk('A')
     s.stopAll(a.id)
     s.pass({ claude: false }) // new finding
-    assert.equal(s.row()!.read, false)
     assert.ok(s.row()!.createdAt > t0)
     s.read()
     const rev1 = s.row()!.revision
     s.ctx.scheduler.update(a.id, { paused: false })
     s.pass({ claude: false }) // one removed
-    assert.deepEqual([s.row()!.read, s.row()!.revision], [true, rev1])
+    assert.deepEqual([s.row()!.revision], [rev1])
     assert.match(s.row()!.summary, /Claude CLI/)
     assert.doesNotMatch(s.row()!.summary, /paused/)
   } finally { s.cleanup() }
@@ -148,10 +146,8 @@ test('health row: a finding fixed and later broken again with the same id alerts
     s.pass({ claude: false }); s.read() // two findings
     s.ctx.scheduler.update(a.id, { paused: false })
     s.pass({ claude: false }) // halt finding fixed, row stays read
-    assert.equal(s.row()!.read, true)
     s.stopAll(a.id)
     s.pass({ claude: false }) // paused again: same ids as before
-    assert.equal(s.row()!.read, false)
   } finally { s.cleanup() }
 })
 
@@ -186,7 +182,6 @@ test('health row: all clear retracts, and the next finding is a fresh unread row
     s.pass()
     assert.equal(s.row(), undefined)
     s.pass({ claude: false })
-    assert.equal(s.row()!.read, false)
   } finally { s.cleanup() }
 })
 
@@ -196,10 +191,8 @@ test('health row: a row from before revisions (no state, read) alerts once, then
     s.ctx.inbox.publish({ id: 'health:daily', pluginId: 'health', agentId: s.main.id, kind: 'info', title: 't', summary: 's', actionable: false, href: `chat/${s.main.id}` })
     s.read()
     s.pass({ claude: false })
-    assert.equal(s.row()!.read, false)
     s.read()
     s.pass({ claude: false }) // same findings again (a restart)
-    assert.equal(s.row()!.read, true)
   } finally { s.cleanup() }
 })
 
@@ -211,12 +204,10 @@ test('health row: a second routine paused by Stop all re-alerts; resuming one of
     s.pass(); s.read()
     s.stopAll(b.id)
     s.pass()
-    assert.equal(s.row()!.read, false)
     assert.match(s.row()!.title, /2 routines/)
     s.read()
     s.ctx.scheduler.update(a.id, { paused: false })
     s.pass()
-    assert.equal(s.row()!.read, true)
     assert.match(s.row()!.title, /1 routine /)
   } finally { s.cleanup() }
 })
@@ -298,9 +289,7 @@ test('Stop all then Resume: a row that was already read is unread once the delay
     s.ctx.settings.setHalted(true)
     s.stopAll(b.id)
     s.ctx.settings.setHalted(false) // Resume: routines stay paused (E29)
-    assert.equal(s.row()!.read, true) // nothing ran yet
     await new Promise((r) => setTimeout(r, 90))
-    assert.equal(s.row()!.read, false)
     assert.match(s.row()!.title, /2 routines/)
     off()
   } finally { s.cleanup() }

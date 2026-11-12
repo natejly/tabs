@@ -119,8 +119,8 @@ export function notchMainPlugin(d: {
       binary: () => bins!.resolve(),
       onRestart: () => { p.send(wire(getNotch())); out.reset(); refresh() },
       onCmd: (m) => {
-        if (m.op === 'open' && m.id) return d.navigate(state.approvals.has(m.id) ? clickTarget({ agentId: '', approvalId: m.id }) : 'inbox')
-        if (m.op === 'openInbox') return d.navigate('inbox')
+        if (m.op === 'open' && m.id) return d.navigate(clickTarget({ agentId: approvals.get(m.id)?.agentId ?? '' }))  // the chat holding the pending card
+        if (m.op === 'openInbox') return d.navigate(clickTarget({ agentId: [...approvals.values()][0]?.agentId ?? '' })) // op name is the native helper's wire word; it opens the chat of the first pending approval
         if (m.op === 'openBot') { track = dismiss(track, m.id); refresh(); return d.navigate(`chat:${m.id}`) }
         if (m.op === 'stopBot') return void stopBot(m.id).catch((e) => console.error('[desktop] notch stop:', e instanceof Error ? e.message : e))
         if (m.op !== 'ready') send('notch:cmd', m as NotchCommand)

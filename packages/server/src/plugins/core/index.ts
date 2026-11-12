@@ -9,7 +9,7 @@ import { migrateFold } from './fold.js'
 import { migrateOfficeSkills } from './office-skills.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
-import { coreInbox, watchWidgets } from './inbox.js'
+import { noticeCards, noticeWidgets } from './notice.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
 import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
@@ -58,22 +58,20 @@ const core: PluginManifest = {
   onAgentDelete: (ctx, id) => {
     void forgetSummaries(ctx, id)
     ctx.approvals.chatRules.forget(id)
-    for (const i of ctx.inbox.list({ agentId: id, includeArchived: true })) ctx.inbox.retract(i.id)
   },
-  inbox: coreInbox,
+  cards: noticeCards,
   start: (ctx) => {
     sweepSummaries(ctx)
     const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
     t.unref()
-    const off = watchWidgets(ctx)
-    return () => (clearInterval(t), off())
+    return () => clearInterval(t)
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
     libraryRoutes(app, ctx)
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
-  widgets: coreWidgets,
+  widgets: { ...coreWidgets, ...noticeWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
   onSteer: skipCards,
   turnRoute: closeOnTypedReply,
 }

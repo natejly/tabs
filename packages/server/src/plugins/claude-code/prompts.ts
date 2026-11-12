@@ -76,9 +76,9 @@ function unwait(ctx: Ctx, rec: Rec, w: CodeWaiting, aborted: boolean): void {
 }
 /** `id` (approvals) lets the phone push be cleared when the item is handled. The inbox item is published right after onAsk; if it is gone a tick later the approval already settled, so don't buzz for it. */
 const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string, id?: string): void =>
-  void Promise.resolve().then(() => (id && !ctx.inbox.get(id) ? 'sent' as const : ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click, ...(id ? { id } : {}) }))).then((r) => {
+  void Promise.resolve().then(() => (id?.startsWith('approval:') && !ctx.approvals.isPending(id.slice(9)) ? 'sent' as const : ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click, ...(id ? { id } : {}) }))).then((r) => {
     // An approval already has its own inbox row (core approvals); a question lives only in chat, so a failed push must not make it silent.
-    if (r === 'failed' && !click.includes('/inbox/approval:')) ctx.inbox.publish({ id: `push-failed:${click}`.slice(0, 200), pluginId: 'claude-code', agentId: rec.agentId, kind: 'info', title, summary: `${message}. The phone notification failed, so check here.`, href: click.replace('boathouse://', ''), actionable: false })
+    if (r === 'failed' && !id?.startsWith('approval:')) ctx.inbox.publish({ id: `push-failed:${click}`.slice(0, 200), pluginId: 'claude-code', agentId: rec.agentId, kind: 'info', title, summary: `${message}. The phone notification failed, so check here.`, href: click.replace('boathouse://', ''), actionable: false })
   }).catch(() => {})
 
 type Qs = { question?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
@@ -279,7 +279,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
       mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: cardDetail(rec.cwd, toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
-      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://inbox/approval:${approvalId}`, `approval:${approvalId}`)
+      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://chat/${rec.agentId}`, `approval:${approvalId}`)
     },
   })
   if (mine) unwait(ctx, rec, mine, signal.aborted)

@@ -2,7 +2,7 @@ import type { Entry } from '@boathouse/protocol'
 import { app, Notification, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clickTarget, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
+import { clickTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 
@@ -71,8 +71,6 @@ function dismiss(dead: string[]): void {
 /** Every entry update (not only fresh ones): an approval answered anywhere (approved, denied, expired, stopped) closes its notification. */
 export const dismissHandled = (entry: Entry): void => dismiss(handledKeys(entry))
 
-/** An inbox item was read, archived or removed (any device). */
-export const dismissInbox = (id: string): void => dismiss(inboxKeys(id, [...[...shown.values()].flatMap((g) => [...g.keys]), ...pending.map((p) => p.key)]))
 
 /** The owner is looking at the app: everything informational is stale. Pending approvals keep theirs. */
 export function dismissAll(): void {

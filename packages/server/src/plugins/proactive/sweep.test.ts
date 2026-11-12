@@ -56,10 +56,8 @@ test('a new message in the thread re-surfaces it as unread; a quiet source posts
     assert.equal(rows(ctx).length, 0)
     set([mail('t1')])
     await runSweep(ctx, NOW)
-    ctx.inbox.markRead('nudge:gmail:a:t1', true)
     set([mail('t1', { at: NOW + 1000 })])
     assert.equal(await runSweep(ctx, NOW + HOUR), 1)
-    assert.equal(ctx.inbox.get('nudge:gmail:a:t1')!.read, false)
   })
 })
 

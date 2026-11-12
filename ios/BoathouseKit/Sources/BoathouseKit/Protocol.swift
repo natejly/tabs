@@ -665,35 +665,7 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var note: String?
 }
 
-// MARK: - Inbox, tasks, routines, library, usage (parity views decode these)
-
-public struct InboxAction: Codable, Equatable, Hashable, Sendable {
-    public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
-    /// Home device only: the server refuses a paired device's click, so iOS hides it.
-    public var ownerOnly: Bool?
-    /// https link the client opens outside the app instead of calling the action.
-    public var url: String?
-    /// In-app `connect:` link (desktop-only); iOS hides the action.
-    public var navigate: String?
-}
-public struct InboxItem: Codable, Equatable, Hashable, Sendable, Identifiable {
-    public var id: String
-    public var pluginId: String?
-    public var agentId: String
-    public var crewId: String?
-    public var kind: String
-    public var title: String
-    public var summary: String
-    public var createdAt: Double
-    public var actionable: Bool
-    public var href: String?
-    public var actions: [InboxAction]?
-    public var read: Bool
-    public var archived: Bool
-}
-public struct InboxList: Codable, Equatable, Sendable { public var items: [InboxItem]; public var unread: Int }
-/// SSE `inbox` channel payload.
-public struct InboxEvent: Codable, Sendable { public var type: String; public var item: InboxItem?; public var id: String? }
+// MARK: - Tasks, routines, library, usage (parity views decode these)
 
 public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String

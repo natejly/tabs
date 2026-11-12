@@ -332,11 +332,8 @@ public final class BoathouseAPI: @unchecked Sendable {
         try await perform(request("GET", "/api/blobs/\(id)", query: ["name": name], timeout: 120))
     }
 
-    // MARK: inbox, tasks, routines, library, apps, usage (generic enough for the parity views)
+    // MARK: tasks, routines, library, apps, usage (generic enough for the parity views)
 
-    public func inbox(includeArchived: Bool = false) async throws -> InboxList { try await call("GET", "/api/inbox", query: ["includeArchived": includeArchived ? "1" : nil]) }
-    public func inboxReadAll() async throws { let _: Empty = try await call("POST", "/api/inbox/read-all") }
-    public func inboxAction(_ id: String, action: String) async throws -> JSONValue { try await call("POST", "/api/inbox/\(id)/action", body: ["action": action]) }
     public func tasks(agentId: String? = nil) async throws -> [TaskItem] { try await call("GET", "/api/tasks", query: ["agentId": agentId]) }
     public func cancelTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/cancel") }
     public func retryTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/retry") }

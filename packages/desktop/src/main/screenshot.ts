@@ -123,11 +123,6 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
-  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'inbox') {
-    await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
-    console.log('screenshots done')
-    return
-  }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -493,34 +488,6 @@ async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Prom
       const file = join(dir, `${name}-${theme}.png`)
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
-    }
-  }
-  await wc.executeJavaScript("location.hash = ''")
-}
-
-/** The Agent inbox from #mock fixtures (no server data needed), both themes. */
-async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
-  await wc.executeJavaScript("location.hash = '#mock'")
-  wc.reload()
-  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await sleep(3000)
-  wc.send('desktop:navigate', 'inbox')
-  await sleep(1200)
-  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // fresh data root shows the welcome tour
-  await sleep(500)
-  const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
-  for (const theme of ['light', 'dark']) {
-    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    // Whole page: the viewport is shorter than the list, so scroll by (almost) a screen at a time until the bottom.
-    for (let i = 0; ; i++) {
-      const more = await wc.executeJavaScript(`(() => { const s = ${scroller}; if (!s) return false; s.scrollTop = ${i} * s.clientHeight * 0.85; return s.scrollTop + s.clientHeight < s.scrollHeight - 1 })()`)
-      await sleep(500)
-      wc.invalidate()
-      await sleep(300)
-      const file = join(dir, `inbox-${theme}-${i + 1}.png`)
-      writeFileSync(file, (await wc.capturePage()).toPNG())
-      console.log(file)
-      if (!more || i >= 5) break
     }
   }
   await wc.executeJavaScript("location.hash = ''")

@@ -449,19 +449,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rail-bell { height: 40px; }
 .entry-flash { animation: entry-flash 2.2s var(--ease); border-radius: var(--radius-lg); }
 @keyframes entry-flash { 0%, 60% { background: var(--accent-soft); } }
-/* inbox rows */
-.inbox-filters { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
-.inbox-archived { display: flex; flex-direction: row; align-items: center; gap: var(--s-2); white-space: nowrap; }
-.inbox-filters select { width: 180px; flex: none; }
-.inbox-row { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); cursor: pointer; }
-.inbox-row:hover { background: var(--surface-2); }
-.inbox-row:focus-visible { outline-offset: -2px; }
-.inbox-row.archived { opacity: 0.6; }
-.inbox-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
-.inbox-body .row { gap: var(--s-2); }
-.inbox-dot { width: 8px; flex: none; }
-.inbox-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); flex: none; }
-.inbox-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); align-items: center; }
 .rail-badge { position: absolute; right: 2px; top: 2px; height: 16px; min-width: 16px; padding: 0 4px; font-size: var(--fs-0); line-height: 14px; }
 .badge.rail-badge { background: var(--warn); color: var(--accent-fg); border-color: transparent; } /* the bell counts what needs you: warn, not red */
 .rail-dot { position: absolute; right: 8px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
@@ -1373,9 +1360,6 @@ button.sysline:hover { color: var(--text-2); }
 .rail.wide .rail-nav { align-items: stretch; padding-inline: var(--s-2); }
 .rail.wide .rail-top { align-items: stretch; padding-inline: var(--s-2); }
 .rail-row-nav { position: relative; }
-/* Wide Inbox row sits outside the padded lists: same inset as the other rows, badge inline at the end. */
-.rail.wide .rail-inbox { margin-inline: var(--s-2); width: calc(100% - 2 * var(--s-2)); padding-inline: var(--s-3); }
-.rail.wide .rail-inbox .rail-badge { position: static; margin-left: auto; }
 .rail-row .rail-badge { position: static; margin-left: auto; }
 .rail-row .rail-dot { margin-left: auto; position: static; }
 .rail.wide .rail-div { align-self: center; width: calc(100% - var(--s-4)); }
