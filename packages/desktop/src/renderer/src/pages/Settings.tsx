@@ -520,41 +520,37 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   )
 }
 
-/** Bots running with Skip permissions. Read-only list: it can be turned off here, never on. */
+/** Read-only roll-up of the Bots that never ask; each Bot's switch is in its editor (Edit). */
 function SkipPermissions() {
-  const { agents, refreshAgents } = useApp()
+  const { agents, setEditor } = useApp()
   const rows = agents.filter((a) => a.skipPermissions)
-  const [err, setErr] = useState<string | null>(null)
   return (
     <div className="stack gap" data-setting="autonomy.skip-permissions">
       <span className="item-title">Never asks</span>
-      <p className="hint desc">Bots that run without asking, set in the message box. Turning one off here is always safe.</p>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <p className="hint desc">Bots that run without asking, set in the message box. Turn one off in its Bot editor.</p>
       {rows.length === 0 && <span className="hint">None.</span>}
       {rows.map((a) => (
         <div key={a.id} className="row gap">
           <span className="grow">{a.name}</span>
-          <button type="button" className="btn sm ghost" aria-label={`Turn off skip permissions for ${a.name}`} onClick={() => api.updateAgent(a.id, { skipPermissions: false }).then(() => { setErr(null); return refreshAgents() }).catch((e) => setErr(errText(e)))}>Turn off</button>
+          <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}`} onClick={() => setEditor({ agent: a })}>Edit</button>
         </div>
       ))}
     </div>
   )
 }
 
-/** Tools the owner chose to always allow, per Bot (set with "Always allow" on an approval card). */
+/** Read-only roll-up of the tools each Bot may always use; the list is edited in the Bot editor (Edit). */
 function StandingPermissions({ devMode }: { devMode: boolean }) {
-  const { agents } = useApp()
-  const rows = agents.flatMap((a) => (a.allowTools ?? []).map((tool) => ({ a, tool })))
-  const [err, setErr] = useState<string | null>(null)
+  const { agents, setEditor } = useApp()
+  const rows = agents.filter((a) => (a.allowTools ?? []).length > 0)
   return (
     <>
-      <p className="hint desc" data-setting="autonomy.standing">Things you told a Bot it can always do. Sending as you still asks.</p>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      <p className="hint desc" data-setting="autonomy.standing">Things you told a Bot it can always do. Sending as you still asks. Edit a Bot to change its list.</p>
       {rows.length === 0 && <span className="hint">None yet.</span>}
-      {rows.map(({ a, tool }) => (
-        <div key={`${a.id}:${tool}`} className="row gap">
-          <span className="grow">{a.name}: {devMode ? <code>{tool}</code> : <>{toolAction(tool) ?? toolLabel(tool, {})}</>}</span>
-          <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).then(() => setErr(null)).catch((e) => setErr(errText(e)))}>Remove</button>
+      {rows.map((a) => (
+        <div key={a.id} className="row gap">
+          <span className="grow">{a.name}: {(a.allowTools ?? []).map((tool) => (devMode ? tool : toolAction(tool) ?? toolLabel(tool, {}))).join(', ')}</span>
+          <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}`} onClick={() => setEditor({ agent: a })}>Edit</button>
         </div>
       ))}
     </>

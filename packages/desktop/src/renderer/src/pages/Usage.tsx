@@ -5,6 +5,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
 import { RANGE_DAYS, RANGE_HEAD, RANGE_OPTIONS, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
+import { botColorOf } from '../lib/botColor'
 import { ProviderLogo } from '../components/ProviderLogo'
 import { modelName, useProviders } from '../components/ModelSelect'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
@@ -67,8 +68,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
   )
 }
 
-/** Bot id -> chart colour: the Bot's own colour, else a fallback; unknown ids (deleted Bots, '' = no Bot) are grey. */
-const FALLBACK = ['#8E8CF8', '#5DB4F6', '#5ED3A6', '#FF8A6B', '#F4C64E', '#F38DC2']
+/** Chart colour of a Bot id is its Crewmate colour (lib/botColor.ts); unknown ids (deleted Bots, '' = no Bot) are grey. */
 const OTHER = '#8c8ca0'
 
 export function Usage() {
@@ -92,7 +92,7 @@ export function Usage() {
   useEffect(() => { setRep(null); void load() }, [load])
 
   const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
-  const colorOf = (id: string) => { const i = agents.findIndex((a) => a.id === id); return i < 0 ? OTHER : agents[i]!.color || FALLBACK[i % FALLBACK.length]! }
+  const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
   const budget = data?.budget ?? settings.budget
   const total = data?.today.total ?? 0
   const perBot = data?.today.perBot ?? {}
