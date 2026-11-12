@@ -50,9 +50,8 @@
 		FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3328527A94D2D7E37D9124A1 /* Keychain.swift */; };
 		AA10000000000000000000 /* IconPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000000000000000000 /* IconPaths.swift */; };
 		AA10000100000000000000 /* SVGPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000100000000000000 /* SVGPath.swift */; };
-		AA10000100000000000AVA /* AvatarArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000100000000000AVA /* AvatarArt.swift */; };
 		AA1F10A700000000000000 /* FloatingWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2F10A700000000000000 /* FloatingWindow.swift */; };
-		AA10000200000000000000 /* BotAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000200000000000000 /* BotAvatar.swift */; };
+		AA10000200000000000000 /* BotCrewmate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000200000000000000 /* BotCrewmate.swift */; };
 		AA10000300000000000000 /* Fixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA20000300000000000000 /* Fixtures.swift */; };
 		C0CA11000000000000000001 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000003 /* TalkIntent.swift */; };
 		C0CA11000000000000000002 /* BoathouseControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0CA11000000000000000010 /* BoathouseControls.swift */; };
@@ -105,9 +104,8 @@
 		FCBE46427CFB48D67B57552D /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
 		AA20000000000000000000 /* IconPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPaths.swift; sourceTree = "<group>"; };
 		AA20000100000000000000 /* SVGPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPath.swift; sourceTree = "<group>"; };
-		AA20000100000000000AVA /* AvatarArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarArt.swift; sourceTree = "<group>"; };
 		AA2F10A700000000000000 /* FloatingWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingWindow.swift; sourceTree = "<group>"; };
-		AA20000200000000000000 /* BotAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotAvatar.swift; sourceTree = "<group>"; };
+		AA20000200000000000000 /* BotCrewmate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotCrewmate.swift; sourceTree = "<group>"; };
 		AA20000300000000000000 /* Fixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixtures.swift; sourceTree = "<group>"; };
 		C0CA11000000000000000010 /* BoathouseControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseControls.swift; sourceTree = "<group>"; };
 		C0CA11000000000000000011 /* BoathouseControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BoathouseControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -232,9 +230,8 @@
 			children = (
 				AA20000000000000000000 /* IconPaths.swift */,
 				AA20000100000000000000 /* SVGPath.swift */,
-				AA20000100000000000AVA /* AvatarArt.swift */,
 				AA2F10A700000000000000 /* FloatingWindow.swift */,
-				AA20000200000000000000 /* BotAvatar.swift */,
+				AA20000200000000000000 /* BotCrewmate.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -528,9 +525,8 @@
 				8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */,
 				F295B2AFC375E44CC038E4C7 /* Theme.swift in Sources */,
 				AA10000300000000000000 /* Fixtures.swift in Sources */,
-				AA10000200000000000000 /* BotAvatar.swift in Sources */,
+				AA10000200000000000000 /* BotCrewmate.swift in Sources */,
 				AA10000100000000000000 /* SVGPath.swift in Sources */,
-				AA10000100000000000AVA /* AvatarArt.swift in Sources */,
 				AA1F10A700000000000000 /* FloatingWindow.swift in Sources */,
 				AA10000000000000000000 /* IconPaths.swift in Sources */,
 				CC05BAC6CEACA27E5508A2E1 /* ViewerSheet.swift in Sources */,
