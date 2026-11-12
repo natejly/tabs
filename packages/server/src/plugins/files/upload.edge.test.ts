@@ -43,8 +43,8 @@ test('multipart: missing file, file as a string, no agentId, JSON body, two file
   assert.equal((await app.request('/api/attachments', form(a, 'x.md', Buffer.from('x'), 'upload'))).status, 400)
 }))
 
-test('security: html/svg/exe uploads and double extensions are refused; traversal names are flattened', () => withCtx(async ({ ctx, a, app }) => {
-  for (const n of ['x.html', 'x.svg', 'x.exe', 'x.sh', 'x.pdf.exe']) assert.equal((await up(app, a, n, Buffer.from('<svg onload=alert(1)>'))).status, 400, n)
+test('security: executables and double extensions are refused (html/svg/sh are inert stored files, see libupload.test); traversal names are flattened', () => withCtx(async ({ ctx, a, app }) => {
+  for (const n of ['x.exe', 'x.pdf.exe', 'x.app', 'x.dmg', 'x.zip']) assert.equal((await up(app, a, n, Buffer.from('<svg onload=alert(1)>'))).status, 400, n)
   const f = await (await up(app, a, '../../etc/evil.md', Buffer.from('hi'))).json() as BotFile
   assert.equal(f.name, 'evil.md')
   const p = await (await up(app, a, '..\\..\\x\\deep.pdf', hello())).json() as BotFile

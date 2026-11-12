@@ -26,6 +26,11 @@ enum Theme {
     }
 
     static let bg = dyn(\.bg)
+    /// Home and Chat (iOS redesign mockups): the page sits behind cards. Dark #0B0B10 under #17171F; Light #F6F5F2 under #FFFFFF. Other themes use their own bg / surface.
+    static let page = Color(UIColor { let t = tokens($0); return hex(t.id == "dark" ? 0x0B0B10 : t.id == "light" ? 0xF6F5F2 : t.bg) })
+    static let card = Color(UIColor { let t = tokens($0); return hex(t.id == "light" ? 0xFFFFFF : t.surface) })
+    /// Text on a Bot-colored fill (the mockups' #0B0B10).
+    static let onMate = Color(UIColor(red: 0x0B / 255, green: 0x0B / 255, blue: 0x10 / 255, alpha: 1))
     static let surface = dyn(\.surface)
     static let surface2 = dyn(\.surface2)
     static let surfaceHover = dyn(\.surfaceHover)

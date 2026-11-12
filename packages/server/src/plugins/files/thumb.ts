@@ -23,12 +23,12 @@ type Render = (s: Src) => Promise<Out | undefined>
 
 const IMG: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const EXT: Record<string, string> = { 'image/svg+xml': 'svg', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
-const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'mp4', 'mov', 'm4v'])
+const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'mp4', 'mov', 'm4v', 'doc', 'rtf', 'odt', 'pages', 'xls', 'ods', 'numbers', 'key'])
 const extOf = (n: string) => path.extname(n).slice(1).toLowerCase()
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 const TEXTY = new Set('md markdown txt csv tsv log py ts tsx js jsx mjs cjs sh bash zsh go rs java kt swift c h cpp rb php sql css yaml yml toml xml json ipynb'.split(' '))
-const QL_BIG = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v']) // documents and video posters: Quick Look draws page one / a frame
+const QL_BIG = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v', 'doc', 'rtf', 'odt', 'pages', 'xls', 'ods', 'numbers', 'key']) // documents and video posters: Quick Look draws page one / a frame
 
 /** A mini first page on a paper card sized to its content (3 to 14 lines), faded only when clipped: a small table for CSV, light markdown for .md, monospace for everything else. The name is the tile caption's job. */
 export function textSvg(title: string, text: string, ext = extOf(title)): string {
@@ -76,6 +76,9 @@ export const renderThumb: Render = async (s) => {
       try { return await withTmp(s, async (f, d) => { const o = path.join(d, `out.${ext}`); await run('sips', ['-Z', '256', f, '--out', o], { timeout: 10_000 }); return { bytes: fs.readFileSync(o), type: IMG[ext]! } }) } catch { /* the original is the fallback */ }
     }
     return { bytes: s.bytes, type: IMG[ext]! }
+  }
+  if (s.bytes && ext === 'heic' && process.platform === 'darwin') { // sips decodes HEIC; the browser cannot
+    try { return await withTmp(s, async (f, d) => { const o = path.join(d, 'out.png'); await run('sips', ['-s', 'format', 'png', '-Z', '256', f, '--out', o], { timeout: 10_000 }); return { bytes: fs.readFileSync(o), type: 'image/png' } }) } catch { return undefined }
   }
   if (s.bytes && ext === 'svg') return { bytes: s.bytes, type: 'image/svg+xml' }
   if (s.bytes && TEXTY.has(ext) && !s.bytes.subarray(0, 4096).includes(0)) s = { name: s.name, text: s.bytes.subarray(0, 8192).toString('utf8') }

@@ -55,7 +55,7 @@ test.describe('approval card', () => {
       expect((await intent.boundingBox())!.y).toBeLessThan((await raw.boundingBox())!.y)
       await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
       await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toBeVisible() // other hints can show too (the sealed rig has no Auto classifier: "Auto check unavailable")
-      await card.getByRole('button', { name: /^Deny/ }).click()
+      await card.getByRole('button', { name: /^Not now/ }).click()
       await expect(card).toHaveCount(0)
       // box_shell never offers it today (its tool def carries `vault`, which loop.ts excludes from chat rules): see the report.
       for (const m of ['qa1028 risky rm', 'qa1028 risky push']) {
@@ -64,7 +64,7 @@ test.describe('approval card', () => {
         await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
         await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveCount(0)
         await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toHaveCount(0)
-        await card.getByRole('button', { name: /^Deny/ }).click()
+        await card.getByRole('button', { name: /^Not now/ }).click()
         await expect(card).toHaveCount(0)
       }
     } finally { restore() }
@@ -94,7 +94,7 @@ test.describe('approval card', () => {
       await expect(page.locator('.chat-rules .chip')).toHaveCount(0)
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
-      await card.getByRole('button', { name: /^Deny/ }).click()
+      await card.getByRole('button', { name: /^Not now/ }).click()
     } finally { restore(); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) }
   })
 })

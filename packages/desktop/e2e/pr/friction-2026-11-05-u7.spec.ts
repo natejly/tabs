@@ -38,7 +38,7 @@ async function withCards(env: Env, script: Record<string, unknown>, fn: (call: (
 
 const write = (key: string, content: string) => ({ [key]: { match: key, tool: 'box_write_file', input: { path: `${key.replace(/\W/g, '')}.txt`, content } } })
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
-const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: /^Deny/ }).click()
+const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).click()
 
 test('write card: Content keeps its line breaks, clamps, and Show more reveals the rest', async ({ page, env }) => {
   mkdirSync(SHOTS, { recursive: true })
