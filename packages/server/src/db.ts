@@ -77,6 +77,12 @@ CREATE TRIGGER IF NOT EXISTS entries_fts_au AFTER UPDATE OF data ON entries WHEN
   DELETE FROM entries_fts WHERE rowid=old.rowid; INSERT INTO entries_fts(rowid,text) SELECT new.rowid, ${T} WHERE ${NS}; END;
 CREATE TRIGGER IF NOT EXISTS entries_fts_ad AFTER DELETE ON entries WHEN old.${TXT} BEGIN DELETE FROM entries_fts WHERE rowid=old.rowid; END;
 INSERT INTO entries_fts(rowid,text) SELECT rowid, coalesce(json_extract(data,'$.body.text'),'') FROM entries WHERE ${TXT};`)
+}, (db) => {
+  // 3 = durable approvals: what a pending owner-turn card needs to survive a restart. state: pending -> approved (answered after a restart, replay not run yet) -> consumed (the tool was handed out once) -> closed.
+  db.exec(`CREATE TABLE IF NOT EXISTS approval_resume(
+  approval_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, agent_id TEXT NOT NULL, session TEXT NOT NULL, tool_use_id TEXT NOT NULL, tool_name TEXT NOT NULL,
+  surface TEXT NOT NULL, digest TEXT NOT NULL, source TEXT NOT NULL, forced INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS approval_resume_state ON approval_resume(state);`)
 }]
 
 /** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */
