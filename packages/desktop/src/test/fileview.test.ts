@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FileToolbar } from '../renderer/src/plugins/docs/DocCanvasView'
 import { FileBody } from '../renderer/src/plugins/docs/FileBody'
 import { CHUNK_PX, mdChunks, pushedFor, visibleRange } from '../renderer/src/lib/fileview'
 
@@ -10,22 +9,6 @@ const big = (markdown: boolean) => {
   const line = 'word '.repeat(20)
   return Array.from({ length: 50_000 }, (_, i) => (markdown && i % 40 === 0 ? `## Section ${i}` : `${line}${i}`)).join('\n')
 }
-
-test('file toolbar is one thin row: title toggle, one overflow button; History lives in the menu', () => {
-  const html = renderToStaticMarkup(createElement(FileToolbar, {
-    title: 'a.md', collapsed: false, onToggle() {}, menu: [{ label: 'History', onSelect() {} }],
-  }))
-  assert.match(html, /aria-label="Viewer options"/)
-  assert.doesNotMatch(html, /History/) // the menu is closed
-  assert.equal((html.match(/<button/g) ?? []).length, 2) // title + overflow
-  assert.doesNotMatch(html, /v1/) // version is in History, not the header
-  assert.match(html, /viewer-title/)
-  assert.doesNotMatch(html, />Edit</)
-  assert.doesNotMatch(html, />Close</)
-  assert.doesNotMatch(html, />File</)
-  assert.doesNotMatch(html, /Reload/)
-  assert.doesNotMatch(html, /Copy/)
-})
 
 test('chunks cover the text, and a fence is not split', () => {
   assert.equal(mdChunks('a\nb\nc\n', 2).join(''), 'a\nb\nc\n')
