@@ -40,7 +40,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.keyboard.press('Escape')
 })
 
-test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Routines', async ({ page }) => {
+test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Routines only when it has some', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
@@ -52,7 +52,9 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Rou
   await page.locator('.rail-folder').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Details', exact: true }).click()
   const pane = page.locator('.right-pane')
-  for (const h of ['Members', 'Purpose', 'Files', 'Routines']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
+  for (const h of ['Members', 'Purpose', 'Files']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
+  await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0) // empty: no heading, no empty text
+  await expect(pane.getByText('No routines')).toHaveCount(0)
 })
 
 test('fullscreen: Source switch edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {

@@ -2,11 +2,11 @@ import type { Routine } from '@boathouse/protocol'
 import { useState, type ReactNode } from 'react'
 import { api } from '../../api'
 import { lastText, nextText, routineSubtitle } from '../../lib/routines'
-import { Switch } from '../../ui'
+import { Switch, Tip } from '../../ui'
 import { Icon } from '../../components/icons'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
-export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, children }: {
+export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, onMore, children }: {
   routine: Routine
   now: number
   agentName?: string
@@ -17,6 +17,8 @@ export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelet
   onToggle: () => void
   onError: (e: unknown) => void
   onContextMenu?: (e: React.MouseEvent) => void
+  /** Narrow lists (the details pane): Run and Delete fold into one ⋯ menu the caller opens at the button. */
+  onMore?: (at: { x: number; y: number }) => void
   children?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -55,8 +57,14 @@ export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelet
       {children}
       <div className="routine-foot row" onClick={stop}>
         {r.reminder && !editing && <button className="btn sm ghost" onClick={() => { setName(r.name); setText(r.reminder ?? ''); setEditing(true) }}>Edit</button>}
-        <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun}><Icon name="play" /></button>
-        <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete}><Icon name="trash" /></button>
+        {onMore ? (
+          <Tip label="More"><button className="btn icon sm ghost" aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>
+        ) : (
+          <>
+            <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun}><Icon name="play" /></button>
+            <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete}><Icon name="trash" /></button>
+          </>
+        )}
       </div>
     </li>
   )
