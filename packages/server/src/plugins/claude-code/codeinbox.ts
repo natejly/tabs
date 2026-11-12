@@ -13,7 +13,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   if (phase === 'needs_you' && s.waiting?.approvalId && ctx.inbox.get(`approval:${s.waiting.approvalId}`)) return undefined
   const r = s.result
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${s.branch ? ` · ${s.branch}` : ''}`
-  const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}`, revision: phase }
+  const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }
   if (phase === 'needs_you') return { ...base, kind: 'question', title: `Claude Code needs you: ${s.title}`, summary: `${where}. ${s.waiting?.kind === 'resume' ? 'It was cut off by a restart: Resume continues it.' : s.waiting?.title ?? s.step ?? 'It is waiting for your answer.'}` }
   if (phase === 'failed') return { ...base, kind: 'result', title: `Claude Code failed: ${s.title}`, summary: `${where}. ${s.error ?? 'It failed.'}` }
   const review = r?.pr ? `PR ${r.pr.url} (${r.pr.state}${r.pr.draft ? ', draft' : ''})` : r?.reviewOn === 'branch' ? 'Pushed, no pull request' : 'Not pushed: the work is local only'

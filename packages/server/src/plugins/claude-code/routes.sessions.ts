@@ -7,7 +7,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
-import { git, worktrees } from './git.js'
+import { diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
@@ -106,6 +106,15 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
     return c.json(pub(await discard(ctx, c.req.param('id'))))
+  })
+  // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
+  app.get('/api/claude-code/sessions/:id/diff', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
+    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
+    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {

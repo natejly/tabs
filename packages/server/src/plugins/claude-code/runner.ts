@@ -705,7 +705,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     seen = (seen + stripAnsi(d)).slice(-2000)
     if (ready || trust || !/trust\s*this\s*folder/i.test(seen)) return
     trust = true
-    s.error = `Claude Code is asking whether to trust ${s.cwd}. Open this session's terminal in the Coding tab and choose \u201cYes, I trust this folder\u201d, then it starts.`
+    s.error = `Claude Code is asking whether to trust ${s.cwd}. Open the Log from this task's card in the chat and choose \u201cYes, I trust this folder\u201d, then it starts.`
     s.step = 'Needs you: trust this folder in the terminal'
     note(ctx, s, s.error)
     setState(ctx, s, 'waiting')

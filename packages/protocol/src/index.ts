@@ -2262,6 +2262,11 @@ export interface CodeCardData {
   prNote?: string
   /** The worker's final message, first 1,500 characters. */
   message?: string
+  /** Why it failed (capped), for the failed card. */
+  error?: string
+  /** The owner discarded it. */
+  discarded?: boolean
+  mergedLocally?: boolean
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }
 /** Free memory is below 20%: nothing was started; resend with `confirm: true` once the owner agrees. */

@@ -162,6 +162,20 @@ h('POST refresh re-reads facts and the PR now and returns the public record; own
   assert.equal((await x.app().request('/api/claude-code/sessions/nope/refresh', { method: 'POST' })).status, 404)
 })
 
+h('GET diff: per-file patches against the base the task started from, uncommitted files too; owner only; gone folder is a plain 409', async (x) => {
+  const r = x.task('t-diff', { commit: true, push: true, dirty: true })
+  assert.equal((await x.app('device').request(`/api/claude-code/sessions/${r.id}/diff`)).status, 403)
+  const res = await x.app().request(`/api/claude-code/sessions/${r.id}/diff`)
+  assert.equal(res.status, 200)
+  const j = await res.json() as { base: string; files: { path: string; status: string; patch?: string }[] }
+  assert.equal(j.base, 'origin/main')
+  assert.deepEqual(j.files.map((f) => [f.path, f.status]).sort(), [['dirty.txt', '?'], ['t-diff.txt', 'A']])
+  assert.match(j.files.find((f) => f.path === 't-diff.txt')!.patch!, /\+x/)
+  fs.rmSync(r.cwd, { recursive: true, force: true })
+  assert.equal((await x.app().request(`/api/claude-code/sessions/${r.id}/diff`)).status, 409)
+  assert.equal((await x.app().request('/api/claude-code/sessions/nope/diff')).status, 404)
+})
+
 h('discard: clean pushed work is removed; a dirty tree or unpushed commits are kept and the reason is in the record', async (x) => {
   const a = x.task('d-clean', { commit: true, push: true })
   const b = x.task('d-dirty', { commit: true, push: true, dirty: true })
