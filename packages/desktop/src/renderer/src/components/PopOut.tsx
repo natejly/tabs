@@ -17,7 +17,7 @@ export function PopOut({ item }: { item: PopItem }) {
   return (
     <PopOutProvider subscribeCanvas={subscribeCanvas}>
       <div className="fullview popout" role="main">
-        <Viewer item={item} fullscreen actions={<button type="button" className="btn sm ghost" onClick={() => void window.desktop.dock?.(item).catch(() => {})}>Dock</button>} />
+        <Viewer item={item} actions={<button type="button" className="btn sm ghost" onClick={() => void window.desktop.dock?.(item).catch(() => {})}>Dock</button>} />
       </div>
     </PopOutProvider>
   )
