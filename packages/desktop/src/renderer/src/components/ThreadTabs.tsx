@@ -39,7 +39,8 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
       const others = [...row.children].filter((c) => c !== el)
       const pinned = [...el.children].filter((c) => c !== tabs.current?.parentElement)
       const gaps = 8 * others.length + 4 * pinned.length
-      const spare = row.clientWidth - others.reduce((n, c) => n + w(c), 0) - pinned.reduce((n, c) => n + w(c), 0) - gaps - 72 // 72: room for the "All threads" button when it appears
+      const cs = getComputedStyle(row)
+      const spare = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others.reduce((n, c) => n + w(c), 0) - pinned.reduce((n, c) => n + w(c), 0) - gaps - 72 // 72: room for the "All threads" button when it appears
       setBudget(tabBudget(spare))
     }
     measure()
