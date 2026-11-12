@@ -7,7 +7,7 @@ import type { Sandbox } from '../../slots.js'
 import { errMsg, HttpError } from '../../util.js'
 import { closeViewers } from './display.js'
 
-export interface BoxPref { id: string; memoryGb?: number; dock?: boolean; snapshotAt?: number }
+export interface BoxPref { id: string; memoryGb?: number; dock?: boolean; snapshotAt?: number; /** Untrusted sources the box has been exposed to; cleared on reset (exposure.ts). */ exposed?: string[] }
 export const boxPrefs = (ctx: Ctx) => ctx.store<BoxPref>('computer_boxes')
 const Prefs = z.object({ memoryGb: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]).optional(), dock: z.boolean().optional() })
 

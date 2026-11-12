@@ -19,6 +19,8 @@ import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools, shellWithoutComputer } from './tools.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
+import { clearedOnReset, exposed, guarded } from './exposure.js'
+import { diskFiles } from '../files/disk.js'
 import { computerWidgets, plainName } from './widgets.js'
 
 const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { log.error('plugin', `[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
@@ -32,7 +34,7 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
-  return Object.assign(box, { display, pipe: display.openPipe })
+  return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
 
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
@@ -43,7 +45,7 @@ const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
-const marked = (t: ToolDef): ToolDef => ({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
+const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
 
 const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
@@ -55,7 +57,7 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, computerTool, handoffTool, desktopTool],
+  tools: [...base, guarded(computerTool), handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
   forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
@@ -81,6 +83,7 @@ const computer: PluginManifest = {
   ],
   // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
   start: (ctx) => {
+    diskFiles(ctx).ambient = (ref) => (ref.shared ? undefined : exposed(ctx, ref.id)[0]) // files the box writes with no turn running carry what it has been exposed to
     if (underTest()) return () => {}
     const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
     t.unref()

@@ -38,6 +38,10 @@ const prepare: NonNullable<ToolDef['prepare']> = async (input, c) => {
   return { ...input, device: fallbackFrom ? `${machine.label} (agent box ${fallbackFrom.label} is offline)` : machine.label, deviceId: machine.machineId }
 }
 
+/** Stores of other people's words (mail, messages, browser downloads): a shell command that opens one hands untrusted bytes back, like host_read_file. */
+// ponytail: path-name heuristic; a copy kept elsewhere or a path built in a script slips past. Tainting every host_shell instead would card most Mac flows.
+export const UNTRUSTED_STORES = /Library\/(Mail|Messages|Safari)|chat\.db|\/Downloads\b|\.(eml|emlx|mbox)\b/i
+
 export const hostTools: ToolDef[] = [
   {
     name: 'host_shell',
@@ -61,6 +65,7 @@ export const hostTools: ToolDef[] = [
     async run(i, c) {
       const command = str(i.command, 'command')
       blockDelegatedCli(command, hasCodingSkill(c.t.agent))
+      if (c.turn && UNTRUSTED_STORES.test(command)) (c.turn.tainted = true, c.turn.sources.add('mac'))
       const out = new Capture()
       const r = await exec(c).exec(command, {
         cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: Math.min(optNum(i.timeoutSec) ?? 120, SHELL_FG_MAX_SEC), signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
