@@ -20,7 +20,7 @@ test('gmail and calendar fail closed until an account is linked', () => {
   assert.equal(stepResult('gmail', off, true).ok, false)
   assert.equal(stepResult('calendar', off, true).ok, true)
   assert.equal(stepResult('gmail', [{ id: 'grant:g1', title: 'x', summary: 'Grant access' }], true).detail, 'Grant access')
-  assert.equal(stepResult('cursor', [{ id: 'cursor', title: 'x', summary: 'Install it' }], false).detail, 'Install it')
+  assert.equal(stepResult('claude', [{ id: 'claude', title: 'x', summary: 'Install it' }], false).detail, 'Install it')
   assert.equal(stepResult('model', [], false).ok, true)
 })
 
@@ -28,10 +28,10 @@ test('suggested tasks stay inside this Bot’s connected tools', () => {
   assert.deepEqual(suggestedTasks({ plugins: ['google', 'web'], connected: ['gmail'] }), [
     'Summarize unread email', 'Look this up and summarize it', 'Draft a reply I can send',
   ])
-  const plain = suggestedTasks({ plugins: ['code', 'cursor', 'claude-code', 'web', 'files'], connected: [] })
+  const plain = suggestedTasks({ plugins: ['code', 'claude-code', 'web', 'files'], connected: [] })
   assert.equal(plain.length, 3)
   assert.ok(plain.every((t) => !/email|calendar|bug/i.test(t)))
-  assert.ok(suggestedTasks({ plugins: ['cursor'], connected: ['cursor'] }).includes('Fix a bug in this repo'))
+  assert.ok(suggestedTasks({ plugins: ['claude-code'], connected: ['claude'] }).includes('Fix a bug in this repo'))
   assert.deepEqual(suggestedTasks({ plugins: [], connected: [] })[0], 'What can you help me with?')
 })
 

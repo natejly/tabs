@@ -341,7 +341,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         )
       }
       return b.open
-        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }, entry.agentId))}>{b.text}</button>
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text }, entry.agentId))}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
     case 'notice': {
       const nb = noticeBlock(b.text)

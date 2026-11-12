@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 const SHOTS = '/Users/natejly/.claude/jobs/89b0183b/tmp'
 const SAMPLE = String.raw`# Paper heading
@@ -148,7 +149,7 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   await expect(doc).toBeVisible()
   expect(await bg(doc)).toBe(WHITE)
   await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-live.png` })
-  await full.getByRole('button', { name: 'Side by side' }).click()
+  await viewerMenu(page, full, 'Side by side')
   const prev = full.locator('.editor-prev')
   await expect(prev.locator('.viewer-doc')).toBeVisible()
   expect(await bg(prev.locator('.viewer-doc'))).toBe(WHITE)
@@ -178,7 +179,7 @@ test('mermaid redraw after fixing a syntax error still uses paper colours', asyn
   if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
   await f.click()
   const full = page.locator('.fullview')
-  await full.getByRole('button', { name: 'Side by side' }).click()
+  await viewerMenu(page, full, 'Side by side')
   const prev = full.locator('.editor-prev')
   await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
   const type = async (t: string) => { await full.locator('.editor-src .cm-content').click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(t) }

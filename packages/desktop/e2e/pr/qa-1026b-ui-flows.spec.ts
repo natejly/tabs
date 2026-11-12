@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 import type { Page } from '@playwright/test'
 
 type E = { url: string; token: string }
@@ -52,7 +53,7 @@ test('Mod+F inside a file editor does not hijack into the switcher', async ({ pa
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
   const main = page.locator('.fullview')
-  await main.getByRole('button', { name: 'Side by side' }).click()
+  await viewerMenu(page, main, 'Side by side')
   await main.getByLabel('Edit notes.md').click()
   await page.keyboard.press(`${MOD}+f`)
   await page.waitForTimeout(400)

@@ -20,14 +20,14 @@ export function useBotSessions(agentId: string, on = true): { sessions: CodeSess
   return { sessions, reload }
 }
 
-/** Running and recent Claude Code, Cursor and Codex sessions. A Claude Code row opens its session page. */
+/** Running and recent Claude Code sessions. A Claude Code row opens its session page. */
 export function CodingSessions({ agentId, focus }: { agentId: string; focus?: string }) {
   const { openBeside, tasks } = useApp()
   const { sessions } = useBotSessions(agentId)
   const { config } = useCodeConfig()
   const rows = useMemo(() => sessions && codingRows(sessions, tasks, config?.repos ?? [], agentId), [sessions, tasks, config, agentId])
   if (!rows) return <p className="hint">Loading sessions…</p>
-  return <CodingSessionList rows={rows} focus={focus} onOpen={(r) => openBeside({ type: 'code', id: r.sessionId ?? r.id, title: r.title, kind: r.cli === 'Cursor' ? 'cursor' : r.cli === 'Codex' ? 'codex' : undefined }, agentId)} />
+  return <CodingSessionList rows={rows} focus={focus} onOpen={(r) => openBeside({ type: 'code', id: r.sessionId ?? r.id, title: r.title }, agentId)} />
 }
 
 export function CodingSessionList({ rows, focus, onOpen }: { rows: CodingRow[]; focus?: string; onOpen(r: CodingRow): void }) {
