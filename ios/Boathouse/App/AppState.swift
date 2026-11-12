@@ -65,6 +65,8 @@ final class AppState {
     var terminals: ScreenRoute?
     /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
     var talk: TalkRoute?
+    /// The call shrunk to its top pill; the full call screen is the default.
+    var talkMinimized = false
     /// The newest `voice` summary (finished main-chat work) for an open call. `n` bumps so a repeat still fires.
     var voiceNote: (n: Int, agentId: String, text: String)?
     /// Open the screen already holding control (the handoff card's Take control).
@@ -378,6 +380,7 @@ final class AppState {
         guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
         pendingTalk = false; pendingTalkAgent = nil
         open(agentId: id)
+        talkMinimized = false
         talk = TalkRoute(id: id)
     }
 
