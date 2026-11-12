@@ -254,7 +254,8 @@ export const api = {
     req<SendPromptResponse>('POST', '/api/sendPrompt', {
       agentId, messageId: messageId ?? crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
     }),
-  interrupt: (agentId: string, messageId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}) }),
+  /** `sessionId`: stop only that thread's run (Stop in a thread); omitted stops every thread of the Bot. */
+  interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}) }),
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),

@@ -8,7 +8,7 @@ import { ContextMenu, type MenuItem } from '../ui'
 
 type Menu = { x: number; y: number; t: ThreadInfo }
 
-/** A Bot's threads as tabs next to its name, plus "New thread +". Each thread is a chat of the same Bot; the Bot still works on one at a time. */
+/** A Bot's threads as tabs next to its name, plus "New thread +". Each thread is its own chat and its own run: threads of a Bot work at the same time. */
 export function ThreadTabs({ agent }: { agent: Agent }) {
   const list = useThreads(agent.id, agent.currentSessionId)
   const cur = agent.currentSessionId

@@ -338,8 +338,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ entry: updated })
   })
   app.post('/api/interrupt', async (c) => {
-    const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
-    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
+    const { agentId, messageId, sessionId } = z.object({ agentId: z.string(), messageId: z.string().optional(), sessionId: z.string().optional() }).parse(await c.req.json())
+    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId, sessionId) })
   })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))

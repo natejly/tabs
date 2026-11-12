@@ -48,3 +48,8 @@ export function useThreads(agentId: string, openSession: string): ThreadInfo[] |
   }, [agentId, openSession])
   return list
 }
+
+/** Is this thread running? undefined until the Bot's thread list has loaded (callers fall back to the Bot's status). Threads of a Bot run at the same time, so the Bot's status alone says nothing about one chat. */
+export function useThreadState(agentId: string, sessionId: string): ThreadInfo['state'] | undefined {
+  return useSyncExternalStore(subscribe, () => lists.get(agentId)?.find((t) => t.id === sessionId)?.state)
+}
