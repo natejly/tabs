@@ -1,0 +1,55 @@
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import { kvGet, kvSet } from '../../db.js'
+import type { Ctx } from '../../ctx.js'
+import { log } from '../../log.js'
+import { errMsg, HttpError } from '../../util.js'
+import type { Entry, Agent } from '@boathouse/protocol'
+import type { PluginManifest } from '../types.js'
+import { COLL, backfill, create, onAgent, onEntry, open, patch, view } from './threads.js'
+
+const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional() }).refine((b) => b.title !== undefined || b.archived !== undefined, 'Nothing to change')
+
+const botthreads: PluginManifest = {
+  id: 'botthreads',
+  name: 'Bot threads',
+  icon: 'list',
+  version: '1.0.0',
+  description: 'Several conversations per Bot, as tabs in its chat header',
+  tools: [],
+  hot: [],
+  outbound: [],
+  hidden: true,
+  suggestable: false,
+  defaultEnabled: false,
+  alwaysOn: true,
+  collections: [COLL],
+  // Chat-level controls like /fresh: any signed-in client (a paired iPhone too), never a Bot tool.
+  routes(app: Hono, ctx: Ctx) {
+    app.get('/api/agents/:id/threads', (c) => {
+      const a = ctx.agents.get(c.req.param('id'))
+      if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+      return c.json(view(ctx, a))
+    })
+    app.post('/api/agents/:id/threads', (c) => c.json(create(ctx, c.req.param('id'))))
+    app.post('/api/agents/:id/threads/:tid/switch', (c) => c.json(open(ctx, c.req.param('id'), c.req.param('tid'))))
+    app.patch('/api/agents/:id/threads/:tid', async (c) => c.json(patch(ctx, c.req.param('id'), c.req.param('tid'), body.parse(await c.req.json()))))
+  },
+  migrate(ctx) {
+    if (kvGet(ctx.db, 'botthreads.backfilled')) return
+    backfill(ctx)
+    kvSet(ctx.db, 'botthreads.backfilled', '1')
+  },
+  start(ctx) {
+    for (const a of ctx.agents.list()) onAgent(ctx, a)
+    return ctx.hub.subscribe((ch, p) => {
+      try {
+        if (ch === 'entry') onEntry(ctx, p as Entry)
+        else if (ch === 'agent') onAgent(ctx, p as Agent) // also fires on working/idle: the list carries that state
+      } catch (e) { log.error('plugin', `[plugin botthreads] ${errMsg(e)}`) } // a tab bug must never break the chat
+    })
+  },
+  halt: () => 0,
+  onAgentDelete(ctx, id) { ctx.store(COLL).delByAgent(id) },
+}
+export default botthreads

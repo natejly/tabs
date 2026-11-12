@@ -16,6 +16,7 @@ import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type Settin
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
+import { setThreads } from './lib/threads'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 
 
@@ -376,6 +377,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'threads') setThreads(m.data.agentId, m.data.threads)
       else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))

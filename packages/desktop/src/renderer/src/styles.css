@@ -2270,3 +2270,38 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .docdiff-head { text-align: left; }
 .changes-pop { width: min(520px, 80vw); white-space: normal; }
 .changes-pop .docdiff { margin-top: 0; }
+
+/* ---- Bot threads: tabs beside the name in the chat header ---- */
+.chat-bar { position: absolute; z-index: 5; top: var(--s-2); left: var(--s-2); right: var(--s-4); display: flex; align-items: center; gap: var(--s-2); pointer-events: none; -webkit-app-region: no-drag; }
+.chat-bar > * { pointer-events: auto; }
+.chat-bar .chat-id { position: static; flex: none; max-width: 30%; pointer-events: none; }
+.chat-bar .chat-float { position: static; flex: none; margin-left: auto; }
+.thread-bar { display: flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 32px; background: var(--bg); /* opaque: scrolled transcript text must not run under it */ }
+.thread-fade { position: relative; min-width: 0; display: flex; }
+.thread-fade::before, .thread-fade::after { content: ''; position: absolute; top: 0; bottom: 0; width: var(--s-4); z-index: 1; pointer-events: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
+.thread-fade::before { left: 0; background: linear-gradient(to right, var(--bg), transparent); }
+.thread-fade::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
+.thread-fade.l::before, .thread-fade.r::after { opacity: 1; }
+.thread-tabs { display: flex; align-items: center; gap: var(--s-1); min-width: 0; overflow-x: auto; scrollbar-width: none; padding-block: 2px; }
+.thread-tabs::-webkit-scrollbar { display: none; }
+.thread-tab, .thread-new, .thread-rename { flex: none; height: 28px; border-radius: var(--radius-lg); font-size: var(--fs-1); }
+.thread-tab { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 180px; padding-inline: var(--s-3); border: 1px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease); }
+.thread-tab:hover { background: var(--surface-hover); color: var(--text-2); }
+.thread-tab.on { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
+.thread-tab:focus-visible, .thread-new:focus-visible { outline-offset: -2px; border-radius: var(--radius-lg); }
+.thread-label { min-width: 0; }
+.thread-rename { width: 160px; padding-inline: var(--s-3); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.thread-unread, .thread-state { flex: none; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); }
+.thread-state.working { animation: dot-pulse 1.2s ease-in-out infinite; background: var(--ok); }
+.thread-state.queued { background: var(--warn); }
+.thread-new { display: inline-flex; align-items: center; gap: var(--s-1); padding-inline: var(--s-3); border: 1px dashed var(--border-strong); background: transparent; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.thread-new:hover { background: var(--surface-hover); color: var(--text); }
+.thread-new.quiet { border-style: solid; border-color: transparent; color: var(--text-3); }
+.thread-new.flagged::after { content: ''; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); margin-left: var(--s-1); }
+.thread-more { position: relative; flex: none; }
+.thread-menu { position: absolute; top: calc(100% + var(--s-1)); left: 0; z-index: 20; width: 260px; max-height: 340px; overflow-y: auto; padding: var(--s-1); display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
+.thread-menu .ctx-item { display: flex; align-items: center; gap: var(--s-2); }
+.thread-menu .ctx-item .truncate { flex: 1; text-align: left; }
+.thread-group { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .thread-state.working { animation: none; } }
+@media (max-width: 720px) { .thread-new span { display: none; } }
