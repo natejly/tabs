@@ -15,5 +15,5 @@ test('composer and settings model pickers hold only usable models', async ({ pag
   await page.locator('.rail').waitFor()
   await check(page.locator('.composer-model select[aria-label="Model"]').first())
   await openSettingsPage(page, 'models')
-  await check(page.getByLabel('Default model', { exact: true }).first())
+  await check(page.getByRole('combobox', { name: 'Default model', exact: true }).first())
 })

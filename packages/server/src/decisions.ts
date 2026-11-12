@@ -67,7 +67,7 @@ async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: 
   if (!key || (offline() && !o.fetch)) throw new Error('No OpenAI key') // a sealed server makes no network call; a test's injected fetch still runs
   // /v1/decisions has no plan path, so "ChatGPT plan only" means no call at all while signed in
   const plan = planFor(ctx)
-  if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('ChatGPT plan only is on')
+  if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('"Never use my API key while signed in" is on')
   const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
   const body = {
     model: quickOpenAiModel(ctx), input,

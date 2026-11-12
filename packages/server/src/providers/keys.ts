@@ -13,7 +13,7 @@ import { noteModels } from './registry.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
-export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan (CLI)' }
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
 const ENV: Record<ProviderId, () => string | undefined> = {
   anthropic: () => apiKey(),
   openai: () => process.env.OPENAI_API_KEY || undefined,

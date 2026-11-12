@@ -26,15 +26,15 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await openSettingsPage(page, 'Models')
     await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
 
-    await page.getByRole('button', { name: 'Add provider', exact: true }).click()
-    const form = page.getByRole('group', { name: 'Add provider' })
+    await page.getByRole('button', { name: 'Add another provider', exact: true }).click()
+    const form = page.getByRole('group', { name: 'Add another provider' })
     await form.getByLabel('Start from').selectOption('Groq') // a preset only fills the fields
     await expect(form.getByLabel('Name')).toHaveValue('Groq')
-    await expect(form.getByLabel('Base URL')).toHaveValue('https://api.groq.com/openai/v1')
-    await form.getByLabel('Base URL').fill('http://example.com/v1')
+    await expect(form.getByLabel('Address')).toHaveValue('https://api.groq.com/openai/v1')
+    await form.getByLabel('Address').fill('http://example.com/v1')
     await expect(form.getByText('not https')).toBeVisible()
     await form.getByLabel('Name').fill('Stub Lab')
-    await form.getByLabel('Base URL').fill(base)
+    await form.getByLabel('Address').fill(base)
     await expect(form.getByText('not https')).toHaveCount(0) // localhost is fine
     await form.getByLabel('API key').fill('sk-stub-1234567890')
     await form.getByRole('button', { name: 'Test connection' }).click()
@@ -48,27 +48,27 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await expect(card).not.toContainText('sk-stub')
 
     // look: the providers section with the saved card and an open, empty Add form
-    await page.getByRole('button', { name: 'Add provider', exact: true }).click()
-    const providers = page.locator('section.sec[aria-label="Providers"]')
+    await page.getByRole('button', { name: 'Add another provider', exact: true }).click()
+    const providers = page.locator('section.sec[aria-label="Connect"]')
     await providers.scrollIntoViewIfNeeded()
     await providers.screenshot({ path: shotPath('any-provider', `providers-${theme}-${size.width}.png`) })
-    await page.getByRole('group', { name: 'Add provider' }).getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('group', { name: 'Add another provider' }).getByRole('button', { name: 'Cancel' }).click()
 
     // the default-model select (and every other model select) offers its models
-    const dflt = page.getByLabel('Default model').first()
+    const dflt = page.getByRole('combobox', { name: 'Default model', exact: true }).first()
     await expect(dflt.locator('option', { hasText: 'chat-a' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'chat-b' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'text-embedding-z' })).toHaveCount(0)
 
     // fallback model: pick it, reload, still there
-    await page.getByLabel('Fallback model').selectOption('stub-lab:chat-b')
+    await page.getByLabel('Backup model').selectOption('stub-lab:chat-b')
     await expect.poll(async () => ((await (await api('GET', '/api/settings')).json()) as { fallbackModel: string }).fallbackModel).toBe('stub-lab:chat-b')
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await openSettingsPage(page, 'Models')
     await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
-    await expect(page.getByLabel('Fallback model')).toHaveValue('stub-lab:chat-b')
+    await expect(page.getByLabel('Backup model')).toHaveValue('stub-lab:chat-b')
 
     // Dev mode: Model details shows what was detected and saves an override
     await page.getByRole('button', { name: 'Edit model details' }).click()

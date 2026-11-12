@@ -3,7 +3,7 @@ import type { Locator } from '@playwright/test'
 import { openSettingsPage } from './settingsNav'
 
 // Regression: ISSUE-002 — `label.row` lost to the global `label:not(.check)` column rule, so the Library auto-save checkbox and the
-// Models "Live activity line" switch stacked above their text. Found by /qa on 2026-10-21
+// Models "Show what the Bot is doing" switch stacked above their text. Found by /qa on 2026-10-21
 const sameLine = async (control: Locator, label: Locator) => {
   const c = await boxOf(control)
   const l = await boxOf(label)
@@ -24,7 +24,7 @@ test('Models: the live activity switch sits inline with its text', async ({ page
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Models') // Models is visible without Dev mode since #284
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // the live activity line sits under More
-  const row = page.locator('.set-row', { hasText: 'Live activity line' })
+  const row = page.locator('.set-row', { hasText: 'Show what the Bot is doing' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))
 })

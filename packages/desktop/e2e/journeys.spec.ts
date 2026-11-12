@@ -346,7 +346,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
   await page.getByRole('tab', { name: 'Models', exact: true }).click()
   await page.locator('.settings-page .more-toggle').click()
-  await expect(page.getByLabel('Reviewer model')).toBeVisible()
+  await expect(page.getByLabel('Safety check model')).toBeVisible()
   await shot('models-voice')
   await page.getByRole('tab', { name: 'Voice engines', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()

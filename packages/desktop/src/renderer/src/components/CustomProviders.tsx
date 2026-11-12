@@ -1,6 +1,7 @@
 import type { ProviderInfo } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../api'
+import { keyState } from '../lib/providerStates'
 import { askConfirm, Field } from '../ui'
 
 /** Common OpenAI-compatible endpoints. Picking one only fills the name and address below; both stay editable. */
@@ -50,14 +51,14 @@ function ProviderForm({ id, init, keep, submitLabel, onSubmit, onCancel }: {
         <Field label="Start from">
           {(fid) => (
             <select id={fid} defaultValue="" onChange={(e) => { const p = PRESETS.find((x) => x.name === e.target.value); if (p) { setName(p.name); setBaseUrl(p.url) } }}>
-              <option value="">Custom endpoint</option>
+              <option value="">Other (enter its address)</option>
               {PRESETS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
             </select>
           )}
         </Field>
       )}
-      <Field label="Name">{(fid) => <input id={fid} value={name} maxLength={60} placeholder="My provider" onChange={(e) => setName(e.target.value)} />}</Field>
-      <Field label="Base URL" error={url && !validUrl(url) ? 'The address must start with http:// or https://' : undefined}>
+      <Field label="Name">{(fid) => <input id={fid} value={name} maxLength={60} placeholder="For example, OpenRouter" onChange={(e) => setName(e.target.value)} />}</Field>
+      <Field label="Address" error={url && !validUrl(url) ? 'The address must start with http:// or https://' : undefined}>
         {(fid) => <input id={fid} value={baseUrl} placeholder="https://api.example.com/v1" spellCheck={false} onChange={(e) => setBaseUrl(e.target.value)} />}
       </Field>
       {insecure(url) && <p className="hint">This address is not https, so the key would travel unencrypted. Only use it on a network you trust.</p>}
@@ -74,14 +75,14 @@ function ProviderForm({ id, init, keep, submitLabel, onSubmit, onCancel }: {
   )
 }
 
-/** "Add provider": a form behind one button. */
+/** "Add another provider": a form behind one button. */
 export function AddProvider({ reload }: { reload(): Promise<unknown> }) {
   const [open, setOpen] = useState(false)
-  if (!open) return <div className="row gap"><button type="button" className="btn sm" onClick={() => setOpen(true)}>Add provider</button></div>
+  if (!open) return <div className="row gap"><button type="button" className="btn sm" onClick={() => setOpen(true)}>Add another provider</button></div>
   return (
-    <div className="card" role="group" aria-label="Add provider" data-setting="models.custom-providers">
-      <strong>Add provider</strong>
-      <p className="hint">Any service that speaks the OpenAI chat API. The key is stored encrypted and not shown again.</p>
+    <div className="card" role="group" aria-label="Add another provider" data-setting="models.custom-providers">
+      <strong>Add another provider</strong>
+      <p className="hint">Works with most other AI services (OpenRouter, Groq, Together, Mistral and more). Pick one or enter its address.</p>
       <ProviderForm submitLabel="Add provider" onCancel={() => setOpen(false)}
         onSubmit={async (v) => { await api.addCustomProvider({ name: v.name, baseUrl: v.baseUrl, ...(v.key ? { key: v.key } : {}) }); await reload(); setOpen(false) }} />
     </div>
@@ -101,11 +102,11 @@ export function CustomProviderCard({ p, reload }: { p: ProviderInfo; reload(): P
     if (who.length && !(await askConfirm({ title: `Remove ${p.name}?`, body: `${who.join(', ')} use${who.length === 1 ? 's' : ''} it and will go back to the default model.`, confirmLabel: 'Remove', danger: true }))) return
     await api.removeCustomProvider(p.id, true)
   })
-  const pill = p.connected ? <span className="badge ok">Connected</span> : p.error ? <span className="badge bad">Not working</span> : <span className="badge">Not connected</span>
+  const k = keyState(p)
   return (
-    <div className="card" role="group" aria-label={p.name}>
-      <div className="row gap"><strong className="grow">{p.name}</strong>{pill}</div>
-      <div className="hint"><span className="mono">{p.baseUrl}</span>{p.last4 ? <> · Key <span className="mono">•••• {p.last4}</span></> : ' · No key'}{p.models.length ? ` · ${p.models.length} models` : ''}</div>
+    <div className="key-row" role="group" aria-label={p.name}>
+      <div className="row gap"><strong className="grow">{p.name}</strong><span className={`badge ${k.badge.cls}`.trim()}>{k.badge.text}</span></div>
+      <div className="hint"><span className="mono">{p.baseUrl}</span> · {k.line ?? 'No key'}</div>
       {p.error && <div className="error-text" role="alert">{p.error}</div>}
       {editing ? (
         <ProviderForm id={p.id} init={{ name: p.name, baseUrl: p.baseUrl ?? '' }} keep={!!p.last4} submitLabel="Save" onCancel={() => setEditing(false)}
@@ -114,7 +115,7 @@ export function CustomProviderCard({ p, reload }: { p: ProviderInfo; reload(): P
         <>
           {!p.connected && (
             <div className="row gap">
-              <input aria-label={`Add a model to ${p.name} by ID`} className="grow" placeholder="Model ID, for example gpt-4o" value={model} onChange={(e) => setModel(e.target.value)} />
+              <input aria-label={`Model name for ${p.name}`} className="grow" placeholder="Model name, exactly as the provider lists it" value={model} onChange={(e) => setModel(e.target.value)} />
               <button type="button" className="btn sm" disabled={busy || !model.trim()} onClick={() => run(async () => { await api.addCustomModel(p.id, model.trim()); setModel('') })}>Add model</button>
             </div>
           )}
