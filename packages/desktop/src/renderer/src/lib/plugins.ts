@@ -30,9 +30,10 @@ export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppR
 
 /** The Apps page Plugins group: folded plugins have no card of their own, so a search that matches one shows the Core card instead. `groupPage` stays untouched because the More menu still lists Memory. */
 export function pluginCards(rows: AppRow[], plugins: AppRow[], query = ''): AppRow[] {
-  const keep = plugins.filter((r) => !r.partOfCore)
+  const inCore = (r: AppRow) => r.partOfCore || r.coreSection // always-on or with a per-Bot switch: either way it is listed inside Core
+  const keep = plugins.filter((r) => !inCore(r))
   const core = rows.find((r) => r.includes)
-  return core && !keep.includes(core) && query.trim() && rows.some((r) => r.partOfCore && match(r, query)) ? [core, ...keep] : keep
+  return core && !keep.includes(core) && query.trim() && rows.some((r) => inCore(r) && match(r, query)) ? [core, ...keep] : keep
 }
 
 const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }, { id: 'routines', label: 'Routines' }, { id: 'new-routine', label: 'New routine' }] as const

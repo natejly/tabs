@@ -75,14 +75,15 @@ test('defaultBadge: exact copy, none for always-on rows or when the server did n
 })
 
 test('pluginCards: folded plugins have no card; a search that matches one shows Core; groupPage and the More menu still carry Memory', () => {
-  const core = row({ id: 'core', name: 'Core', alwaysOn: true, includes: [{ id: 'memory', name: 'Memory', description: 'm', state: 'ready' }, { id: 'web', name: 'Web', description: 'w', state: 'ready' }] })
-  const rows = [core, row({ id: 'memory', name: 'Memory', alwaysOn: true, partOfCore: true }), row({ id: 'web', name: 'Web', alwaysOn: true, partOfCore: true }), row({ id: 'mac', name: 'Your computer', defaultOn: true })]
+  const core = row({ id: 'core', name: 'Core', alwaysOn: true, includes: [{ id: 'memory', name: 'Memory', description: 'm', state: 'ready', section: 'Basics' }, { id: 'web', name: 'Web', description: 'w', state: 'ready', section: 'Basics' }] })
+  const rows = [core, row({ id: 'memory', name: 'Memory', alwaysOn: true, partOfCore: true }), row({ id: 'web', name: 'Web', alwaysOn: true, partOfCore: true }), row({ id: 'mac', name: 'Your computer', defaultOn: true, coreSection: 'Computers' }), row({ id: 'google', name: 'Google', defaultOn: true })]
   const ids = (l: AppRow[]) => l.map((r) => r.id)
   const g = groupPage(rows, '').plugins
-  assert.deepEqual(ids(pluginCards(rows, g, '')), ['core', 'mac'])
+  assert.deepEqual(ids(pluginCards(rows, g, '')), ['core', 'google']) // mac is a Core section member: no card of its own
   const q = groupPage(rows, 'web').plugins // the folded Web row matches; Core itself does not
   assert.deepEqual(ids(pluginCards(rows, q, 'web')), ['core'])
   assert.deepEqual(ids(pluginCards(rows, groupPage(rows, 'zzz').plugins, 'zzz')), [])
-  assert.deepEqual(ids(g), ['core', 'memory', 'web', 'mac']) // groupPage itself is unchanged
+  assert.deepEqual(ids(pluginCards(rows, groupPage(rows, 'computer').plugins, 'computer')), ['core'])
+  assert.deepEqual(ids(g), ['core', 'memory', 'web', 'mac', 'google']) // groupPage itself is unchanged
   assert.ok(moreEntries(rows).some((e) => e.id === 'memory')) // the More menu still lists Memory
 })
