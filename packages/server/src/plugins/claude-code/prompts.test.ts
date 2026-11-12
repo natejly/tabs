@@ -21,17 +21,19 @@ interface X {
 }
 const perms = (over: Record<string, unknown> = {}) => ({ mode: 'ask' as const, allowedTools: [], skipPermissions: false, agentDecides: false, ...over })
 
-/** E2: the Approvals classifier answers through OpenAI; tests stub it. Default 'allow' keeps the older auto-approve cases meaningful; 'ask' and 'nokey' are the safe fallbacks. */
-const classifierAnswers = (verdict: string) => ({ answers: [
-  { type: 'choice', name: 'verdict', choice: verdict, confidence: 0.97, probabilities: [{ value: verdict, probability: 0.97 }] },
-  { type: 'choice', name: 'reason', choice: 'read_only', confidence: 0.9, probabilities: [{ value: 'read_only', probability: 0.9 }] },
-] })
+/** E2: the Approvals classifier is one `source: 'auto-mode'` review on the Background model; tests answer it here and leave every other review to the test's own reviewer. Default 'allow' keeps the older auto-approve cases meaningful; 'ask' and 'nokey' are the safe fallbacks. */
+const classifierAnswer = (verdict: string) => ({ verdict, reason: 'read_only', confidence: 0.97 })
 function t(name: string, fn: (x: X) => Promise<void>, o: { rec?: Partial<Rec>; perms?: Record<string, unknown>; classifier?: 'allow' | 'ask' | 'nokey' } = {}): void {
   test(name, async () => {
-    const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY, mode = o.classifier ?? 'allow'
-    if (mode === 'nokey') delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = 'sk-test-classifier'
-    globalThis.fetch = (async () => new Response(JSON.stringify(classifierAnswers(mode === 'ask' ? 'ask' : 'allow')))) as typeof fetch
+    const mode = o.classifier ?? 'allow'
     const claude = new FakeClaude([])
+    const review = claude.review.bind(claude)
+    claude.review = async (r) => { // the classifier and quick-check calls are not counted in claude.reviews
+      if ((r.schema as { properties?: { answer?: unknown } }).properties?.answer) return {} // a quick-check yes/no is unanswered here (it fails soft to the card), not a scripted judge reply
+      if (r.source !== 'auto-mode') return review(r)
+      if (mode === 'nokey') throw new Error('No API key')
+      return classifierAnswer(mode === 'ask' ? 'ask' : 'allow')
+    }
     const { ctx, root, cleanup } = makeCtx(claude)
     const agentId = ctx.agents.ensureMain().id
     const rec = newRec(agentId, root, { state: 'running', live: true, ...o.rec })
@@ -47,7 +49,7 @@ function t(name: string, fn: (x: X) => Promise<void>, o: { rec?: Partial<Rec>; p
         cards: () => ctx.tx.page(agentId, undefined, 100).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.questions') as WidgetEntry[],
         audit: () => ctx.audit.list({ kinds: ['claude_code_decision'] }).reverse().map((e) => e.data as never),
       })
-    } finally { ntfyNotifier.push = orig; globalThis.fetch = prevFetch; if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey; cleanup() }
+    } finally { ntfyNotifier.push = orig; cleanup() }
   })
 }
 

@@ -32,8 +32,8 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
   }
 })
 
-test('activity plugin: no cheap model publishes the static phrase and does not call a model', async () => {
-  const claude = new FakeClaude([])
+test('activity plugin: the static phrase shows at once and the summary runs on the Background model of any provider', async () => {
+  const claude = new FakeClaude([], () => ({ line: 'Looking at the system files' }))
   const { ctx, cleanup } = makeCtx(claude)
   const got: (string | null)[] = []
   ctx.hub.subscribe((ch, p) => { if (ch === 'activity') got.push((p as { line: string | null }).line) })
@@ -45,8 +45,10 @@ test('activity plugin: no cheap model publishes the static phrase and does not c
     ctx.hub.activityViewers = 1
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'bash', input: { command: 'cat /etc/passwd' }, status: 'running', startedAt: 1 })
     assert.equal(got[0], 'Running a command')
-    await new Promise((r) => setTimeout(r, 50))
-    assert.equal(claude.reviews.filter((r) => r.source === 'activity').length, 0)
+    await waitFor(() => claude.reviews.some((r) => r.source === 'activity'))
+    const acts = claude.reviews.filter((r) => r.source === 'activity')
+    assert.ok(acts.length >= 1)
+    assert.equal(acts[0]!.model, ctx.settings.lowModel(main)) // Fireworks Bot: its low tier, not a per-feature model
     assert.ok(!got.join('\n').includes('/etc'))
     ctx.agents.setStatus(main.id, 'idle')
     assert.equal(got.at(-1), null)

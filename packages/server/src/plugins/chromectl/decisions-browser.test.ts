@@ -230,11 +230,13 @@ test('the step limit ends the loop, and the last request cannot call tools', asy
   assert.deepEqual([f.reqs.length, f.reqs.at(-1)!.body.tool_choice, f.reqs[0]!.body.tool_choice], [MAX_STEPS, 'none', 'auto'])
 })
 
-test('browse is offered to keyed default Bots and explicit Decisions Bots only', async () => {
+test('browse is offered to explicit Ultrafast and Decisions Bots only: the default is the Bot\'s own model, keyed or not', async () => {
   const s = await setup()
-  assert.equal(browseTool.when!(s.ctx, s.main), true)
+  assert.equal(browseTool.when!(s.ctx, s.main), false) // keyed, but a cheap model must not act on untrusted pages by default
+  assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'default' }), false)
   assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'model' }), false)
   assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'openai-decisions' }), true)
+  assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'openai-ultrafast' }), true)
   delete process.env.OPENAI_API_KEY
   assert.equal(browseTool.when!(s.ctx, s.main), false)
   assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'openai-decisions' }), true)
@@ -252,12 +254,13 @@ test('unavailable: no key, or no reachable model', async () => {
   assert.equal(r.unavailable, true)
 })
 
-test('browse run: implicit default falls back to chrome text, explicit Decisions throws', async () => {
+test('browse run: explicit Ultrafast and Decisions Bots throw when no model is reachable', async () => {
   const s = await setup()
   const orig = globalThis.fetch
-  globalThis.fetch = scripted([gone, gone, gone]).fetch // implicit = Ultrafast: its Decisions 404, then the Responses loop's two
   try {
-    assert.match(String(await runTool(s, null)), /chrome tool/)
+    s.t.agent = { ...s.t.agent, browserAgent: 'openai-ultrafast' }
+    globalThis.fetch = scripted([gone, gone, gone]).fetch // Ultrafast: its Decisions 404, then the Responses loop's two
+    await assert.rejects(runTool(s, null))
     s.t.agent = { ...s.t.agent, browserAgent: 'openai-decisions' }
     globalThis.fetch = scripted([gone, gone]).fetch
     await assert.rejects(runTool(s, null))

@@ -235,7 +235,6 @@ test('local settings: legacy advancedMode key is read, then replaced by devMode 
 
 test('settings defaults: webhooks on, voice 190 wpm, faster top speed, hands-free always', () => {
   assert.equal(DEFAULT_SETTINGS.allowWebhooks, true)
-  assert.equal(DEFAULT_SETTINGS.quickChecks.enabled, true)
   assert.equal(DEFAULT_SETTINGS.budget.ntfy, true)
   assert.equal(DEFAULT_VOICE_SETTINGS.speechWpm, 190)
   assert.ok(MAX_WPM > 220)

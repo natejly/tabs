@@ -37,6 +37,7 @@ export class Cast implements ClaudeClient {
     return { id: 'm', type: 'message', role: 'assistant', model: req.model, content, stop_reason: step.pass || step.tool ? 'tool_use' : 'end_turn', usage: step.usage ?? { input_tokens: 1, output_tokens: 1 } } as unknown as BetaMessage
   }
   async review(r: ReviewRequest): Promise<unknown> {
+    if ((r.schema as { properties?: { answer?: unknown } }).properties?.answer) return {} // a quick-check yes/no (the speaker router asks one per Bot): not scripted, so the router falls through to the picker below
     this.reviews.push(r)
     return { picks: this.route(r) }
   }
