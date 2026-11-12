@@ -56,7 +56,7 @@ export function killCommand<T extends { label: string }>(query: string, halted: 
 }
 
 const LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', bots: 'Bots & Models', memory: 'Memory', connections: 'Connections', notifications: 'Notifications', privacy: 'Privacy & Approvals',
+  general: 'General', appearance: 'Appearance', models: 'Models', bots: 'Bots', voice: 'Voice', memory: 'Memory', connections: 'Connections', notifications: 'Notifications', privacy: 'Privacy & Approvals', usage: 'Usage',
   'advanced/context': 'Context', 'advanced/loop': 'Agent loop', 'advanced/computer': 'Computer', 'advanced/engines': 'Engines & plugins', 'advanced/voice': 'Voice engines', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
 }
 

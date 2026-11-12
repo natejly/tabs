@@ -5,11 +5,11 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-/** Visual QA for every Settings page (7 plain, 14 with Dev mode). SHOTS=before|after picks the folder. */
+/** Visual QA for every Settings page (10 plain, 17 with Dev mode). SHOTS=before|after picks the folder. */
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings3-qa', SHOTS)
 
-const PLAIN = ['General', 'Appearance', 'Bots & Models', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals']
+const PLAIN = ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']
 const DEV = ['Context', 'Agent loop', 'Computer', 'Engines & plugins', 'Voice engines', 'Server', 'Logs']
 
 async function setDev(page: Page, on: boolean) {
@@ -56,7 +56,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await openSettingsPage(page, 'Notifications') // the morning note became the Briefings card's morning briefing
   await expect(page.getByLabel('Morning note')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
-  await openSettingsPage(page, 'General') // Voice is a section of General
+  await openSettingsPage(page, 'Voice')
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
   await setDev(page, true)
@@ -80,10 +80,10 @@ test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session vi
   await openSettingsPage(page, 'Privacy & Approvals')
   await openMore(page) // webhooks sit under More
   await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
-  await openSettingsPage(page, 'Bots & Models')
+  await openSettingsPage(page, 'Models')
   await openMore(page) // Quick checks sits under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
-  await openSettingsPage(page, 'General')
+  await openSettingsPage(page, 'Voice')
   await expect(page.locator('.set-row-label', { hasText: 'Dictation' })).toBeVisible() // fn vs shortcut hint depends on Input Monitoring
   await expect(page.getByRole('slider', { name: 'Live voice speed' })).toHaveAttribute('max', '300')
 })

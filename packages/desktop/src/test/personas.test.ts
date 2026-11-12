@@ -13,10 +13,10 @@ test('everyday: one welcome line, and settings lists the task pages', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage'])
   assert.equal(visibleSettingsPages(false).includes('advanced/computer'), false)
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'appearance', 'memory', 'connections', 'bots', 'privacy', 'notifications', 'advanced/computer', 'advanced/context', 'advanced/loop', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const) {
+  for (const id of ['general', 'appearance', 'memory', 'connections', 'models', 'bots', 'voice', 'usage', 'privacy', 'notifications', 'advanced/computer', 'advanced/context', 'advanced/loop', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
@@ -35,7 +35,7 @@ test('everyday and coder: activity tabs show only while that work is on', () => 
   assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 
-test('productivity: Routines live under Bots & Models in both modes', () => {
+test('productivity: Routines live under Bots in both modes', () => {
   assert.equal(visibleSettingsPages(true).includes('bots'), true)
   assert.equal(visibleSettingsPages(false).includes('bots'), true)
   assert.equal(resolvePage('routines'), 'bots')

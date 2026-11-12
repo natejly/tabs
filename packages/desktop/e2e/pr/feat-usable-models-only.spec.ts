@@ -14,6 +14,6 @@ async function check(sel: import('@playwright/test').Locator) {
 test('composer and settings model pickers hold only usable models', async ({ page }) => {
   await page.locator('.rail').waitFor()
   await check(page.locator('.composer-model select[aria-label="Model"]').first())
-  await openSettingsPage(page, 'bots')
+  await openSettingsPage(page, 'models')
   await check(page.getByLabel('Default model', { exact: true }).first())
 })

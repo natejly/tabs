@@ -3,8 +3,8 @@ import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-/** Seven everyday sections, then the Dev-only Advanced pages (settings consolidation plan §4.3). */
-export const SETTINGS_PAGES = ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const
+/** Ten everyday sections, then the Dev-only Advanced pages (settings consolidation plan §4.3). */
+export const SETTINGS_PAGES = ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
@@ -35,8 +35,7 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
 export const ALIASES: Record<string, SettingsPage> = {
   autonomy: 'privacy', approvals: 'privacy', activity: 'privacy',
   apps: 'connections', plugins: 'connections', devices: 'connections',
-  models: 'bots', providers: 'bots', usage: 'bots', routines: 'bots', tasks: 'bots',
-  voice: 'general',
+  providers: 'models', routines: 'bots', tasks: 'bots',
   health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
   computer: 'advanced/computer', computers: 'advanced/computer',
   context: 'advanced/context',

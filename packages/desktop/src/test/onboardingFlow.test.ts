@@ -61,5 +61,5 @@ test('real iMessage row (needs_connection or error): real card, no Coming soon, 
 test('no-key banner is one short sentence that says where to act', () => {
   assert.ok(NO_KEY_NOTE.length <= 90, NO_KEY_NOTE)
   assert.equal((NO_KEY_NOTE.match(/[.!?](\s|$)/g) ?? []).length, 1)
-  assert.match(NO_KEY_NOTE, /Settings › Bots & Models\.$/)
+  assert.match(NO_KEY_NOTE, /Settings › Models\.$/)
 })

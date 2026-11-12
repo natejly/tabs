@@ -77,7 +77,7 @@ test('health reminds about routines left paused by Stop all, read-only, and not 
     assert.equal(one[0]!.title, '1 routine is still paused by Stop all')
     assert.match(one[0]!.summary, /Weekly report/)
     assert.doesNotMatch(one[0]!.summary, /Owner paused/)
-    assert.match(one[0]!.summary, /Fix: resume them in Settings > Routines\./)
+    assert.match(one[0]!.summary, /Fix: resume them in Settings > Bots\./)
 
     const before = JSON.stringify(ctx.scheduler.list())
     collectHealth(ctx, bins)

@@ -10,18 +10,18 @@ export const goto = async (page: import('@playwright/test').Page, name: string) 
   if (await tab.isVisible()) await tab.click(); else await page.getByLabel('Settings page').selectOption({ label: name })
 }
 
-test('chat reply then Usage Details shows payer labels; Bots & Models (with Usage) reachable without Dev mode', async ({ page }) => {
+test('chat reply then Usage Details shows payer labels; Models and Usage reachable without Dev mode', async ({ page }) => {
   await page.locator('.rail-bot, .rail-row[data-id]').first().click()
   await composer(page).fill('hello qa usage')
   await composer(page).press('Enter')
   await expect(page.locator('.transcript')).toContainText('hello qa usage')
   await page.waitForTimeout(2500)
   await settings(page)
-  await expect(page.getByLabel('Settings page').locator('option', { hasText: /^Bots & Models$/ })).toHaveCount(1)
-  await goto(page, 'Bots & Models')
+  await expect(page.getByLabel('Settings page').locator('option', { hasText: /^Models$/ })).toHaveCount(1)
+  await goto(page, 'Models')
   await expect(page.locator('.settings-page')).toContainText(/model/i)
   await page.screenshot({ path: `${S}/models.png` })
-  // Usage is a section of Bots & Models now, not a page of its own
+  await goto(page, 'Usage')
   await expect(page.getByLabel('Group by')).toBeVisible()
   const group = page.getByLabel('Group by')
   for (const v of ['payer', 'model', 'day', 'bot', 'feature', 'chat']) {
@@ -61,7 +61,7 @@ test('Apps cards carry brand icons (svg/img, not just letters)', async ({ page }
 
 test('every Settings page opens without console errors', async ({ page }) => {
   await settings(page)
-  for (const n of ['General', 'Appearance', 'Bots & Models', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals']) {
+  for (const n of ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']) {
     await goto(page, n)
     await page.waitForTimeout(400)
     await expect(page.locator('.settings-page')).not.toContainText(/Something went wrong|undefined|\[object Object\]/)

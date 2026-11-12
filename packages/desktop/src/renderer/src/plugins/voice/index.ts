@@ -14,7 +14,7 @@ export const voiceDesktop: DesktopPlugin = {
     { id: 'more', title: 'Voice (more)', place: 'voice-more' },
     { id: 'engines', title: 'Voice engines', place: 'voice-advanced' },
   ],
-  more: { id: 'voice', label: 'Voice', to: 'settings:general' },
+  more: { id: 'voice', label: 'Voice', to: 'settings:voice' },
 }
 
 const mod: PluginModule = { id: 'voice', desktop: voiceDesktop, desktopOrder: 10 }
