@@ -8,6 +8,7 @@ import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
+import { SystemPromptView } from './SystemPromptView'
 import type { Tab } from './RightPane'
 
 type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
@@ -22,6 +23,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   const [ctxErr, setCtxErr] = useState<unknown>(null)
   const [panelErr, setPanelErr] = useState<unknown>(null)
   const [active, setActive] = useState<ActiveTab>('chat')
+  const [sysOpen, setSysOpen] = useState(false) // the system prompt is only fetched once opened
   const load = useCallback(() => {
     setCtxErr(null); setPanelErr(null)
     api.context(agent.id).then(setCtx).catch((e) => { setCtxErr(e); setCtx(null) })
@@ -110,6 +112,15 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
 
       {active === 'request' && (
         <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
+      )}
+
+      {active !== 'manifest' && active !== 'request' && active !== 'scope' && (
+        <section className="pane-section">
+          <details open={sysOpen} onToggle={(e) => setSysOpen(e.currentTarget.open)}>
+            <summary className="pane-title">System prompt</summary>
+            {sysOpen && <SystemPromptView key={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} agentId={agent.id} />}
+          </details>
+        </section>
       )}
 
       {active === 'scope' && (
