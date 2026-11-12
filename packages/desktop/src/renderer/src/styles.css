@@ -902,6 +902,9 @@ button.sysline:hover { color: var(--text-2); }
 
 /* ===== side panel / viewer ===== */
 .right-pane-in.pane-viewer { overflow: hidden; padding-inline: 0; padding-bottom: 0; }
+/* a canvas is an app, not a page: it fills the pane edge to edge under the header (the pane's own corners clip it); the header keeps its old inset */
+.right-pane-in.pane-bleed { padding: 0; gap: 0; overflow: hidden; }
+.pane-bleed .viewer-head { padding: calc(var(--s-4) + 2px) calc(var(--s-4) + var(--s-1)) 2px; }
 .pane-viewer > .pane-tabs { padding-left: var(--s-4); top: 0; margin-top: 0; }
 .side-panel { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .right-pane { animation: panel-in var(--dur-2) var(--ease); }
