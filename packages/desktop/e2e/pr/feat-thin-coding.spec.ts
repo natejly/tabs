@@ -304,15 +304,17 @@ test('Inbox: coding items show the shared state chip, the task title, the PR act
   await stubOpen(env)
   try {
     await page.getByRole('button', { name: 'Inbox' }).first().click()
-    const rows = page.locator('.inbox-row')
+    // The worker's server is shared by every spec in the batch, and the Inbox also shows live pushes from it (a routine, an approval another spec left): count only this spec's three items.
+    const mine = { hasText: /Fix flaky test|Ship the theme tokens|Migrate the config file/ }
+    const rows = page.locator('.inbox-row').filter(mine)
     await expect(rows).toHaveCount(3)
     const row = (t: string) => rows.filter({ hasText: t })
     await expect(row('Fix flaky test').locator('.badge')).toHaveText('Needs you')
     await expect(row('Ship the theme tokens').locator('.badge')).toHaveText('Ready for review')
     await expect(row('Migrate the config file').locator('.badge')).toHaveText('Failed')
     await expect(row('Ship the theme tokens').locator('.item-title')).toHaveText('Throwaway: Ship the theme tokens') // no "Ready for review:" prefix: the chip says it
-    await expect(page.locator('section[aria-label="Needs you"] .inbox-row')).toHaveCount(1)
-    await expect(page.locator('section[aria-label="Results"] .inbox-row')).toHaveCount(2)
+    await expect(page.locator('section[aria-label="Needs you"] .inbox-row').filter(mine)).toHaveCount(1)
+    await expect(page.locator('section[aria-label="Results"] .inbox-row').filter(mine)).toHaveCount(2)
     await snap(page.locator('.page'), 'inbox', theme, size)
     await row('Ship the theme tokens').getByRole('button', { name: 'Open pull request' }).click()
     await expect.poll(() => opened(env)).toEqual([PR.url])

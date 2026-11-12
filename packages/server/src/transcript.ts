@@ -195,6 +195,9 @@ export class Transcript {
 }
 
 export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
+/** Replace every image block (incl. inside tool results) with a text stub. */
+export const stubImages = (c: unknown): unknown =>
+  Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? { type: 'text', text: IMAGE_STUB } : b?.type === 'tool_result' ? { ...b, content: stubImages(b.content) } : b)) : c
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export const SCREENSHOT_STUB = '[screenshot omitted]'
@@ -290,9 +293,7 @@ export class Messages {
   }
   /** Replace every image block in the session (incl. inside tool results) with a text stub. Returns whether any changed. */
   stripImages(sessionId: string): boolean {
-    const stub = { type: 'text', text: IMAGE_STUB }
-    const walk = (c: unknown): unknown =>
-      Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? stub : b?.type === 'tool_result' ? { ...b, content: walk(b.content) } : b)) : c
+    const walk = stubImages
     let changed = false
     const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
     for (const r of this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]) {

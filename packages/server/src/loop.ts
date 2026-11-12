@@ -20,7 +20,7 @@ import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
 import { FAST, providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { pruneImages } from './transcript.js'
+import { pruneImages, stubImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -1430,7 +1430,10 @@ export class Loop {
           msg = await attempt()
         } catch (e) {
           // An oversized/unreadable image in the history would fail every later turn too: drop the images, tell the owner, retry once.
-          if (signal.aborted || !isImageError(e) || !ctx.msgs.stripImages(t.mSessionId)) throw e
+          // The turn's own request content (o.native, built from the message head) carries the same pictures and overrides the stored message, so strip it too.
+          const nativeHadImage = !!o.native && JSON.stringify(o.native.content).includes('"image"')
+          if (signal.aborted || !isImageError(e) || !(ctx.msgs.stripImages(t.mSessionId) || nativeHadImage)) throw e
+          if (o.native) o.native = { ...o.native, content: stubImages(o.native.content) as Content }
           if (!quiet) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'An image was too large and was removed from this conversation.' }, t.author)
           msg = await attempt()
         }

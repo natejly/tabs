@@ -21,6 +21,7 @@ const seed = async (env: Env) => {
   await up('vm-deck.pptx', pptx())
   await up('vm-book.xlsx', xlsx(20))
   await up('vm-pic.png', png())
+  await up('vm-notes.md', Buffer.from('# Notes\n\nA line of text.\n')) // the markdown test edits this one, never the seeded notes.md that later specs read
 }
 const openBeside = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
@@ -114,7 +115,7 @@ test('docx, slides and image: the controls float over the corner, the page start
   const head = panel.locator('.viewer-head')
   for (const [name, sel] of [['vm-memo.docx', '.docx-scroll'], ['vm-deck.pptx', '.slides-list'], ['vm-pic.png', '.image-view']] as const) {
     await openBeside(page, name)
-    await expect(panel.locator(sel)).toBeVisible()
+    await expect(panel.locator(sel)).toBeVisible({ timeout: 20_000 }) // the first docx/pptx render pulls a lazy chunk and parses the file; 7 s is not enough on a busy machine
     await expect(head).toHaveClass(/float/)
     const top = await panel.evaluate((p, s) => (p.querySelector(s) as HTMLElement).getBoundingClientRect().top - p.getBoundingClientRect().top, sel)
     expect(top, `${name}: content starts at the pane top`).toBeLessThanOrEqual(2)
@@ -140,7 +141,7 @@ test('docx, slides and image: the controls float over the corner, the page start
 test('markdown in a tab: state, pop out, ⋯ in one row; the Library doc view has a single ⋯ menu', async ({ page }) => {
   const panel = page.locator('.side-panel')
   const head = panel.locator('.viewer-head')
-  await openBeside(page, 'notes.md')
+  await openBeside(page, 'vm-notes.md')
   await paneWidth(page, 'End')
   await expect(panel.locator('.viewer-doc')).toBeVisible()
   await thin(head)
@@ -148,7 +149,7 @@ test('markdown in a tab: state, pop out, ⋯ in one row; the Library doc view ha
   await openViewerMenu(panel)
   for (const m of ['Live preview', 'Side by side', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Side by side', exact: true }).click()
-  await panel.getByLabel('Edit notes.md').click()
+  await panel.getByLabel('Edit vm-notes.md').click()
   await page.keyboard.type('X')
   await expect(head.getByRole('status')).toContainText(/Unsaved|Saving|Saved/)
   const [st, pop, more] = await xs(head.getByRole('status'), head.getByLabel('Pop out'), head.getByLabel('Viewer options'))
@@ -159,16 +160,18 @@ test('markdown in a tab: state, pop out, ⋯ in one row; the Library doc view ha
   // Library doc view (no tab strip entry): title stays, one menu holds viewer and file actions
   const pane = page.getByRole('complementary', { name: 'Bot panel' })
   await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await expect(pane.locator('.viewer-head strong, .viewer-head .viewer-title').first()).toContainText('notes.md')
+  await pane.getByRole('button', { name: 'vm-notes.md', exact: true }).click()
+  await expect(pane.locator('.viewer-head strong, .viewer-head .viewer-title').first()).toContainText('vm-notes.md')
   await expect(pane.getByRole('button', { name: 'Viewer options' })).toHaveCount(0)
-  const menu = pane.getByRole('button', { name: /^More for notes\.md/ })
+  await expect(pane.locator('.viewer-doc')).toBeVisible() // the viewer registers its items with the file menu once the file has loaded; before that the menu is the plain file menu
+  const menu = pane.getByRole('button', { name: /^More for vm-notes\.md/ })
   await expect(menu).toHaveCount(1)
   await menu.click()
   const items = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())
   for (const m of ['Live preview', 'Side by side', 'History', 'Rename', 'Download']) expect(items.filter((i) => i === m), m).toHaveLength(1)
   expect(items).not.toContain('Version history')
   await page.keyboard.press('Escape')
+  await pane.getByRole('button', { name: 'Back to Files' }).click() // the Library keeps its open file for the worker's later specs
 })
 
 test('fullscreen and pop-out windows keep the title (and Close / Dock)', async ({ page, env }) => {
