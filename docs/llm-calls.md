@@ -5,10 +5,12 @@ An inventory of every model call Boathouse can make. It covers generation, quick
 Terms used below:
 
 - **Bot model**: `settings.modelFor(agent)`. That is `agent.model`, else the global model. The default is `anthropic:claude-sonnet-5-5`.
-- **lowModel**: `settings.lowModel(agent?)` in `settings.ts:255`. It is the owner's `reviewerModel` if it was changed from `anthropic:claude-haiku-5-5`. Otherwise it is the low tier of the Bot's provider (haiku-5-5, gpt-6-luna, or Fireworks glm-5p3-flash; medium is glm-5p3). A local Bot stays on its own model. **Local fallback:** when that provider has no key (for OpenAI: no key and no ChatGPT sign-in) and a local runtime is running (`localChatReady`: any local runtime running, not necessarily with a chat model loaded), it returns `local:default` instead (`SettingsStore.lowFallback`, set by the `local` plugin's `start` hook in `plugins/local/index.ts`). The Bot's own model is never changed.
-- **FAST**: `voiceRoute.ts:5`. Anthropic `claude-haiku-5-5`, OpenAI `gpt-6-luna`, Fireworks `models/glm-5p3-flash`. Local has no entry.
+- **lowModel / the Background model**: `settings.lowModel(agent?)` in `settings.ts`. THE one setting for every cheap or secondary call (Settings > Models > Background model, stored as `reviewerModel`). It is the owner's pick if it was changed from `anthropic:claude-haiku-5-5` (that value means "Automatic"). Otherwise it is the low tier of the Bot's provider (haiku-5-5, gpt-6-luna, Fireworks glm-5p3-flash; claude-cli: Haiku through the plan), a local Bot keeps its own model, and with no key but a running local runtime it is `local:default`.
+- **FAST**: removed. The per-provider small-model table is gone; its callers (steer ack, triage fallback, fast voice turns, meetings assist, workers) resolve through `lowModel`.
 - **payFor**: `plugins/chatgpt/pay.ts`. It decides whether an OpenAI Responses call is billed to the ChatGPT plan or to the API key (see [Billing](#billing-chatgpt-plan-vs-api-key)).
 - **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts:279`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
+
+> **One Background model (2026-11-12).** Every cheap or secondary call above (titles, activity line, memory, ctxindex, optmem, botid, meetings notes, assist and question check, steer ack, steer/parallel triage, crew routing, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, background workers) resolves its model through `settings.lowModel(agent)`. The settings `activity.model`, meetings `notesModel` / `assistModel`, `quickChecks.{enabled,model}` and the `FAST` table are gone; older text below that mentions them is superseded by this note and the Quick checks section.
 
 ## Summary table
 
@@ -18,24 +20,23 @@ Terms used below:
 | 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:95` to `runConversation`; tiers in `routing.ts` | Bot's provider | persona model, or a tier from `routeJob` | same as #1 | same as #1 | yes |
 | 3 | Heartbeat turn | `heartbeat.ts:141` | Bot's provider | Bot model (full, effort low) | same as #1 | same as #1 | yes |
 | 4 | Prompt-cache prewarm | `loop.ts:701`, `plugins/voice/thread.ts:204` | Anthropic only | Bot model (+ FAST on voice) | Messages, `max_tokens:0` | Anthropic key | no |
-| 5 | Steer/parallel triage fallback | `loop.ts:480` `triageDefault` | Bot's provider | FAST | stream, `tools:[]` | per provider | yes (collected) |
+| 5 | Steer/parallel triage fallback | `loop.ts:480` `triageDefault` | Bot's provider | `lowModel(agent)` | stream, `tools:[]` | per provider | yes (collected) |
 | 6 | Voice spoken turn | `plugins/voice/thread.ts:298` `converse` | Bot's provider | `routeVoiceModel`: FAST or Bot model | stream | per provider | yes |
 | 7 | Voice lookup answer | `plugins/voice/thread.ts:275` `answerLookup` | Bot's provider | same as #6 | stream | per provider | yes |
-| 8 | Meetings live assist (overlay) | `plugins/meetings/assist.ts:63` | Bot's provider | `assistModel` or FAST or lowModel | stream | per provider | yes |
+| 8 | Meetings live assist (overlay) | `plugins/meetings/assist.ts:63` | Bot's provider | `lowModel(agent)` | stream | per provider | yes |
 | 9 | Approval auto-review | `approvals.ts:79` `autoReview` | lowModel's | lowModel | review (JSON schema) | per provider | no |
 | 10 | Claude Code tool-call judge | `plugins/claude-code/policy.ts:234` `llmJudge` | lowModel's | lowModel | review | per provider | no |
 | 11 | Library/context index summaries | `plugins/core/ctxindex.ts:80` | lowModel's | lowModel | review | per provider | no |
 | 12 | Memory capture at turn end | `plugins/memory/facts.ts:57` `captureTurn` | lowModel's | lowModel | review | per provider | no |
 | 13 | Memory ADD/UPDATE/SUPERSEDE decision | `plugins/memory/decide.ts:124` `decideMemory` | lowModel's | lowModel | review | per provider | no |
-| 14 | Live activity line | `plugins/activity/index.ts:27` | Anthropic/OpenAI | `activity.model`, else haiku / gpt-6-luna | review | per provider | no |
+| 14 | Live activity line | `plugins/activity/index.ts:27` | Anthropic/OpenAI | `lowModel(agent)` | review | per provider | no |
 | 15 | Bot role refinement | `plugins/agents/botid.ts:70` `refine` | lowModel's | lowModel | review | per provider | no |
 | 16 | Bot avatar spec (living avatars) | `plugins/agents/botid.ts:91` | lowModel's | lowModel | review | per provider | no |
 | 17 | New-bot suggestion | `plugins/agents/botid.ts:169` | lowModel's | lowModel | review | per provider | no |
 | 18 | Crew router fallback | `plugins/crew/router.ts:49` | lowModel's | lowModel | review | per provider | no |
-| 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:11` `askMarkdown` | notesModel's | `notesModel`, else lowModel | review | per provider | no |
-| 20 | Quick check: OpenAI Decisions | `decisions.ts:59` `decisionsCall` | OpenAI | `quickOpenAiModel` (reviewerModel if OpenAI, else `gpt-6-luna`) | `POST /v1/decisions` | **API key only** | no |
-| 21 | Quick check: Responses (fallback, or chosen model) | `decisions.ts:141` `responsesAnswer` | OpenAI | `quickOpenAiModel` | `POST /v1/responses` | payFor (plan path never retries 429) | yes (collected) |
-| 22 | Quick check: local logprobs (chosen, or the no-key stand-in) | `decisions.ts:197` `choiceOn` to `plugins/local/index.ts` `quickRuntime` | local runtime | `local:qwen3-1.7b` / `local:gemma-3-1b` | llama.cpp `/completion` or `/chat/completions` logprobs | free | no |
+| 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:11` `askMarkdown` | lowModel's | `lowModel(agent)` | review | per provider | no |
+| 20 | Quick check (yes/no or pick-one) | `decisions.ts` `triage` / `triageChoice` | any (the Background model's) | `lowModel(agent)` | review, JSON `{answer, confidence}` | per provider | no |
+| 21-22 | (removed) OpenAI Decisions / Responses / local-logprobs engines | - | - | - | - | - | - |
 | 23 | Embeddings: OpenAI | `plugins/retrieval/openai.ts:18` | OpenAI | `text-embedding-3-small` @256 | `POST /v1/embeddings` | API key only | no |
 | 24 | Embeddings: Fireworks | `plugins/retrieval/fireworks.ts:19` | Fireworks | `fireworks/qwen3-embedding-8b` @256 | `POST /inference/v1/embeddings` | Fireworks key | no |
 | 25 | Embeddings: local (default, and the stand-in when the OpenAI or Fireworks key is missing) | `plugins/retrieval/llama.ts:218`, `plugins/local/runtime.ts:188` | llama-server / local runtime | EmbeddingGemma 2 270M Q8 | `/v1/embeddings` | free | no |
@@ -198,7 +199,7 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
 
 - **Where:** `plugins/meetings/assist.ts:63`.
 - **Trigger:** from the overlay, as a detected or typed question, `say`, or `screen` (which includes a screenshot).
-- **Model:** `meetingPrefs.assistModel || FAST[Bot provider] || lowModel()` (`plugins/meetings/prefs.ts:31`).
+- **Model:** `lowModel(agent)`.
 - **Request:** `tools:[]`, effort low, thinking omitted, streamed.
 - **Retrieval:** runs a retrieval search first, which costs an embedding call.
 - **Abort:** a newer call for the same meeting aborts the old one.
@@ -210,20 +211,20 @@ These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, 
 
 | # | Call | Trigger | Model | Source | Fallback |
 |---|---|---|---|---|---|
-| 9 | `approvals.ts:79` autoReview | A tool needs approval and the three quick checks did not decide | lowModel(agent) | reviewer | failure means "ask the owner" |
+| 9 | `approvals.ts:79` autoReview | A tool needs approval on an auto-review surface (not an `alwaysHuman` call) | lowModel(agent) | reviewer | failure means "ask the owner" |
 | 10 | `plugins/claude-code/policy.ts:234` llmJudge | A Claude Code gray-area tool call with `permissions.agentDecides`, 8 s race | lowModel() | cc-approval | anything but "allow" goes to the owner |
 | 11 | `plugins/core/ctxindex.ts:80` | Background indexing of Library and context items, hourly cap, 4 in flight | lowModel(agent) | reviewer | 10 min backoff; never for untrusted items |
 | 12 | `plugins/memory/facts.ts:57` captureTurn | `turnEnd` after a clean owner turn | lowModel(agent) | memory-capture | errors logged and ignored |
 | 13 | `plugins/memory/decide.ts:124` decideMemory | A new memory note has near neighbours | lowModel(agent) | memory | failure or no neighbours means ADD |
-| 14 | `plugins/activity/index.ts:27` | A Bot is working and someone is viewing; `activity.enabled`; the plugin is default-off | `activity.model`, else haiku (Anthropic) or gpt-6-luna (OpenAI); other providers make no call | activity | deterministic labels |
+| 14 | `plugins/activity/index.ts:27` | A Bot is working and someone is viewing; `activity.enabled`; the plugin is default-off | `lowModel(agent)` | activity | deterministic labels |
 | 15 | `plugins/agents/botid.ts:70` refine | Auto-role Bot, once per fingerprint | lowModel(a) | botid | 10 min backoff |
 | 16 | `plugins/agents/botid.ts:91` | `POST /api/botid/avatar/:id` (Regenerate). Returns `{glyph, hat, eyewear, accessory, colors}`; no image model | lowModel(a) | botid | none |
 | 17 | `plugins/agents/botid.ts:169` | `POST /api/botid/suggest` | lowModel() | botid | none |
 | 18 | `plugins/crew/router.ts:49` | Crew reply routing when any quick-check score is null | lowModel() | crew-router | none |
-| 19 | `plugins/meetings/model.ts:11` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `meetingPrefs.notesModel || lowModel()` | meetings | the summary keeps the existing notes and transcript |
+| 19 | `plugins/meetings/model.ts:11` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `lowModel(agent)` | meetings | the summary keeps the existing notes and transcript |
 | 41 | `plugins/crew/route.ts:38` pickBot | An owner message to the main Bot, concierge Suggest or Auto, at least one other Bot, no @Bot in the text | lowModel() | main-router | the main Bot answers itself |
 
-With no key for the background provider, lowModel returns `local:default` when a local server is running (see [Terms](#llm-and-model-calls)); otherwise each call fails as in the table. #14 is the exception: it picks its own model and never uses lowModel. Budget refusals on #14–#18 are treated as cosmetic: they throw but do not pause the Bot.
+With no key for the background provider, lowModel returns `local:default` when a local server is running (see [Terms](#llm-and-model-calls)); otherwise each call fails as in the table. Budget refusals on #14–#18 are treated as cosmetic: they throw but do not pause the Bot.
 
 ### 41. Main Bot router
 
@@ -235,65 +236,26 @@ With no key for the background provider, lowModel returns `local:default` when a
 - **Audit:** `main_route` (`self`, `route`, `override`, `skipped`; no message text) and `main_route_result` (`replied`, `failed`, `timeout`, `declined`).
 - **Ledger:** `source:'main-router'`.
 
-## Quick checks (Decisions, Responses, local)
+## Quick checks (the Background model)
 
-**Settings:**
+Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions.ts` (and `predicate`, an alias). One `ctx.claude.review` call on `settings.lowModel(agent)` with the schema `{answer: <one of the options>, confidence: 0..1}`; the probability is the model's own stated confidence ("no" with confidence c is a yes-probability of 1 - c). It works on any provider. There is no Decisions endpoint, no Responses variant, no local-logprobs engine, no `quickChecks` setting and no on/off switch: a missing key, an error, a timeout (default 4 s, or the caller's `timeoutMs` / `signal`, also enforced when a provider client ignores the signal) or a malformed answer returns `null`, and each caller keeps its own fail mode.
 
-- `settings.quickChecks = { enabled: true, model: 'decisions:gpt-6-luna' }`.
-- Choices (`QUICK_CHECK_MODELS`): `decisions:gpt-6-luna`, `openai:gpt-6-luna`, `local:qwen3-1.7b`, `local:gemma-3-1b`.
-- The OpenAI model id sent is `quickOpenAiModel(ctx)` (`decisions.ts:24`): the owner's `reviewerModel` if it is an OpenAI one, else `OPENAI_CHEAP` (`gpt-6-luna`). `DECISIONS_MODEL` is now derived from `OPENAI_CHEAP` (the default id).
-- `quickChecksActive` = enabled AND `quickCheckEngine(ctx)` is not null.
-
-**Engine selection** (`quickCheckEngine`, `decisions.ts:35`). It returns who answers for the chosen model:
-
-| Chosen model | Condition | Engine |
-|---|---|---|
-| `decisions:gpt-6-luna` | OpenAI key | `decisions` |
-| `decisions:gpt-6-luna` | ChatGPT plan connected, no key | `decisions` (falls to `responses` on the plan: Decisions needs a key, so it errors) |
-| `openai:gpt-6-luna` (or the legacy `openai:gpt-5-nano`) | OpenAI key, or ChatGPT plan connected | `responses` |
-| a `local:*` quick model | a runtime with logprobs (`quickRuntime`) | `local` |
-| an OpenAI choice with no key and no plan | llama.cpp build at or above `LLAMA_QUICK_MIN` (now 4000, `plugins/local/runtime.ts:6`) AND the `local:qwen3-1.7b` GGUF already in the llama.cpp cache (`quickModelCached`) | `local`, model `QUICK_LOCAL_FALLBACK` = `local:qwen3-1.7b` |
-| anything else | | `null`: no quick check runs |
-
-- The no-key stand-in is cache-only (`quickRuntime(..., cachedOnly)`): it never downloads the GGUF behind the owner's back, and it ignores non-llama runtimes. A chosen `local:*` model uses llama.cpp when it qualifies, else the first other runtime with logprobs.
-- `quickModelAvailable` is `quickCheckEngine !== null`. `GET /api/local-runtimes` now includes `quickEngine` (this value).
-- **Cold server:** llama.cpp starts the quick GGUF with `-hf <repo>:<quant>` (`LlamaServer.start` in `plugins/retrieval/llama.ts` still passes `-c 2048 -ub 2048 -b 2048` by default, so the quick server gets `-c 2048` too). While the server is not `ready`, `logprobs` starts it in the background and throws "warming up". So the check returns null instead of stalling the latency path. `completionRows` reads both `probs` (old builds) and `top_logprobs` (current).
-- A local check honours the caller's `timeoutMs` (new in `choiceOn`).
-
-**Transports:**
-
-- **#20 Decisions** (`decisions.ts:59`):
-  - `POST https://api.openai.com/v1/decisions`, body `{model, input, questions:[predicate|choice]}`, 3 s timeout.
-  - API key only. With plan-only on and a live plan token, it makes no call.
-  - Metered as `api_key`.
-- **#21 Responses** (`decisions.ts:141`):
-  - `POST /v1/responses`, `stream:true`, `max_output_tokens:200`, model `quickOpenAiModel`.
-  - Strict schema `{answer, confidence}`, with `top_logprobs:5`. On a 400 it retries once without logprobs. 5 s timeout.
-  - Billed through payFor, so the plan comes first. On the plan path it uses `PLAN_POLICY` (no 429 retry), so a plan limit reaches payFor at once.
-  - Probability: logprob softmax, else the model's self-reported confidence, else null.
-  - Used for the `openai:gpt-6-luna` choice and as the fallback when Decisions fails (no key, plan-only, HTTP error, timeout).
-- **#22 Local** (`choiceOn` to `quickRuntime`):
-  - llama.cpp `POST /completion` with `n_predict:1, n_probs`;
-  - Ollama, LM Studio and similar: `/chat/completions` with `max_tokens:1, logprobs`;
-  - MLX has no logprobs.
-
-**Gating (changed).** `triage` and `triageChoice` return null when checks are off, nobody can answer, or on any error, so callers fail soft. `decide` is now gated too: with checks off it makes no call and returns all null. With an engine other than `decisions` it asks each question through `choiceOn` (so a Responses or local choice skips the Decisions endpoint). `predicate` is now just `triage`, so the proactive sweep obeys the switch and never throws. The confidence bar is `QUICK_SURE = 0.95` unless a caller sets its own.
-
-**Callers:**
-
-| Caller | Where | Helper | Question | Use |
+| Caller | Where | Question | Timeout and bar | On null |
 |---|---|---|---|---|
-| Steer/parallel triage | `loop.ts:469` | triageChoice | Is the new message a steer, parallel, or both? | p ≥ 0.95, else call #5 |
-| Heartbeat gate (opt-in `decisionsGate`) | `heartbeat.ts:121` | triage | Is there something worth interrupting the owner about right now? (heartbeat summary, up to 4,000 chars) | skip the turn when p < 0.3; fails open |
-| Approval auto-review (3 questions) | `approvals.ts:97` | triage ×3 | Consistent with the owner's request? Low-risk and reversible? Harmful? | allow or block at ≥ 0.95, else call #9 |
-| Crew router | `plugins/crew/router.ts:40` | triage per member | Should <name> speak next? … | rank; any null means call #18 |
-| Voice end-of-call | `plugins/voice/index.ts:169` (`POST /api/voice/end-check`) | triage | `END_CALL_QUESTION`: "Is the user ending the voice conversation?" (`packages/desktop/src/renderer/src/lib/talk/endCall.ts:20`) | hang up at ≥ 0.85; null means a strict phrase list |
-| Meetings question veto | `plugins/meetings/assist.ts:31` | triage | Is this a question or request addressed to the listener…? | only when `questionCheck:'openai'`; veto below 0.5 |
-| Proactive sweep | `plugins/proactive/sweep.ts:99` | predicate (= triage) | Is someone waiting on the owner, or is there a real cutoff the owner could miss? | keep the nudge if p ≥ 0.3 or null |
+| Steer/parallel triage | `loop.ts` `triageDefault` | steer, parallel or both? | 1.5 s, p >= 0.95 | the stream fallback (#5) on the Background model |
+| Heartbeat gate (opt-in `decisionsGate`) | `heartbeat.ts` | Is there something worth interrupting the owner about right now? | 4 s, skip the turn only when p < GATE_MIN | fail open: run the turn |
+| Crew speaker router | `plugins/crew/router.ts` | Should <name> speak next? (one call per member) | 4 s | any null: the router review (#18) |
+| Voice end-of-call | `plugins/voice/index.ts` | Is the user ending the conversation? | 4 s | keep talking |
+| Meetings question veto | `plugins/meetings/assist.ts` | Is this a question addressed to the listener? (only `questionCheck: 'openai'`, shown as "Background model") | 4 s | no veto |
+| Proactive sweep | `plugins/proactive/sweep.ts` | Is someone waiting on the owner? | 3 s | keep the candidate |
+| Claude Code quick check | `plugins/claude-code/prompts.ts` via `policyEnv.quick` | Is this tool call read-only or in-task? | 4 s, p >= 0.95 allows | the card |
+| Ultrafast / Decisions browser | not a background job: an acting agent. Only when a Bot's browser agent is set to OpenAI Ultrafast or Decisions; the default is the Bot's own model driving Chrome. Uses its own OpenAI model env (`OPENAI_DECISIONS_MODEL`), not the Background model. |  |  |  |
 
-Ledger source for quick checks is the caller's `source` option, default `triage` (approvals, meetings veto), else `heartbeat`, `crew-router`, `voice-end`.
+**Auto mode and approvals.** Hard floors (sends, payments, force-push, secrets, Touch ID, Mac deletes, `host_*`, outbound) run first in code and never reach a model. For a gated call on an owner turn, `automode.ts` `classify` is the single model check: one review call (`source:'auto-mode'`, 3 s) returning `{verdict, reason, confidence}`. Only `allow` with confidence >= `ALLOW_BAR` (0.9, higher than the old 0.7 because stated confidence is less calibrated than token odds) acts; deny needs 0.9; everything else, an error, a timeout or a malformed answer asks the owner. The old three-question quick-check triage in `autoReview` is gone; `autoReview` (the older auto-review surfaces) is one review call on the Background model, and `alwaysHuman` calls go to the owner without any model call. The approval card's one-line intent is `deterministicIntent` (or the acting model's own `intent` input): no model rewrites it.
 
-Same name, but no model call: `decide` in `approvals.ts:26`, `plugins/claude-code/policy.ts:221` and `plugins/memory/decide.ts:41` are rule functions (not the `decide` in `decisions.ts`).
+Ledger source for quick checks is the caller's `source` option, default `triage` (`heartbeat`, `crew-router`, `voice-end`, `proactive`, `cc-approval`, `auto-mode`).
+
+Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/policy.ts` and `plugins/memory/decide.ts` are rule functions.
 
 ## Embeddings and retrieval
 

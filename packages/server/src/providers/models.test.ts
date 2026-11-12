@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { FAST, FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
+import { FIREWORKS_LOW, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -49,8 +49,7 @@ test('migrateOpenAi: removed ids -> gpt-6.1-sol, old cheap slots -> gpt-6-luna, 
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))
 })
 
-test('fireworks tiers and FAST point at live models, not the retired llama ids', () => {
-  assert.equal(FAST.fireworks, FIREWORKS_LOW)
+test('fireworks tiers point at live models, not the retired llama ids', () => {
   assert.equal(tierModel('fireworks', 'low'), FIREWORKS_LOW)
   assert.equal(tierModel('fireworks', 'medium'), 'fireworks:accounts/fireworks/models/glm-5p3')
   assert.equal(FIREWORKS_LOW, 'fireworks:accounts/fireworks/models/glm-5p3-flash') // low must be cheaper than medium (the -fast router was 1.5x)
