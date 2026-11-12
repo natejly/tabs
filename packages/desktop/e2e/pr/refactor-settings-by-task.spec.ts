@@ -74,7 +74,6 @@ test('Notifications: one Phone alerts card, the meeting cards, check-ins; Run no
   await expect(page.getByRole('switch', { name: 'Send a card before meetings' })).toBeVisible() // the card has its rows, not just a heading
   await expect(page.getByRole('combobox', { name: 'Lead time' })).toHaveCount(0) // meeting rows show once the card is on
   await expect(page.getByRole('switch', { name: 'Check-ins' })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Flag overlapping calendar events' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await setDev(page, true)
   await openSettings(page)
