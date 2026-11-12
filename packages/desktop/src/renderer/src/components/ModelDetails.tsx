@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { SettingRow } from '../pages/settingRow'
 import type { Save } from '../pages/common'
 import { Field } from '../ui'
-import { groupModels } from './ModelSelect'
+import { groupModels, modelName } from './ModelSelect'
 import { ModelPicker } from './ModelPicker'
 
 const FROM = { override: 'your value', provider: "from the provider's list", 'built-in': 'built in', default: 'default', none: 'unknown' } as const
@@ -16,7 +16,7 @@ const num = (s: string): number | undefined => { const n = Number(s); return s.t
 
 /** Dev mode: correct what Boathouse believes about one model (context window, vision, reasoning, price). Blank = use what it detected. */
 export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save: Save }) {
-  const { settings } = useApp()
+  const { settings, devMode } = useApp()
   const [open, setOpen] = useState(false)
   const [model, setModel] = useState(settings.model)
   const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
@@ -48,7 +48,7 @@ export function ModelDetails({ list, save }: { list: ProviderInfo[] | null; save
       <button type="button" className="btn sm" aria-label="Edit model details" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Edit'}</button>
       {open && (
         <div className="stack gap" style={{ marginTop: 'var(--s-3)' }}>
-          {list && <ModelPicker label="Model to describe" value={model} options={[]} groups={groupModels(list)} onChange={setModel} />}
+          {list && <ModelPicker label="Model to describe" value={model} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={setModel} />}
           {caps && <p className="hint">Now: {caps.contextWindow.toLocaleString()} tokens ({FROM[caps.from.contextWindow]}), {caps.vision ? 'reads' : 'cannot read'} images, {caps.priceIn !== undefined ? `$${caps.priceIn} in / $${caps.priceOut} out per 1M` : 'no price set'}.</p>}
           <Field label="Context window (tokens)">{(id) => <input id={id} inputMode="numeric" value={ctx} placeholder="Detected" onChange={(e) => setCtx(e.target.value)} />}</Field>
           <Field label="Can read images">{(id) => <select id={id} value={vision} onChange={(e) => setVision(e.target.value as Tri)}><option value="">Detected</option><option value="yes">Yes</option><option value="no">No</option></select>}</Field>

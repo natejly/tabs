@@ -12,7 +12,10 @@ import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOptio
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
-import { ModelField, useProviders } from './ModelSelect'
+import { ModelField, modelOptions, useProviders } from './ModelSelect'
+
+/** /model choices: the shared usable-model list, tagged with who pays. */
+const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.id, label: `${m.label} · ${m.tag}` }))
 import { Icon } from './icons'
 import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from '../plugins/meetings/command'
@@ -118,7 +121,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
-  const allModels = (providers ?? []).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
+  const allModels = asChoices(modelOptions(providers ?? []))
   const modelArg = /^\/model\s+(\S*)$/i.exec(text)
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
@@ -178,7 +181,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
-        models: async () => (await api.providers()).filter((p) => p.connected || p.custom).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` }))),
+        models: async () => asChoices(modelOptions(await api.providers())),
       })
     } catch (e) { setError(errText(e)); setText(text) }
   }

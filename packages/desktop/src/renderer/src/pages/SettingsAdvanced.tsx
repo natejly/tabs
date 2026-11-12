@@ -5,7 +5,7 @@ import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
 import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
-import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
+import { groupModels, modelName, ModelSelect, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
@@ -69,10 +69,10 @@ export function ModelsMore({ save }: { save: Save }) {
   return (
     <>
       <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
-        {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+        {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <SettingRow setting="models.fallback" label="Fallback model" desc="If the chosen model is down or overloaded, a reply is retried once on this one.">
-        {(id) => (list ? <ModelPicker id={id} label="Fallback model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, true)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
+        {(id) => (list ? <ModelPicker id={id} label="Fallback model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
       <LocalFallbackHint feature="background" />
@@ -82,7 +82,7 @@ export function ModelsMore({ save }: { save: Save }) {
       {settings.activity.enabled && (
         <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes that line.">
           {(id) => (list
-            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
             : <Skeleton lines={1} />)}
         </SettingRow>
       )}
