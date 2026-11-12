@@ -77,8 +77,7 @@ struct ComposerView: View {
                         }
                     micButton
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.borderStrong, lineWidth: 1))
+                .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 actionButton
             }
             .padding(.horizontal, 12)
@@ -113,7 +112,7 @@ struct ComposerView: View {
             Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
         } label: {
             BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)
-                .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+                .glassSurface(Circle(), interactive: true)
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
