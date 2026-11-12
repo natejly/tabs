@@ -1,7 +1,7 @@
 import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
-import { quickChecksActive, triage } from './decisions.js'
+import { triage } from './decisions.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
 import { jobBlocks } from './jobs.js'
@@ -123,9 +123,9 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
   const summary = heartbeatPrompt(ctx, agent)
-  if (proactivityOf(agent).heartbeat.decisionsGate && quickChecksActive(ctx)) {
+  if (proactivityOf(agent).heartbeat.decisionsGate) {
     // Fail open: an error or refusal falls through to the full turn.
-    const p = await triage(ctx, 'Is there something worth interrupting the owner about right now?', summary.slice(0, 4000), { signal, source: 'heartbeat' }).catch(() => null)
+    const p = await triage(ctx, 'Is there something worth interrupting the owner about right now?', summary.slice(0, 4000), { signal, source: 'heartbeat', agentId: agent.id }).catch(() => null)
     if (signal.aborted) return
     if (p !== null && p < GATE_MIN) {
       ctx.agents.setHeartbeat(agent.id, Date.now())

@@ -2,10 +2,9 @@ import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { FAST, providerOf } from '../../providers/models.js'
 
 const KEY = 'meetings.prefs'
-const Shape = { notesModel: z.string().max(100), summary: z.boolean(), liveExpand: z.boolean(), liveAnswers: z.boolean(), diarize: z.boolean(), assistModel: z.string().max(100), autoAnswer: z.boolean(), fastSilenceMs: z.number().int().min(300).max(2000), questionCheck: z.enum(['off', 'local', 'openai']) }
+const Shape = { summary: z.boolean(), liveExpand: z.boolean(), liveAnswers: z.boolean(), diarize: z.boolean(), autoAnswer: z.boolean(), fastSilenceMs: z.number().int().min(300).max(2000), questionCheck: z.enum(['off', 'local', 'openai']) }
 const Patch = z.object(Shape).partial()
 
 const SYNCED = 'meetings.prefs_synced'
@@ -39,13 +38,4 @@ export function syncMeetingPrefs(ctx: Ctx): void {
   const ok = valid(kv)
   if (Object.keys(ok).length) ctx.settings.put({ plugins: { meetings: ok } })
   kvSet(ctx.db, SYNCED, raw)
-}
-
-/** The model for notes, expansion, summaries and answers. */
-export const notesModel = (ctx: Ctx): string => meetingPrefs(ctx).notesModel || ctx.settings.lowModel()
-
-/** The model for live assist: the owner's pick, else the fast model of the Bot's provider. */
-export const assistModel = (ctx: Ctx, agentId: string): string => {
-  const a = ctx.agents.get(agentId)
-  return meetingPrefs(ctx).assistModel || (a && FAST[providerOf(ctx.settings.modelFor(a))]) || ctx.settings.lowModel()
 }
