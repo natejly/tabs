@@ -1,7 +1,7 @@
 import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { cardInView, nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
@@ -43,7 +43,9 @@ import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
 import { TileControls } from './TileClose'
 import { useTile } from '../lib/tileContext'
-import { appKey } from '../lib/inEditor'
+import { appKey, inEditor } from '../lib/inEditor'
+import { splitThreads, stepThread, threadsOf } from '../lib/threads'
+import { ThreadTabs } from './ThreadTabs'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -103,11 +105,22 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
   }, [agentId])
 
+  const lv = useRef({ agentId, sessionId, crew: !!crew })
+  lv.current = { agentId, sessionId, crew: !!crew }
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle', pane: noTabs.current }) }
+      // Threads (Bots only): ⌘T new, ⌘⇧[ / ⌘⇧] previous / next.
+      const w = lv.current
+      if (w.crew || !active.current) return
+      if (appKey(e, mac) === 't') { e.preventDefault(); api.newThread(w.agentId).catch(notifyError) }
+      else if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && !inEditor(e) && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+        e.preventDefault()
+        const to = stepThread(splitThreads(threadsOf(w.agentId), w.sessionId).strip, w.sessionId, e.code === 'BracketLeft' ? -1 : 1)
+        if (to) api.openThread(w.agentId, to.id).catch(notifyError)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -119,7 +132,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => setConfirming(false), [agentId])
   const startFresh = () => {
     setConfirming(false)
-    ;(crew ? api.freshCrew(crew.id) : api.freshSession(agentId)).catch((e) => setError(errText(e)))
+    ;(crew ? api.freshCrew(crew.id) : api.newThread(agentId)).catch((e) => setError(errText(e))) // a Bot's old chats stay as threads, so no confirm
   }
 
   const load = useCallback((force = false) => {
@@ -428,10 +441,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       {toggle}
     </header>
   ) : (
-    <>
+    <div className="chat-bar">
       <ChatIdentity agent={agent} />
+      <ThreadTabs agent={agent} />
       <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
-    </>
+    </div>
   ))
   const body = (
     <>
@@ -521,7 +535,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       )}
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         above={<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} />}
-        onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
+        onNewChat={() => (crew && hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
     </>
   )

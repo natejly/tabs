@@ -175,12 +175,28 @@ export class Agents {
   fresh(id: string, notice = 'Started a fresh conversation'): Agent {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
-    a.currentSessionId = uid()
+    this.open(a, uid())
+    this.coll.put(a)
+    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
+    this.hub.publish('agent', a)
+    return a
+  }
+
+  /** Per-chat modes never carry into another chat. */
+  private open(a: Agent, sessionId: string): void {
+    a.currentSessionId = sessionId
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
     a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
+  }
+
+  /** Open a chat this Bot already has (the transcript keeps it as it was). */
+  switchTo(id: string, sessionId: string): Agent {
+    const a = this.get(id)
+    if (!a) throw new HttpError(404, 'No such agent')
+    if (a.currentSessionId === sessionId) return a
+    this.open(a, sessionId)
     this.coll.put(a)
-    this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)
     return a
   }

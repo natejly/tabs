@@ -439,6 +439,14 @@ export class Loop {
 
   hasActiveRun = (agentId: string): boolean => this.runs.has(agentId)
 
+  /** Chats this Bot is running a turn in, and chats holding an owner message that waits behind it. */
+  chatLoad(agentId: string): { running?: string; queued: string[] } {
+    const run = this.runs.get(agentId)
+    if (!run) return { queued: [] }
+    const running = run.turn?.sid ?? (run.current ? this.ctx.agents.get(agentId)?.currentSessionId : undefined)
+    return { ...(running ? { running } : {}), queued: [...new Set(run.queue.flatMap((q) => (q.initiator === 'user' && q.sid && q.sid !== running ? [q.sid] : [])))] }
+  }
+
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
   async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[]; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean }): Promise<SendPromptResponse> {
     const { ctx } = this
@@ -522,7 +530,7 @@ export class Loop {
       const t = active.turn
       if (q.initiator === 'user' && t && !t.ac.signal.aborted && t.sid !== agent.currentSessionId && active.waitNoted !== t.messageId) {
         active.waitNoted = t.messageId
-        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous conversation. It will start when that reply ends. To end it now, press "Stop this reply".' })
+        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in another thread. It will start when that reply ends. To end it now, press "Stop this reply".' })
       }
       return { dispatched: true, mode: 'queued' }
     }
@@ -1036,7 +1044,7 @@ export class Loop {
             const here = ctx.agents.get(agentId)?.currentSessionId
             if (m.initiator === 'user' && !ac.signal.aborted && text.trim() && here && sid !== here && run.lateNoted !== sid) {
               run.lateNoted = sid
-              ctx.tx.add(agentId, here, { kind: 'notice', text: 'The answer to your earlier message is in the previous conversation. Scroll to the top of this chat and press "Show previous conversation" to read it.' })
+              ctx.tx.add(agentId, here, { kind: 'notice', text: 'The answer to your earlier message is in the previous conversation (another thread). Open it from the tabs above, or scroll to the top of this chat and press "Show previous conversation".' })
             }
           }
         } finally {
