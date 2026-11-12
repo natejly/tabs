@@ -382,7 +382,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
   await expect(pane).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // appears once a session is active
+  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // coding work is a card in the chat
   await page.getByRole('tab', { name: 'Subagents' }).click()
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
@@ -420,21 +420,10 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   })
   try {
     await send(page, 'please start a coding session')
-    await expect(page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
-    await page.getByRole('tab', { name: 'Coding' }).click() // now active
-    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
-    await expect(row).toBeVisible({ timeout: 30_000 })
-    await shot('coding-tab')
-    await row.click()
-    const panel = page.locator('.side-panel')
-    await expect(panel).toBeVisible()
-    await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await panel.getByRole('radio', { name: 'Summary' }).click() // Terminal is the default view; the read-only transcript is Summary
-    await expect(panel.locator('.code-activity')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
-    await shot('coding-panel')
+    const card = page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ }) // the task is a card in the chat, not a tab
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
+    await shot('coding-card')
   } finally { restore() }
 })
