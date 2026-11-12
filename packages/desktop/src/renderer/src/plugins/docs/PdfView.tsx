@@ -1,7 +1,9 @@
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '../../components/icons'
+import { Tip } from '../../ui'
 import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { Skeleton } from '../../ui'
@@ -26,7 +28,7 @@ export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
 
 const ZOOMS = [['fit', 'Fit'], ['1', '100%'], ['1.5', '150%']] as const
 
-function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: number; scale: number; est: { w: number; h: number }; root: React.RefObject<HTMLDivElement>; onSeen(n: number): void }) {
+function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: number; scale: number; est: { w: number; h: number }; root: React.RefObject<HTMLDivElement>; onSeen(n: number, on: boolean): void }) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [near, setNear] = useState(false)
@@ -36,9 +38,10 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
     if (!el) return
     // Render the visible pages and one screen either side; the rest stay empty boxes.
     const near = new IntersectionObserver(([e]) => setNear(!!e?.isIntersecting), { root: root.current, rootMargin: '100% 0px' })
-    const seen = new IntersectionObserver(([e]) => { if (e?.isIntersecting) onSeen(n) }, { root: root.current, threshold: 0.4 })
+    // The first callback fires for any overlap, so require the 0.4 ratio itself; the parent reports the topmost page seen.
+    const seen = new IntersectionObserver(([e]) => onSeen(n, !!e && e.isIntersecting && e.intersectionRatio >= 0.4), { root: root.current, threshold: 0.4 })
     near.observe(el); seen.observe(el)
-    return () => { near.disconnect(); seen.disconnect() }
+    return () => { near.disconnect(); seen.disconnect(); onSeen(n, false) }
   }, [n, onSeen, root])
   useEffect(() => {
     if (!near) return
@@ -74,6 +77,9 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   const [width, setWidth] = useState(600)
   const [base, setBase] = useState<{ w: number; h: number }>({ w: 612, h: 792 })
   const [cur, setCur] = useState(1)
+  const seen = useRef(new Set<number>())
+  const onSeen = useCallback((n: number, on: boolean) => { on ? seen.current.add(n) : seen.current.delete(n); if (seen.current.size) setCur(Math.min(...seen.current)) }, [])
+  const [finding, setFinding] = useState(false)
   const [q, setQ] = useState('')
   const [hit, setHit] = useState(0)
   const root = useRef<HTMLDivElement>(null)
@@ -124,15 +130,17 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
         <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
           {ZOOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1) }} />
+        {finding || q ? (
+          <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} autoFocus onChange={(e) => setQ(e.target.value)}
+            onBlur={() => { if (!q) setFinding(false) }} onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1); else if (e.key === 'Escape' && !q) setFinding(false) }} />
+        ) : <Tip label="Find"><button type="button" className="btn sm ghost icon" aria-label="Find in document" onClick={() => setFinding(true)}><Icon name="search" size={14} /></button></Tip>}
         {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : 'No matches'}</span>}
   </>
   return (
     <div className="pdf-view">
       {bar ? createPortal(controls, bar) : <div className="pdf-bar">{controls}</div>}
       <div ref={root} className="pdf-pages">
-        {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={setCur} />)}
+        {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={onSeen} />)}
       </div>
     </div>
   )

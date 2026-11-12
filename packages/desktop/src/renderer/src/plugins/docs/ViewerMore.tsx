@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '../../components/icons'
 import { ContextMenu, Tip, type MenuItem } from '../../ui'
 
@@ -14,6 +14,13 @@ export function ViewerMore({ items }: { items: MenuItem[] }) {
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => { setAt(null); wrap.current?.querySelector('button')?.focus() }} />}
     </span>
   )
+}
+
+/** `host`: the library pane merges these items into its file menu (one ⋯), so nothing renders here. */
+export type MenuHost = MutableRefObject<(() => MenuItem[]) | null>
+export function ViewerMenu({ items, host }: { items: MenuItem[]; host?: MenuHost }) {
+  if (host) { host.current = () => items; return null }
+  return <ViewerMore items={items} />
 }
 
 export const ViewerClose = ({ onClose }: { onClose(): void }) => (
