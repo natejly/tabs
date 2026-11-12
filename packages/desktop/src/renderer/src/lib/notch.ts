@@ -1,4 +1,4 @@
-import { BLADE_PATTERNS, type NotchCrewMember, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
+import { MATE_SHAPES, type MateShape, type NotchCrewMember, type NotchCrewMood, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
 
 /** Notch helper protocol v2. One JSON object per line. Both sides drop anything that fails these checks.
  *  A v1 helper (or main) never matches `v: 2`, so a mismatch shows nothing instead of garbage. */
@@ -12,7 +12,7 @@ export const MAX_CREW = 6
 export const MAX_PARTIAL = 80
 export const MAX_PHRASE = 60
 
-export type { NotchCrewMember, NotchCrewState, NotchPrefs, NotchState, NotchVoice, NotchVoiceMode }
+export type { NotchCrewMember, NotchCrewMood, NotchCrewState, NotchPrefs, NotchState, NotchVoice, NotchVoiceMode }
 
 /** Persisted pill settings. `on` stops the helper without removing the voice widget. */
 export const DEFAULT_NOTCH: NotchPrefs = { on: false, hideFullscreen: true, fallback: false, display: '' }
@@ -64,6 +64,7 @@ const count = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const line = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
 const MODES: readonly NotchVoiceMode[] = ['off', 'listening', 'speaking', 'call', 'dictating', 'wake-armed']
 const STATES: readonly NotchCrewState[] = ['needs', 'error', 'running', 'done']
+const MOODS: readonly NotchCrewMood[] = ['idle', 'working', 'waiting', 'error', 'done']
 
 /** undefined = invalid. Rebuilt field by field so unknown fields never pass through. */
 function voiceOf(v: unknown): NotchVoice | undefined {
@@ -76,17 +77,17 @@ function voiceOf(v: unknown): NotchVoice | undefined {
 }
 
 function memberOf(v: unknown): NotchCrewMember | undefined {
-  if (!isObj(v) || !isObj(v.avatar)) return undefined
+  if (!isObj(v)) return undefined
   const { id, name, state, phrase, workers, approvalId, approvals } = v
   const at = startedAt(v.startedAt)
   const end = startedAt(v.endedAt)
-  const { color, pattern } = v.avatar
+  const { shape, color, mood } = v
   if (typeof id !== 'string' || !BOT.test(id) || !line(name, MAX_PHRASE) || !STATES.includes(state as NotchCrewState) || !line(phrase, MAX_PHRASE + 20)) return undefined
-  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color) || !BLADE_PATTERNS.includes(pattern as (typeof BLADE_PATTERNS)[number])) return undefined
+  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color) || !MATE_SHAPES.includes(shape as MateShape) || !MOODS.includes(mood as NotchCrewMood)) return undefined
   if (at === undefined || end === undefined || !count(workers) || !count(approvals)) return undefined
   if (approvalId !== null && !(typeof approvalId === 'string' && CARD.test(approvalId) && approvals > 0)) return undefined
   if (state === 'needs' && approvals === 0) return undefined
-  return { id, name, avatar: { color, pattern: pattern as string }, state: state as NotchCrewState, phrase, startedAt: at, endedAt: end, workers, approvalId, approvals }
+  return { id, name, shape: shape as MateShape, color, mood: mood as NotchCrewMood, state: state as NotchCrewState, phrase, startedAt: at, endedAt: end, workers, approvalId, approvals }
 }
 
 function crewOf(v: unknown): NotchCrewMember[] | undefined {
