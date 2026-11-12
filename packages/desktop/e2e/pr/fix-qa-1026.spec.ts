@@ -15,7 +15,7 @@ test('#253 composer: Mod+Shift+M cycles Auto -> Plan -> Skip -> Normal -> Auto w
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   const box = page.locator('.composer textarea')
   const composer = page.locator('form.composer, .composer').first()
-  const label = page.locator('.composer .mode-label')
+  const label = page.locator('.composer-meta .mode-label')
   const flags = async () => { const a = ((await api(env, 'GET', '/api/agents')) as any[]).find((x) => x.id === id); return [!!a.planMode, !!a.skipPermissions, !!a.autoMode] }
   await box.click()
   await expect(label).toHaveText('Auto') // new chats start in Auto
@@ -51,11 +51,11 @@ test('#253 composer: declining the /skip confirm leaves Plan on', async ({ page,
   const box = page.locator('.composer textarea')
   await box.click()
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Plan')
   await box.fill('/skip'); await box.press('Enter')
   await page.getByRole('dialog', { name: /Skip permissions/ }).getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/agents')) as any[]).find((x) => x.id === id).skipPermissions ?? false).toBe(false)
-  await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Plan')
 })
 
 // The routine_create tool card needs a real model call (the fake provider only echoes), so only the run path is covered here.
