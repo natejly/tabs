@@ -8,7 +8,7 @@ const openSettings = async (page: import('@playwright/test').Page) => {
 
 test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page }) => {
   await openSettings(page)
-  const sw = page.getByRole('switch', { name: 'Proactive check-ins' })
+  const sw = page.getByRole('switch', { name: 'Check-ins' })
   await expect(sw).toBeChecked()
   const every = page.getByRole('combobox', { name: 'Check every' })
   await expect(every).toHaveValue('3')
@@ -27,10 +27,10 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await expect(page.getByText('Run a check now')).toBeVisible()
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.getByText('Nothing new')).toBeVisible()
-  await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
-  await expect(page.getByRole('switch', { name: 'Proactive check-ins' })).not.toBeChecked()
+  await page.getByRole('switch', { name: 'Check-ins' }).click()
+  await expect(page.getByRole('switch', { name: 'Check-ins' })).not.toBeChecked()
   await expect(page.getByRole('combobox', { name: 'Check every' })).toBeDisabled()
-  await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
+  await page.getByRole('switch', { name: 'Check-ins' }).click()
   await page.getByRole('combobox', { name: 'Check every' }).selectOption('3')
 })
 

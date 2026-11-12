@@ -1,5 +1,5 @@
 import {
-  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
+  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
   ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
@@ -13,7 +13,7 @@ import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { openAppNext } from '../lib/tour'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
@@ -34,12 +34,8 @@ import { RecentErrors } from './RecentErrors'
 import { HealthPage, NeedsAttention } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 
-const MODE_LABEL: Record<Mode, string> = {
-  'auto-review': 'Auto-review',
-  'always-allow': 'Always allow',
-  'needs-approval': 'Needs approval',
-  blocked: 'Blocked',
-}
+// One vocabulary with the autonomy picker (lib/nav.ts AUTONOMY).
+const MODE_LABEL = Object.fromEntries(AUTONOMY.map((m) => [m.id, m.label])) as Record<Mode, string>
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
 // plugins/<id>/settings.tsx exports `settingsPages`: blocks that join a core page. No edit here to add a plugin's.
@@ -71,7 +67,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PA
 
 /** The plugin blocks that join `page`, after the page's own sections. */
 function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save; devMode: boolean }) {
-  return <>{BLOCKS.filter((b) => b.page === page).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
+  return <>{BLOCKS.filter((b) => b.page === page).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
 }
 
 /** Briefings has no Apps card and so no plugin row; Notifications mounts its view directly, marked like the other hosted app views. */
@@ -153,7 +149,7 @@ export function Settings() {
           {cur === 'appearance' && <><Appearance save={save} /><Placed title="Notch" place="notch" /><Placed title="Avatar" place="appearance" /><MoreSec><AppearanceMore save={save} /></MoreSec></>}
           {cur === 'models' && <><ProvidersSec /><ModelDefaults save={save} /><MoreSec><ModelsMore save={save} /></MoreSec></>}
           {cur === 'bots' && <><BotOverrides />{blocks}</>}
-          {cur === 'voice' && <Placed title="Voice" place="voice" morePlace="voice-more" />}
+          {cur === 'voice' && <Placed title="Voice" place="voice" morePlace="voice-more" split />}
           {cur === 'usage' && <Usage />}
           {cur === 'memory' && blocks}
           {cur === 'connections' && <><Apps onDetail={setAppOpen} />{!appOpen && blocks}</>}
@@ -234,10 +230,10 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="appearance.doc-diffs" label="Show document diffs for agent edits" desc="See what each Bot changed in a document, step through changes and undo one.">
-        <Switch checked={settings.docDiffs !== false} label="Show document diffs for agent edits" onChange={(v) => void save({ docDiffs: v })} />
+      <SettingRow setting="appearance.doc-diffs" label="Show Bot edits in documents" desc="See what a Bot changed, step through and undo.">
+        <Switch checked={settings.docDiffs !== false} label="Show Bot edits in documents" onChange={(v) => void save({ docDiffs: v })} />
       </SettingRow>
-      <SettingRow setting="appearance.dashboard-style" label="Dashboard style">
+      <SettingRow setting="appearance.dashboard-style" label="Style of pages a Bot builds">
         {(id) => (
           <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
             <option value="apple-hig">Default</option>
@@ -293,7 +289,7 @@ function StylePrompt({ save }: { save: Save }) {
   const { settings } = useApp()
   const [draft, setDraft] = useState(settings.dashboardStylePrompt ?? '')
   return (
-    <SettingRow setting="appearance.style-prompt" label="Custom style prompt" desc="Extra instructions for pages a Bot builds." block>
+    <SettingRow setting="appearance.style-prompt" label="Describe your style" block>
       {(id) => <textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} />}
     </SettingRow>
   )
@@ -302,8 +298,8 @@ function StylePrompt({ save }: { save: Save }) {
 function Webhooks({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow setting="health.webhooks" label="Incoming webhooks">
-      <Switch checked={settings.allowWebhooks !== false} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+    <SettingRow setting="health.webhooks" label="Let other apps start routines" desc="Lets a routine be started by a web link (webhook).">
+      <Switch checked={settings.allowWebhooks !== false} label="Let other apps start routines" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
   )
 }
@@ -411,7 +407,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label="Local execution" desc="Whether a Bot may run commands on this Mac.">
+      <SettingRow setting="health.local-exec" label="Commands on this Mac" desc="Whether a Bot may run commands on this Mac.">
         {(id) => (
           <>
             <select
@@ -449,7 +445,7 @@ function LocalExecution() {
 
 const LEVELS: Record<Autonomy, { label: string; desc: string }> = {
   high: { label: 'High autonomy', desc: 'Acts on anything reversible and tells you after, with Undo.' },
-  balanced: { label: 'Balanced', desc: 'A reviewer model checks writes and sends.' },
+  balanced: { label: 'Balanced', desc: 'A second check runs on writes and sends.' },
   careful: { label: 'Ask me first', desc: 'Asks before every write.' },
 }
 
@@ -487,8 +483,8 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
       </Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>
       <Sec title="Exceptions">
-        <StandingPermissions />
-        <TrustedDomains save={save} />
+        <StandingPermissions devMode={devMode} />
+        <TrustedDomains save={save} devMode={devMode} />
         <SettingRow setting="autonomy.messages-link" label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('connections', 'imessage'))}</SettingRow>
         <SettingRow setting="autonomy.google-link" label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('connections', 'google'))}</SettingRow>
       </Sec>
@@ -524,7 +520,7 @@ function SkipPermissions() {
   const [err, setErr] = useState<string | null>(null)
   return (
     <div className="stack gap" data-setting="autonomy.skip-permissions">
-      <span className="item-title">Skip permissions by Bot</span>
+      <span className="item-title">Bots that never ask</span>
       <p className="hint desc">Bots that run without asking, set in the message box.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">None.</span>}
@@ -539,18 +535,18 @@ function SkipPermissions() {
 }
 
 /** Tools the owner chose to always allow, per Bot (set with "Always allow" on an approval card). */
-function StandingPermissions() {
+function StandingPermissions({ devMode }: { devMode: boolean }) {
   const { agents } = useApp()
   const rows = agents.flatMap((a) => (a.allowTools ?? []).map((tool) => ({ a, tool })))
   const [err, setErr] = useState<string | null>(null)
   return (
     <>
-      <p className="hint desc" data-setting="autonomy.standing">Tools a Bot may use without asking. Sends and other forced requests still ask.</p>
+      <p className="hint desc" data-setting="autonomy.standing">Things you told a Bot it can always do. Sending as you still asks.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map(({ a, tool }) => (
         <div key={`${a.id}:${tool}`} className="row gap">
-          <span className="grow">{a.name}: <code>{tool}</code></span>
+          <span className="grow">{a.name}: {devMode ? <code>{tool}</code> : <>{toolAction(tool) ?? toolLabel(tool, {})}</>}</span>
           <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).then(() => setErr(null)).catch((e) => setErr(errText(e)))}>Remove</button>
         </div>
       ))}
@@ -558,14 +554,14 @@ function StandingPermissions() {
   )
 }
 
-function TrustedDomains({ save }: { save: Save }) {
+function TrustedDomains({ save, devMode }: { save: Save; devMode: boolean }) {
   const { settings } = useApp()
   const list = settings.trustedDomains ?? []
   const [draft, setDraft] = useState('')
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
     <>
-      <p className="hint desc" data-setting="autonomy.trusted-domains">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content. Chrome matches each entry's exact host; web fetch and search also cover its subdomains.</p>
+      <p className="hint desc" data-setting="autonomy.trusted-domains">Sites your Bot may open without asking. Add an address like github.com.{devMode && " Chrome matches each entry's exact host; web fetch and search also cover its subdomains."}</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
@@ -604,7 +600,7 @@ function DecideRow({ save }: { save: Save }) {
   const { settings } = useApp()
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   return (
-    <SettingRow setting="autonomy.decide" label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked under Always ask me before.' : 'Set by your autonomy level.'}>
+    <SettingRow setting="autonomy.decide" label="Let the Bot decide" desc={settings.autonomyOverride ? 'The Bot approves low-risk steps itself.' : 'Set by the level above.'}>
       <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
     </SettingRow>
   )
@@ -630,22 +626,22 @@ function AutoReview({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <SettingRow setting="autonomy.auto-review" label="Review actions automatically" desc={settings.autonomyOverride ? 'A second pass checks actions before they run.' : 'Set by your autonomy level.'}>
+      <SettingRow setting="autonomy.auto-review" label="Double-check risky actions" desc={settings.autonomyOverride ? 'A second model checks risky actions before they run.' : 'Set by the level above.'}>
         <Switch
           disabled={!settings.autonomyOverride}
-          checked={settings.autoReview.isEnabled} label="Review actions automatically"
+          checked={settings.autoReview.isEnabled} label="Double-check risky actions"
           onChange={(v) => save({ autoReview: { ...settings.autoReview, isEnabled: v } })}
         />
       </SettingRow>
       <RuleList
         setting="autonomy.allow-rules"
-        title="Allow rules"
+        title="Always allow"
         rules={settings.autoReview.allowInstructions}
         onChange={(r) => save({ autoReview: { ...settings.autoReview, allowInstructions: r } })}
       />
       <RuleList
         setting="autonomy.block-rules"
-        title="Block rules"
+        title="Never allow"
         rules={settings.autoReview.blockInstructions}
         onChange={(r) => save({ autoReview: { ...settings.autoReview, blockInstructions: r } })}
       />
@@ -664,6 +660,7 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
   return (
     <div className="stack gap" data-setting={setting}>
       <div className="row gap"><span className="grow item-title">{title}</span><span className="hint tnum">{rules.length}/{AUTO_REVIEW_LIMITS.maxRules}</span></div>
+      <span className="hint">Write a rule in plain words, one per line.</span>
       {rules.length > 0 && (
         <ul className="plain">
           {rules.map((r, i) => (
@@ -696,10 +693,10 @@ function ResumeSetting() {
   const { autoResume } = useRecovery()
   const [err, setErr] = useState<string | null>(null)
   return (
-    <SettingRow setting="autonomy.resume" label="Resume interrupted work on launch" desc="Automatic resumption still respects each Bot's autonomy level.">
+    <SettingRow setting="autonomy.resume" label="Unfinished work" desc="What to do with work that was cut off when Boathouse reopens.">
       {(id) => (
         <>
-          <select id={id} aria-label="Resume interrupted work on launch" value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
+          <select id={id} aria-label="Unfinished work" value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
             <option value="ask">Ask me</option>
             <option value="auto">Automatically</option>
           </select>

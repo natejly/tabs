@@ -39,7 +39,7 @@ test.describe('recovery banner', () => {
     const banner = page.locator('.recovery-banner')
     await expect(banner).toContainText('2 items were interrupted.')
     await banner.getByRole('button', { name: 'Review' }).click()
-    await expect(page.locator('.recovery-panel')).toBeVisible()
+    await expect(page.locator('[data-setting="routines.recovery"]')).toBeVisible()
     await expect(page.locator('.recovery-row')).toHaveCount(2)
   })
 

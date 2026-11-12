@@ -47,7 +47,7 @@ test('Later hides the banner; autoResume select persists', async ({ page, boot }
   await expect(banner).toHaveCount(0)
 
   await openSettingsPage(page, 'general') // the setting sits on General; the "Autonomy settings" palette entry is gone (#600)
-  const sel = page.getByLabel('Resume interrupted work on launch')
+  const sel = page.getByLabel('Unfinished work')
   await expect(sel).toHaveValue('ask')
   await sel.selectOption('auto')
   await expect.poll(() => autoResume).toBe('auto')

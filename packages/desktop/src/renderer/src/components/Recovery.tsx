@@ -4,7 +4,8 @@ import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { formatRelative } from '../lib/format'
 import { KIND_LABEL, bannerText, bannerVisible, dismissItem, pending, resumeAll, resumeItem, snoozeBanner, useRecovery, type RecoveryItem, type RecoveryKind } from '../lib/recovery'
-import { Banner, EmptyState, useNow } from '../ui'
+import { Sec } from '../pages/common'
+import { Banner, useNow } from '../ui'
 import { Icon, type IconName } from './icons'
 
 const KIND_ICON: Record<RecoveryKind, IconName> = { 'claude-code': 'code', turn: 'chat', worker: 'tool', task: 'check', routine: 'calendar' }
@@ -55,14 +56,11 @@ export function RecoveryPanel({ setting }: { setting?: string }) {
       setErrs(next)
     } catch (e) { setErrs({ '*': errText(e) }) } finally { setBusy(null) }
   }
+  if (rows.length === 0) return null // only shown while something was interrupted
   return (
-    <section className="sec recovery-panel" aria-label="Interrupted work" data-setting={setting}>
-      <div className="sec-head row" style={{ justifyContent: 'space-between' }}>
-        <h2 className="sec-title">Interrupted work</h2>
-        {rows.length > 1 && <button type="button" className="btn sm primary" disabled={busy !== null} onClick={() => void all()}>Resume all</button>}
-      </div>
+    <Sec title="Interrupted work" setting={setting}>
       {errs['*'] && <Banner kind="error">{errs['*']}</Banner>}
-      {rows.length === 0 && <EmptyState title="Nothing was interrupted" />}
+      {rows.length > 1 && <div className="row"><span className="grow" /><button type="button" className="btn sm primary" disabled={busy !== null} onClick={() => void all()}>Resume all</button></div>}
       {rows.map((it) => (
         <div key={it.id} className="row gap recovery-row" data-recovery-id={it.id}>
           <Icon name={KIND_ICON[it.kind]} size={16} />
@@ -79,6 +77,6 @@ export function RecoveryPanel({ setting }: { setting?: string }) {
           <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void act(it, dismissItem)}>Dismiss</button>
         </div>
       ))}
-    </section>
+    </Sec>
   )
 }

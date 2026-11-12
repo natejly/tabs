@@ -19,7 +19,7 @@ const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not 
 const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
 const NO_LOCAL: LocalWhisperStatus = { binary: null, brew: false, model: 'base.en', ready: false, models: [] }
-const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Auto' }, { id: 'same', label: 'Same as the Bot' }, { id: 'fast', label: 'Fast' }]
+const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Automatic' }, { id: 'same', label: 'Same model as the Bot' }, { id: 'fast', label: 'Fastest' }]
 /** Shown only for the non-default choices; Auto needs no explanation. */
 const devModeHint = (m: VoiceModelMode): string | undefined => (m === 'auto' ? undefined : MODEL_HINT[m])
 const MODEL_HINT: Record<VoiceModelMode, string> = {
@@ -67,7 +67,7 @@ export function VoiceSection() {
       <LocalFallbackHint feature="voice" />
       <LocalFallbackHint feature="dictation" />
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
-      <SettingRow setting="voice.dictation-key" label="Dictation"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
+      <SettingRow setting="voice.dictation-key" label="Dictate in a chat"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="voice.voice" label="Voice">
         {(id) => (
@@ -84,15 +84,15 @@ export function VoiceSection() {
         )}
       </SettingRow>
       <LocalFallbackHint feature="speech" />
-      <SettingRow setting="voice.speed" label="Live voice speed">
+      <SettingRow setting="voice.speed" label="Speaking speed">
         {(id) => (
           <>
-            <input id={id} type="range" aria-label="Live voice speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
+            <input id={id} type="range" aria-label="Speaking speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
             <span className="hint tnum">{vs.speechWpm}</span>
           </>
         )}
       </SettingRow>
-      <SettingRow setting="voice.wake" label="Wake word" desc="Say “Hey Boathouse”.">
+      <SettingRow setting="voice.wake" label="Wake word" desc="Say “Hey Boathouse” to start talking.">
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
@@ -120,11 +120,11 @@ export function VoiceMore() {
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow setting="voice.model" label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
-        {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
+      <SettingRow setting="voice.model" label="Spoken replies" desc={devModeHint(vs.voiceModel)}>
+        {(id) => <ModelPicker id={id} label="Spoken replies" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
       </SettingRow>
-      <SettingRow setting="voice.on-device" label="On-device transcription">
-        <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
+      <SettingRow setting="voice.on-device" label="Keep my speech on this Mac" desc="Turns speech into text on this Mac instead of online.">
+        <Switch checked={vs.transcriber === 'apple'} label="Keep my speech on this Mac" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
       </SettingRow>
     </>
   )
@@ -186,7 +186,6 @@ export function VoiceAdvanced() {
           </select>
         )}
       </SettingRow>
-      <SettingRow setting="voice.wake-engine" label="Wake word engine" desc="Another phrase needs a replacement model in the wake helper." />
       <SettingRow setting="voice.pause" label="Pause before done" desc="How long silence waits before a spoken turn ends.">
         {(id) => (
           <select id={id} aria-label="Pause before done" value={PAUSES.includes(vs.vadSilenceMs) ? vs.vadSilenceMs : DEFAULT_VOICE_SETTINGS.vadSilenceMs} onChange={(e) => void save({ vadSilenceMs: Number(e.target.value) })}>

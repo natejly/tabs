@@ -287,7 +287,7 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
 ]
 
-/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Usage › Spending caps. */
+/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Usage › Daily limits. */
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew

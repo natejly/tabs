@@ -2,7 +2,7 @@
 export const PLAIN = {
   devSection: 'Advanced',
   devLabel: 'Dev mode',
-  devHint: 'Show technical detail: tool calls, logs and internal settings.',
+  devHint: 'Show technical pages, logs and extra controls.',
   notifyHint: 'A ping on your phone when something needs you.',
   morningLabel: 'Morning note',
   morningHint: 'A short note each morning about your day.',

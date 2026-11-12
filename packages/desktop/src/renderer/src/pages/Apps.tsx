@@ -30,12 +30,12 @@ function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { 
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
 }
 
-function AddCard({ label, onClick, setting }: { label: string; onClick(): void; setting: string }) {
-  return <button type="button" className="app-card app-add" data-setting={setting} onClick={onClick}><Icon name="plus" size={16} /> {label}</button>
+function AddCard({ label, help, onClick, setting }: { label: string; help?: string; onClick(): void; setting: string }) {
+  return <button type="button" className="app-card app-add" data-setting={setting} onClick={onClick}><Icon name="plus" size={16} /> <span className="stack"><span>{label}</span>{help && <span className="hint">{help}</span>}</span></button>
 }
 
-function Group({ title, setting, children }: { title: string; setting: string; children: ReactNode }) {
-  return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
+function Group({ title, help, setting, children }: { title: string; help: string; setting: string; children: ReactNode }) {
+  return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2><p className="hint">{help}</p><div className="app-grid">{children}</div></section>
 }
 
 /** Settings > Connections > Apps: apps (accounts, Claude Code, MCP servers), plugins (built in + packages) and skills as one card grid. */
@@ -79,14 +79,13 @@ export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   const mine = skills?.filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.toLowerCase().trim())) ?? []
   return (
     <div className="page">
-      <div className="page-head"><div><h2 className="sec-title">Apps</h2><p className="hint">Accounts, plugins, and skills a Bot can use.</p></div></div>
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+            <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       <input data-setting="apps.search" className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          <Group title="Apps" setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add server" onClick={() => setDialog('mcp')} /></Group>
-          <Group title="Plugins" setting="apps.plugins">{plugins.map(appCard)}</Group>
-          <Group title="Skills" setting="apps.skills">
+          <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>
+          <Group title="Plugins" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>
+          <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
                 pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />

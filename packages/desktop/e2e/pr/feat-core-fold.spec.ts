@@ -17,14 +17,14 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   for (const n of FOLDED) await expect(card(page, n)).toHaveCount(0)
   const core = card(page, 'Core')
   for (const n of FOLDED) await expect(core).toContainText(n)
-  await expect(core).not.toContainText('Default on')
+  await expect(core).not.toContainText('On for new Bots')
   await expect(core).not.toContainText('Generative UI') // #597 took genui out of Core: it is an ordinary app, off by default
   await expect(card(page, 'Generative UI')).toBeVisible()
-  await expect(card(page, 'Generative UI').locator('.badge', { hasText: 'Off by default' })).toBeVisible()
-  for (const n of ['Your computer', 'Code mode']) await expect(card(page, n).locator('.badge', { hasText: 'Default on' })).toBeVisible()
-  await expect(card(page, 'Bot computers (containers)').locator('.badge', { hasText: 'Off by default' })).toBeVisible() // #637: renamed, and off until the owner turns it on
+  await expect(card(page, 'Generative UI').locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()
+  for (const n of ['Your computer', 'Code mode']) await expect(card(page, n).locator('.badge', { hasText: 'On for new Bots' })).toBeVisible()
+  await expect(card(page, 'Bot computers (containers)').locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible() // #637: renamed, and off until the owner turns it on
   const off = ((await get('/api/plugins/manage')) as { id: string; name: string; kind: string; app?: boolean; defaultOn?: boolean }[]).find((r) => r.defaultOn === false && r.kind === 'builtin' && !r.app && !r.id.startsWith('pkg:'))!
-  await expect(card(page, off.name).locator('.badge', { hasText: 'Off by default' })).toBeVisible()
+  await expect(card(page, off.name).locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()
 })
 
 test('Core detail: Web opens with tool policies and no per-Bot switches; Your computer keeps its switches', async ({ page }) => {
