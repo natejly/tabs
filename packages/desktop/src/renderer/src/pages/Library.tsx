@@ -19,23 +19,42 @@ const PAGE = 60
 type Bot = 'all' | 'deleted' | (string & {}) // a Bot id, or one of the two groups
 type Cat = 'all' | LibraryCategory
 
-/** One file: a picture for images, otherwise an extension badge, the name and where it came from. */
+const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spreadsheets', 'media'])
+/** Bars for an audio tile: a fixed shape per name, so the tile does not change between renders. */
+const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
+
+/** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
 function Card({ i, bot, onOpen, onChanged }: { i: LibraryItem; bot?: string; onOpen(i: LibraryItem): void; onChanged(): void }) {
   const name = baseName(i.title)
-  const wantsThumb = libraryCategory(i) === 'images' && !!i.open
+  const cat = libraryCategory(i)
+  const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
+  const ref = useRef<HTMLLIElement>(null)
+  const [seen, setSeen] = useState(false)
   const [url, setUrl] = useState<string | null | undefined>(wantsThumb ? undefined : null) // undefined = loading, null = none
+  useEffect(() => { // fetch only once the tile nears the viewport
+    const el = ref.current
+    if (!wantsThumb || !el) return
+    if (typeof IntersectionObserver === 'undefined') { setSeen(true); return }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect() } }, { rootMargin: '300px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [wantsThumb])
   useEffect(() => {
-    if (!wantsThumb || !i.open) return
+    if (!wantsThumb || !seen || !i.open) return
     let dead = false
     thumbUrl(i.open.type, i.open.id, i.open.version).then((u) => { if (!dead) setUrl(u) })
     return () => { dead = true }
-  }, [wantsThumb, i.open?.type, i.open?.id, i.open?.version]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wantsThumb, seen, i.open?.type, i.open?.id, i.open?.version]) // eslint-disable-line react-hooks/exhaustive-deps
   const b = badgeOf(i)
   const src = sourceLine(i, bot)
   const open = i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined
-  const card = url !== null ? (
+  const caption = <span className="lib-card-cap"><span className="lib-card-name">{name}</span>{src && <span className="lib-card-src">{src}</span>}{i.match && <span className="lib-card-src lib-match">{i.match}</span>}</span>
+  const wave = url === null && cat === 'media'
+  const card = url !== null || wave ? (
     <button type="button" className="lib-card-main lib-card-img" data-nav-item="" aria-label={name} title={name} onClick={() => onOpen(i)}>
-      {url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <span className="skeleton lib-card-wait" />}
+      {wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>
+        : url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <span className="skeleton lib-card-wait" />}
+      {caption}
     </button>
   ) : (
     <button type="button" className="lib-card-main" data-nav-item="" title={open} onClick={() => onOpen(i)}>
@@ -45,7 +64,7 @@ function Card({ i, bot, onOpen, onChanged }: { i: LibraryItem; bot?: string; onO
     </button>
   )
   return (
-    <li className="lib-card">
+    <li className="lib-card" ref={ref}>
       {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind }} onChanged={onChanged}>{card}</FileMenu> : card}
     </li>
   )
