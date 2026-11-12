@@ -11,12 +11,14 @@ const big = (markdown: boolean) => {
   return Array.from({ length: 50_000 }, (_, i) => (markdown && i % 40 === 0 ? `## Section ${i}` : `${line}${i}`)).join('\n')
 }
 
-test('file toolbar keeps version and History; title is a toggle button', () => {
+test('file toolbar is one thin row: title toggle, one overflow button; History lives in the menu', () => {
   const html = renderToStaticMarkup(createElement(FileToolbar, {
-    title: 'a.md', version: 1, history: false, collapsed: false, onToggle() {}, onHistory() {},
+    title: 'a.md', collapsed: false, onToggle() {}, menu: [{ label: 'History', onSelect() {} }],
   }))
-  assert.match(html, /History/)
-  assert.match(html, /v1/)
+  assert.match(html, /aria-label="Viewer options"/)
+  assert.doesNotMatch(html, /History/) // the menu is closed
+  assert.equal((html.match(/<button/g) ?? []).length, 2) // title + overflow
+  assert.doesNotMatch(html, /v1/) // version is in History, not the header
   assert.match(html, /viewer-title/)
   assert.doesNotMatch(html, />Edit</)
   assert.doesNotMatch(html, />Close</)

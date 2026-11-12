@@ -5,7 +5,7 @@ import { Icon } from './icons'
 export function FullView({ onBack, onClose, actions, children }: { onBack?: () => void; onClose?: () => void; /** Shown in the bar before the close button (e.g. the file menu). */ actions?: ReactNode; children: ReactNode }) {
   const escape = onBack ?? onClose
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element | null)?.closest?.('.cm-editor, textarea, input')) { e.preventDefault(); e.stopPropagation(); escape?.() } }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element | null)?.closest?.('.cm-editor, textarea, input, [role="menu"]')) { e.preventDefault(); e.stopPropagation(); escape?.() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [escape])
