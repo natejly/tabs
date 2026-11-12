@@ -1,0 +1,117 @@
+import type { RetrievalHit } from '@boathouse/protocol'
+import { useEffect, useRef, useState } from 'react'
+import { errText } from '../../api'
+import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
+import { useApp } from '../../context'
+import { botStyleOf } from '../../lib/botColor'
+import { Spinner, useNow } from '../../ui'
+import { useRecorder } from './hooks'
+import { clock, LOST_AUDIO, MIC_ONLY_NOTE, writingLabel } from './lib/text'
+import { EMPTY_SAY, editSay, KIND_COLOR, KIND_LABEL, liveMood, liveStatus, TAG_COLOR, togglePick, whenLabel } from './lib/liveSay'
+import { recorder } from './lib/recorder'
+import { Expanded, HintCard, Transcript } from './parts'
+
+/** The live meeting screen: transcript, the Bot's suggestion cards with a "Say this" field, notes so far, and Pause / End. */
+export function LiveMeeting() {
+  const r = useRecorder()
+  const { agents, openBeside } = useApp()
+  const m = r.meeting!
+  const bot = agents.find((a) => a.id === m.agentId)
+  const name = bot?.name ?? 'Your Bot'
+  const recording = r.phase === 'recording'
+  const now = useNow(1000, recording)
+  const [say, setSay] = useState(EMPTY_SAY)
+  const [gone, setGone] = useState<Set<string>>(new Set())
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const mood = liveMood({ phase: r.phase, paused: r.paused, busy: r.liveBusy || r.expanding })
+  const flags = { phase: r.phase, paused: r.paused, busy: r.liveBusy }
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(say.say) } catch { return }
+    setSay((s) => ({ ...s, copied: true }))
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setSay((s) => ({ ...s, copied: false })), 1500)
+  }
+  const open = (h: RetrievalHit) => { if (h.fileId) openBeside({ type: 'file', id: h.fileId, title: h.title, kind: 'md' }, h.agentId ?? m.agentId) }
+  const hints = r.hints.filter((h) => !gone.has(h.id))
+  const elapsed = clock(now - r.localStart)
+  return (
+    <div className="mt-page lm bot-scope" style={botStyleOf(bot)}>
+      <header className="lm-head">
+        <BotCrewmate agent={bot ?? { id: m.agentId }} mood={mood} size={32} label={`${name}, ${mood}`} />
+        <div className="lm-title">
+          <h2 className="truncate">{m.title}</h2>
+          <span className="hint" role="status">{liveStatus(name, flags, elapsed)}</span>
+        </div>
+        {recording && <span className="mt-chip" data-paused={r.paused || undefined}><span className="mt-dot" aria-hidden="true" />{r.paused ? 'Paused' : `Live · ${r.hasThem ? 'Me + Them' : 'Me'}`}</span>}
+        {recording && (r.paused
+          ? <button className="btn sm" onClick={() => recorder.resume()}>Resume</button>
+          : <button className="btn sm" onClick={() => void recorder.pause()}>Pause</button>)}
+        {recording && <button className="btn sm danger" onClick={() => void recorder.stop()}>End meeting</button>}
+      </header>
+      {!r.hasThem && <p className="mt-note" role="note">{MIC_ONLY_NOTE}</p>}
+      {r.lostAudio && <p className="mt-note warn" role="alert">{LOST_AUDIO}</p>}
+      {r.error && <p className="error-text" role="alert">{errText(r.error)}</p>}
+      {!recording ? (
+        <div className="lm-wait"><Spinner label="Writing your notes" /><span>{writingLabel(m.pending)}</span></div>
+      ) : (
+        <div className="lm-cols">
+          <section className="lm-col" aria-label="Live transcript">
+            <h3 className="lm-h">Live transcript</h3>
+            {r.prefs.liveAnswers && hints.length > 0 && (
+              <div className="mt-hints">
+                {hints.map((h) => <HintCard key={h.id} title={h.query} hits={h.hits.slice(0, 1)} open={open} onDismiss={() => setGone(new Set(gone).add(h.id))} />)}
+              </div>
+            )}
+            <Transcript meetingId={m.id} segments={r.segments} speakers={r.speakers} onRenamed={() => void recorder.refreshSpeakers()} />
+          </section>
+          <section className="lm-col" aria-label="Live assist">
+            <div className="lm-listen">
+              <span className={`lm-halo${mood === 'listening' ? ' on' : ''}`} aria-hidden="true"><i /><i /><i /></span>
+              <p className="hint">{name} hears the room and suggests. It never speaks for you.</p>
+            </div>
+            <h3 className="lm-h">Suggestions</h3>
+            {r.suggestions.length === 0 && <p className="hint">{r.paused ? 'Paused.' : 'Suggestions show up as the conversation moves.'}</p>}
+            <ul className="lm-sugs">
+              {r.suggestions.map((s) => {
+                const on = say.picked === s.id
+                return (
+                  <li key={s.id} className="lm-sug-in">
+                    <button type="button" className="lm-sug" aria-pressed={on} aria-label={`Use suggestion: ${s.text}`} onClick={() => setSay(togglePick(say, s))}>
+                      <span className="row gap-2">
+                        <span className="lm-tag" style={{ color: KIND_COLOR[s.kind] }}>{KIND_LABEL[s.kind]}</span>
+                        <span className="hint grow">{whenLabel(now, s.at)}</span>
+                        <span className="hint">{on ? 'In Say this' : 'Use'}</span>
+                      </span>
+                      <span>{s.text}</span>
+                      <span className="hint">{s.source}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="lm-say">
+              <label htmlFor="lm-say" className="lm-h">Say this</label>
+              <textarea id="lm-say" rows={3} value={say.say} placeholder="Pick a suggestion and it lands here. Edit it, then say it your way." onChange={(e) => setSay(editSay(e.target.value))} />
+              <div className="row gap-2">
+                <button className="btn sm primary" disabled={!say.say.trim()} onClick={() => void copy()}>{say.copied ? 'Copied' : 'Copy'}</button>
+                <button className="btn sm" disabled={!say.say} onClick={() => setSay(EMPTY_SAY)}>Clear</button>
+              </div>
+            </div>
+          </section>
+          <section className="lm-col" aria-label="Notes so far">
+            <h3 className="lm-h">Notes so far</h3>
+            {r.liveNotes.length === 0 && <p className="hint">{name} keeps running notes here once there is something to note.</p>}
+            <ul className="lm-notes">
+              {r.liveNotes.map((n, i) => <li key={`${n.tag}${i}${n.text}`}><span className="lm-tag" style={{ color: TAG_COLOR[n.tag] }}>{n.tag}</span><span>{n.text}</span></li>)}
+            </ul>
+            <label className="lm-h" htmlFor="lm-rough">Your rough notes</label>
+            <textarea id="lm-rough" className="mt-notes" value={r.notes} placeholder="Rough notes" onChange={(e) => recorder.setNotes(e.target.value)} />
+            <Expanded text={r.expanded} busy={r.expanding} />
+            <p className="hint">When you end the meeting, {name} turns these into notes with decisions and who owns what.</p>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
