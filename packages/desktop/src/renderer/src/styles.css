@@ -2227,7 +2227,6 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .composer-meta:not(.mode-plan):not(.mode-skip) .mode-label:hover { color: var(--text); } /* warning colors stay put on hover */
 .composer-meta .mode-label:focus-visible, .mp-trigger:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
 .composer-meta .ctx { align-self: auto; margin: 0; flex: none; }
-.skip-tag { flex: none; font-size: var(--fs-1); font-weight: 500; color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-sm); padding: 1px var(--s-2); }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
 
 /* html canvases embedded in markdown */
@@ -2328,11 +2327,11 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .changes-pop .docdiff { margin-top: 0; }
 
 /* ---- Bot threads: tabs beside the name in the chat header ---- */
-.chat-bar { position: absolute; z-index: 5; top: var(--s-2); left: var(--s-2); right: var(--s-4); display: flex; align-items: center; gap: var(--s-2); pointer-events: none; -webkit-app-region: no-drag; }
-.chat-bar > * { pointer-events: auto; }
-.chat-bar .chat-id { position: static; flex: none; max-width: 30%; pointer-events: none; }
+.chat-bar { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: var(--s-12); padding-inline: var(--s-2) var(--s-4); box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); background: var(--bg); /* one opaque bar: the transcript scrolls under it and never shows between items */ -webkit-app-region: drag; }
+.chat-bar > * { -webkit-app-region: no-drag; }
+.chat-bar .chat-id { position: static; flex: none; max-width: 30%; pointer-events: none; background: transparent; -webkit-app-region: drag; }
 .chat-bar .chat-float { position: static; flex: none; margin-left: auto; }
-.thread-bar { display: flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 32px; background: var(--bg); /* opaque: scrolled transcript text must not run under it */ }
+.thread-bar { display: flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 32px; }
 .thread-fade { min-width: 0; display: flex; }
 .thread-tabs { display: flex; align-items: center; gap: var(--s-1); min-width: 0; overflow: hidden; padding-block: 2px; }
 .thread-tab, .thread-new, .thread-rename { flex: none; height: 28px; border-radius: var(--radius-lg); font-size: var(--fs-1); }
