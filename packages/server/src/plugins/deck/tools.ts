@@ -1,12 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensureRuntime, runtimeDir } from '../../sandbox/runtime.js'
-import { failure, prepareOutDir, runSandboxed, tail } from '../../sandbox/sandbox.js'
+import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
 import { resourcePath } from '../../resources.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { atomicWrite } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
-import { taintReadable } from '../files/readable.js'
+import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 import { cleanRel, filesDir, readFileSafe } from '../files/paths.js'
 
 /**
@@ -65,12 +65,19 @@ const build: ToolDef = {
     if (!JOB.test(job)) throw new Error('"job" must be 1-60 letters, digits, - or _')
     const { dataRoot, botId } = botOf(c)
     taintReadable(c) // the script can read and print any file in the folder, and deck_build is auto-approved
+    taintJob(c, OUT, job)
+    noteJob(c, OUT, job)
     const { rt, lock } = await ensureRuntime(dataRoot)
     const { files, outDir } = prepareOutDir(dataRoot, botId, OUT, job)
     const file = path.join(outDir, js ? 'build.cjs' : 'build.py')
+    const before = snapshotDir(outDir)
     atomicWrite(file, script, files)
     const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file] })
     const made = fs.readdirSync(outDir).filter((n) => /\.pptx$/i.test(n)).sort()
+    if (r.code !== 0 || r.killedFor || !made.length) {
+      // A failed build leaves nothing new for the files scanner to adopt later as a clean file (the script itself stays).
+      for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true })
+    }
     if (r.code !== 0 || r.killedFor || !made.length) throw r.code === 0 && !r.killedFor ? new Error(`The script ran but saved no .pptx in its current directory.\n${tail(r.stdout)}`) : failure('The build', r)
     const rows = []
     for (const n of made) rows.push(await adoptDelivered(c.ctx, botId, `decks/${job}/${n}`, { source: [...c.turn.sources][0] }))
@@ -95,7 +102,7 @@ const render: ToolDef = {
     const pdf = pdftoppm()
     if (!pdf) return 'Poppler (pdftoppm) is not installed; install it (brew install poppler) to render decks'
     const out = path.join(prepareOutDir(dataRoot, botId, OUT, d.job).outDir, `render-${path.basename(d.abs, path.extname(d.abs))}`)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'render.py'), d.abs, out, '--soffice', lock.soffice!.path, '--pdftoppm', pdf], timeoutMs: 240_000 })
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'render.py'), d.abs, out, '--soffice', lock.soffice!.path, '--pdftoppm', pdf], timeoutMs: 240_000, host: { exec: [lock.soffice!.root, pdf] } }) // host-authored render: it forks LibreOffice and pdftoppm, which a script job may not
     if (r.code !== 0 || r.killedFor) throw failure('Rendering', r)
     const pages = r.stdout.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(d.files + path.sep)).map((l) => path.relative(d.files, l).split(path.sep).join('/'))
     return `Rendered ${Math.max(0, pages.length - 1)} slides. Pages (the last is the contact grid): ${pages.join(', ')}. See them with deck_view.`

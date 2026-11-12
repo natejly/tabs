@@ -12,7 +12,7 @@ const SHOWN = 5
 const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   const d = data as CodeCardData
   const { devMode, navigate, openBeside, tasks } = useApp()
-  const open = () => openEventLine({ kind: 'code', id: d.sessionId }, navigate, undefined, (id) => openBeside({ type: 'code', id, title: d.title, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }))
+  const open = () => openEventLine({ kind: 'code', id: d.sessionId }, navigate, undefined, (id) => openBeside({ type: 'code', id, title: d.title }))
   const tone = d.state === 'failed' ? 'bad' : d.state === 'running' ? 'ok' : undefined
   const more = d.filesCount - Math.min(d.files.length, SHOWN)
   return (

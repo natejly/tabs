@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensureRuntime } from '../../sandbox/runtime.js'
-import { failure, prepareOutDir, runSandboxed, tail } from '../../sandbox/sandbox.js'
+import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { COPY_FILE_MAX } from '../computer/docker.js'
 import { attachments, materialize } from '../files/attach.js'
@@ -9,7 +9,7 @@ import { atomicWrite, diskFiles } from '../files/disk.js'
 import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
 import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
-import { taintReadable } from '../files/readable.js'
+import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 
 /**
  * Approval: sandboxAutoAllow (toolpipeline.ts) lets this tool, by exact name and only as the `python` plugin's, skip the card, like the deck
@@ -19,22 +19,9 @@ import { taintReadable } from '../files/readable.js'
 const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
 const MAX_SCRIPT = 500_000, MAX_INPUTS = 20, MAX_ADOPT = 25, OUT_CAP = 200 << 20
+/** Mutable so a test can shorten the timeout; the default is the sandbox's own. */
+export const RUN_LIMITS: { timeoutMs?: number } = {}
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-
-/** Every regular file under `dir` as `rel -> mtime:size`, skipping dot names (the script, the inputs folder, and anything else hidden). */
-function snapshot(dir: string): Map<string, string> {
-  const m = new Map<string, string>()
-  const walk = (rel: string) => {
-    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
-      const r = rel ? `${rel}/${e.name}` : e.name
-      if (e.name.startsWith('.')) continue
-      if (e.isDirectory()) walk(r)
-      else if (e.isFile()) { const st = fs.statSync(path.join(dir, r)); m.set(r, `${st.mtimeMs}:${st.size}`) }
-    }
-  }
-  walk('')
-  return m
-}
 
 /**
  * Copy each input (an attachment id, or a path in the Bot's files folder) into `<job>/.in/` as a plain file, never a link: the script can
@@ -79,7 +66,7 @@ function stageInputs(c: ToolCtx, files: string, outDir: string, items: unknown[]
 const run: ToolDef = {
   name: 'python_run',
   write: true,
-  description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell. Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
+  description: 'Run a Python 3 script on your files in a private sandbox: no network, no pip install, no shell, and no subprocess, multiprocessing, os.fork or shared memory (a script runs as one process). Libraries: Pillow (PIL), numpy, pandas, matplotlib (headless), pypdf, reportlab, openpyxl, XlsxWriter, python-docx, python-pptx, lxml, plus the standard library (zipfile, tarfile, csv, json, sqlite3...). '
     + 'The script runs in the folder files/runs/<job>/ (cwd); inputs are copied into its hidden .in/ subfolder, so open them by relative name (".in/photo.jpg"). Pass inputs as an attachment id (from an "attached file" or "image attachment" note) or a path in your files (e.g. "notes/a.csv"). '
     + 'The env var FILES is your whole files folder (read-only except the job folder); an attachment is also at $FILES/.attachments/<id>/<name>, but pass its id in inputs so it is certain to exist. '
     + 'Everything the script writes (outside .in/) is added to your files as runs/<job>/<name>, ready for file_read or the owner to open; print results to stdout. '
@@ -101,32 +88,39 @@ const run: ToolDef = {
     if (i.inputs !== undefined && (!Array.isArray(i.inputs) || i.inputs.length > MAX_INPUTS)) throw new Error(`"inputs" must be a list of at most ${MAX_INPUTS} ids or paths`)
     const dataRoot = c.ctx.cfg.dataRoot, botId = c.t.agent.id
     taintReadable(c)
+    taintJob(c, OUT, job) // a job folder keeps bytes the owner never sees: whoever ran it before taints this turn too
     const { rt, lock } = await ensureRuntime(dataRoot)
     const { files, outDir } = prepareOutDir(dataRoot, botId, OUT, job)
     const staged = stageInputs(c, files, outDir, (i.inputs as unknown[] | undefined) ?? [])
-    const before = snapshot(outDir)
+    noteJob(c, OUT, job) // after the inputs (they may taint) and before the run: a crash must not lose it
+    const before = snapshotDir(outDir)
     atomicWrite(path.join(outDir, SCRIPT), script, files)
-    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes })
-    if (r.killedFor === 'size') for (const [rel, key] of snapshot(outDir)) if (before.get(rel) !== key) fs.rmSync(path.join(outDir, rel), { force: true }) // a bomb's partial output must not linger for the files scanner to adopt
-    if (r.code !== 0 || r.killedFor) throw failure('The script', r)
-    const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = [] // outputs of a tainted turn stay tainted
-    for (const [rel, key] of [...snapshot(outDir)].sort(([a], [b]) => a.localeCompare(b))) {
-      if (before.get(rel) === key) continue
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), args: [SCRIPT], maxOutputBytes: OUT_CAP + staged.bytes, ...RUN_LIMITS })
+    const changed = changedSince(before, snapshotDir(outDir))
+    const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
+    if (r.killedFor === 'size') { changed.forEach(rm); throw failure('The script', r) } // a bomb's output is not kept
+    // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.
+    const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = []
+    for (const rel of changed) {
       const size = fs.statSync(path.join(outDir, rel)).size
-      if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); continue }
-      if (size > COPY_FILE_MAX) { skipped.push(`${rel}: over ${kb(COPY_FILE_MAX)}, left in the job folder`); continue }
+      if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); rm(rel); continue }
+      if (size > COPY_FILE_MAX) { skipped.push(`${rel}: over ${kb(COPY_FILE_MAX)}`); rm(rel); continue }
       try {
         const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`, { source })
         out.push(`${row.path} (id ${row.id}, ${kb(size)})`)
         card.push(deliveredFile(row, size))
-      } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`) }
+      } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`); rm(rel) }
     }
-    postDelivered(c, card, { note: `${OUT}/${job}/` })
+    const failed = r.code !== 0 || r.killedFor
+    const wrote = out.length ? `Wrote (now in your files${failed ? '' : ', and shown to the owner as a card in chat; do not list them again'}): ${out.join(', ')}` : 'Wrote no files.'
+    const notAdded = skipped.length ? `Not added to your files, and removed: ${skipped.join('; ')}` : ''
+    if (failed) throw new Error([failure('The script', r).message, out.length ? wrote : '', notAdded].filter(Boolean).join('\n'))
+    postDelivered(c, card, { note: `${OUT}/${job}/` }) // only a successful run posts a card: the failure path above adopts but throws first
     return [
       `Ran ${SCRIPT} in ${OUT}/${job}/ (exit 0).`,
       staged.lines.length ? `Inputs: ${staged.lines.join(', ')}` : '',
-      out.length ? `Wrote (now in your files, and shown to the owner as a card in chat; do not list them again): ${out.join(', ')}` : 'Wrote no files.',
-      ...(skipped.length ? [`Not added to your files: ${skipped.join('; ')}`] : []),
+      wrote,
+      notAdded,
       ...(r.removed.length ? [`Removed unsafe outputs: ${r.removed.join(', ')}`] : []),
       r.stdout.trim() ? `stdout:\n${tail(r.stdout, 2000)}` : '',
       r.stderr.trim() ? `stderr:\n${tail(r.stderr, 1000)}` : '',

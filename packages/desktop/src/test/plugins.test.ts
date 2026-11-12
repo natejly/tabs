@@ -30,12 +30,12 @@ test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', ()
   assert.equal(groupSettingsApps(rows, 'PAPERS').accounts.length, 0)
 })
 
-test('groupPage: Claude Code and Cursor are apps; off packages hide unless Dev mode; built-in plugins always show', () => {
-  const rows = [row({ id: 'meetings' }), row({ id: 'claude-code', app: true }), row({ id: 'cursor', name: 'Cursor', icon: 'code', app: true }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
+test('groupPage: Claude Code is an app; off packages hide unless Dev mode; built-in plugins always show', () => {
+  const rows = [row({ id: 'meetings' }), row({ id: 'claude-code', app: true }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
     row({ id: 'pkg:on' }), row({ id: 'pkg:off', enabledGlobally: false })]
   const ids = (l: AppRow[]) => l.map((r) => r.id)
   const off = groupPage(rows)
-  assert.deepEqual([ids(off.apps), ids(off.plugins)], [['claude-code', 'cursor', 'google', 'mcp:a'], ['meetings', 'pkg:on']])
+  assert.deepEqual([ids(off.apps), ids(off.plugins)], [['claude-code', 'google', 'mcp:a'], ['meetings', 'pkg:on']])
   assert.deepEqual(ids(groupPage(rows, '', true).plugins), ['meetings', 'pkg:on', 'pkg:off'])
   assert.deepEqual(ids(groupPage(rows, 'meet').plugins), ['meetings'])
 })
