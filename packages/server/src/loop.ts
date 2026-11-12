@@ -159,9 +159,8 @@ class Run {
   turnQ?: Queued
 }
 
-/** Where the owner can look for a worker result the Stop dropped. Only the Coding tab is there outside Dev mode (Cursor and Codex runs, last line); the Bot cannot fetch a finished job's result, so the notice does not promise that. */
+/** Where the owner can look for a worker result the Stop dropped. The Bot cannot fetch a finished job's result, so the notice does not promise that. */
 function droppedResultPlace(why = ''): string {
-  if (/^(Cursor|Codex) run /.test(why)) return 'The run is listed in the Coding tab with its last line of output.'
   if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Routines.'
   return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
 }

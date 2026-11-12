@@ -73,19 +73,16 @@ test('.env key shows as env and models are cached', async () => {
 
 test('providers without a key list locked models separately, with a reason; `models` stays usable-only', async () => {
   clearEnv()
-  const { setCodexChatGpt, providerInfo, storeKey } = await import('./keys.js')
+  const { providerInfo, storeKey } = await import('./keys.js')
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    setCodexChatGpt(async () => false)
     const a = await providerInfo(ctx, 'anthropic'), o = await providerInfo(ctx, 'openai'), f = await providerInfo(ctx, 'fireworks'), l = await providerInfo(ctx, 'local')
     assert.deepEqual([a.models, o.models, f.models], [[], [], []])
     assert.ok(a.unavailable!.length > 0 && a.unavailable!.every((m) => m.unavailable === 'Needs an Anthropic API key' && m.id.startsWith('anthropic:')))
     assert.ok(o.unavailable!.some((m) => m.id === 'openai:gpt-6.1-sol') && o.unavailable!.every((m) => m.unavailable === 'Needs an OpenAI API key'))
     assert.ok(f.unavailable!.every((m) => m.unavailable === 'Needs a Fireworks API key') && f.unavailable!.length > 0)
     assert.equal(l.unavailable, undefined)
-    setCodexChatGpt(async () => true)
-    assert.ok((await providerInfo(ctx, 'openai')).unavailable!.every((m) => m.unavailable === 'Sign in with ChatGPT in Settings → Models'))
     storeKey(ctx, 'openai', 'sk-test-1234567890')
     await withFetch(async () => { assert.equal((await providerInfo(ctx, 'openai')).unavailable, undefined) })
-  } finally { setCodexChatGpt(async () => false); cleanup() }
+  } finally { cleanup() }
 })

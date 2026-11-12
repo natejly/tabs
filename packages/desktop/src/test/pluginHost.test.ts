@@ -121,7 +121,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
     ...codingDesktop,
     ipc: () => { ipc = true; return () => { ipc = false } },
   })
-  const rows = [row({ id: 'claude-code', name: 'Claude Code', app: true }), row({ id: 'cursor', name: 'Cursor', app: true })]
+  const rows = [row({ id: 'claude-code', name: 'Claude Code', app: true })]
   const labels = () => moreEntries(rowsForMore(rows, ['coding'], h.snapshot().enabled), 'cod', false, h.snapshot().more).map((e) => e.label)
   h.sync(enabledDesktopIds(['coding'], []))
   const on = h.snapshot()
@@ -131,7 +131,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
   assert.ok(on.more.some((s) => s.label === 'Coding'))
   assert.deepEqual(on.main, [{ pluginId: 'coding', ipc: true, shortcuts: false, windows: false }])
   assert.deepEqual(labels(), ['Coding'])
-  for (const id of ['coding', 'claude-code', 'cursor', 'code']) {
+  for (const id of ['coding', 'claude-code', 'code']) {
     h.sync(enabledDesktopIds(['coding'], [id]))
     assert.equal(ipc, false, id)
     assert.equal(h.snapshot().screens.some((s) => s.pluginId === 'coding'), false, id)

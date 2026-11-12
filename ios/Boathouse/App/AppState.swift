@@ -63,7 +63,7 @@ final class AppState {
     }
     /// The Bot whose screen is open. A handoff push sets this.
     var screen: ScreenRoute?
-    /// The coding-terminal panel (Claude Code / Cursor sessions on the Mac) for this Bot.
+    /// The coding-terminal panel (Claude Code sessions on the Mac) for this Bot.
     var terminals: ScreenRoute?
     /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
     var talk: TalkRoute?

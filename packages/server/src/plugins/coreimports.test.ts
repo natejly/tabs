@@ -64,7 +64,7 @@ const IDS: Record<string, Record<string, number>> = {
   'snapshot.ts': { 'agents': 1, 'local': 2 },
   'suggestions.ts': { 'core': 1, 'crew': 3 },
   'toolpipeline.ts': { 'deck': 1, 'mac': 1 },
-  'usage.ts': { 'claude-code': 1, 'codex': 1, 'cursor': 1, 'local': 3 },
+  'usage.ts': { 'claude-code': 1, 'local': 3 },
 }
 
 const skipDir = new Set(['node_modules', 'eval', 'chaos', 'fixtures'])

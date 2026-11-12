@@ -46,8 +46,6 @@ Terms used below:
 | 30 | Live call transcription | `plugins/voice/live.ts:70` | OpenAI | `gpt-live-transcribe` | Realtime WS `?intent=transcription` | API key only (HTTP 503 at upgrade without one) | yes |
 | 31 | Text to speech | `plugins/voice/speech.ts:22` | OpenAI | `gpt-4o-mini-tts` | `POST /v1/audio/speech` (wav) | API key only (HTTP 503 `no_key` without one) | yes (body) |
 | 32 | Claude Code sessions | `plugins/claude-code/runner.ts` | Anthropic (CLI/Agent SDK) | `s.model ?? config.model`, else CLI default | Claude Agent SDK / `claude` pty | CLI login (default) or Anthropic key | yes |
-| 33 | Codex sessions | `plugins/codex/run.ts:290` | OpenAI (CLI) | tool `model` arg, else CLI default | `codex exec --json` / pty | Codex's own login (ledger row `subscription`, $0) | yes |
-| 34 | Cursor sessions | `plugins/cursor/run.ts:260` | Cursor (CLI) | tool arg, else `cursorModel(...)`, else `grok-4.7-high` | `cursor-agent` | Cursor's own (ledger row `subscription`, $0) | yes |
 | 35 | Desktop Apple STT | `packages/desktop/native/stt/main.swift` | Apple on-device | SFSpeechRecognizer en-US | Speech framework | free | yes |
 | 36 | "Hey Boathouse" wake word | `packages/desktop/native/wake/main.swift` | Apple on-device | SFSpeechRecognizer (on-device required) | Speech framework | free | yes |
 | 37 | Desktop local read-aloud (also the stand-in when cloud TTS fails) | `packages/desktop/src/main/voice.ts:174` `createSpeaker` | macOS `say` | Samantha/Ava/Zoe | `/usr/bin/say` | free | chunked |
@@ -361,15 +359,6 @@ These bypass `ctx.claude` and the router.
   - Auth (`CodeConfig.auth`): `cli` (default, your Claude Code login) or `apiKey` (`ANTHROPIC_API_KEY` from the stored key, non-interactive only).
   - Budget gate: `maxBudgetUsd` (default 10).
   - Ledger: usage is recorded from the SDK `modelUsage` as source `claude-code` (`runner.ts:239`). The cost is estimated whatever the login.
-- **#33 Codex** (`plugins/codex/run.ts`):
-  - Runs `codex exec --json` or interactive `codex`, with `-m` only when the tool passes a model.
-  - Uses Codex's own login.
-  - **Ledger (new):** one row per run when the process ends (`spawnOne`, `run.ts:328`): source `codex`, model `openai:<model or codex>`, billing `subscription` ($0). Tokens are summed from `turn.completed` events (`input` excludes the cached part). Interactive runs print no JSON, so they are a zero-token row.
-- **#34 Cursor** (`plugins/cursor/run.ts`):
-  - Runs `cursor-agent --model <id>`.
-  - Model: the tool argument, else `cursorModel(agent.model, settings.model)`, which is the id after the last `:` and ignores the Anthropic default. Else `grok-4.7-high`.
-  - **Ledger (new):** one row per run (`run.ts:292`): source `cursor`, model `cursor:<model>`, billing `subscription` ($0). Tokens come from a `result` event's `usage` if cursor-agent sends one (Anthropic-style or camelCase keys). That shape is unverified, so the row may be zero tokens.
-- Approvals: headless Codex runs with approval policy `never` in a `workspace-write` sandbox (`bypass` only for the owner's `skipPermissions` switch); interactive Codex uses `on-request`, answered in the terminal tab. Cursor always passes `--force` and has no approval gate. Claude Code is gated by its own hooks (see System design).
 
 ## Usage ledger
 
@@ -387,7 +376,7 @@ Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/i
 | `stt` | OpenAI and whisper transcription | chat |
 | `realtime` | live call transcription | chat |
 | `tts` | `plugins/voice/speech.ts` | chat |
-| `codex`, `cursor` | `plugins/codex/run.ts`, `plugins/cursor/run.ts` | claude-code |
+| `codex`, `cursor` | removed plugins; rows written before the cut still count here | claude-code |
 
 `voice` and `triage` used to be `user`; they keep the `chat` budget feature. `payerOf` (`usage.ts:45`) shows `codex` and `cursor` as their own payers ("Who paid" in `pages/Usage.tsx`).
 
@@ -468,10 +457,8 @@ Still open:
 1. **Decisions never uses the plan.** For a signed-in owner who also has an API key, every quick check on the `decisions` engine bills the key, unless plan-only is on (then it goes to Responses on the plan).
 2. **Two tier tables disagree.** `providers/models.ts` `TIERS` differs from `routing.ts` and `voiceRoute.ts` `FAST`, which has no `local` entry. Local Bots therefore get no fast voice model, no triage fallback, and no FAST assist model.
 3. **The heartbeat turn runs on the full Bot model.** Only its optional gate is cheap.
-4. **Cursor model inference** passes the last segment of any non-default Bot model id (for example `gpt-6.1-sol`) to `cursor-agent`.
 5. **"On-device" speech is not guaranteed.** The desktop STT helper and iOS hands-free fall back to Apple server recognition on unsupported hardware. iOS hold-to-talk never requires on-device.
-6. **Claude Code is recorded at an estimated price** whatever the login pays. Codex and Cursor rows are `subscription` ($0), so their real cost is not shown.
-7. **Cursor usage JSON is unverified.** The parser reads a `result` event's `usage` with Anthropic-style or camelCase keys. If cursor-agent sends something else, rows have zero tokens.
+6. **Claude Code is recorded at an estimated price** whatever the login pays. Old `codex` and `cursor` rows are `subscription` ($0).
 8. **iOS shows only the voice and dictation notes.** `/api/voice` does not expose the other inputs (quick-check model, background model, retrieval engine, local runtimes), so the phone cannot build the quick-checks, background or speech notes, and it hides the search note.
 9. **TTS and audio prices are approximations.** The API sends no seconds or characters, so TTS input is characters / 4 with a blended price, and transcription falls back to `bytes / 100` tokens when no usage arrives.
 10. **Embedding tokens are estimated** at characters / 4, not read from the provider's usage. Fireworks has no price, so only tokens show.
@@ -530,8 +517,6 @@ Shorthand for retry layers:
 | #30 Live call transcription | HTTP 503 at the upgrade; the client uses Apple STT or the file path (#28, then whisper) | same | an upstream error ends the session; the client falls back the same way | same | the client cannot connect; same fallback |
 | #31 Text to speech | 503 `no_key`; desktop speaks locally (`say`, or the page's local speech); iOS uses AVSpeech. `tts: auto` already picks local with no key | same | 429 or quota: the cloud line fails and `cloudWithLocalFallback` speaks it, and the rest of the call, locally | headers wait 4 s with one longer retry, then local | local voice |
 | #32 Claude Code | Uses the CLI login unless `auth:'apiKey'`; with `apiKey` and no key the session cannot start | unaffected (it needs a Claude login, not ChatGPT) | the run stops with "Claude usage limit reached" | "Claude Code turn failed", the run stops | the run stops. **UNCERTAIN:** what a live pty shows |
-| #33 Codex | Codex needs its own login | The Boathouse ChatGPT sign-in does not carry over to Codex | the CLI's own handling; Boathouse reports a failed run. **UNCERTAIN:** CLI retry behaviour | same | same |
-| #34 Cursor | Cursor's own login | n/a | as #33 | as #33 | as #33 |
 | #35 Desktop Apple STT | no key needed | n/a | n/a | n/a | works on-device (server recognition on an unsupported Mac needs a network) |
 | #36 Wake word | on-device | n/a | n/a | n/a | works |
 | #37 macOS `say` | local | n/a | n/a | n/a | works |
@@ -658,11 +643,10 @@ flowchart LR
 
 **Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
 
-**External coding agents.** `plugins/claude-code`, `codex` and `cursor` start the vendor CLI as a session the Bot controls.
+**External coding agents.** `plugins/claude-code` starts the vendor CLI as a session the Bot controls.
 
 - Claude Code runs through the Agent SDK or, in Live mode, a `claude` pty. Hook events are written to a `claude-<id>.hooks.jsonl` file through `--settings`, and `onHook` (`runner.ts:410`) turns them into session state. Tool calls are judged by `plugins/claude-code/policy.ts` (rules, then `llmJudge`), with an allow, deny or ask verdict. The verdict returns over HTTP: the `PreToolUse` hook command pipes the payload to `curl -X POST http://127.0.0.1:<port>/claude-code-hook/<id>` with an `x-hook-secret` header (`runner.ts:477`). The route (`policy.ts:266`) answers with Claude Code's hook JSON (`hookSpecificOutput.permissionDecision`), or 204, which leaves the TUI's normal prompt. A live terminal is served on `GET /api/coding/terminals/:id/ws`.
 - The Bot's own Linux computer is a separate path: plugin `computer` (Docker or Apple containers) and `code` (`execute`).
-- Codex: headless runs use approval policy `never` in a `workspace-write` sandbox (`sandboxFor`; the owner-only `skipPermissions` switch uses bypass). Interactive runs use `on-request`, answered in the terminal tab. Cursor always passes `--force` and has no approval gate. Neither goes through `toolpipeline.ts`.
 
 One owner message in a Bot's chat:
 
