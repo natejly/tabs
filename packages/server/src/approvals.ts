@@ -827,9 +827,9 @@ export class Approvals {
     for (const [id, w] of [...this.waiters]) if (w.revived && w.session === session) this.finish(id, 'skipped', reason, 'user')
   }
   /** Stop on a Bot: its restored cards are cancelled, like a live card is by the abort signal. */
-  stopFor(botId: string): void {
-    this.dropApproved(undefined, 'Cancelled', botId)
-    for (const [id, w] of [...this.waiters]) if (w.revived && w.botId === botId) this.finish(id, 'stopped', 'interrupted', 'mode')
+  stopFor(botId: string, session?: string): void {
+    this.dropApproved(session, 'Cancelled', botId)
+    for (const [id, w] of [...this.waiters]) if (w.revived && w.botId === botId && (!session || w.session === session)) this.finish(id, 'stopped', 'interrupted', 'mode')
   }
   private dropApproved(session?: string, reason = 'Cancelled', botId?: string): void {
     for (const [tid, a] of [...this.approved]) {

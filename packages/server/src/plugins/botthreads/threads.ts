@@ -40,7 +40,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
     unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
-    state: load.running === t.id ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
+    state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
 }
 
