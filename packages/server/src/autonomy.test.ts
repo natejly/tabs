@@ -264,3 +264,15 @@ test('skipFloor: everyday words are no floor; payments are found past 4000 chars
 })
 
 // ---- E1: destructive calls card at High (decide on, Skip off); Skip waives; read-only runs ----
+
+test('settings migration: message bubbles flip to prose only for owners still on the old default (auto)', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key='settings_bubbles_prose_migrated'").run(); new SettingsStore(ctx.db); return JSON.parse(kvGet(ctx.db, 'settings')!) }
+  try {
+    assert.equal(run({ messageBubbles: 'auto' }).messageBubbles, 'off')
+    assert.equal(run({ messageBubbles: 'on' }).messageBubbles, 'on')
+    assert.equal(run({ messageBubbles: 'off' }).messageBubbles, 'off')
+    assert.equal(run({ model: 'x' }).messageBubbles, undefined) // never set: the new default applies
+    assert.equal(ctx.settings.get().messageBubbles, 'off')
+  } finally { cleanup() }
+})
