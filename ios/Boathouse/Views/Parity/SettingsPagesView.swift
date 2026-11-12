@@ -1,23 +1,200 @@
 import BoathouseKit
 import SwiftUI
 
-/// The server's Settings pages that exist with Dev mode off: General and Plugins. The page list lives in BoathouseKit.
+/// Settings, regrouped to the desktop's eight pages (iOS-Settings mockup): a usage card on top, then two inset groups with icons.
+/// Pages the phone has a screen for open it; the rest say so and point at the Mac. The page list is `SettingsIA` in BoathouseKit.
 struct SettingsPagesView: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                NavigationLink { UsageSettingsView() } label: { UsageCard() }.buttonStyle(.plain)
+                ForEach(Array(SettingsIA.groups.enumerated()), id: \.offset) { _, group in
+                    VStack(spacing: 0) {
+                        ForEach(Array(group.enumerated()), id: \.element.id) { i, e in
+                            NavigationLink { page(e.id, e.title) } label: { row(e) }.buttonStyle(.plain)
+                            if i < group.count - 1 { Divider().overlay(Theme.border).padding(.leading, 56) }
+                        }
+                    }
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
+                }
+                Text("Models, voices and shortcuts are set up on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
+            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+        }
+        .background(Theme.page)
+        .navigationTitle("Settings").navigationBarTitleDisplayMode(.large)
+    }
+
+    private func row(_ e: SettingsIA.Entry) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: e.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.onMate)
+                .frame(width: 30, height: 30).background(Bean.color(e.tint), in: RoundedRectangle(cornerRadius: 8))
+            Text(e.title).font(.system(size: 16)).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            if e.id == "privacy", state.approvalBadge > 0 {
+                Text("\(state.approvalBadge)").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onMate)
+                    .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Bean.color(e.tint), in: Capsule())
+            } else if let n = detail(e.id) { Text(n).font(.system(size: 14)).foregroundStyle(Theme.text3) }
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+        }
+        .padding(.horizontal, 14).frame(minHeight: 52).contentShape(Rectangle())
+    }
+
+    private func detail(_ id: String) -> String? {
+        id == "bots" ? "\(state.agents.filter { $0.kind == "bot" }.count)" : nil
+    }
+
+    @ViewBuilder private func page(_ id: String, _ title: String) -> some View {
+        switch id {
+        case "general": GeneralSettingsView()
+        case "bots": BotsSettingsView()
+        case "voice": Form { VoiceSettingsSection() }.parityChrome(title)
+        case "memory": MemoryFilesSettingsView()
+        case "connections": ConnectionsSettingsView()
+        case "privacy": AutonomySettingsView()
+        case "usage": UsageSettingsView()
+        default: PlaceholderView(title: title)
+        }
+    }
+}
+
+/// Every Bot, opening its editor (the desktop Bots page).
+struct BotsSettingsView: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        List(state.agents.filter { $0.kind == "bot" }) { b in
+            NavigationLink(value: NavDestination.botEditor(b.id)) {
+                HStack(spacing: 12) { BotCrewmate(agent: b, size: 32, still: true); Text(b.name) }
+            }
+        }
+        .parityChrome("Bots")
+    }
+}
+
+/// Per-Bot files and memory (what the Bot remembers and has in context).
+struct MemoryFilesSettingsView: View {
+    @Environment(AppState.self) private var state
     var body: some View {
         List {
-            ForEach(SettingsPage.allCases) { p in
-                NavigationLink(p.title) {
-                    switch p {
-                    case .general: GeneralSettingsView()
-                    case .autonomy: AutonomySettingsView()
-                    case .logins: LoginsSettingsView()
-                    case .plugins: PluginsSettingsView()
+            ForEach(state.agents.filter { $0.kind == "bot" }) { b in
+                Section {
+                    NavigationLink(value: NavDestination.files(b.id)) { Label("Files", systemImage: "doc") }
+                    NavigationLink(value: NavDestination.context(b.id)) { Label("Context", systemImage: "square.stack.3d.up") }
+                } header: { HStack(spacing: 6) { BotCrewmate(agent: b, size: 20, still: true); Text(b.name) } }
+            }
+        }
+        .parityChrome("Memory & files")
+    }
+}
+
+/// Plugins and the signed-in browser logins.
+struct ConnectionsSettingsView: View {
+    var body: some View {
+        List {
+            NavigationLink("Plugins") { PluginsSettingsView() }
+            NavigationLink("Logins") { LoginsSettingsView() }
+        }
+        .parityChrome("Connections")
+    }
+}
+
+/// This week's spend and who spent it, from `/api/usage/range` (the mockup's top card). Opens the Usage page.
+struct UsageCard: View {
+    @Environment(AppState.self) private var state
+    @State private var usage: UsageRangeResponse?
+
+    var body: some View {
+        let bots = (usage?.bots ?? []).filter { $0.usd > 0 }.sorted { $0.usd > $1.usd }
+        let sum = max(bots.reduce(0) { $0 + $1.usd }, 0.0001)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("THIS WEEK").font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3)
+                Text(usage.map { Self.money($0.total) } ?? "–").font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+            }
+            if !bots.isEmpty {
+                GeometryReader { g in
+                    HStack(spacing: 2) {
+                        ForEach(bots, id: \.id) { b in Capsule().fill(color(b.id)).frame(width: max(4, (g.size.width - CGFloat(bots.count - 1) * 2) * b.usd / sum)) }
                     }
                 }
-            }
-            Section { Text("The rest of Settings is on your Mac.").font(.footnote).foregroundStyle(Theme.text3) }
+                .frame(height: 10).clipShape(Capsule())
+                FlowRow(spacing: 14) {
+                    ForEach(bots, id: \.id) { b in
+                        HStack(spacing: 6) {
+                            Circle().fill(color(b.id)).frame(width: 8, height: 8)
+                            Text("\(state.name(of: b.id)) \(Self.money(b.usd))").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        }
+                    }
+                }
+            } else if usage != nil { Text("No spend yet this week.").font(.system(size: 13)).foregroundStyle(Theme.text3) }
         }
-        .parityChrome("Settings")
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Open usage")
+        .task { usage = try? await state.api?.usageRange("7d") }
+    }
+
+    private func color(_ id: String) -> Color { id.isEmpty ? Theme.text3 : Color(mateOf: state.agent(id)) }
+    static func money(_ v: Double) -> String { v < 10 ? String(format: "$%.2f", v) : String(format: "$%.0f", v) }
+}
+
+/// Wraps its children onto new lines (the legend under the usage bar).
+struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { layout(proposal.width ?? 300, subviews).size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let l = layout(bounds.width, subviews)
+        for (i, p) in l.points.enumerated() { subviews[i].place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified) }
+    }
+    private func layout(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        var pts: [CGPoint] = []
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += rowH + 6; rowH = 0 }
+            pts.append(CGPoint(x: x, y: y)); x += s.width + spacing; rowH = max(rowH, s.height); maxX = max(maxX, x - spacing)
+        }
+        return (CGSize(width: maxX, height: y + rowH), pts)
+    }
+}
+
+/// The Usage page: a period picker, the total against the one before, and spend by Bot.
+struct UsageSettingsView: View {
+    @Environment(AppState.self) private var state
+    @State private var range = "7d"
+    @State private var usage: UsageRangeResponse?
+    @State private var error: String?
+    private static let ranges = [("today", "Today"), ("7d", "7 days"), ("30d", "30 days"), ("month", "This month")]
+
+    var body: some View {
+        List {
+            Section { Picker("Period", selection: $range) { ForEach(Self.ranges, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented) }
+            if let u = usage {
+                Section {
+                    LabeledContent("Spend", value: UsageCard.money(u.total))
+                    LabeledContent("Before that", value: UsageCard.money(u.prevTotal))
+                    LabeledContent("Calls", value: "\(u.calls)")
+                }
+                Section("By Bot") {
+                    ForEach(u.bots.sorted { $0.usd > $1.usd }, id: \.id) { b in
+                        HStack { Text(b.id.isEmpty ? "No Bot" : state.name(of: b.id)); Spacer(); Text(UsageCard.money(b.usd)).foregroundStyle(Theme.text3).monospacedDigit() }
+                    }
+                }
+                if u.unpriced == true { Section { Text("Some calls have no known price, so they show as $0.").font(.footnote).foregroundStyle(Theme.text3) } }
+            } else { LoadNote(error: error, empty: nil, retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
+        }
+        .parityChrome("Usage")
+        .task(id: range) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do { usage = try await state.api?.usageRange(range); error = nil } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
 }
 

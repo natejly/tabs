@@ -46,6 +46,17 @@ final class ParityTests: XCTestCase {
         for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
     }
 
+    func testSettingsIAFollowsDesktopPages() {
+        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages)
+        XCTAssertEqual(SettingsIA.groups.map(\.count), [5, 3])
+    }
+
+    func testUsageRangeDecodes() throws {
+        let j = #"{"range":"7d","from":"a","to":"b","total":4.82,"prevTotal":3,"calls":10,"prevCalls":2,"buckets":[],"bots":[{"id":"k","usd":1.3,"calls":4,"topModel":"x"}],"models":[],"features":[],"routes":[],"unpriced":false}"#
+        let r = try JSONDecoder().decode(UsageRangeResponse.self, from: Data(j.utf8))
+        XCTAssertEqual(r.total, 4.82); XCTAssertEqual(r.bots.first?.id, "k")
+    }
+
     func testAutonomyModel() throws {
         XCTAssertEqual(AutonomyModel.adding(" github.com ", to: ["a.com"]), ["a.com", "github.com"])
         XCTAssertEqual(AutonomyModel.adding("A.com", to: ["a.com"]), ["a.com"])

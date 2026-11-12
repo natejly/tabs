@@ -20,6 +20,23 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "privacy" }
 }
 
+/// The phone's Settings list: the desktop's eight pages in `desktopPages` order (iOS-Settings mockup). Which of them has a phone screen of its own is the view's call.
+public enum SettingsIA {
+    public struct Entry: Equatable, Sendable { public let id: String, title: String, symbol: String, tint: UInt32 }
+    public static let entries: [Entry] = [
+        Entry(id: "general", title: "General", symbol: "slider.horizontal.3", tint: 0x9B9BB0),
+        Entry(id: "models", title: "Models & accounts", symbol: "diamond.fill", tint: 0x8E8CF8),
+        Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
+        Entry(id: "voice", title: "Voice & shortcuts", symbol: "mic.fill", tint: 0xFF8A6B),
+        Entry(id: "memory", title: "Memory & files", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
+        Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
+        Entry(id: "privacy", title: "Approvals & privacy", symbol: "shield.fill", tint: 0xF38DC2),
+        Entry(id: "usage", title: "Usage", symbol: "chart.bar.fill", tint: 0x8E8CF8),
+    ]
+    /// The mockup's two groups: the first five, then the last three.
+    public static let groups: [[Entry]] = [Array(entries[0..<5]), Array(entries[5...])]
+}
+
 // MARK: - Bot editor (general + proactivity)
 
 public enum BotColors {
