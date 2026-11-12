@@ -205,6 +205,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
+  onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** The owner created a Bot through the API (not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
   onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */

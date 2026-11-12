@@ -6,7 +6,7 @@ import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
-import { HttpError, uid } from './util.js'
+import { errMsg, HttpError, uid } from './util.js'
 
 type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean }
 
@@ -140,6 +140,7 @@ export class Scheduler {
     this.jobs.delete(id)
     this.ctx.triggers.disarm(id)
     this.coll.del(id)
+    for (const p of this.ctx.plugins?.list() ?? []) { try { p.onRoutineRemove?.(this.ctx, id) } catch (e) { log.error('plugin', `[plugin ${p.id}] onRoutineRemove failed: ${errMsg(e)}`) } }
     this.event(r, 'deleted')
   }
 

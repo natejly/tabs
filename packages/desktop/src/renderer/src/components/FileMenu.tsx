@@ -10,8 +10,8 @@ import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
 
-export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
-export type FileAction = 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
+export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
+export type FileAction = 'pin' | 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
@@ -63,6 +63,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
     const all: [FileAction, MenuItem | false][] = [
       ['open', { label: 'Open side by side', icon: 'panel', onSelect: () => openBeside({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
       ['popout', { label: 'Pop out', icon: 'panel', onSelect: pop.run }],
+      ['pin', f.type === 'canvas' && { label: f.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => run(api.pinCanvas(f.id, !f.pinned)) }],
       ['rename', f.type !== 'doc' && { label: 'Rename', icon: 'edit', onSelect: () => setDlg('rename') }],
       ['duplicate', isFile && { label: 'Duplicate', icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
       ['move', isFile && { label: 'Move to…', icon: 'folder', onSelect: () => setDlg('move') }],

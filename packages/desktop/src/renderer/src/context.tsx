@@ -22,7 +22,8 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 
 
 export type { View }
-export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
+/** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
+export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: 'general' | 'proactivity' | 'context'; /** New Bot created inside this crew. */ homeCrewId?: string }
 
 // Set by AppProvider so non-component code can `.catch(notifyError)`.
@@ -370,7 +371,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'canvas') { if (m.data.type !== 'meta') dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
