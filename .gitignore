@@ -3,7 +3,8 @@ dist
 out
 .env
 *.db
-.claude/
+.claude/*
+!.claude/skills/
 .stage
 release
 packages/desktop/resources/native/
