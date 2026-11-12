@@ -61,7 +61,7 @@ const computer: PluginManifest = {
   tools: [...base, guarded(computerTool), handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
   forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
-  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
+  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
   untrusted: ['computer', 'agent_desktop'],

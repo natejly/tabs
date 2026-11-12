@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { FakeBox, FakeClaude, makeCtx } from '../../testutil.js'
+import { targetOf } from '../../toolpipeline.js'
+import type { ToolCtx } from '../../tools/types.js'
+import { boxTools } from './tools.js'
+
+const tool = (name: string) => boxTools.find((t) => t.name === name)!
+
+function setup(initial: string) {
+  const box = new FakeBox()
+  const files = new Map([['/home/box/a.txt', initial]])
+  Object.assign(box, {
+    readFile: async (_a: string, p: string) => files.get(p) ?? '',
+    writeFile: async (_a: string, p: string, content: string) => void files.set(p, content),
+  })
+  const m = makeCtx(new FakeClaude([]), box)
+  const main = m.ctx.agents.ensureMain()
+  const c = { ctx: m.ctx, t: targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId }), signal: new AbortController().signal } as unknown as ToolCtx
+  return { ...m, files, c, edit: (i: Record<string, unknown>) => tool('box_edit_file').run({ path: '/home/box/a.txt', ...i }, c) }
+}
+
+test('box_edit_file: one replacement, refuses ambiguous, identical and missing old, replace_all counts', async () => {
+  const s = setup('one two\ntwo three\n')
+  assert.deepEqual([tool('box_edit_file').surface, tool('box_edit_file').surface === tool('box_write_file').surface], ['box_shell', true])
+  assert.equal(await s.edit({ old: 'three', new: '3' }), 'Edited /home/box/a.txt: 1 replacement')
+  assert.equal(s.files.get('/home/box/a.txt'), 'one two\ntwo 3\n')
+  await assert.rejects(s.edit({ old: 'two', new: '2' }), /occurs 2 times.*surrounding context/)
+  assert.equal(s.files.get('/home/box/a.txt'), 'one two\ntwo 3\n')
+  assert.equal(await s.edit({ old: 'two', new: '2', replace_all: true }), 'Edited /home/box/a.txt: 2 replacements')
+  await assert.rejects(s.edit({ old: '2', new: '2' }), /identical/)
+  await assert.rejects(s.edit({ old: 'zzz', new: 'y' }), /not found/)
+  s.cleanup()
+})
+
+test('box_edit_file: refuses a file the read cut off', async () => {
+  const s = setup('x'.repeat(10) + '\n[truncated: only the first 5 MB of this file is shown]')
+  await assert.rejects(s.edit({ old: 'x', new: 'y' }), /too large to edit/)
+  s.cleanup()
+})

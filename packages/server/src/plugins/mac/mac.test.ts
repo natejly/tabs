@@ -172,3 +172,22 @@ test('mac taint: a host_shell command that opens mail, messages or Downloads tai
   for (const cmd of ['ls ~/code && git status', 'echo hi']) assert.equal((await run(cmd)).tainted, false, cmd)
   d.cleanup()
 })
+
+test('mac: host_edit_file replaces once, refuses ambiguous or no-op edits, returns an Undo id, same gating as host_write_file', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const edit = tool('host_edit_file'), write = tool('host_write_file')
+  assert.deepEqual([edit.surface, edit.gateWhenTainted, edit.undo === write.undo], [write.surface, write.gateWhenTainted, true])
+  await write.run({ path: '/a.txt', content: 'one two\ntwo three\n' }, c)
+  const out = await edit.run({ path: '/a.txt', old: 'three', new: '3' }, c)
+  assert.match(out, /^Edited \/a\.txt: 1 replacement\nUndo id: /)
+  assert.equal(edit.undo!({ path: '/a.txt' }, out, c as never)?.tool, 'host_undo_write')
+  await assert.rejects(edit.run({ path: '/a.txt', old: 'two', new: '2' }, c), /occurs 2 times.*surrounding context/)
+  assert.match(await edit.run({ path: '/a.txt', old: 'two', new: '2', replace_all: true }, c), /: 2 replacements/)
+  await assert.rejects(edit.run({ path: '/a.txt', old: '2', new: '2' }, c), /identical/)
+  await assert.rejects(edit.run({ path: '/a.txt', old: 'nope', new: 'x' }, c), /not found/)
+  assert.equal(await tool('host_read_file').run({ path: '/a.txt' }, c), 'one 2\n2 3\n')
+  d.cleanup()
+})
