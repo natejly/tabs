@@ -96,23 +96,28 @@ export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   ...(s.step ? { step: s.step } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}),
-  ...(s.phase ? { phase: s.phase } : {}), ...resultCard(s.result),
+  ...(s.phase ? { phase: s.phase } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
 })
 /** The result facts a card shows; the worker's message is an excerpt (the notice and status carry all of it). */
 const resultCard = (r: Rec['result']): Partial<CodeCardData> => !r ? {} : {
   ...(r.base ? { base: r.base } : {}), ...(r.reviewOn ? { reviewOn: r.reviewOn } : {}),
   ...(r.commitsAhead !== undefined ? { commitsAhead: r.commitsAhead } : {}), ...(r.filesChanged !== undefined ? { filesChanged: r.filesChanged, insertions: r.insertions ?? 0, deletions: r.deletions ?? 0 } : {}),
   ...(r.dirty !== undefined ? { dirty: r.dirty } : {}), ...(r.pushed !== undefined ? { pushed: r.pushed } : {}),
-  ...(r.pr ? { pr: r.pr } : {}), ...(r.prNote ? { prNote: r.prNote } : {}), ...(r.message ? { message: r.message.slice(0, 1500) } : {}),
+  ...(r.mergedLocally ? { mergedLocally: true } : {}), ...(r.pr ? { pr: r.pr } : {}), ...(r.prNote ? { prNote: r.prNote } : {}), ...(r.message ? { message: r.message.slice(0, 1500) } : {}),
 }
-export const fallback = (s: Rec): string =>
-  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}`.slice(0, 600)
+/** The plain-text twin of the card: the aria label, and what a model or a text-only client sees. Repo, branch and the worker's summary are in it so a past task can be found by them. */
+export const fallback = (s: Rec, repo?: string): string => {
+  const where = [repo, s.branch].filter(Boolean).join(' · ')
+  const said = s.result?.message ? ` · ${s.result.message.replace(/\s+/g, ' ').slice(0, 200)}` : ''
+  return `Coding "${s.title}"${where ? ` · ${where}` : ''} · ${s.phase ?? s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}${said}`.slice(0, 600)
+}
 
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
   try {
+    const repo = repoOf(ctx, s.repoId)?.label ?? s.repoId
     const body = {
-      data: cardData(s, repoOf(ctx, s.repoId)?.label ?? s.repoId), fallback: fallback(s),
+      data: cardData(s, repo), fallback: fallback(s, repo),
       state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),
     }
     if (s.cardId && ctx.tx.update(s.cardId, body)) return
