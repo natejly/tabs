@@ -1,7 +1,5 @@
-import { bubblePair } from '@boathouse/protocol'
 import { ProviderLogo } from '../ProviderLogo'
 import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
-import type { CSSProperties } from 'react'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
@@ -236,14 +234,11 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           </div>
         )
       }
-      const botColor = agents.find((a) => a.id === entry.agentId)?.color
-      const [bl, bd] = botColor ? bubblePair(botColor) : [null, null]
-      const tint = bl && bd ? ({ '--ub-bg-l': bl.bg, '--ub-fg-l': bl.fg, '--ub-bg-d': bd.bg, '--ub-fg-d': bd.fg } as CSSProperties) : undefined
       return (
         <div className="row-user">
           <div className="msg msg-user">
           <QuoteLine replyTo={b.replyTo} />
-          <div className={tint ? 'bubble user tinted' : 'bubble user'} style={tint}>
+          <div className="bubble user">
             {b.images && b.images.length > 0 && (
               <div className="thumbs">
                 {b.images.map((im, i) => (
