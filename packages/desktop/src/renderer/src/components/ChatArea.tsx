@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useApp } from '../context'
 import { withMotion } from '../lib/motion'
-import { insert, leaves, loadFocus, loadLayout, sanitize, saveFocus, saveLayout, saveMinimized, zoneAt, zoneRect, type Rect, type TileNode, type Zone } from '../lib/tiles'
+import { insert, leaves, loadFocus, loadLayout, sanitize, saveFocus, saveLayout, zoneAt, zoneRect, type Rect, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
 import { Tiles } from './Tiles'
 
@@ -17,11 +17,9 @@ export function ChatArea() {
   const dragId = useRef<string | null>(null)
   useEffect(() => setLayout((l) => {
     const s = sanitize(l, ids)
-    if (!s) saveMinimized([])
     return JSON.stringify(s) === JSON.stringify(l) ? l : s
   }), [ids])
   const commit = useCallback((l: TileNode | null) => {
-    if (!l) saveMinimized([])
     withMotion(() => setLayout(l))
   }, [])
   useEffect(() => saveLayout(layout), [layout])
