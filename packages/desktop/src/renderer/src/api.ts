@@ -239,6 +239,7 @@ export const api = {
   threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
   newThread: (id: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads`),
   openThread: (id: string, threadId: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${threadId}/switch`),
+  deleteThread: (id: string, threadId: string) => req<{ ok: true }>('DELETE', `/api/agents/${id}/threads/${threadId}`),
   patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),

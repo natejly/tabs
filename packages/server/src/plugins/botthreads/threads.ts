@@ -1,5 +1,6 @@
 import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'
 
@@ -92,11 +93,32 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   const t = s.get(e.sessionId) ?? (owner || e.sessionId === agent.currentSessionId ? ensure(ctx, agent, e.sessionId, e.createdAt) : undefined)
   if (!t) return
   const next: Thread = { ...t, lastActivityAt: Math.max(t.lastActivityAt, e.createdAt) }
-  if (owner && !t.title && b.kind === 'user_message') next.title = titleFrom(b.text)
+  const naming = owner && !t.title && b.kind === 'user_message'
+  if (naming) next.title = titleFrom(b.text)
   if (reply) next.lastReplyAt = e.createdAt
   if (e.sessionId === agent.currentSessionId) next.seenAt = Math.max(t.seenAt, e.createdAt) // read as it lands
   s.put(next)
   push(ctx, e.agentId)
+  if (naming && b.kind === 'user_message' && next.title) void autoTitle(ctx, agent, next.id, next.title, b.text)
+}
+
+const SCHEMA = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false }
+const SYSTEM = 'You name chat threads. Given the owner\'s first message, reply with a title of 2 to 5 words in sentence case: no quotes, no trailing punctuation, no emoji. Name the topic, do not answer the message.'
+/** One-line cleanup of the model's title; '' when nothing usable is left. */
+export const cleanTitle = (x: unknown): string => (typeof x === 'string' ? x : '').replace(/\s+/g, ' ').replace(/^["'`“”‘’\s]+|["'`“”‘’\s.!?:;,]+$/g, '').slice(0, MAX_TITLE)
+
+/** The small model renames a thread once, after the instant placeholder. An owner rename (or any other change) wins: it only replaces the placeholder it was asked about. Failures keep the placeholder. */
+export async function autoTitle(ctx: Ctx, agent: Agent, tid: string, placeholder: string, text: string): Promise<void> {
+  if (offline() || ctx.settings.get().halted) return
+  try {
+    const user = redactSecrets(text).slice(0, 1000)
+    const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user, schema: SCHEMA, agentId: agent.id, sessionId: tid, source: 'thread-title', signal: AbortSignal.timeout(15_000) })) as { title?: unknown }
+    const title = cleanTitle(r?.title)
+    const t = store(ctx).get(tid)
+    if (!title || !t || t.title !== placeholder) return
+    store(ctx).put({ ...t, title })
+    push(ctx, agent.id)
+  } catch { /* the placeholder stays */ }
 }
 
 const bot = (ctx: Ctx, id: string): Agent => {
@@ -142,6 +164,21 @@ export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: strin
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
   push(ctx, agentId)
   return info(ctx, ctx.agents.get(agentId)!, tid)
+}
+
+/** Delete a thread and its transcript (side turns `<tid>~..` included). The open one is replaced by the newest other thread, else a fresh chat. */
+export function remove(ctx: Ctx, agentId: string, tid: string): void {
+  const agent = bot(ctx, agentId)
+  mine(ctx, agent, tid)
+  const live = view(ctx, agent).find((t) => t.id === tid)
+  if (live && live.state !== 'idle') throw new HttpError(409, 'This thread is still running. Stop it first.')
+  if (tid === agent.currentSessionId) {
+    const next = store(ctx).list(agentId).filter((t) => t.id !== tid && !t.archived).sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]
+    ctx.agents.switchTo(agentId, next?.id ?? uid())
+  }
+  ctx.db.prepare("DELETE FROM entries WHERE agent_id=? AND (session_id=? OR session_id LIKE ? ESCAPE '\\')").run(agentId, tid, `${tid.replace(/[\\%_]/g, '\\$&')}~%`)
+  store(ctx).del(tid)
+  push(ctx, agentId)
 }
 
 /** Boot, once: every past chat with an owner message becomes a thread (the newest 100 per Bot). */
