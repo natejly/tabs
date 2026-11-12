@@ -22,7 +22,10 @@ const SHAPES: Pat[][] = [
   ['worktree', 'remove', pathArg], ['branch', '-d', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-')], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
-  ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)],
+  ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
+  // read-only facts for a finished task (phase.ts / facts.ts)
+  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref], ['merge-base', '--is-ancestor', ref, ref],
+  ['diff', '--numstat', '--no-renames', ref],
   ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'], ['reset', '--hard', 'ORIG_HEAD'], // reset: only undoes our own post-merge QA failure
   ['push'],
   ['diff', '--name-status', '--no-renames', '-z', ref], ['diff', '--name-only', '--diff-filter=U'],
@@ -50,11 +53,11 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
 }
 
 /** New branch `name` off `base` in `<repo>/<root>/worktrees/<name>` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
-export async function addWorktree(repoPath: string, name: string, base: string, root = '.claude'): Promise<{ path: string; branch: string }> {
+export async function addWorktree(repoPath: string, name: string, base: string, root = '.claude', fetchFirst = true): Promise<{ path: string; branch: string }> {
   if (!WORKTREE_NAME.test(name) || name === '.' || name === '..') throw new Error('Branch name must be 1-64 letters, digits, dot, dash or underscore')
   if (root !== '.claude') throw new Error('worktree root must be .claude')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
-  if (remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
+  if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
   const dir = path.join(repoPath, root, 'worktrees', name)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
   return { path: dir, branch: name }
@@ -86,4 +89,26 @@ export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile
     out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : { ...f, patch: patch.length > PATCH_MAX ? patch.slice(0, PATCH_MAX) : patch })
   }
   return out
+}
+
+/** The base a new task branch starts from. With an `origin` remote: `origin/<branch>` after `git fetch origin <branch>`; a failed fetch (offline) keeps the local ref and sets `stale`. Never the checkout's HEAD. */
+export interface ResolvedBase { ref: string; /** e.g. origin/main, for display. */ base: string; sha?: string; stale?: boolean; hasOrigin: boolean }
+export async function resolveBase(repoPath: string, configured: string): Promise<ResolvedBase> {
+  const hasOrigin = await git(repoPath, ['remote', 'get-url', 'origin']).then(() => true, () => false)
+  const slash = configured.indexOf('/')
+  const remote = slash > 0 ? configured.slice(0, slash) : undefined
+  const sha = (r: string) => git(repoPath, ['rev-parse', '-q', '--verify', r]).then((x) => x.trim() || undefined, () => undefined)
+  if (!hasOrigin || (remote && remote !== 'origin')) {
+    const got = await sha(configured)
+    const local = !got && remote ? await sha(configured.slice(slash + 1)) : undefined // `origin/main` configured but the remote is gone: the local branch of that name
+    return local ? { ref: configured.slice(slash + 1), base: configured.slice(slash + 1), sha: local, hasOrigin } : { ref: configured, base: configured, sha: got, hasOrigin }
+  }
+  const name = remote ? configured.slice(slash + 1) : configured
+  const ref = `origin/${name}`
+  let stale = false
+  try { await git(repoPath, ['fetch', 'origin', name], { timeout: 30_000 }) } catch { stale = true }
+  const got = await sha(ref)
+  if (got) return { ref, base: ref, sha: got, hasOrigin, ...(stale ? { stale } : {}) }
+  const local = await sha(name) // the remote branch is unknown here (offline first run): the local branch of that name
+  return local ? { ref: name, base: name, sha: local, hasOrigin, stale: true } : { ref, base: ref, hasOrigin, ...(stale ? { stale } : {}) }
 }
