@@ -69,8 +69,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 :root:not([data-theme='light']) :is(.list > li + li, .list-item + .list-item)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 /* ---------- chat: Bot prose is unbubbled, only the owner's message is a bubble ---------- */
-.transcript-col { max-width: var(--col-w); gap: var(--s-5); }
-.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--fs-2); line-height: 1.6; }
+.transcript-col { gap: var(--s-5); }
+.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--fs-3); line-height: 1.6; }
 .assistant { font-size: var(--fs-3); line-height: 1.6; }
 
 /* One-line tool rows between the prose: icon, label, detail at 70%. */
