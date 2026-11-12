@@ -1544,6 +1544,8 @@ export interface VoiceOverlayState {
   listen: ListenMode
   muted: boolean
   phase: 'listening' | 'speaking' | 'thinking'
+  /** The sentence being spoken now (what went to speech); empty when the Bot is not talking. */
+  caption?: string
   lines: VoiceOverlayLine[]
 }
 /** Electron accelerators for the meeting assist overlay, plus the opt-in to hide it from screen share and capture. */
@@ -1573,7 +1575,13 @@ export interface NotchCrewMember {
   approvals: number
 }
 export type NotchVoiceMode = 'off' | 'listening' | 'speaking' | 'call' | 'dictating' | 'wake-armed'
-export interface NotchVoice { mode: NotchVoiceMode; muted?: boolean; /** Mic level 0..1. */ level?: number; /** Live transcript, max 80 chars. */ partial?: string }
+/** Where a voice call is. `ended` holds the notch for a moment after hang-up. */
+export type NotchCallPhase = 'listening' | 'thinking' | 'speaking' | 'ended'
+export interface NotchVoice {
+  mode: NotchVoiceMode; muted?: boolean; /** Mic level 0..1. */ level?: number; /** Live transcript, max 80 chars. */ partial?: string
+  /** Call only, all optional so an older helper still works: the phase, the talking Bot (name, Crewmate shape and #rrggbb color), what it is saying (max 80 chars) and when the call began (ms). */
+  phase?: NotchCallPhase; name?: string; shape?: MateShape; color?: string; caption?: string; startedAt?: number
+}
 /** What the renderer reports (voice and meeting); main adds the crew. Idle everywhere hides the notch. */
 export interface NotchState {
   voice: NotchVoice
