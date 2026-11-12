@@ -19,7 +19,7 @@ import { shownError } from '../lib/visibility'
 import { Activity } from './Activity'
 import { ErrorBanner, MoreSec, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow, rowShown } from './settingRow'
-import { ActivityModelRow, BotOverrides, LimitsPage, ModelDefaults, ModelEngines, ModelsMore, ProvidersSec, ServerSection } from './SettingsAdvanced'
+import { BotOverrides, LimitsPage, ModelDefaults, ModelEngines, ModelsMore, ProvidersSec, ServerSection } from './SettingsAdvanced'
 import { EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { BriefingsView } from '../plugins/briefings/BriefingsView'
@@ -165,7 +165,7 @@ export function Settings() {
             </>
           )}
           {cur === 'privacy' && <PrivacyPage save={save} devMode={devMode} />}
-          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><ActivityModelRow save={save} /><LimitsPage save={save} /></>}
+          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /></>}
           {cur === 'advanced/computer' && blocks}
           {cur === 'advanced/engines' && <><EnginesPage /><ModelEngines save={save} /><Placed title="Voice engines" place="voice-advanced" /></>}
           {cur === 'advanced/server' && (

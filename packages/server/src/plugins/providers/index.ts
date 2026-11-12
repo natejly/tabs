@@ -26,7 +26,7 @@ function users(ctx: Ctx, i: string): { bots: string[]; settings: string[] } {
   const s = ctx.settings.get()
   return {
     bots: ctx.agents.list().filter((a) => on(a.model)).map((a) => a.name),
-    settings: ([['model', 'Default model'], ['reviewerModel', 'Safety check model'], ['fallbackModel', 'Backup model']] as const).filter(([k]) => on(s[k])).map(([, l]) => l),
+    settings: ([['model', 'Default model'], ['reviewerModel', 'Background model'], ['fallbackModel', 'Backup model']] as const).filter(([k]) => on(s[k])).map(([, l]) => l),
   }
 }
 

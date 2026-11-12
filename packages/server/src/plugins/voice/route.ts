@@ -2,15 +2,15 @@ import { VOICE_PROSE_INSTRUCTION, wantsSpokenReply, type VoiceModelMode } from '
 import type { Agent, SendPromptRequest } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { cachedModels } from '../../providers/keys.js'
-import { FAST, providerOf } from '../../providers/models.js'
+import { providerOf } from '../../providers/models.js'
 
 // ponytail: keyword screen, not a classifier; anything unsure goes to the Bot's own model. Upgrade to a tiny router model if it misroutes.
 const NEEDS_TOOLS = /\b(calendar|email|e-mail|mail|inbox|schedule|meeting|search|google|find|look\s?up|check|remind|reminder|send|write|draft|read|open|file|folder|run|remember|recall|save|note|weather|news|price|stock|score|today|tomorrow|tonight|yesterday|this (week|morning|afternoon)|next (week|month)|what'?s on|what is on|how much|how many|download|install|create|make|delete|book|order|buy|call|text|message|summari[sz]e|translate|research|code|build|fix|debug|task|todo|list)\b/i
 
-export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botModel: string; known?: string[]; /** The lookup already ran; only the spoken answer is left. */ lookup?: boolean; /** Real work: the voice only acknowledges and names the task. */ handoff?: boolean }): { model: string; fast: boolean } {
+export function routeVoiceModel(o: { mode: VoiceModelMode; text: string; botModel: string; /** The Background model (`settings.lowModel(bot)`). */ low: string; known?: string[]; /** The lookup already ran; only the spoken answer is left. */ lookup?: boolean; /** Real work: the voice only acknowledges and names the task. */ handoff?: boolean }): { model: string; fast: boolean } {
   const same = { model: o.botModel, fast: false }
-  const fast = FAST[providerOf(o.botModel)]
-  if (!fast || fast === o.botModel || o.mode === 'same') return same
+  const fast = o.low
+  if (!fast || fast === o.botModel || o.mode === 'same' || providerOf(fast) !== providerOf(o.botModel)) return same // another provider's model would not continue the Bot's session
   if (o.known?.length && !o.known.includes(fast)) return same // the account cannot run it
   const t = o.text.trim()
   const words = t.split(/\s+/).filter(Boolean).length
@@ -37,7 +37,7 @@ export function heardNote(heard: string): string {
 export function voiceTurnRoute(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; busy: boolean }): { turnModel?: string; preface?: string; note?: string } {
   const { agent, req } = t
   const botModel = ctx.settings.modelFor(agent)
-  const fast = req.voice && agent.kind === 'bot' && !t.busy ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel, known: cachedModels(ctx, providerOf(botModel)) }) : undefined
+  const fast = req.voice && agent.kind === 'bot' && !t.busy ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel, low: ctx.settings.lowModel(agent), known: cachedModels(ctx, providerOf(botModel)) }) : undefined
   const preface = spokenPreface(!!req.voice, req.text)
   return { ...(fast?.fast ? { turnModel: fast.model } : {}), ...(preface ? { preface } : {}), ...(req.voice?.heard !== undefined ? { note: heardNote(req.voice.heard) } : {}) }
 }

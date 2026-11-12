@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { triage } from '../../decisions.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { setRuntimeForTest } from './index.js'
 import { classify8080, completionRows, detectRuntime, localQuickReady, pickRuntime, quickModelCached, resetQuickModelMemo, type RuntimeRow } from './runtime.js'
@@ -42,20 +41,6 @@ const rt = (logprobs?: LocalRuntime['logprobs']): LocalRuntime => ({
   chat: async () => ({ text: 'hi' }),
   complete: async () => ({ text: 'hi' }),
   ...(logprobs ? { logprobs } : {}),
-})
-
-test('quick check uses the active runtime and falls back when it cannot answer', async () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  ctx.settings.put({ quickChecks: { enabled: true, model: 'local:qwen3-1.7b' } })
-  try {
-    setRuntimeForTest(ctx, rt(async () => [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -4 }]))
-    const p = await triage(ctx, 'Is it fine?', 'hello')
-    assert.ok(p !== null && p > 0.9)
-    setRuntimeForTest(ctx, rt(async () => { throw new Error('runtime down') }))
-    assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)
-    setRuntimeForTest(ctx, rt())
-    assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)
-  } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })
 
 test('llama quick checks: build gate is a real build number, /completion rows parse in old and new shapes', async () => {

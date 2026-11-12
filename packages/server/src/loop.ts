@@ -15,10 +15,10 @@ import { autorecall } from './autorecall.js'
 import { contextLine, SKIP_LINE, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
-import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
+import { QUICK_SURE, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
-import { FAST, providerOf, warmable } from './providers/models.js'
+import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
 import { pruneImages, stubImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
@@ -642,7 +642,7 @@ export class Loop {
     const hit = i.replyTo ? i.live.find((l) => l.messageId === i.replyTo || l.replyEntryIds?.includes(i.replyTo!)) : undefined
     if (hit) return { verdict: 'steer', target: hit.messageId }
     if (i.live.length === 1 && CORRECTION.test(i.text)) return { verdict: 'steer', target: newest }
-    if (quickChecksActive(this.ctx)) {
+    {
       const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
       const c = await triageChoice(this.ctx, 'Is the new message a steer (a follow-up or correction to one request), parallel (an independent new request), or both (a correction and a new request)?', ['steer', 'parallel', 'both'], prompt, { agentId: i.agentId, signal: AbortSignal.timeout(TRIAGE_MS) })
       if (c && c.probability >= QUICK_SURE) {
@@ -651,8 +651,7 @@ export class Loop {
       }
     }
     const agent = i.agentId ? this.ctx.agents.get(i.agentId) : undefined
-    const model = agent && FAST[providerOf(this.ctx.settings.modelFor(agent))]
-    if (!model) return { verdict: 'steer', target: newest }
+    const model = this.ctx.settings.lowModel(agent) // the Background model
     try {
       const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
       const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'triage' }, { start() {}, delta() {} })

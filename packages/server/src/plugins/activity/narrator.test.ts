@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { buildPrompt, clip, cleanLine, describe, fallbackLabel, Narrator, pickModel, scrub, scrubInput } from './narrator.js'
+import { buildPrompt, clip, cleanLine, describe, fallbackLabel, Narrator, scrub, scrubInput } from './narrator.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const rig = (summarize: (p: string) => Promise<string | undefined>, throttleMs = 40) => {
@@ -52,15 +52,6 @@ test('summarizer input is scrubbed: secrets, sensitive keys, long values; tool o
   assert.ok(p.length <= 6000)
   assert.equal(scrub('token AKIAIOSFODNN7EXAMPLE1'), 'token [hidden]')
   assert.ok(scrubInput({ q: 'z'.repeat(1000) }).length <= 300)
-})
-
-test('model pick: owner choice, Haiku on Anthropic, nano on OpenAI, none elsewhere', () => {
-  const auto = { enabled: true, model: '' }
-  assert.equal(pickModel({ ...auto, model: 'openai:gpt-5-mini' }, 'anthropic:x', 'anthropic:claude-haiku-5-5'), 'openai:gpt-5-mini')
-  assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5'), 'anthropic:claude-haiku-5-5')
-  assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'openai:gpt-5-nano'), 'anthropic:claude-haiku-5-5')
-  assert.equal(pickModel(auto, 'openai:gpt-5', 'anthropic:claude-haiku-5-5'), 'openai:gpt-6-luna')
-  assert.equal(pickModel(auto, 'fireworks:llama', 'anthropic:claude-haiku-5-5'), undefined)
 })
 
 test('throttle: a tool call shows its label at once; summaries come at most once per window and only with new activity', async () => {
