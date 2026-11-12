@@ -5,7 +5,7 @@ import { rankAgents } from '../lib/groupEntries'
 import { bladeFor, COLORS, patternInk } from '../lib/bean'
 import { Avatar } from '../ui'
 import { BladePattern } from './BladePattern'
-import { Pebble } from './Pebble'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 
 export { RoleBadge, BADGE_ICON } from './RoleBadge'
 /** Alias of Avatar for call sites that want to say "Bot". */
@@ -40,11 +40,11 @@ export function BotLabel({ agent, variant = 'stacked', swatch, meta, heading }: 
   )
 }
 
-/** Inline chip for an @mention or "from <Bot>": tiny pebble plus name. */
+/** Inline chip for an @mention or "from <Bot>": tiny Crewmate plus name. */
 export function BotChip({ agent, at, from, onClick }: { agent: Who; at?: boolean; from?: boolean; onClick?: () => void }) {
   const body = (
     <>
-      <Pebble agent={agent} status="idle" size={16} />
+      <BotCrewmate agent={agent} mood="idle" size={16} />
       <span className="truncate">{from && <span className="bchip-pre">from </span>}{at && '@'}{agent.name}</span>
     </>
   )

@@ -1,6 +1,7 @@
-import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
+
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { agentBoxLabel } from '../plugins/devices/devices'
@@ -13,10 +14,14 @@ import { OverlapDialog } from './OverlapDialog'
 import { BADGE_ICON } from './RoleBadge'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
+import { Crewmate } from './crewmate/Crewmate'
+import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
 import { Avatar, askConfirm, Field, Modal, Spinner, Switch } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
+
+const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 
 /** Who drives the owner's Chrome. OpenAI Decisions needs an OpenAI key; the fallback is used when the key can't reach the Decisions model. */
 function BrowserAgentFields({ agent, fallback, onAgent, onFallback }: { agent: BrowserAgent; fallback: string; onAgent(v: BrowserAgent): void; onFallback(v: string): void }) {
@@ -128,9 +133,9 @@ export function BotEditor() {
   const [regen, setRegen] = useState(false)
   // Avatar parts: null = untouched (new Bots preview the server's fallback; nothing is sent unless the owner picks).
   const [avBase, setAvBase] = useState<AvatarSpec | null>(existing?.avatar ?? null)
-  const [av, setAv] = useState<AvatarSpec | null>(existing?.avatar ?? null)
-  const [pickArch, setPickArch] = useState('')
-  const [avBusy, setAvBusy] = useState(false)
+  // A new Bot gets an explicit random Crewmate so the id it is given later cannot change how it looks.
+  const [av, setAv] = useState<AvatarSpec | null>(() => existing?.avatar ?? cleanAvatar({ mate: { shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] } }))
+  const [previewMood, setPreviewMood] = useState<Mood>('idle')
   const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
   if (!editor) return null
@@ -291,18 +296,8 @@ export function BotEditor() {
   const autoRole = existing?.roleBy === 'auto' && existing.role ? existing.role : fallbackRole(name, instructions, existing?.plugins ?? [])
   const shownAv: FullAvatar = cleanAvatar(av) ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
   const setPart = (k: keyof FullAvatar, v: unknown) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
-  const detected = inferArchetype({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : role || autoRole, instructions, plugins: existing?.plugins })
-  const archId = pickArch || detected
-  const keepPhoto = (a: FullAvatar): FullAvatar => (shownAv.photo ? { ...a, photo: shownAv.photo } : a)
-  const applyArch = async () => {
-    if (!existing) { setAv(keepPhoto(archetypeAvatar(archId, { name: name || 'New Bot' }))); return }
-    setAvBusy(true); setErr(null)
-    try {
-      const a = await api.applyArchetype(existing.id, archId)
-      if (a.avatar) { setAv(a.avatar); setAvBase(a.avatar) }
-      await refreshAgents()
-    } catch (e) { setErr(errText(e)) } finally { setAvBusy(false) }
-  }
+  const crew = mateFor(existing?.id, shownAv, existing?.isMain)
+  const setCrew = (c: Partial<typeof crew>) => setAv({ ...shownAv, mate: { ...crew, ...c } })
   const upload = (f: File | undefined) => { // downscale to a 256px square so the stored photo stays small
     if (!f) return
     const img = new Image(), url = URL.createObjectURL(f)
@@ -315,16 +310,6 @@ export function BotEditor() {
     }
     img.onerror = () => { URL.revokeObjectURL(url); setErr('That image could not be read.') }
     img.src = url
-  }
-  const regenAvatar = async () => {
-    if (!existing) return
-    setAvBusy(true)
-    setErr(null)
-    try {
-      const a = await api.regenAvatar(existing.id)
-      if (a.avatar) { setAv(a.avatar); setAvBase(a.avatar) }
-      await refreshAgents()
-    } catch (e) { setErr(errText(e)) } finally { setAvBusy(false) }
   }
   const preview = { avatar: shownAv, id: existing?.id ?? 'new-bot', name: name || 'New Bot', color, blade, role: roleOwner ? role : role || autoRole, badge: badge || undefined, plugins: existing?.plugins, instructions, kind: 'bot' as const }
   return (
@@ -393,26 +378,32 @@ export function BotEditor() {
             {!existing?.isMain && (
               <fieldset className="av-pick">
                 <legend>Look</legend>
-                <p className="hint">Detected: <b data-testid="av-detected">{archetypeById(detected)?.label ?? 'Generalist'}</b>. The body color and pattern are the Color and Pattern above.</p>
+                <div className="crew-pick">
+                  <div className="crew-preview"><Crewmate shape={crew.shape} color={crew.color} mood={previewMood} size={128} seed={seedFromId(existing?.id ?? 'new-bot')} photo={shownAv.photo} label={`${name || 'New Bot'}, ${previewMood}`} /></div>
+                  <div className="crew-opts">
+                    <div className="crew-row" role="radiogroup" aria-label="Shape">
+                      {MATE_SHAPES.map((sh) => (
+                        <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
+                          <Crewmate shape={sh} color={crew.color} size={36} seed={3} track={false} label="" />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="crew-row" role="radiogroup" aria-label="Color">
+                      {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
+                    </div>
+                    <div className="crew-row crew-moods" role="group" aria-label="Preview a mood">
+                      {MOOD_IDS.map((m) => (
+                        <button key={m} type="button" aria-pressed={previewMood === m} aria-label={m} title={m} className={previewMood === m ? 'crew-opt on' : 'crew-opt'} onClick={() => setPreviewMood(m)}>
+                          <Crewmate shape={crew.shape} color={crew.color} mood={m} size={28} seed={5} track={false} label="" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
                 <div className="av-actions">
-                  <span title="Small preview"><Avatar agent={preview} size={28} /></span>
-                  <button type="button" className="btn" onClick={() => setAv(keepPhoto(randomAvatar(String(Math.random()))))}>Randomize</button>
-                  <button type="button" className="btn" onClick={() => setAv(keepPhoto(archetypeAvatar(detected, { id: existing?.id, name: name || 'New Bot' })))}>Reset to archetype</button>
+                  <button type="button" className="btn" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</button>
                   <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
                   {shownAv.photo && <button type="button" className="btn" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</button>}
-                </div>
-                <div className="av-grid">
-                  <Field label="Shape">{(id) => <select id={id} value={shownAv.shape} onChange={(e) => setPart('shape', e.target.value)}>{AVATAR_SHAPES.map((i) => <option key={i} value={i}>{AVATAR_SHAPE_LABELS[i]}</option>)}</select>}</Field>
-                  {([['expression', 'Expression', AVATAR_EXPRESSIONS], ['hat', 'Hat', AVATAR_HATS], ['eyewear', 'Eyewear', AVATAR_EYEWEAR], ['outfit', 'Outfit', AVATAR_OUTFITS], ['accessory', 'Accessory', AVATAR_ACCESSORIES], ['prop', 'Prop', AVATAR_PROPS], ['badge', 'Corner badge', AVATAR_BADGES], ['background', 'Background', AVATAR_BACKGROUNDS], ['glyph', 'Glyph', AVATAR_GLYPHS]] as const).map(([k, l, ids]) => (
-                    <Field key={k} label={l}>{(id) => <select id={id} value={shownAv[k]} onChange={(e) => setPart(k, e.target.value)}>{ids.map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
-                  ))}
-                  <Field label="Accent">{(id) => <select id={id} value={shownAv.colors.accent} onChange={(e) => setAv({ ...shownAv, colors: { accent: e.target.value as AvatarSpec['colors']['accent'] } })}>{Object.keys(AVATAR_ACCENTS).map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
-                  <label className="check"><input type="checkbox" checked={shownAv.blush} onChange={(e) => setPart('blush', e.target.checked)} />Blush</label>
-                </div>
-                <div className="av-actions">
-                  <select aria-label="Archetype" value={archId} onChange={(e) => setPickArch(e.target.value)}>{ARCHETYPE_CHOICES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-                  <button type="button" className="btn" disabled={avBusy} aria-busy={avBusy} onClick={() => void applyArch()}>Apply archetype</button>
-                  {existing && <button type="button" className="btn" disabled={avBusy} aria-busy={avBusy} onClick={() => void regenAvatar()}>Regenerate</button>}
                 </div>
               </fieldset>
             )}
