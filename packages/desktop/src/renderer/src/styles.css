@@ -553,10 +553,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .chat-title h1 { margin: 0; font-size: var(--fs-3); line-height: var(--lh-2); font-weight: 600; }
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-0); line-height: 16px; }
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5) 168px; scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) 168px; scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3 } /* above the floating composer (transcript bottom padding) */
-.transcript-col { width: 100%; max-width: var(--col-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-4); }
+.transcript-col { width: 100%; display: flex; flex-direction: column; gap: var(--s-4); }
+/* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
+.transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .load-earlier { color: var(--text-3); }
 .flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
