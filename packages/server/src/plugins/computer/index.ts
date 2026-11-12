@@ -18,6 +18,7 @@ import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools, shellWithoutComputer } from './tools.js'
+import { jobTools } from './jobs.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { clearedOnReset, exposed, guarded } from './exposure.js'
 import { diskFiles } from '../files/disk.js'
@@ -58,10 +59,10 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, guarded(computerTool), handoffTool, desktopTool],
+  tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
-  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), desktopTool] }),
+  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
   untrusted: ['computer', 'agent_desktop'],

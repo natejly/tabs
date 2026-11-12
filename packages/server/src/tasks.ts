@@ -42,6 +42,8 @@ export class Tasks {
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)
   get = (id: string): Task | undefined => this.coll.get(id)
+  /** Untrusted sources the job's output may carry (kept until its finish wake goes out). */
+  sourcesOf = (id: string): string[] => this.taint.get(id) ?? []
 
   /** `sources`: untrusted sources the job's output may carry; its finish wake starts tainted with them (a box command can print a tagged file). */
   start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind & { sources?: string[] }): { task: Task; signal: AbortSignal } {

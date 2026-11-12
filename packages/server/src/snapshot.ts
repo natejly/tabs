@@ -220,7 +220,8 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
   const strictSet = new Set<Entry>()
   let optLeft = MAX_STRICT_OPTIONAL
-  if (anth) for (const e of eager) {
+  // `strictLast` tools are tried after all others, so a tool added later never takes the slot of one that was strict before it.
+  if (anth) for (const e of [...eager.filter((x) => !x.def?.strictLast), ...eager.filter((x) => x.def?.strictLast)]) {
     if (!e.def || closed.get(e)!.bad || strictSet.size >= MAX_STRICT_TOOLS) continue
     const o = optionalParams(closed.get(e)!.schema)
     if (o <= optLeft) { strictSet.add(e); optLeft -= o }

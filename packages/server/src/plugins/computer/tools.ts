@@ -4,6 +4,8 @@ import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
+import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
+import { LINE_PROPS, readRaw } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -79,11 +81,12 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_read_file',
-    description: 'Read a text file from your own computer.',
-    properties: { path: S('Absolute path, or relative to /home/box') },
+    description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
+    properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],
+    strictLast: true,
     summary: (i) => `Read ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal })),
+    run: async (i, c) => readRaw('box_read_file', await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal }), i),
   },
   {
     name: 'box_view_image',
@@ -117,6 +120,26 @@ export const boxTools: ToolDef[] = [
       const content = str(i.content, 'content')
       await c.ctx.slots.get('sandbox', { agent: c.t.agent }).writeFile(c.t.agent.id, str(i.path, 'path'), content, { signal: c.signal })
       return `Wrote ${content.length} characters to ${i.path}`
+    },
+  },
+  {
+    name: 'box_edit_file',
+    description: 'Change part of a file on your own computer instead of rewriting it with box_write_file. old must match exactly, whitespace included, and occur once unless replace_all.',
+    properties: { path: S('Absolute path, or relative to /home/box'), ...EDIT_PROPS },
+    required: ['path', 'old', 'new'],
+    strictLast: true,
+    surface: 'box_shell',
+    summary: (i) => `Edit ${i.path}`,
+    detail: (i) => `${i.path}\n\n- ${String(i.old).slice(0, 2000)}\n+ ${String(i.new).slice(0, 2000)}`,
+    async run(i, c) {
+      const path = str(i.path, 'path')
+      const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+      const text = await box.readFile(c.t.agent.id, path, { signal: c.signal })
+      if (/\n\[truncated: only the first \d+ MB of this file is shown\]$/.test(text)) throw new Error('box_edit_file failed because the file is too large to edit safely. Use box_shell (sed, python).')
+      requireUtf8('box_edit_file', text)
+      const r = replaceText('box_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
+      await box.writeFile(c.t.agent.id, path, r.text, { signal: c.signal })
+      return `Edited ${path}: ${r.n} replacement${r.n === 1 ? '' : 's'}`
     },
   },
   {

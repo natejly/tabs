@@ -338,7 +338,7 @@ test('imported sessions also make the Bot ask before every shell command; the ow
     assert.equal(modes()[1], 'always-allow', "the owner's choice stands")
     // the shell really asks: the box_shell surface is what box_shell and box_write_file are gated on
     const { boxTools } = await import('../computer/tools.js')
-    assert.deepEqual(boxTools.filter((t) => t.surface === 'box_shell').map((t) => t.name), ['box_shell', 'box_write_file'])
+    assert.deepEqual(boxTools.filter((t) => t.surface === 'box_shell').map((t) => t.name), ['box_shell', 'box_write_file', 'box_edit_file'])
   } finally { s.cleanup() }
 })
 
