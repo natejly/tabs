@@ -1,3 +1,4 @@
+import { cap } from '../util.js'
 import { optNum, S } from './types.js'
 
 /** Input schema bits shared by every ranged reader (file_read, canvas_read, document_read). */
@@ -38,4 +39,27 @@ export function readRange(text: string, i: Record<string, unknown>): { body: str
     b = next ? next.n - 1 : ls.length
   }
   return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `lines ${a}-${Math.max(a - 1, b)} of ${ls.length}${heading ? `, section "${String(i.heading)}"` : ''}` }
+}
+
+/** from/to only (no heading), for the raw readers box_read_file and host_read_file. */
+export const LINE_PROPS = { from: RANGE_PROPS.from, to: RANGE_PROPS.to }
+
+/** A raw file read: the from/to slice under a `lines a-b of N` header, or the whole text. When the output cap cuts it, say how long the file is and how to read a part. */
+export function readRaw(tool: string, text: string, i: Record<string, unknown>): string {
+  const num = (k: 'from' | 'to'): number | undefined => {
+    const v = i[k]
+    if (v === undefined || v === null || v === '') return undefined
+    const n = typeof v === 'string' && v.trim() ? Number(v) : v
+    if (typeof n !== 'number' || !Number.isInteger(n)) throw new Error(`${tool} failed because ${k} must be a whole line number (1-based).`)
+    return n
+  }
+  const from = num('from'), to = num('to'), lines = text.split('\n').length
+  if (from !== undefined && from < 1) throw new Error(`${tool} failed because from must be 1 or more (lines are 1-based).`)
+  if (from !== undefined && to !== undefined && to < from) throw new Error(`${tool} failed because to (${to}) is before from (${from}).`)
+  if (from !== undefined && from > lines) throw new Error(`${tool} failed because from ${from} is past the end: the file has ${lines} lines.`)
+  if (to !== undefined && to < 1) throw new Error(`${tool} failed because to must be 1 or more (lines are 1-based).`)
+  const { body, note } = readRange(text, { from, to })
+  const out = cap(body)
+  if (note) return `${note}\n${out}`
+  return out === body ? out : `[cut: the file has ${text.split('\n').length} lines; read a part with from and to]\n${out}`
 }

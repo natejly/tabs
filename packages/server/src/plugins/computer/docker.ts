@@ -500,7 +500,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     exec,
     spawn: spawnProc,
     readFile: async (a, p, ro) => {
-      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', deny(a, 'readFile', p)], undefined, ro?.signal)
+      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], undefined, ro?.signal)
       const buf = Buffer.from(out, 'utf8')
       return buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : out
     },

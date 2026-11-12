@@ -43,7 +43,7 @@ export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting.`,
+      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting. Never mark an item completed while tests fail, the work is partial, or an error is unresolved: keep it in_progress and add an item for the blocker.`,
     properties: {
       todos: {
         type: 'array',

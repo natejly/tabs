@@ -328,3 +328,13 @@ test('E11: gh comment/review/create and GitHub comment POSTs are sends', async (
   for (const c of ['gh pr comment 5 --body hi', 'gh issue create -t x', 'gh pr review 5 --approve', "curl -X POST https://api.github.com/repos/a/b/issues/5/comments -d '{}'"]) assert.equal(skipFloor('bash', { command: c }), 'send', c)
   for (const c of ['gh pr view 5', 'gh pr checkout 5', 'curl https://api.github.com/repos/a/b/issues/5/comments']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
 })
+
+test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge', async () => {
+  const { errorNudge } = await import('./feel.js')
+  const { replaceText } = await import('./tools/edit.js')
+  for (const [text, old] of [['a b b', 'b'], ['a', 'zzz']] as const) {
+    let why = ''
+    try { replaceText('box_edit_file', text, old, 'y', false) } catch (e) { why = (e as Error).message }
+    assert.match(errorNudge('box_edit_file', why, 0, 'high', ['another route']), /Fix the input and call box_edit_file again/)
+  }
+})
