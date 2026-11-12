@@ -25,7 +25,7 @@ test('box_edit_file: one replacement, refuses ambiguous, identical and missing o
   assert.deepEqual([tool('box_edit_file').surface, tool('box_edit_file').surface === tool('box_write_file').surface], ['box_shell', true])
   assert.equal(await s.edit({ old: 'three', new: '3' }), 'Edited /home/box/a.txt: 1 replacement')
   assert.equal(s.files.get('/home/box/a.txt'), 'one two\ntwo 3\n')
-  await assert.rejects(s.edit({ old: 'two', new: '2' }), /occurs 2 times.*surrounding context/)
+  await assert.rejects(s.edit({ old: 'two', new: '2' }), /matches 2 times.*surrounding context/)
   assert.equal(s.files.get('/home/box/a.txt'), 'one two\ntwo 3\n')
   assert.equal(await s.edit({ old: 'two', new: '2', replace_all: true }), 'Edited /home/box/a.txt: 2 replacements')
   await assert.rejects(s.edit({ old: '2', new: '2' }), /identical/)
@@ -48,5 +48,14 @@ test('box_read_file: from/to return a lines header and the slice; a cut read say
   assert.equal(await read({ from: 4 }), 'lines 4-5 of 5\nl4\nl5')
   s.files.set('/home/box/a.txt', 'x\n'.repeat(60_000))
   assert.match(await read({}), /^\[cut: the file has 60001 lines; read a part with from and to\]\n/)
+  s.cleanup()
+})
+
+test('box_edit_file: refuses a file with invalid UTF-8 or NUL bytes (never writes back)', async () => {
+  const s = setup('caf\uFFFD x') // what a Latin-1 byte decodes to
+  await assert.rejects(s.edit({ old: 'x', new: 'y' }), /not UTF-8 text; use the shell/)
+  s.files.set('/home/box/a.txt', 'a\0b')
+  await assert.rejects(s.edit({ old: 'a', new: 'y' }), /not UTF-8 text/)
+  assert.equal(s.files.get('/home/box/a.txt'), 'a\0b')
   s.cleanup()
 })

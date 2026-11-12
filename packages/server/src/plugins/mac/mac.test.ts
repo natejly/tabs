@@ -15,7 +15,7 @@ const UNDO_ID = '11111111-2222-3333-4444-555555555555'
 function fakeDaemon() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const frames: RequestFrame[] = []
-  const files = new Map<string, string>()
+  const files = new Map<string, string | Buffer>()
   ctx.bridge.request = (async (f: RequestFrame, o: { onFrame?: (r: ResponseFrame) => void }) => {
     frames.push(f)
     const id = f.requestId
@@ -34,7 +34,7 @@ function fakeDaemon() {
     if (f.type === 'restore') return send(f.undoId === UNDO_ID ? { type: 'file', requestId: id, path: '', note: 'Restored the previous version of /x' } : { type: 'file_error', requestId: id, message: 'nope' })
     throw new Error('unexpected frame')
   }) as never
-  return { ctx, frames, cleanup, lastAuth: () => (frames.at(-1) as { authorizedBy?: AuthorizedBy }).authorizedBy }
+  return { ctx, frames, files, cleanup, lastAuth: () => (frames.at(-1) as { authorizedBy?: AuthorizedBy }).authorizedBy }
 }
 
 localExecContract('zsh', () => { const d = fakeDaemon(); return { impl: zshExec(d.ctx), lastAuth: d.lastAuth } })
@@ -184,11 +184,12 @@ test('mac: host_edit_file replaces once, refuses ambiguous or no-op edits, retur
   const out = await edit.run({ path: '/a.txt', old: 'three', new: '3' }, c)
   assert.match(out, /^Edited \/a\.txt: 1 replacement\nUndo id: /)
   assert.equal(edit.undo!({ path: '/a.txt' }, out, c as never)?.tool, 'host_undo_write')
-  await assert.rejects(edit.run({ path: '/a.txt', old: 'two', new: '2' }, c), /occurs 2 times.*surrounding context/)
+  await assert.rejects(edit.run({ path: '/a.txt', old: 'two', new: '2' }, c), /matches 2 times.*surrounding context/)
   assert.match(await edit.run({ path: '/a.txt', old: 'two', new: '2', replace_all: true }, c), /: 2 replacements/)
   await assert.rejects(edit.run({ path: '/a.txt', old: '2', new: '2' }, c), /identical/)
   await assert.rejects(edit.run({ path: '/a.txt', old: 'nope', new: 'x' }, c), /not found/)
   assert.equal(await tool('host_read_file').run({ path: '/a.txt' }, c), 'one 2\n2 3\n')
+  assert.match(edit.description, /read it again first/)
   d.cleanup()
 })
 
@@ -200,5 +201,19 @@ test('mac: host_read_file from/to return a lines header and the slice; no range 
   await tool('host_write_file').run({ path: '/r.txt', content: 'a\nb\nc\nd' }, c)
   assert.equal(await tool('host_read_file').run({ path: '/r.txt' }, c), 'a\nb\nc\nd')
   assert.equal(await tool('host_read_file').run({ path: '/r.txt', from: 2, to: 3 }, c), 'lines 2-3 of 4\nb\nc')
+  d.cleanup()
+})
+
+test('mac: host_edit_file refuses a file that is not UTF-8 text and leaves it untouched', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x78]) // "caf\xe9 x"
+  d.files.set('/l.txt', latin1)
+  await assert.rejects(tool('host_edit_file').run({ path: '/l.txt', old: 'x', new: 'y' }, c), /not UTF-8 text; use the shell/)
+  d.files.set('/n.bin', Buffer.from([0x61, 0x00, 0x62]))
+  await assert.rejects(tool('host_edit_file').run({ path: '/n.bin', old: 'a', new: 'y' }, c), /not UTF-8 text/)
+  assert.deepEqual(d.files.get('/l.txt'), latin1)
   d.cleanup()
 })

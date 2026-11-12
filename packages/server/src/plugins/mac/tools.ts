@@ -9,7 +9,7 @@ import { renderPdfPage } from '../../uploads/render.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { EDIT_PROPS, replaceText } from '../../tools/edit.js'
+import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
 import { LINE_PROPS, readRaw } from '../../tools/range.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
@@ -180,7 +180,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_edit_file',
-    description: "Change part of a text file on the OWNER's computer: use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. Needs their approval; the result has an Undo id for host_undo_write.",
+    description: "Change part of a text file on the OWNER's computer: use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. If the file may have changed since you read it, read it again first. Needs their approval; the result has an Undo id for host_undo_write.",
     properties: { path: S('Path on the owner computer'), ...EDIT_PROPS },
     required: ['path', 'old', 'new'],
     surface: 'host_write',
@@ -191,8 +191,9 @@ export const hostTools: ToolDef[] = [
     undo: undoWrite,
     async run(i, c) {
       const path = str(i.path, 'path')
-      const text = (await exec(c).readBytes(path, c.authorizedBy, mid(i))).toString('utf8')
-      const r = replaceText('host_edit_file', text, str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
+      const bytes = await exec(c).readBytes(path, c.authorizedBy, mid(i))
+      requireUtf8('host_edit_file', bytes)
+      const r = replaceText('host_edit_file', bytes.toString('utf8'), str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
       const w = await exec(c).write(path, r.text, c.authorizedBy, mid(i))
       const tail = w && w.undoId ? `\nUndo id: ${w.undoId} (host_undo_write puts the previous version back)` : w && w.note ? `\n(${w.note})` : ''
       return `Edited ${path}: ${r.n} replacement${r.n === 1 ? '' : 's'}${tail}`

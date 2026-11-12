@@ -885,8 +885,8 @@ export function isTailnetBindHost(host: string): boolean {
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
-  'box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory',
-  'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
+  'box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'job_status', 'job_stop',
+  'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file', 'host_edit_file',
   'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',
   'memory_note', 'memory_nap', 'memory_recall', 'memory_zoom', 'memory_forget', 'conversation_search',
@@ -899,10 +899,13 @@ export type ToolName = (typeof TOOL_NAMES)[number]
 export const TOOL_SURFACES: Partial<Record<ToolName, Surface>> = {
   box_shell: 'box_shell',
   box_write_file: 'box_shell',
+  box_edit_file: 'box_shell',
+  job_stop: 'box_shell',
   host_shell: 'host_shell',
   host_read_file: 'host_read',
   host_list_directory: 'host_read',
   host_write_file: 'host_write',
+  host_edit_file: 'host_write',
   host_session_start: 'host_shell',
   host_session_send: 'host_shell',
   host_session_read: 'host_read',
