@@ -180,7 +180,7 @@ export class Scheduler {
       r.nextRunAt = r.trigger.at
       this.ctx.triggers.armOnce(r)
     } else if (r.trigger.kind === 'cron') {
-      const job = new Cron(r.trigger.cron, { timezone: r.timezone }, () => this.fire(r.id))
+      const job = new Cron(r.trigger.cron, { timezone: r.timezone, unref: true }, () => this.fire(r.id))
       this.jobs.set(r.id, job)
       r.nextRunAt = job.nextRun()?.getTime() ?? null
     }

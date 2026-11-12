@@ -5,12 +5,23 @@ import type { Page } from '@playwright/test'
 deleteBotsItCreates()
 const SHOTS = process.env.COMPOSER_NARROW_SHOTS
 
+/** The pane's open state outlives a test (an earlier spec leaves it open) and it mounts a beat after the Bot is picked, so a visibility check races: read the toggle instead, which always says what a click would do. */
+async function showPanel(page: Page) {
+  const toggle = page.getByRole('button', { name: /^(Show|Hide) side panel$/ })
+  await expect(toggle).toBeVisible()
+  if ((await toggle.getAttribute('aria-label')) === 'Show side panel') await toggle.click()
+  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  await expect(pane).toBeVisible()
+  return pane
+}
+
 async function openPanel(page: Page) {
   await page.keyboard.press('ControlOrMeta+k') // Bot 01 owns notes.md
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
+  const pane = await showPanel(page)
+  const back = pane.getByRole('button', { name: 'Back to Files' })
+  if (await back.isVisible()) await back.click() // the Library remembers the file an earlier spec left open, and that view has no tab strip
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByText('notes.md', { exact: true }).first().click()
   await expect(pane.getByRole('button', { name: 'Back to Files' })).toBeVisible()
@@ -20,6 +31,10 @@ async function openPanel(page: Page) {
 async function narrowest(page: Page) {
   const sep = page.getByRole('separator', { name: 'Resize Bot panel' })
   if (await sep.isVisible()) { await sep.focus(); await page.keyboard.press('End') }
+  // Measure only once the layout has settled: the pane resize and the web fonts both move the composer's boxes, and a loaded machine finishes them late.
+  await page.evaluate(() => document.fonts.ready)
+  let last = -1
+  await expect.poll(async () => { const w = Math.round((await boxOf(page.locator('.chat'))).width); const same = w === last; last = w; return same }, { intervals: [200] }).toBe(true)
 }
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5
@@ -105,8 +120,7 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
+  await showPanel(page)
   await narrowest(page)
   const area = page.locator('.composer').getByLabel('Message', { exact: true })
   await expect(area).toHaveAttribute('placeholder', new RegExp(name.slice(0, 20)))

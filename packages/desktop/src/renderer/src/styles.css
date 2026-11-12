@@ -805,7 +805,7 @@ button.sysline:hover { color: var(--text-2); }
   .composer .btn.icon.send { margin-left: auto; }
   .composer-model { flex: 1 1 64px; max-width: 11rem; } /* 64px = "Default" whole (the most the 198px row leaves): the row wraps on this basis, then the select grows into spare room or shrinks for a long name */
   .composer-row { gap: 2px; }
-  .composer-model select { width: 100%; max-width: none; text-overflow: ellipsis; padding-left: 2px; padding-right: 15px; background-position: calc(100% - 8px) 11px, calc(100% - 3px) 11px; } /* full value in the select's title */
+  .composer-model select { width: 100%; max-width: none; text-overflow: ellipsis; padding-left: 1px; padding-right: 16px; background-position: calc(100% - 8px) 11px, calc(100% - 3px) 11px; } /* full value in the select's title */
 }
 .reply-chip { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0 var(--s-1) var(--s-1); padding: 2px var(--s-2); border-left: 2px solid var(--accent); font-size: var(--fs-2); color: var(--text-2); }
 .reply-chip .hint { flex: none; }
@@ -878,7 +878,7 @@ button.sysline:hover { color: var(--text-2); }
 .viewer-head .viewer-title { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 6rem; min-width: 0; padding: 0; background: none; border: none; cursor: pointer; font-size: var(--fs-1); font-weight: 600; color: inherit; text-align: left; }
 .viewer-head span.viewer-title { display: block; cursor: default; }
 .viewer-slot { display: contents; }
-.viewer-head .btn.sm { padding-inline: 6px; }
+.viewer-head .btn.sm { padding-inline: var(--s-1); }
 /* pop out + ⋯ only: float over the page's top-right corner, shown on hover or keyboard focus (always tabbable) */
 .viewer-head.float { position: absolute; top: var(--s-1); right: var(--s-3); z-index: 3; flex-wrap: nowrap; padding: 2px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
 .viewer:has(> .viewer-head.float) .sheet-banner { padding-right: 72px; } /* the floating controls must not cover a banner's text */

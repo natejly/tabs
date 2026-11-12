@@ -1,4 +1,4 @@
-import { useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '../../components/icons'
 import { ContextMenu, Tip, type MenuItem } from '../../ui'
 
@@ -19,6 +19,7 @@ export function ViewerMore({ items }: { items: MenuItem[] }) {
 /** `host`: the library pane merges these items into its file menu (one ⋯), so nothing renders here. */
 export type MenuHost = MutableRefObject<(() => MenuItem[]) | null>
 export function ViewerMenu({ items, host }: { items: MenuItem[]; host?: MenuHost }) {
+  useEffect(() => { if (!host) return; host.current = () => items; return () => { host.current = null } }, [host, items]) // a closed viewer must not leave its items in the next file's menu (also re-set after a StrictMode remount)
   if (host) { host.current = () => items; return null }
   return <ViewerMore items={items} />
 }
