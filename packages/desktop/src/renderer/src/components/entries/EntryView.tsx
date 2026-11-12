@@ -1,4 +1,5 @@
 import { bubblePair } from '@boathouse/protocol'
+import { ProviderLogo } from '../ProviderLogo'
 import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
 import type { CSSProperties } from 'react'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -157,7 +158,7 @@ function TurnFooter({ t }: { t: TurnStats }) {
   const model = t.model.slice(t.model.indexOf(':') + 1)
   return (
     <div className="turn-foot hint tnum" aria-label="Turn details">
-      <span>{model}</span>
+      <span className="row gap"><ProviderLogo model={t.model} size={12} />{model}</span>
       <span>{tokenParts(t).join(' · ')}</span>
       <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
