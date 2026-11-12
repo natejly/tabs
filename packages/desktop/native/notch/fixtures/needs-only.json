@@ -16,10 +16,9 @@
       {
         "id": "b4",
         "name": "Ada",
-        "avatar": {
-          "color": "#f08a7e",
-          "pattern": "chevron"
-        },
+        "shape": "triangle",
+        "color": "#F38DC2",
+        "mood": "waiting",
         "state": "needs",
         "phrase": "Send an email to the team",
         "startedAt": null,

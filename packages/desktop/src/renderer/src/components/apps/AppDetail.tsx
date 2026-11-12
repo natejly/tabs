@@ -14,6 +14,13 @@ import { LocalServer } from './LocalServer'
 import { appViews, viewsWhenNotReady } from './views'
 import { MOVED_APP_VIEWS } from './viewsLib'
 
+/** One line under a Core section. The sandbox is not a plugin: it is part of Core, always available, and has no switch. */
+const SECTION_NOTES: Record<string, string> = {
+  'Generative UI': 'Interactive cards and PowerPoint decks. Always on.',
+  Code: 'Includes the private no-network sandbox that Python and decks run in: always available, no switch.',
+  Computers: 'Per-Bot access to a Bot\'s own computer and to this Mac. Both stay off until you turn them on for a Bot.',
+}
+
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
 export function Back({ onBack }: { onBack(): void }) {
@@ -135,17 +142,33 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       {extra}
 
       {row.includes?.length ? (
-        <Sec title="Includes">
-          <ul className="list">
-            {row.includes.map((i) => (
-              <li key={i.id} className="interactive"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}</button></li>
-            ))}
-          </ul>
-        </Sec>
+        <>
+          {[...new Set(row.includes.map((i) => i.section))].map((section) => (
+            <Sec key={section} title={section}>
+              {SECTION_NOTES[section] && <p className="hint desc">{SECTION_NOTES[section]}</p>}
+              <ul className="list">
+                {row.includes!.filter((i) => i.section === section).map((i) => (
+                  <li key={i.id} className="interactive stack">
+                    <div className="row gap"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}{!i.optional && <span className="badge">Always on</span>}</button></div>
+                    {i.optional && (
+                      <details className="core-switches">
+                        <summary className="hint">{i.usedBy?.length ? `On for ${i.usedBy.length} of ${bots.length} Bots` : 'Off for every Bot'}{i.defaultOn ? ' · on for new Bots' : ' · off for new Bots'}</summary>
+                        <ul className="list">{bots.map((a) => (
+                          <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
+                            <Switch label={`${a.name} can use ${i.name}`} checked={!!i.usedBy?.includes(a.id)} disabled={busy || (i.enabledGlobally === false && !i.usedBy?.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(i.id, a.id, v))} /></li>
+                        ))}</ul>
+                      </details>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Sec>
+          ))}
+        </>
       ) : null}
 
       <Sec title="Used by" setting="apps.used-by">
-        {row.alwaysOn ? <p className="hint">{row.partOfCore ? 'Part of Core. On for every Bot.' : 'On for every Bot.'}</p> : <ul className="list">
+        {row.alwaysOn ? <p className="hint">{row.partOfCore ? `Part of Core${row.coreSection ? ` (${row.coreSection})` : ''}. On for every Bot.` : 'On for every Bot.'}</p> : <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
               <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>

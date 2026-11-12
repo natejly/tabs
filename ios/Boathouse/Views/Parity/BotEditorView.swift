@@ -67,7 +67,7 @@ struct BotEditorView: View {
     @ViewBuilder private func lookSection(_ agent: Agent) -> some View {
         if agent.isMain != true {
             Section("Look") {
-                HStack { Spacer(); BotAvatar(agent: preview(agent), size: 96); Spacer() }
+                HStack { Spacer(); BotCrewmate(agent: preview(agent), size: 96); Spacer() }
                 HStack {
                     Picker("Archetype", selection: $archetype) { ForEach(AvatarSpec.archetypes, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.menu)
                     Button("Apply") { Task { await applyArchetype() } }.buttonStyle(.bordered).disabled(busy)

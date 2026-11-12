@@ -4,11 +4,11 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { getTree, putTree, treeKey } from '../lib/treeCache'
-import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
+import { LIBRARY_ACCEPT, LIBRARY_UPLOAD_HINT, libraryUploadError } from '@boathouse/protocol'
+import { displayName } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
 import { FileMenu } from './FileMenu'
-import { PopOutButton } from './PopOutButton'
 import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
@@ -59,15 +59,15 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const rows = useMemo(() => visible(tree, open ?? new Set()), [tree, open])
   if (viewOnly && viewing) return (
     <div className="pane-file">
-      <Viewer item={viewing} actions={<PopOutButton item={viewing} />} onClose={() => setViewing(null)} fullscreen />
+      <Viewer item={viewing} onClose={() => setViewing(null)} />
     </div>
   )
 
   const fail = (e: unknown) => setToast(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
-      const v = checkUpload(f)
-      if (!v.ok) { setToast(`${displayName(f.name)}: ${v.error}`); continue }
+      const why = libraryUploadError(f.name, f.size)
+      if (why) { setToast(`${displayName(f.name)}: ${why}`); continue }
       try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { setToast(`${displayName(f.name)}: ${errText(e)}`) }
     }
     void load()
@@ -190,7 +190,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
         <span className="grow" />
         <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
-        <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
+        <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
       </div>}
       {toast && <div className="toast-region" role="alert"><div className="toast">{toast}</div></div>}
       {showTrash ? trashView : (
@@ -203,7 +203,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? <p className="hint">No files yet</p> : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
+            viewOnly ? <p className="hint">No files yet</p> : <EmptyState title={`No files. Upload or drop ${LIBRARY_UPLOAD_HINT}.`} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}

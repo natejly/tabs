@@ -15,7 +15,7 @@ import {
 } from '../renderer/src/lib/notch'
 
 const member = (over: Partial<NotchCrewMember> = {}): NotchCrewMember => ({
-  id: 'b1', name: 'Ada', avatar: { color: '#6fa8dc', pattern: 'stripes' }, state: 'running', phrase: 'Reading the web',
+  id: 'b1', name: 'Ada', shape: 'pebble', color: '#5DB4F6', mood: 'working', state: 'running', phrase: 'Reading the web',
   startedAt: 1_700_000_000_000, endedAt: null, workers: 1, approvalId: null, approvals: 0, ...over,
 })
 const state = (over: Partial<NotchState> & { crew?: NotchCrewMember[] } = {}): ToHelper => ({
@@ -224,7 +224,7 @@ test('crew members round-trip; bad members drop the whole message; unknown field
   assert.deepEqual(decodeTo(encodeTo(ok)!), ok)
   const bad: unknown[] = [
     [member({ id: 'a/b' })], [member({ name: '' })], [member({ name: 'x'.repeat(61) })], [member({ phrase: 'a\nb' })],
-    [member({ avatar: { color: 'red', pattern: 'solid' } })], [member({ avatar: { color: '#6fa8dc', pattern: 'plaid' } })],
+    [member({ color: 'red' })], [member({ shape: 'cube' as never })], [member({ mood: 'sleepy' as never })], [member({ color: undefined as never })],
     [member({ state: 'napping' as never })], [member({ workers: -1 })], [member({ workers: 1.5 })],
     [member({ state: 'needs', approvals: 0 })], [member({ approvalId: 'a/b', approvals: 1 })], [member({ approvalId: 'ap', approvals: 0 })],
     [member(), member()], Array.from({ length: 7 }, (_, i) => member({ id: `b${i}` })), 'crew', [null],

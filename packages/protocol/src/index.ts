@@ -1,7 +1,7 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeId } from './themes.js'
-import type { AvatarSpec } from './avatar.js'
+import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -375,7 +375,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
-  messageBubbles: 'auto',
+  messageBubbles: 'off',
   docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
@@ -1268,6 +1268,28 @@ export interface UsageResponse {
   today: { total: number; perBot: Record<string, number>; perProvider: Record<string, number>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
 }
+/** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
+export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
+export type UsageRange = (typeof USAGE_RANGES)[number]
+/** What a call was for, in the owner's words (server/src/usageRange.ts maps raw ledger `source` values to these). */
+export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
+export type UsageFeature = (typeof USAGE_FEATURES)[number]
+export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
+export interface UsageRangeResponse {
+  range: UsageRange
+  /** Local days (YYYY-MM-DD) of this period and of the one before it, inclusive. */
+  from: string; to: string; prevFrom: string; prevTo: string
+  total: number; prevTotal: number; calls: number; prevCalls: number
+  /** Hours (`YYYY-MM-DDTHH`) for today, days otherwise; every bucket in the range is present. */
+  buckets: UsageRangeBucket[]
+  bots: { id: string; usd: number; calls: number; topModel?: string }[]
+  models: { model: string; usd: number; calls: number; mainUsd: number; backgroundUsd: number; mainCalls: number; backgroundCalls: number }[]
+  features: { key: UsageFeature; usd: number; calls: number }[]
+  /** Who paid (payer keys as in UsageResponse); plan routes are `included`: calls count, usd is 0. */
+  routes: { route: string; usd: number; calls: number; included: boolean }[]
+  /** True when some paid call has no known price (its usd is 0). */
+  unpriced: boolean
+}
 export interface AuditEvent { id: string; ts: number; kind: string; agentId?: string; data: Record<string, unknown> }
 export interface CredentialRequest { machineId: string; label: string }
 export interface CredentialResponse { credential: string }
@@ -1537,11 +1559,15 @@ export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hi
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
 /** One Bot in the notch crew. Plain words only: `phrase` is never a raw tool id. */
 export type NotchCrewState = 'needs' | 'error' | 'running' | 'done'
-export interface NotchAvatar { color: string; pattern: string }
+/** The Crewmate's mood in the notch: working, waiting (needs the owner), error, done. */
+export type NotchCrewMood = 'idle' | 'working' | 'waiting' | 'error' | 'done'
 export interface NotchCrewMember {
   id: string
   name: string
-  avatar: NotchAvatar
+  /** The Bot's Crewmate: shape id (MATE_SHAPES), body color as #rrggbb (MATE_COLORS), and its mood. */
+  shape: MateShape
+  color: string
+  mood: NotchCrewMood
   state: NotchCrewState
   phrase: string
   /** Start of the live run (ms), or of the oldest running worker; null when not running. */
@@ -1889,8 +1915,10 @@ export interface AppRow {
   partOfCore?: boolean
   /** On for a newly created Bot (absent on always-on rows). */
   defaultOn?: boolean
-  /** Core row only: the folded plugins, in registry order. */
-  includes?: { id: string; name: string; description: string; state: AppRow['state'] }[]
+  /** Listed under this section of the Core card instead of having a card of its own (always-on `partOfCore` rows and rows that keep a per-Bot switch). */
+  coreSection?: string
+  /** Core row only: everything Core includes, grouped by `section` in display order. `optional` ones keep a per-Bot switch (`usedBy`, `defaultOn`); the rest are always on. */
+  includes?: { id: string; name: string; description: string; state: AppRow['state']; section: string; optional?: boolean; defaultOn?: boolean; usedBy?: string[]; enabledGlobally?: boolean }[]
   version: string
   /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
   enabledGlobally: boolean

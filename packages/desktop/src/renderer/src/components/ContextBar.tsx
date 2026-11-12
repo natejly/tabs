@@ -1,5 +1,5 @@
 import type { ContextResponse } from '@boathouse/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { Icon } from './icons'
@@ -38,8 +38,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   return (
     <div className="ctx" ref={root} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button type="button" className={`ctx-btn ${level}`} aria-label={`Context ${pct}% full${level === 'bad' ? ', nearly full' : level === 'warn' ? ', running low' : ''}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
-        <span className="ctx-track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
-        <span className="ctx-label">{k(data.used)} / {k(data.window)}</span>
+        <span className="ctx-ring" aria-hidden="true" style={{ '--pct': `${pct}%` } as CSSProperties} />
       </button>
       {(open || hover) && (
         <div className="ctx-pop" role="dialog" aria-label="Context breakdown">

@@ -68,6 +68,7 @@ const computer: PluginManifest = {
   untrusted: ['computer', 'agent_desktop'],
   // Off by default: no container runtime, image build or box tools until the owner turns it on (per Bot, Settings › Connections). Saved Bot lists are never rewritten, so Bots that already have it keep it.
   defaultEnabled: false,
+  coreSection: 'Computers', // listed under Core in Settings; keeps its own per-Bot switch
   requires: 'box',
   collections: ['computer_boxes'],
   consumes: ['sandbox'],

@@ -45,7 +45,7 @@ cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // the app copies it to ~/Boathouse-extension on every launch
 cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
 for (const f of SANDBOX_FILES) cpSync(resolve(root, 'packages/server/src/sandbox', f), `${stage}/sandbox/${f}`, { recursive: true, filter: keepFile }) // pinned toolchain locks for sandboxed scripts
-cpSync(resolve(root, 'packages/server/src/plugins/deck/py'), `${stage}/deck/py`, { recursive: true, filter: keepFile }) // vendored render/check scripts for the deck plugin
+cpSync(resolve(root, 'packages/server/src/plugins/genui/deck/py'), `${stage}/deck/py`, { recursive: true, filter: keepFile }) // vendored render/check scripts for the deck plugin
 cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true, filter: keepFile }) // the Bot computer image is built in-app from this
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 

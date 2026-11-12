@@ -1,6 +1,6 @@
 // Architecture rule (CLAUDE.md): core never imports a specific plugin. A ratchet: the lists below hold today's violations and may only shrink.
 //   (a) a file outside plugins/<id>/ imports plugins/<id>/... (static, `export ... from` or dynamic), and
-//   (b) a file outside plugins/<id>/ compares against a built-in plugin id literal (=== 'deck').
+//   (b) a file outside plugins/<id>/ compares against a built-in plugin id literal (=== 'selfimprove').
 // A NEW violation fails, and so does an allowlisted one that no longer exists (delete its line). Fix by calling a manifest hook or slot, or by moving the
 // code into the owning plugin (see plugins/types.ts and ARCHITECTURE.md > Plugins). builtin.ts is the one place that lists plugins and is exempt;
 // tests and test tooling (*.test.ts, *.helper.ts, ragtest.ts, eval/, chaos/, fixtures/) are not scanned.
@@ -114,8 +114,8 @@ test('core imports no specific plugin and compares to no plugin id (ratchet: the
 })
 
 test('the ratchet sees what it should: a real violation shape is matched, builtin.ts and plugin folders are exempt', () => {
-  assert.ok(ids.includes('deck') && ids.includes('claude-code'))
-  assert.ok([...`x === 'deck'`.matchAll(CMP)].length === 1 && [...`'mac' !== y`.matchAll(CMP)].length === 1 && [...`k.startsWith('mcp:')`.matchAll(CMP)].length === 0)
+  assert.ok(ids.includes('selfimprove') && ids.includes('claude-code'))
+  assert.ok([...`x === 'selfimprove'`.matchAll(CMP)].length === 1 && [...`'mac' !== y`.matchAll(CMP)].length === 1 && [...`k.startsWith('mcp:')`.matchAll(CMP)].length === 0)
   const files = scanFiles(src).map((f) => path.relative(src, f))
   assert.ok(files.includes('loop.ts') && files.includes(path.join('providers', 'keys.ts')) && files.includes(path.join('plugins', 'registry.ts')))
   assert.ok(!files.includes(path.join('plugins', 'builtin.ts')) && !files.some((f) => /^plugins\/[a-z-]+\//.test(f.split(path.sep).join('/'))))

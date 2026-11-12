@@ -4,7 +4,7 @@ import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { MoreRows, MoreSec, Sec } from '../pages/common'
 import { TalkProvider } from './TalkProvider'
 
-type PanelProps = { agentId?: string }
+type PanelProps = { agentId?: string; /** The chat-status row's phase (plugins/avatar/mood.ts rowMood). */ mood?: 'thinking' | 'working' }
 type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC> }
 // plugins/<id>/surfaces.tsx exports `panels` / `settingsSections`; no edit here to add a plugin's.
 const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.tsx', { eager: true })).map(([path, m]) => [/plugins\/([^/]+)\/surfaces\.tsx$/.exec(path)![1]!, m] as const)
@@ -19,12 +19,12 @@ export function VoiceGate({ children }: { children: ReactNode }) {
 }
 
 /** Every enabled panel in the slot. A notch pill is another slot; it does not replace the voice widget. */
-export function PluginPanels({ slot, agentId, fallback }: { slot: string; agentId?: string; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode }) {
+export function PluginPanels({ slot, agentId, mood, fallback }: { slot: string; agentId?: string; mood?: 'thinking' | 'working'; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode }) {
   const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id])
   if (!panels.length) return <>{fallback}</>
   return <>{panels.map((s) => {
     const C = PANEL[s.pluginId]![s.id]!
-    return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} />
+    return <C key={`${s.pluginId}:${s.id}`} agentId={agentId} mood={mood} />
   })}</>
 }
 
