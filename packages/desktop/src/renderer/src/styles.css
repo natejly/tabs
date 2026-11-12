@@ -775,7 +775,7 @@ button.sysline:hover { color: var(--text-2); }
 /* The wrap is height:0 (it floats over the transcript), so children must not flex-shrink or the slash popup collapses to an empty bar. */
 .composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
-.composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
+.composer { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
 /* flex-end on purpose (owner decision): plus, mic and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
@@ -800,6 +800,13 @@ button.sysline:hover { color: var(--text-2); }
 .composer-model select:hover:not(:disabled), .composer-model select:focus-visible { border-color: var(--border-strong); background-color: var(--surface); }
 .composer textarea, .composer textarea:hover:not(:disabled) { width: auto; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 4px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
 .composer .btn.icon.send { border-radius: var(--radius-full); flex: none; }
+/* Narrow chat column (side pane dragged wide): the fixed controls take ~290px, so the text area gets its own full-width line above them and the placeholder never wraps. */
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 400px) {
+  .composer-row { flex-wrap: wrap; }
+  .composer textarea, .composer textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
+  .composer .btn.icon.send { margin-left: auto; }
+}
 .reply-chip { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0 var(--s-1) var(--s-1); padding: 2px var(--s-2); border-left: 2px solid var(--accent); font-size: var(--fs-2); color: var(--text-2); }
 .reply-chip .hint { flex: none; }
 .reply-chip .truncate { flex: 1; }
