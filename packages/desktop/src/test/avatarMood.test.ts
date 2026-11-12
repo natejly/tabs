@@ -13,8 +13,11 @@ test('chatMood: busy beats failed, waiting is approval, failed idle is error', (
   for (const [st, failed, m] of want) assert.equal(chatMood(st, failed), m, `${st} ${failed}`)
 })
 
-test('Ava is memoized so streaming tokens do not re-render it', () => {
-  assert.match(readFileSync(join(dir, 'Ava.tsx'), 'utf8'), /export const Ava = memo\(function Ava/)
+test('Crewmate is memoized and animates through the shared ticker, not per-instance loops or React state', () => {
+  const c = readFileSync(join(dir, '../../components/crewmate/Crewmate.tsx'), 'utf8')
+  assert.match(c, /export const Crewmate = memo\(/)
+  assert.doesNotMatch(c, /requestAnimationFrame|setState|useState/)
+  assert.equal((readFileSync(join(dir, '../../components/crewmate/ticker.ts'), 'utf8').match(/requestAnimationFrame\(/g) ?? []).length, 2, 'one loop: kick and the loop itself')
 })
 
 test('pref: default on, round trips, survives throwing storage', () => {
@@ -32,7 +35,7 @@ test('pref: default on, round trips, survives throwing storage', () => {
 
 test('css has the reduced-motion rule', () => {
   const css = readFileSync(join(dir, 'avatar.css'), 'utf8')
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ava, \.ava \* \{ animation: none !important; transition: none !important; \} \.ava\[data-orbit\] \{ pointer-events: none; cursor: auto; \} \}/)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ava-rail,/)
   assert.doesNotMatch(css, /(^|[\s,])\.pb\b/m)
   assert.match(readFileSync(join(dir, '../../styles.css'), 'utf8'), /html\.blurred \*, html\.blurred \*::before/)
 })
@@ -44,8 +47,8 @@ test('plugin sources are display only: no network, no api calls', () => {
   }
 })
 
-test('rail avatar css: only working animates the HTML layers; nothing inside the svg; error mark stays', () => {
+test('rail avatar css: only the wrapper moves (hover lean, bounce); the character animates itself', () => {
   const css = readFileSync(join(dir, 'avatar.css'), 'utf8')
-  assert.match(css, /\.ava-rail svg, \.ava-rail svg \* \{ animation: none !important; \}/)
-  assert.match(css, /\.ava-rail \.mk:not\(\.err\)/)
+  assert.match(css, /\.ava-rail\[data-bounce="1"\]/)
+  assert.doesNotMatch(css, /\.ava-orbit|preserve-3d/)
 })

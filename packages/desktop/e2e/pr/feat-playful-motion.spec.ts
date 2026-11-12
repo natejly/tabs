@@ -113,7 +113,7 @@ test.describe('playful motion', () => {
     await threads(env, bot.id, 1)
     await page.evaluate(() => { const w = window as any; w.__moments = []; window.addEventListener('boathouse:moment', (e) => w.__moments.push((e as CustomEvent).detail)) })
     await page.locator('.rail').getByRole('button', { name: 'Motion Empty', exact: true }).click()
-    await expect(page.locator('.starters .chip').first()).toBeVisible()
+    await expect(page.locator('.greet-opt').first()).toBeVisible()
     const names = await page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName).filter(Boolean))
     console.log('empty animations', names.join(','))
     expect(names).toContain('pop-spring')
