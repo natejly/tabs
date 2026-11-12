@@ -1,39 +1,54 @@
 import type { Agent, ThreadInfo } from '@boathouse/protocol'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError } from '../context'
-import { splitThreads, threadTitle, useThreads } from '../lib/threads'
+import { formatRelative } from '../lib/format'
+import { splitThreads, tabBudget, TAB_MAX, threadTitle, useThreads } from '../lib/threads'
 import { Icon } from './icons'
 import { ContextMenu, type MenuItem } from '../ui'
 
 type Menu = { x: number; y: number; t: ThreadInfo }
 
-/** A Bot's threads as tabs next to its name, plus "New thread +". Each thread is its own chat and its own run: threads of a Bot work at the same time. */
+/** When each thread was last opened here. Opening a hidden thread counts as recent use, so it takes a tab and bumps the least recent one. */
+const opened = new Map<string, number>()
+
+/** A Bot's most recent threads as tabs next to its name (running and waiting ones always), the rest behind "All threads", plus "New thread +". Each thread is its own chat and its own run: threads of a Bot work at the same time. */
 export function ThreadTabs({ agent }: { agent: Agent }) {
   const list = useThreads(agent.id, agent.currentSessionId)
   const cur = agent.currentSessionId
-  const { strip, more, archived } = useMemo(() => splitThreads(list ?? [], cur), [list, cur])
+  const [budget, setBudget] = useState(TAB_MAX)
+  const [stamp, setStamp] = useState(0)
+  useEffect(() => { opened.set(cur, Date.now()); setStamp((n) => n + 1) }, [cur])
+  const { strip, more, archived } = useMemo(() => splitThreads((list ?? []).map((t) => ({ ...t, lastActivityAt: Math.max(t.lastActivityAt, opened.get(t.id) ?? 0) })), cur, budget), [list, cur, budget, stamp])
   const [menu, setMenu] = useState<Menu | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [overflow, setOverflow] = useState(false)
+  const bar = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
-  const [fade, setFade] = useState({ l: false, r: false })
 
   const open = (t: ThreadInfo) => { if (t.id !== cur) api.openThread(agent.id, t.id).catch(notifyError) }
   const create = () => api.newThread(agent.id).catch(notifyError)
   const rename = (t: ThreadInfo, title: string) => { setRenaming(null); if (title.trim() && title.trim() !== t.title) api.patchThread(agent.id, t.id, { title }).catch(notifyError) }
 
-  // Fade edges only while there is more strip to scroll to.
-  const measure = () => { const el = tabs.current; if (el) setFade({ l: el.scrollLeft > 2, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 }) }
-  useEffect(() => {
+  // How many tabs fit: the header row minus the name, the right-hand controls and the pinned buttons. No scrolling; the rest live in the menu.
+  useLayoutEffect(() => {
+    const el = bar.current, row = el?.parentElement
+    if (!el || !row) return
+    const measure = () => {
+      const w = (c: Element) => (c as HTMLElement).offsetWidth
+      const others = [...row.children].filter((c) => c !== el)
+      const pinned = [...el.children].filter((c) => c !== tabs.current?.parentElement)
+      const gaps = 8 * others.length + 4 * pinned.length
+      const spare = row.clientWidth - others.reduce((n, c) => n + w(c), 0) - pinned.reduce((n, c) => n + w(c), 0) - gaps - 72 // 72: room for the "All threads" button when it appears
+      setBudget(tabBudget(spare))
+    }
     measure()
-    const el = tabs.current
-    if (!el || typeof ResizeObserver === 'undefined') return
+    if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
-    ro.observe(el)
+    ro.observe(row)
+    for (const c of row.children) if (c !== el) ro.observe(c)
     return () => ro.disconnect()
-  }, [strip.length])
-  useEffect(() => { tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [cur, strip.length])
+  }, [])
 
   const onKeys = (e: React.KeyboardEvent) => {
     const all = [...(tabs.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
@@ -50,9 +65,9 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
   ]
 
   return (
-    <div className="thread-bar">
-      <div className={`thread-fade${fade.l ? ' l' : ''}${fade.r ? ' r' : ''}`}>
-        <div className="thread-tabs" role="tablist" aria-label={`${agent.name} threads`} ref={tabs} onScroll={measure} onKeyDown={onKeys}>
+    <div className="thread-bar" ref={bar}>
+      <div className="thread-fade">
+        <div className="thread-tabs" role="tablist" aria-label={`${agent.name} threads`} ref={tabs} onKeyDown={onKeys}>
           {strip.map((t) => {
             const on = t.id === cur
             return renaming === t.id ? (
@@ -70,38 +85,88 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
           })}
         </div>
       </div>
-      {(more.length > 0 || archived.length > 0) && <MoreMenu open={overflow} onToggle={setOverflow} more={more} archived={archived} flagged={more.some((t) => t.unread || t.state !== 'idle')}
-        onOpen={(t) => { setOverflow(false); open(t) }} onRestore={(t) => { api.openThread(agent.id, t.id).catch(notifyError); setOverflow(false) }} />}
+      {(more.length > 0 || archived.length > 0) && <MoreMenu open={overflow} onToggle={setOverflow} live={[...strip, ...more]} cur={cur} hidden={more.length} archived={archived} flagged={more.some((t) => t.unread || t.state === 'queued')}
+        onOpen={(t) => { setOverflow(false); open(t) }} />}
       <button type="button" className="thread-new" data-shortcut="thread" onClick={() => void create()}><Icon name="plus" size={14} /><span>New thread</span></button>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items(menu.t)} />}
     </div>
   )
 }
 
-function MoreMenu({ open, onToggle, more, archived, flagged, onOpen, onRestore }: {
-  open: boolean; onToggle(v: boolean): void; more: ThreadInfo[]; archived: ThreadInfo[]; flagged: boolean
-  onOpen(t: ThreadInfo): void; onRestore(t: ThreadInfo): void
+const statusOf = (t: ThreadInfo): { label: string; cls: string } | null =>
+  t.state === 'working' ? { label: 'Running', cls: 'working' } : t.state === 'queued' ? { label: 'Waiting', cls: 'queued' } : t.unread ? { label: 'Needs you', cls: 'unread' } : null
+
+/** "All threads": every thread of the Bot, newest activity first. Arrows move, Enter opens, Escape closes; typing searches (a search box shows once the list is long). */
+function MoreMenu({ open, onToggle, live, cur, hidden, archived, flagged, onOpen }: {
+  open: boolean; onToggle(v: boolean): void; live: ThreadInfo[]; cur: string; hidden: number; archived: ThreadInfo[]; flagged: boolean
+  onOpen(t: ThreadInfo): void
 }) {
   const [q, setQ] = useState('')
+  const [act, setAct] = useState(0)
   const box = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const type = useRef({ s: '', at: 0 })
+  const uid = useId()
+  const searchable = live.length + archived.length > 8
   useEffect(() => {
     if (!open) { setQ(''); return }
+    setAct(0)
+    menu.current?.querySelector<HTMLElement>('input, [role="listbox"]')?.focus()
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) onToggle(false) }
     window.addEventListener('mousedown', down)
     return () => window.removeEventListener('mousedown', down)
   }, [open, onToggle])
-  const hit = (t: ThreadInfo) => threadTitle(t).toLowerCase().includes(q.trim().toLowerCase())
-  const a = more.filter(hit), b = archived.filter(hit)
+  const needle = q.trim().toLowerCase()
+  const hit = (t: ThreadInfo) => threadTitle(t).toLowerCase().includes(needle)
+  const sorted = [...live].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+  const a = sorted.filter(hit), b = archived.filter(hit)
+  const rows = [...a, ...b]
+  useEffect(() => { document.getElementById(`${uid}-o${act}`)?.scrollIntoView({ block: 'nearest' }) }, [act, uid, open])
+  const close = () => { onToggle(false); trigger.current?.focus() }
+  const pick = (t: ThreadInfo) => { onOpen(t) }
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return close() }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) setAct((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length) }
+    else if (e.key === 'Home' || e.key === 'End') { if (!searchable) { e.preventDefault(); setAct(e.key === 'Home' ? 0 : Math.max(0, rows.length - 1)) } }
+    else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (rows[act]) pick(rows[act]!) }
+    else if (!searchable && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { // typeahead on the first letters of a title
+      const now = Date.now(), t = type.current
+      t.s = now - t.at > 700 ? e.key.toLowerCase() : t.s + e.key.toLowerCase(); t.at = now
+      const from = t.s.length === 1 ? act + 1 : act
+      const i = rows.findIndex((_, k) => threadTitle(rows[(from + k) % rows.length]!).toLowerCase().startsWith(t.s))
+      if (i >= 0) setAct((from + i) % rows.length)
+    }
+  }
+  const now = Date.now()
+  const row = (t: ThreadInfo, i: number, archivedRow = false) => {
+    const st = statusOf(t)
+    return (
+      <div key={t.id} id={`${uid}-o${i}`} role="option" aria-selected={t.id === cur} className={`thread-opt${i === act ? ' act' : ''}`} title={archivedRow ? 'Restore and open' : threadTitle(t)}
+        onClick={() => pick(t)} onPointerMove={() => setAct(i)}>
+        <span className="thread-mark">{st ? <span className={`thread-state ${st.cls === 'unread' ? '' : st.cls}`} role="img" aria-label={st.label} /> : null}</span>
+        <span className="truncate thread-opt-title">{threadTitle(t)}</span>
+        {st && <span className={`thread-opt-st ${st.cls}`}>{st.label}</span>}
+        <span className="thread-opt-time">{formatRelative(t.lastActivityAt, now)}</span>
+        <span className="thread-opt-check">{t.id === cur && <Icon name="check" size={13} />}</span>
+      </div>
+    )
+  }
   return (
-    <div className="thread-more" ref={box} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onToggle(false) } }}>
-      <button type="button" className={`thread-new quiet${flagged ? ' flagged' : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => onToggle(!open)}>More</button>
+    <div className="thread-more" ref={box}>
+      <button ref={trigger} type="button" className={`thread-new quiet thread-all${flagged ? ' flagged' : ''}${open ? ' on' : ''}`} aria-label="All threads" title="All threads" aria-haspopup="listbox" aria-expanded={open} onClick={() => onToggle(!open)}>
+        <span className="thread-chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>{hidden > 0 && <span className="thread-count">+{hidden}</span>}
+      </button>
       {open && (
-        <div className="thread-menu" role="menu" aria-label="More threads">
-          <input className="input thread-search" autoFocus type="search" placeholder="Search threads" aria-label="Search threads" value={q} onChange={(e) => setQ(e.target.value)} />
-          {a.map((t) => <button key={t.id} type="button" role="menuitem" className="ctx-item" onClick={() => onOpen(t)}><span className="truncate">{threadTitle(t)}</span>{t.unread && <span className="thread-unread" role="img" aria-label="New reply" />}{t.state !== 'idle' && <span className={`thread-state ${t.state}`} role="img" aria-label={t.state === 'working' ? 'Working' : 'Waiting'} />}</button>)}
-          {b.length > 0 && <div className="thread-group">Archived</div>}
-          {b.map((t) => <button key={t.id} type="button" role="menuitem" className="ctx-item" title="Restore and open" onClick={() => onRestore(t)}><span className="truncate">{threadTitle(t)}</span></button>)}
-          {!a.length && !b.length && <div className="thread-group">No match</div>}
+        <div className="thread-menu" ref={menu} onKeyDown={keys}>
+          {searchable && <input className="input thread-search" type="search" placeholder="Search threads" aria-label="Search threads" role="combobox" aria-expanded aria-controls={`${uid}-list`} aria-activedescendant={rows[act] ? `${uid}-o${act}` : undefined}
+            value={q} onChange={(e) => { setQ(e.target.value); setAct(0) }} />}
+          <div id={`${uid}-list`} className="thread-list" role="listbox" aria-label="All threads" tabIndex={searchable ? -1 : 0} aria-activedescendant={!searchable && rows[act] ? `${uid}-o${act}` : undefined}>
+            {a.map((t, i) => row(t, i))}
+            {b.length > 0 && <div className="thread-group" role="presentation">Archived</div>}
+            {b.map((t, i) => row(t, a.length + i, true))}
+            {!rows.length && <div className="thread-group" role="presentation">No match</div>}
+          </div>
         </div>
       )}
     </div>
