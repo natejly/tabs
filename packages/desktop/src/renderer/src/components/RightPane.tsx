@@ -212,10 +212,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
         <h3 className="pane-title">Files</h3>
         <BotFiles section={crew} viewOnly onView={onView} {...fo} />
       </section>
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
+      <RoutineList routines={mine} pane />
     </>
   )
 }
@@ -231,11 +228,8 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showTasks = devMode && jobs.length > 0
   if (!showPlan && !showWorkers && !showTasks) return (
     <div className="stack">
-      <div className="empty-state">Nothing here yet</div>
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
+      {mine.length === 0 && <div className="empty-state">Nothing here yet</div>}
+      <RoutineList routines={mine} pane />
     </div>
   )
   return (
@@ -253,10 +247,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
           <TaskList tasks={jobs} />
         </section>
       )}
-      <section className="pane-section">
-        <h3 className="pane-title">Routines</h3>
-        <RoutineList routines={mine} pane />
-      </section>
+      <RoutineList routines={mine} pane />
     </>
   )
 }
@@ -384,7 +375,6 @@ function Computer({ agent }: { agent: Agent }) {
           </div>
         )}
         <div className="row gap">
-          <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
           <button className="btn sm" disabled={stopping || box?.state !== 'running'} aria-busy={stopping} onClick={stop}>Stop</button>
           <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
           {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}

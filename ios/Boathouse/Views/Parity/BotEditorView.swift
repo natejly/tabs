@@ -36,9 +36,10 @@ struct BotEditorView: View {
                             }
                         }
                     }
-                    Section("Routines") {
-                        if agentRoutines.isEmpty { Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3) }
-                        ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                    if !agentRoutines.isEmpty {
+                        Section("Routines") {
+                            ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                        }
                     }
                     lookSection(agent)
                 }

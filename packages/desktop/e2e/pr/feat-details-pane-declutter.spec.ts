@@ -1,0 +1,75 @@
+import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
+
+const api = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+const bot = async (env: { url: string; token: string }, name: string) => ((await api(env, 'GET', '/api/agents')) as any[]).find((a) => a.name === name).id as string
+
+test('empty routines: no empty text, no orphan heading, no Add routine', async ({ page, env }) => {
+  await page.locator('.rail-tile[aria-label="Bot 03"]').or(page.locator('.rail-tile[aria-label="Bot 01"]')).first().click()
+  await page.keyboard.press('ControlOrMeta+i')
+  const pane = page.locator('.right-pane')
+  await expect(pane).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
+  await expect(pane.getByText('No routines')).toHaveCount(0)
+  await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+})
+
+test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
+  const id = await bot(env, 'Bot 02')
+  const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'Declutter log', prompt: 'log it', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail-tile[aria-label="Bot 02"]').click()
+  await page.keyboard.press('ControlOrMeta+i')
+  const pane = page.locator('.right-pane')
+  await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
+  await expect(pane).toContainText('Declutter log')
+  // the always-visible Run/Delete icon pair is gone
+  await expect(pane.getByRole('button', { name: 'Run Declutter log now' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Delete Declutter log' })).toHaveCount(0)
+  const more = pane.getByRole('button', { name: 'More for Declutter log', exact: true })
+  await more.focus() // keyboard: Enter opens the menu, items are menuitems
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Run now' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
+  // Run now works
+  await page.getByRole('menuitem', { name: 'Run now' }).click()
+  await expect.poll(async () => (await api(env, 'GET', '/api/routines') as any[]).find((x) => x.id === r.id)?.lastRunAt ?? null, { timeout: 15_000 }).not.toBeNull()
+  // Delete confirms first; Cancel keeps it, confirming removes it
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toContainText('Delete routine?')
+  await dlg.getByRole('button', { name: 'Cancel' }).click()
+  expect(((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(true)
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
+  await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
+})
+
+test('the Routines page keeps its own Run and Delete buttons', async ({ page, env }) => {
+  const id = await bot(env, 'Bot 02')
+  const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'Page routine', prompt: 'x', trigger: { kind: 'cron', cron: '0 8 * * *' } })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Routines')
+  await expect(page.getByRole('button', { name: 'Run Page routine now' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete Page routine' })).toBeVisible()
+  await api(env, 'DELETE', `/api/routines/${r.id}`)
+})
+
+test('the Computer tab no longer has a Refresh button; Stop and Reset remain', async ({ page }) => {
+  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await page.keyboard.press('ControlOrMeta+i')
+  const pane = page.locator('.right-pane')
+  await pane.getByRole('tab', { name: 'Computer' }).click()
+  await expect(pane.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await expect(pane.getByRole('button', { name: 'Refresh' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Reset' })).toBeVisible()
+})
