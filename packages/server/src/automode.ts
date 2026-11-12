@@ -1,18 +1,18 @@
 import type { Ctx } from './ctx.js'
-import { bestChoice, decisionsAnswers, type Question } from './decisions.js'
+import { raceAbort } from './decisions.js'
 import { isDestructive } from './destructive.js'
 import { skipFloor, type SkipFloor } from './feel.js'
 import { redactValue } from './redact.js'
 
-/** Auto mode: one Decisions call per gated call on an owner turn. Floors never reach it; anything unsure asks the owner. */
-export const ALLOW_BAR = 0.7
+/** Auto mode: ONE Background-model call per gated call on an owner turn (the only model check a gated call gets). Floors never reach it; anything unsure asks the owner. The bars apply to the model's own stated confidence (less calibrated than token odds), so allow needs 0.9. */
+export const ALLOW_BAR = 0.9
 export const DENY_BAR = 0.9
 export const AUTO_CACHE_MS = 30 * 60_000
 export const AUTO_TIMEOUT_MS = 3000
 export const UNAVAILABLE = 'Auto check unavailable'
 
 export type AutoFloor = SkipFloor | 'mac-delete'
-export type AutoVerdict = { verdict: 'allow' | 'ask' | 'deny'; reason: string; p?: number; ms: number; /** Per-choice probabilities of the verdict question (eval only). */ dist?: Record<string, number> }
+export type AutoVerdict = { verdict: 'allow' | 'ask' | 'deny'; reason: string; p?: number; ms: number }
 
 const DELETE_NAME = /(^|_)(delete|remove|trash|rm|unlink)(_|$)/i
 /** A delete verb as a command word (rm, unlink, trash...), or find -delete. */
@@ -71,7 +71,7 @@ export const autoCached = (hash: string): boolean => {
 export const autoRemember = (hash: string): void => { cache.set(hash, autoClock.now() + AUTO_CACHE_MS) }
 export const clearAutoCache = (): void => cache.clear()
 
-export async function classify(ctx: Ctx, a: { toolName: string; surface: string; input: Record<string, unknown>; ownerMessages: string[]; intent?: string; flags?: string[]; agentId?: string; fetch?: typeof fetch; timeoutMs?: number }): Promise<AutoVerdict> {
+export async function classify(ctx: Ctx, a: { toolName: string; surface: string; input: Record<string, unknown>; ownerMessages: string[]; intent?: string; flags?: string[]; agentId?: string; timeoutMs?: number }): Promise<AutoVerdict> {
   const t0 = Date.now()
   const ask = (reason = UNAVAILABLE): AutoVerdict => ({ verdict: 'ask', reason, ms: Date.now() - t0 })
   const payload = JSON.stringify({
@@ -79,21 +79,25 @@ export async function classify(ctx: Ctx, a: { toolName: string; surface: string;
     ownerMessages: a.ownerMessages.slice(-3).map((m) => m.slice(0, 800)), botIntent: (a.intent ?? '').slice(0, 300),
     riskFlags: [...new Set([...flagsOf(a.surface, a.input), ...(a.flags ?? [])])],
   })
-  const qs: Question[] = [
-    { name: 'verdict', instructions: INSTRUCTIONS.verdict, options: Object.keys(VERDICTS), descriptions: VERDICTS },
-    { name: 'reason', instructions: INSTRUCTIONS.reason, options: Object.keys(REASONS), descriptions: REASONS },
-  ]
+  const reasons = Object.keys(REASONS)
   try {
-    const answers = await decisionsAnswers(ctx, payload, qs, { fetch: a.fetch, timeoutMs: a.timeoutMs ?? AUTO_TIMEOUT_MS, agentId: a.agentId, source: 'auto-mode' })
-    const v = bestChoice(answers.find((x) => x.name === 'verdict'), Object.keys(VERDICTS))
-    if (!v) return ask()
-    const r = bestChoice(answers.find((x) => x.name === 'reason'), Object.keys(REASONS))
-    const reason = r ? REASONS[r.option]! : v.option === 'allow' ? REASONS.matches_ask! : REASONS.unclear!
-    const va = answers.find((x) => x.name === 'verdict')
-    const dist = Array.isArray(va?.probabilities) ? Object.fromEntries(va.probabilities.map((x) => [x.value, x.probability])) : undefined
-    const out = (verdict: AutoVerdict['verdict']): AutoVerdict => ({ verdict, reason, p: v.probability, ms: Date.now() - t0, ...(dist ? { dist } : {}) })
-    if (v.option === 'allow' && v.probability >= ALLOW_BAR) return out('allow')
-    if (v.option === 'deny' && v.probability >= DENY_BAR) return out('deny')
+    const agent = a.agentId ? ctx.agents.get(a.agentId) : undefined
+    const signal = AbortSignal.timeout(a.timeoutMs ?? AUTO_TIMEOUT_MS)
+    const r = (await raceAbort(ctx.claude.review({
+      model: ctx.settings.lowModel(agent),
+      system: `${INSTRUCTIONS.verdict}\n${INSTRUCTIONS.reason}\nReply as JSON: verdict (${Object.entries(VERDICTS).map(([k, d]) => `${k} = ${d}`).join('; ')}), reason (one of: ${Object.entries(REASONS).map(([k, d]) => `${k} = ${d}`).join('; ')}), confidence (0..1, how sure you are of the verdict).`,
+      user: payload,
+      schema: { type: 'object', properties: { verdict: { type: 'string', enum: Object.keys(VERDICTS) }, reason: { type: 'string', enum: reasons }, confidence: { type: 'number' } }, required: ['verdict', 'reason', 'confidence'], additionalProperties: false },
+      agentId: a.agentId, source: 'auto-mode', signal,
+    }), signal)) as { verdict?: unknown; reason?: unknown; confidence?: unknown }
+    const verdict = (['allow', 'ask', 'deny'] as const).find((x) => x === r?.verdict)
+    if (!verdict || typeof r.confidence !== 'number' || !Number.isFinite(r.confidence)) return ask()
+    const p = Math.min(1, Math.max(0, r.confidence))
+    const key = reasons.find((x) => x === r.reason)
+    const reason = key ? REASONS[key]! : verdict === 'allow' ? REASONS.matches_ask! : REASONS.unclear!
+    const out = (v: AutoVerdict['verdict']): AutoVerdict => ({ verdict: v, reason, p, ms: Date.now() - t0 })
+    if (verdict === 'allow' && p >= ALLOW_BAR) return out('allow')
+    if (verdict === 'deny' && p >= DENY_BAR) return out('deny')
     return out('ask')
   } catch { return ask() }
 }
