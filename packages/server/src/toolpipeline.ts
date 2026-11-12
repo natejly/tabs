@@ -41,8 +41,12 @@ export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: s
   toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
 
 /** The running card every tool call starts with. */
-export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
-  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: redactValue(call.input), status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
+export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string => {
+  // A call approved after a restart reuses the card it was waiting on (reading `reusableEntry` is a map lookup, empty in normal operation).
+  const old = ctx.approvals.reusableEntry(call.toolUseId)
+  if (old) { ctx.tx.update(old, { status: 'running', startedAt: Date.now(), input: redactValue(call.input), ...(call.surface ? { surface: call.surface } : {}) }); return old }
+  return ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: redactValue(call.input), status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
+}
 
 /** What the audit log keeps of a tool input: the input itself, with each `redact`ed field swapped for its length (`textChars`). Never drops anything else. */
 export function auditView(redact: readonly string[] | undefined, input: Record<string, unknown>): Record<string, unknown> {
