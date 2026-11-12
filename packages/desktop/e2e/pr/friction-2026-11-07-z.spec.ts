@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
-// Z3: an old chat's reply leaves a pointer in the current chat. Z4: the Coding tab follows last activity.
+// Z3: an old chat's reply leaves a pointer in the current chat. (Z4, the Coding tab following last activity, went with the tab.)
 // Coding sessions are STUBBED at fetch (no real claude, no PTY): /api/claude-code/{sessions,config} and /api/tasks.
 const DAY = 86_400_000
 
@@ -50,31 +50,6 @@ const openBot = async (page: Page, id: string) => {
   if (await show.isVisible().catch(() => false)) await show.click()
 }
 const codingTab = (page: Page) => page.getByRole('tab', { name: 'Coding' })
-
-test('Z4: a session created 8 days ago that ran an hour ago keeps the Coding tab', async ({ page, env }) => {
-  const created = Date.now() - 8 * DAY
-  await load(page, {
-    sessions: [session(env.throwaway, { id: 'resumed', title: 'Ran today', createdAt: created, endedAt: created + 1000 })],
-    tasks: [{ id: 't-resumed', agentId: env.throwaway, kind: 'cli', title: 'Ran today', status: 'done', startedAt: Date.now() - 3_600_000, endedAt: Date.now() - 3_000_000, handle: 'claude-code:resumed' }],
-  })
-  await openBot(page, env.throwaway)
-  await expect(codingTab(page)).toBeVisible({ timeout: 10_000 })
-  await codingTab(page).click()
-  await expect(page.locator('[data-testid="coding-session"]', { hasText: 'Ran today' })).toBeVisible()
-})
-
-test('Z4: a session a restart cut off keeps the Coding tab and Resume, however old; one ended long ago does not', async ({ page, env }) => {
-  await load(page, { sessions: [session(env.throwaway, { title: 'Cut off long ago', state: 'idle', createdAt: Date.now() - 20 * DAY, endedAt: undefined })], tasks: [] })
-  await openBot(page, env.throwaway)
-  await expect(codingTab(page)).toBeVisible({ timeout: 10_000 })
-  await codingTab(page).click()
-  await page.locator('[data-testid="coding-session"]', { hasText: 'Cut off long ago' }).click()
-  await expect(page.locator('.code-page').getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 10_000 })
-  await load(page, { sessions: [session(env.throwaway, { title: 'Ended long ago', createdAt: Date.now() - 30 * DAY, endedAt: Date.now() - 30 * DAY + 60_000 })], tasks: [] })
-  await openBot(page, env.throwaway)
-  await page.waitForTimeout(1500)
-  await expect(codingTab(page)).toHaveCount(0)
-})
 
 test('Z3: a reply that lands in the previous chat leaves one notice in the new chat saying where it is', async ({ page, env }) => {
   const before = readFileSync(env.fakeScript, 'utf8')
