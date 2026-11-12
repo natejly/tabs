@@ -1,23 +1,26 @@
 import { expect, test } from '../fixtures'
-import { openViewerMenu, viewerMenu } from '../viewerMenu'
+import { openViewerMenu } from '../viewerMenu'
 
-test('fullscreen file card: view switch instead of Edit, History, no collapse or Fullscreen button', async ({ page }) => {
+test('fullscreen file: one header with a View | Edit toggle, a Share menu, version chip, no collapse', async ({ page }) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
   const fullview = page.locator('.fullview')
   await fullview.waitFor()
-  // No Edit button: markdown has the Live preview / Side by side view switch
+  // View | Edit is a segmented toggle, not a menu or a button
+  await expect(fullview.getByRole('radio', { name: 'View' })).toBeChecked()
+  await expect(fullview.getByRole('radio', { name: 'Edit' })).not.toBeChecked()
   await expect(fullview.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
-  // The view switch and History live in the one overflow menu
+  // Side by side and the file actions share the one Share menu; history is the version chip
   await openViewerMenu(fullview)
-  for (const m of ['Live preview', 'Side by side', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
+  for (const m of ['Side by side', 'Rename', 'Move to…']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
+  for (const m of ['Live preview', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  // Already fullscreen: no Fullscreen button, and the title does not collapse the body (collapse is for side-panel cards)
-  await expect(fullview.getByRole('button', { name: 'Fullscreen', exact: true })).toHaveCount(0)
+  // The overlay is already expanded: no Expand button, and the title is a rename field, not a collapse toggle
+  await expect(fullview.getByRole('button', { name: 'Expand', exact: true })).toHaveCount(0)
   const body = page.locator('.viewer-body')
   await expect(body).toBeVisible()
-  await page.locator('.viewer-title').click()
+  await fullview.getByRole('textbox', { name: 'File name' }).click()
   await expect(body).toBeVisible()
 })
