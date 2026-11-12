@@ -35,7 +35,7 @@ const planOf = (ctx: Ctx, turn: TurnState): PlanItem[] => {
 /** A turn's deliverables: the files its `deliver` calls handed over. */
 const delivered = (entries: ReturnType<typeof since>): HandoffFile[] => {
   const seen = new Map<string, HandoffFile>()
-  for (const e of entries) if (e.body.kind === 'widget' && e.body.type === 'computer.delivered') for (const f of ((e.body.data as { files?: HandoffFile[] }).files ?? [])) seen.set(f.id, f)
+  for (const e of entries) if (e.body.kind === 'widget' && (e.body.type === 'files.delivered' || e.body.type === 'computer.delivered')) for (const f of ((e.body.data as { files?: HandoffFile[] }).files ?? [])) seen.set(f.id, f)
   return [...seen.values()]
 }
 

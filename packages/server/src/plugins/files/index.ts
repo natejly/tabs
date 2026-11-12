@@ -13,6 +13,7 @@ import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 import { diskFiles } from './disk.js'
 import { extractAdopted } from './deliver.js'
+import { filesWidgets } from './widgets.js'
 import { migrateToDisk } from './migrate.js'
 import { treeRoutes } from './routes.js'
 import { thumbRoutes, warmThumbs } from './thumb.js'
@@ -33,6 +34,7 @@ const plugin: PluginManifest = {
   defaultEnabled: true,
   partOfCore: true,
   collections: ['files', 'file_versions', 'attachments'],
+  widgets: filesWidgets,
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent, crewsOf(ctx, agent.id).map((c) => c.id)) : undefined),
   contextInfo: () => ({ label: 'Files inlined', group: 'files' }),
