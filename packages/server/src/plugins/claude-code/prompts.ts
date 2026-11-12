@@ -13,6 +13,7 @@ import { QUICK_SURE } from '../../decisions.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
+import { shipAllowed } from './ship.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -206,6 +207,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
+  if (!risky && shipAllowed(rec, toolName, input)) return (note(ctx, rec, `Approved at start: ${said()}`), allow('rule', 'approved at start: push task branch / open PR')) // the owner's start card said it may push its own branch and open a PR; nothing else
   const ck = callKey(toolName, input)
   if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
     rec.once = rec.once.filter((k) => k !== ck)

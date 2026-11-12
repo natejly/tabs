@@ -1,5 +1,5 @@
 import { redactSecrets } from '../../redact.js'
-import { postInstead, wakeFailed, wakeRuns } from '../../errors.js'
+import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
 import { execFile, execFileSync } from 'node:child_process'
@@ -9,13 +9,16 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type Initiator } from '@boathouse/protocol'
+import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type CodeShip, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { fakeQuery } from './fakeprovider.js'
-import { addWorktree, worktrees } from './git.js'
+import { addWorktree, resolveBase, worktrees } from './git.js'
+import { gather, measuredLine, prLine } from './facts.js'
+import { phaseOf } from './phase.js'
+import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
@@ -33,8 +36,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 /** The last message kept per session, for claude_code_status (the UI gets 2 KB of it). */
 const LAST = 16_384
 const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
-/** `report` reads the git facts off the event path, then posts. */
-export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => { if (/^is waiting/.test(what)) return report(ctx, s, what); void evidenceOfAsync(s).then((ev) => report(ctx, s, what, ev)) }, resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+/** `report` measures the task off the event path (git, gh), stores the result and phase, then delivers the notice. */
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => void conclude(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
   kill: (pid: number): void => killPid(pid) }
@@ -97,6 +100,8 @@ interface Live {
   /** Interactive mode: clears the hooks tail and the startup timer. */
   unwatch?: () => void
 }
+/** The worker's whole last message per session (lastText is cut to 16 KB); the result keeps up to 100 KB of it. */
+const lastFull = new Map<string, string>()
 const livesByCtx = new CtxWeakMap<Map<string, Live>>()
 /** The live session's shared record, if it is running. */
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
@@ -114,6 +119,7 @@ const SYNC_MS = 500
 
 /** A new turn begins: fresh turn id, remember the brief, and fold in notes queued while idle. */
 function beginTurn(s: Rec, text: string): string {
+  lastFull.delete(s.id)
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
   s.lastBrief = text
@@ -129,6 +135,7 @@ const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ 
 
 /** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
 export function save(ctx: Ctx, s: Rec, force = false): void {
+  s.phase = phaseOf(s)
   sessions(ctx).put(s)
   const now = clock.now()
   if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
@@ -238,6 +245,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'text' && b.text?.trim()) {
         s.lastText = redactSecrets(b.text.slice(0, LAST))
+        lastFull.set(s.id, b.text)
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
@@ -335,27 +343,52 @@ function pushEnded(ctx: Ctx, s: Rec, what: string): void {
   void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }
 
-const cutNote = (id: string): string => `(cut; claude_code_status ${id} has the whole text)`
+/** Is this "what" a wait for the owner (the card and approval push already exist) rather than an end? */
+const waitingOn = (what: string): boolean => /^is waiting/.test(what)
 
-/** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
-export function report(ctx: Ctx, s: Rec, what: string, evidence?: string): void {
+/** Measure the task (server facts, never the worker's word) and store result and phase. Never throws; returns the record it saved. */
+export async function measure(ctx: Ctx, s: Rec, quiet = false, noPr = false): Promise<Rec> {
+  const msg = lastFull.get(s.id) ?? s.lastText
+  lastFull.delete(s.id)
   try {
-    const ended = !/^is waiting/.test(what)
-    const ev = ended ? (evidence ?? evidenceOf(s)) : ''
-    if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
-      // The owner gets the whole stored text under a one-sentence header (the UI splits on the first newline); the Bot's note is short.
-      const head = `Claude Code session "${s.title}" ${what.replace(/; claude_code_resume.*$/, '')}.`
-      const body = s.lastText ?? ''
-      const note = redactSecrets(head + (body ? `\n${body}` : '')) + (body.length >= LAST ? '\n\nThis report was cut at 16,384 characters; the rest is in the Coding tab.' : '') + (ev ? `\n\n${ev}` : '') // blank lines: the UI renders the body as markdown, and a bare next line would fold into a final list item or code fence
-      // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
-      if (ended) pushEnded(ctx, s, what) // the notice and unread dot are silent on the phone
-      postInstead(ctx, s.agentId, note, s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" ${what}.${body ? ` ${body.slice(0, 600)}` : ''}`) + (body.length > 600 ? ` ${cutNote(s.id)}` : '') + (ev ? ` ${ev}` : ''))
-      return
-    }
-    const last = s.lastText ?? '(none)'
-    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` ${cutNote(s.id)}` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
-    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', why: `Claude Code session "${s.title}" (${s.id}) ${what}`, hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
-  } catch { /* no loop (tests) */ }
+    const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
+    cur.result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    save(ctx, cur, true)
+    return cur
+  } catch (e) { if (!quiet) log.error('claude-code', '[claude-code] facts failed:', { extra: errMsg(e) }) }
+  return s
+}
+
+/** A turn ended, failed or was cut: measure, then tell the owner (a wait for the owner is not an end: its card and push exist). */
+export async function conclude(ctx: Ctx, s: Rec, what: string): Promise<void> {
+  if (waitingOn(what)) return
+  deliver(ctx, await measure(ctx, s), what)
+}
+
+/** The owner's notice text: measured facts first (labelled as measured), then the worker's own message (labelled as its claim). */
+export function noticeText(ctx: Ctx, s: Rec, what: string): string {
+  const r = s.result
+  const branch = s.branch ?? r?.branch
+  const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${branch ? ` \u00b7 ${branch}` : ''}`
+  const failed = /^failed/.test(what)
+  const cut = /^was interrupted by a server restart/.test(what)
+  const why = failed ? what.replace(/^failed( to start)?: /, '') : undefined
+  const head = failed ? `Claude Code ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${s.title}" (${where})` : cut ? `Claude Code was interrupted by a server restart on "${s.title}" (${where})` : `Claude Code finished "${s.title}" (${where})`
+  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]
+  const msg = r?.message ?? s.lastText
+  return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${msg}` : ''}`)
+}
+
+/** One notice in the owning Bot's chat plus a phone push; no Bot turn on any backend (it never calls a model). The Bot only gets a one-line heads-up for its next turn. Never throws. */
+export function deliver(ctx: Ctx, s: Rec, what: string): void {
+  if (waitingOn(what)) return
+  try {
+    const clean = what.replace(/; claude_code_resume.*$/, '')
+    // A tainted session's text stays out of the Bot's notes: the owner reads it in the notice.
+    const note = s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" (${s.id}) ${clean}`.slice(0, 400)) + '. The owner already has the full report and result card in this chat; do not retell it unless asked.'
+    pushEnded(ctx, s, what)
+    postInstead(ctx, s.agentId, noticeText(ctx, s, what), note)
+  } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
 }
 
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
@@ -383,6 +416,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
   if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
+  else void measure(ctx, s, true)
 }
 
 /** First non-empty line of the last message, the worker row's one-line result. */
@@ -391,7 +425,7 @@ const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find
 /** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
 function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   const s = l.rec
-  if (text?.trim()) s.lastText = redactSecrets(text.slice(0, LAST))
+  if (text?.trim()) (s.lastText = redactSecrets(text.slice(0, LAST)), lastFull.set(s.id, text))
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
@@ -503,7 +537,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  const text = beginTurn(s, first)
+  let text = beginTurn(s, first)
+  const withContract = !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
+  if (withContract) text = `${text}\n\n${contractFor(s.ship!, s.branch!)}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? c.model
@@ -533,6 +569,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
   s.live = true
+  if (withContract) s.contractSent = true
   s.startedAt ??= clock.now()
   s.step = 'Starting'
   for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
@@ -597,13 +634,14 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     s.tokens = transcriptTokens(h.transcript_path) ?? s.tokens // transcript totals include earlier turns of a resumed session
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
+      lastFull.set(s.id, h.last_assistant_message)
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
     turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
     const err = typeof h.error === 'string' ? h.error : 'unknown error'
     const detail = (typeof h.error_details === 'string' && h.error_details) || err
-    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) (s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST)), lastFull.set(s.id, h.last_assistant_message))
     s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
     note(ctx, s, s.error)
     delete s.step
@@ -711,14 +749,20 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
 
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
 export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
+  rec.phase ??= 'running'
   sessions(ctx).put(rec)
   try { spawn(ctx, rec, rec.prompt) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
 }
 
+/** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
+export const shipNote = (ship: CodeShip): string => `${ship.mode === 'pr' ? `Ships as a pull request into ${ship.base}${ship.authorised ? ' (authorised when the owner approved the start)' : ''}` : `Ships as a branch only (nothing is pushed): ${ship.why}`}.${ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : ''}`
+
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
+/** The task branch name for a title; the start card shows it before the session exists. */
+export const defaultBranch = (title: string): string => `${slug(title)}-${uid().slice(0, 4)}`
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
@@ -730,26 +774,32 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
   const wt = o.worktree || (o.resume ? 'none' : 'new')
   let cwd = repo.path
   let branch: string | undefined
+  let ship: CodeShip
   try {
     if (wt === 'new') {
-      const made = await addWorktree(repo.path, o.branch?.trim() || `${slug(title)}-${uid().slice(0, 4)}`, repo.base)
+      // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
+      const rb = await resolveBase(repo.path, repo.base)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title), rb.ref, '.claude', false)
       cwd = made.path
       branch = made.branch
+      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised })
     } else {
       const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
       const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
       if (!hit) throw new HttpError(400, 'That folder is not a worktree of this repo')
       cwd = hit.path
       branch = hit.branch
+      ship = await resolveShip({ freshBranch: false, hasOrigin: false })
     }
   } catch (e) {
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
-    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}),
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}), ship, phase: 'running',
   }
   await startSession(ctx, rec)
+  note(ctx, rec, shipNote(ship))
   return sessions(ctx).get(rec.id) ?? rec
 }
 
@@ -818,10 +868,12 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   if (!l) {
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
-    return setState(ctx, s, 'stopped')
+    setState(ctx, s, 'stopped')
+    return void measure(ctx, s, true)
   }
   finish(ctx, l, 'stopped')
   shut(l)
+  void measure(ctx, s, true)
 }
 
 /**
@@ -866,8 +918,9 @@ export function tick(ctx: Ctx): void {
   }
 }
 
-/** Boot: live sessions become idle and not live. */
-export function recoverSessions(ctx: Ctx): void {
+/** Boot: live sessions become idle and not live. Returns each one it recovered and whether it was cut off mid-turn. State only: the facts and the notice come from `recoverAll`. */
+export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
+  const out: { rec: Rec; cut: boolean }[] = []
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     s.live = false
@@ -879,12 +932,28 @@ export function recoverSessions(ctx: Ctx): void {
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
     save(ctx, s, true)
-    if (cut) try { // a notice, never a wake: boot must not start a model turn
-      const text = `Claude Code session "${s.title}" (${s.id}) was interrupted by a server restart. Its work is kept; ask the Bot to continue it (claude_code_resume ${s.id}) or press Resume in the Coding tab.`
-      postInstead(ctx, s.agentId, text, s.tainted ? `Claude Code session ${s.id} was interrupted by a server restart; the owner was told in this chat.` : text)
-      pushEnded(ctx, s, 'was interrupted by a server restart')
-    } catch { /* agents or transcript not ready: the session note stays */ }
+    out.push({ rec: s, cut })
   }
+  return out
+}
+
+/** Old record -> the same stored phase a new one gets: facts from git (if the folder is still there), a finished merge job read as merged locally. Non-destructive: never touches worktrees, branches or events. */
+async function migrateOne(ctx: Ctx, s: Rec): Promise<void> {
+  const merged = s.merge?.state === 'merged' || s.merge?.state === 'pushed'
+  const cur = await measure(ctx, s, true, true)
+  if (merged) cur.result = { ...(cur.result ?? { at: clock.now() }), mergedLocally: true }
+  save(ctx, cur, true)
+}
+
+/** Boot, after recoverSessions: facts, phase and the restart notice for sessions cut off mid-turn (never a model turn), and a phase for every old record that has none. Idempotent: a record with a phase is left alone. */
+export async function recoverAll(ctx: Ctx): Promise<void> {
+  const done = new Set<string>()
+  for (const { rec: s, cut } of recoverSessions(ctx)) {
+    done.add(s.id)
+    const cur = await measure(ctx, s, true, true)
+    if (cut) deliver(ctx, cur, 'was interrupted by a server restart') // deliver never throws
+  }
+  for (const s of sessions(ctx).list()) if (!s.phase && !done.has(s.id)) await migrateOne(ctx, s).catch(() => {})
 }
 
 /** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
