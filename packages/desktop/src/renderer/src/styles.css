@@ -56,7 +56,11 @@
   --st-thinking: var(--info);
   --st-working: var(--ok);
   --st-waiting: var(--warn);
-  --backdrop: rgba(0, 0, 0, 0.6);
+  --backdrop: rgba(0, 0, 0, 0.45); /* the one scrim behind every blocking dialog */
+  /* Modal-like surfaces (dialogs, sheets, menus, popovers, toasts): solid, never glass. Text must not sit on anything readable through it. */
+  --overlay-bg: var(--surface-2);
+  --overlay-border: var(--border-strong);
+  --overlay-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.36), 0 24px 56px rgba(0, 0, 0, 0.32);
   --shadow-1: none; /* deprecated */
   --shadow-2: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --scroll-thumb: rgba(255, 255, 255, 0.14);
@@ -130,7 +134,9 @@
   --warn-soft: rgba(125, 82, 0, 0.09);
   --bad-soft: rgba(176, 36, 42, 0.09);
   --info-soft: rgba(71, 80, 196, 0.09);
-  --backdrop: rgba(20, 22, 26, 0.4);
+  --backdrop: rgba(20, 16, 40, 0.25);
+  --overlay-bg: var(--surface);
+  --overlay-shadow: 0 1px 2px rgba(20, 22, 26, 0.1), 0 8px 24px rgba(20, 22, 26, 0.14), 0 24px 56px rgba(20, 22, 26, 0.14);
   --glass-rail-bg: var(--surface-hover); /* the frame: darker than the page and the cards */
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
@@ -2128,8 +2134,8 @@ button.reaction-pill { cursor: pointer; }
 .kbd-hints kbd {
   position: absolute; transform: translate(-100%, -100%); min-width: 16px; padding: 1px 4px; text-align: center;
   font: 600 10.5px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text);
-  background: color-mix(in srgb, var(--surface-2) 85%, transparent); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-2); backdrop-filter: blur(6px); animation: kbd-in 120ms ease-out;
+  background: var(--overlay-bg); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2); animation: kbd-in 120ms ease-out;
 }
 @keyframes kbd-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .kbd-hints kbd { animation: none; } }
