@@ -1,5 +1,4 @@
-import { REVIEWER_MODEL, scrubSecrets, stepPhrase, type ActivitySettings } from '@boathouse/protocol'
-import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
+import { scrubSecrets, stepPhrase } from '@boathouse/protocol'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000
@@ -111,13 +110,6 @@ export function cleanLine(raw: unknown): string | undefined {
   const words = raw.split('\n')[0]!.replace(/[\x00-\x1f\x7f"“”`*<>]/g, '').replace(/[.…]+$/, '').trim().split(/\s+/).filter(Boolean)
   const line = words.length ? words.slice(0, MAX_WORDS).join(' ').slice(0, MAX_LINE) : undefined
   return line && !/[/\\]/.test(line) ? line : undefined
-}
-
-/** The cheap model for a Bot: the owner's pick, else Haiku on Anthropic / gpt-6-luna on OpenAI, else none (deterministic labels only). */
-export function pickModel(a: ActivitySettings, botModel: string, reviewerModel: string): string | undefined {
-  if (a.model) return a.model
-  const p = providerOf(botModel)
-  return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? OPENAI_CHEAP : undefined
 }
 
 interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout; /** The last line published, the tool's own, and the entry it came from; the hold timer that clears it. */ shown?: string; toolLine?: string; toolEntry?: string; clear?: NodeJS.Timeout }

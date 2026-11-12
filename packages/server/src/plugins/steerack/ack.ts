@@ -1,8 +1,6 @@
 import type { Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
-import { FAST, providerOf } from '../../providers/models.js'
-import { tierModel } from '../../routing.js'
 import { fallbackLabel, scrub } from '../activity/narrator.js'
 
 export const TIMEOUT_MS = 2500
@@ -33,12 +31,10 @@ export function cleanAck(raw: unknown): string | undefined {
 export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; since: number; messageId?: string; text?: string }, timeoutMs = TIMEOUT_MS): Promise<void> {
   const agent = ctx.agents.get(t.agentId)
   if (!agent || !t.text?.trim()) return
-  const bot = ctx.settings.modelFor(agent)
-  if (!FAST[providerOf(bot)]) return // no cheap model on this provider (local): say nothing
   let timer: NodeJS.Timeout | undefined
   try {
     const user = buildUser(t.text, activityNote(ctx.tx.page(t.agentId, undefined, 30, t.sessionId), t.since))
-    const call = ctx.claude.review({ model: tierModel('low', bot), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack' })
+    const call = ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack' })
     call.catch(() => {}) // a loser of the race must not become an unhandled rejection
     const r = await Promise.race([call, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('timeout')), timeoutMs)))]) as { ack?: unknown }
     const text = cleanAck(r?.ack)

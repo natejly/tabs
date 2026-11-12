@@ -195,9 +195,7 @@ const local: PluginManifest = {
     app.get('/api/local-runtimes', async (c) => {
       const runtimes = await refreshRuntimes(ctx)
       const s = saved(ctx)
-      // lazy: decisions.ts imports this file (and, through chatgpt/session, providers/keys, which imports it too)
-      const { quickCheckEngine } = await import('../../decisions.js')
-      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, quickEngine: quickCheckEngine(ctx), ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
+      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
     })
     app.put('/api/local-endpoint', async (c) => {
       const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional() }).parse(await c.req.json())

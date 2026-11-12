@@ -120,7 +120,7 @@ export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
   agentBox: string | null
-  /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
+  /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
   reviewerModel: string
   effort: Effort
   /** Voice calls: ms of silence on a work turn before a spoken "on it". 0 = off, 0..5000. */
@@ -171,7 +171,6 @@ export interface Settings {
   /** Dev mode › Approvals: the Bot approves its own tool calls except the danger list. */
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
-  quickChecks: QuickCheckSettings
   /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default on. */
   planFallback: boolean
   /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
@@ -226,21 +225,8 @@ export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant:
   return { autonomy: level, assistant: { decide: true }, autoReview: { isEnabled: true }, approvalModes: all('always-allow') }
 }
 
-/** Cheap yes/no helper. Local rows run on whatever local backend is active. */
-export interface QuickCheckModel { id: string; label: string; unavailable?: string }
-export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
-  { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
-  { id: 'openai:gpt-6-luna', label: 'GPT-6 Luna (Responses)' },
-  { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
-  { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
-]
-export const DEFAULT_QUICK_CHECK_MODEL = 'decisions:gpt-6-luna'
-export interface QuickCheckSettings { enabled: boolean; model: string }
-export const DEFAULT_QUICK_CHECKS: QuickCheckSettings = { enabled: true, model: DEFAULT_QUICK_CHECK_MODEL }
 export interface ActivitySettings {
   enabled: boolean
-  /** '' = automatic: the cheap model of the Bot's provider. */
-  model: string
 }
 export type ConciergeMode = 'off' | 'suggest' | 'auto'
 export interface CrewSettings {
@@ -408,9 +394,8 @@ export const DEFAULT_SETTINGS: Settings = {
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
-  activity: { enabled: true, model: '' },
+  activity: { enabled: true },
   assistant: DEFAULT_ASSISTANT,
-  quickChecks: DEFAULT_QUICK_CHECKS,
   planFallback: true,
   planOnly: false,
   rerank: false,
@@ -2127,23 +2112,20 @@ export interface MeetingSpeaker { id: string; name: string; print: number[]; mee
 export interface RetrievalHit { source: 'file' | string; title: string; snippet: string; score: number; /** Good enough for an unprompted live hint. */ strong?: boolean; fileId?: string; agentId?: string; path?: string; line?: number }
 /** A live answer: documents that match a question heard in a meeting. */
 export interface MeetingHint { id: string; meetingId: string; segmentId: string; t0: number; query: string; hits: RetrievalHit[]; createdAt: number }
-/** Server-side meeting settings. `notesModel: ''` = the reviewer model. */
+/** Server-side meeting settings. Notes and live answers run on the Background model. */
 export interface MeetingPrefs {
-  notesModel: string
   summary: boolean
   liveExpand: boolean
   liveAnswers: boolean
   diarize: boolean
-  /** '' = fastest model of the Bot's provider */
-  assistModel: string
   /** Answer questions heard in the meeting in the overlay without a keypress. */
   autoAnswer: boolean
   /** Pause (ms) after the other side stops talking before the overlay chunk is cut: lower = faster answers, more mid-sentence cuts. */
   fastSilenceMs: number
-  /** Second look at a heard question before the overlay answers it. 'local': embedding check on this Mac (also catches indirect asks); 'openai': sends the question line and the line before it to OpenAI Decisions (needs a key). */
+  /** Second look at a heard question before the overlay answers it. 'local': embedding check on this Mac (also catches indirect asks); 'openai': asks the Background model. */
   questionCheck: 'off' | 'local' | 'openai'
 }
-export const DEFAULT_MEETING_PREFS: MeetingPrefs = { notesModel: '', summary: true, liveExpand: true, liveAnswers: true, diarize: true, assistModel: '', autoAnswer: true, fastSilenceMs: 700, questionCheck: 'local' }
+export const DEFAULT_MEETING_PREFS: MeetingPrefs = { summary: true, liveExpand: true, liveAnswers: true, diarize: true, autoAnswer: true, fastSilenceMs: 700, questionCheck: 'local' }
 const QUESTION_START = /^(who|what|when|where|why|how|which|do we|did we|can we|could we|should we|what about|remind me|any update)\b/i
 /** Does this transcript line sound like a question? */
 export const looksLikeQuestion = (text: string): boolean => text.includes('?') || QUESTION_START.test(text.trim())
