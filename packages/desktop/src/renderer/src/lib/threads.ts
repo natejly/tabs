@@ -2,22 +2,37 @@ import type { ThreadInfo } from '@boathouse/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 
-/** Tabs drawn in the strip; older threads wait in the More menu. */
-export const STRIP_MAX = 8
 export const threadTitle = (t: ThreadInfo): string => t.title || 'New thread'
 
+/** At most this many tabs; narrower windows show fewer (never under TAB_MIN). */
+export const TAB_MAX = 5
+export const TAB_MIN = 2
+/** Room one tab is budgeted, gap included. Tabs shrink and ellipsize a little past this, so a rough figure is enough. */
+export const TAB_SLOT = 136
+
+/** How many tabs fit in `avail` px: as many as fit, between TAB_MIN and TAB_MAX. */
+export const tabBudget = (avail: number): number => Math.max(TAB_MIN, Math.min(TAB_MAX, Math.floor(avail / TAB_SLOT)))
+
+/** Needs the owner's eyes: running, queued behind another run, or a reply/approval card waiting. */
+export const needsAttention = (t: ThreadInfo): boolean => t.state !== 'idle' || t.unread
+
 /**
- * Strip = the open thread plus the most recently active others, shown in creation order (tabs keep their places).
- * More = the rest, newest activity first. Archived threads are only in the menu.
+ * Tabs: the open thread, then threads that are running or want the owner, then the most recently active, up to `budget`.
+ * Shown in creation order so tabs hold their places while you click. Everything else (and archived) is only in the More menu.
+ * `all` is every live thread in that same stable order (what Mod Shift [ / ] cycles through).
  */
-export function splitThreads(threads: ThreadInfo[], currentId: string): { strip: ThreadInfo[]; more: ThreadInfo[]; archived: ThreadInfo[] } {
+export function splitThreads(threads: ThreadInfo[], currentId: string, budget = TAB_MAX): { strip: ThreadInfo[]; more: ThreadInfo[]; archived: ThreadInfo[]; all: ThreadInfo[] } {
   const byActivity = (a: ThreadInfo, b: ThreadInfo) => b.lastActivityAt - a.lastActivityAt
+  const byCreated = (a: ThreadInfo, b: ThreadInfo) => a.createdAt - b.createdAt
   const live = threads.filter((t) => !t.archived)
-  const keep = new Set([currentId, ...[...live].sort(byActivity).map((t) => t.id)].slice(0, STRIP_MAX))
+  const sorted = [...live].sort(byActivity)
+  const ranked = [...live.filter((t) => t.id === currentId), ...sorted.filter((t) => t.id !== currentId && needsAttention(t)), ...sorted.filter((t) => t.id !== currentId && !needsAttention(t))]
+  const keep = new Set(ranked.slice(0, Math.max(1, budget)).map((t) => t.id))
   return {
-    strip: live.filter((t) => keep.has(t.id)).sort((a, b) => a.createdAt - b.createdAt),
+    strip: live.filter((t) => keep.has(t.id)).sort(byCreated),
     more: live.filter((t) => !keep.has(t.id)).sort(byActivity),
     archived: threads.filter((t) => t.archived).sort(byActivity),
+    all: [...live].sort(byCreated),
   }
 }
 
