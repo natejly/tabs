@@ -16,6 +16,7 @@ const mac: PluginManifest = {
   // File contents are not the owner's words: a read taints the turn like web_fetch. Listings and shell stay as they were.
   untrusted: ['host_read_file', 'host_read_pdf'],
   defaultEnabled: true,
+  coreSection: 'Computers', // listed under Core in Settings; keeps its own per-Bot switch
   requires: 'mac',
   consumes: ['local-exec'],
   provides: [{ slot: 'local-exec', id: 'zsh', label: 'zsh on macOS', platforms: ['darwin'], impl: zshExec }],
