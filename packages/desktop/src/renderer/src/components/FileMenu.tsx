@@ -18,8 +18,8 @@ const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.
 const CREW = ' (crew)'
 
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
-export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button = true, children }: {
-  f: FileRef; hide?: FileAction[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; children?: ReactNode
+export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, children }: {
+  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; children?: ReactNode
 }) {
   const { openBeside } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
@@ -60,6 +60,11 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
       ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => setDlg('delete') }],
     ]
     const shown = all.filter(([a, m]) => m && !hide.includes(a)).map(([, m]) => m as MenuItem)
+    const top = extra?.() ?? []
+    if (top.length) {
+      const have = new Set(top.flatMap((m) => (typeof m === 'object' && 'label' in m ? [m.label] : [])))
+      return [...top, 'sep', ...shown.filter((m) => typeof m !== 'object' || !('label' in m) || !have.has(m.label))]
+    }
     const i = shown.findIndex((m) => m !== 'sep' && 'label' in m && m.label === 'Move to Trash')
     return i > 0 ? [...shown.slice(0, i), 'sep', ...shown.slice(i)] : shown
   }

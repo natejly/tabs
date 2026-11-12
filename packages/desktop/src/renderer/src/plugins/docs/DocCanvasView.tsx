@@ -15,16 +15,19 @@ import { Icon } from '../../components/icons'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
-import { ViewerClose, ViewerMore } from './ViewerMore'
+import { ViewerClose, ViewerMenu, type MenuHost } from './ViewerMore'
 
 /** One thin header row: title, the editor's status slot, actions, and an overflow menu for everything rare (`menu`). */
-export function FileToolbar({ title, collapsed, onToggle, menu, actions, lead, slot }: {
-  title: string
+export function FileToolbar({ title, collapsed, onToggle, menu, host, actions, lead, slot, close }: {
+  /** Omitted in a side-pane tab, which already shows it. */
+  title?: string
   collapsed: boolean
   /** Omitted: the title is plain text, with no collapse arrow (fullscreen). */
   onToggle?(): void
   menu: MenuItem[]
+  host?: MenuHost
   actions?: ReactNode
+  close?: ReactNode
   /** Before the title (a back arrow). */
   lead?: ReactNode
   /** Where the editor portals its save status and Done. */
@@ -33,7 +36,7 @@ export function FileToolbar({ title, collapsed, onToggle, menu, actions, lead, s
   return (
     <header className="viewer-head">
       {lead}
-      {onToggle && !lead ? (
+      {title === undefined ? null : onToggle && !lead ? (
         <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
           <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
           <span className="truncate" title={title}>{title}</span>
@@ -41,7 +44,8 @@ export function FileToolbar({ title, collapsed, onToggle, menu, actions, lead, s
       ) : <span className="viewer-title truncate" title={title}>{title}</span>}
       <span className="viewer-slot" ref={slot} />
       {actions}
-      <ViewerMore items={menu} />
+      <ViewerMenu items={menu} host={host} />
+      {close}
     </header>
   )
 }
@@ -55,7 +59,7 @@ const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY)
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string, label?: string) => (a === 'owner' ? (label === 'manual' ? 'You · manual edit' : label === 'restore' ? 'You · restored' : 'You') : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen, lead }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean; lead?: ReactNode }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen, lead, tabbed, menuHost }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; tabbed?: boolean; menuHost?: MenuHost; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean; lead?: ReactNode }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -150,7 +154,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
     : htmlFile ? (fullscreen ? [{ label: editing ? 'Rendered' : 'Edit source', onSelect: () => setEditing((e) => !e) }] : [pick('View source', editing, () => setEditing((e) => !e))])
     : [pick('View', !editing, () => setEditing(false)), pick('Source', editing, () => setEditing(true))]
   const historyItem = pick('History', mode === 'history', () => toggle('history'))
-  const closeBtn = onClose && <ViewerClose onClose={onClose} />
+  const closeBtn = !tabbed && onClose && <ViewerClose onClose={onClose} />
   const menu: MenuItem[] = isFile ? [...viewItems, historyItem] : [
     { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
     ...(isCanvas ? [historyItem] : []),
@@ -159,8 +163,8 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   ]
   return (
     <div className="viewer">
-      <FileToolbar title={title} collapsed={isFile && !fullscreen && collapsed} onToggle={isFile && !fullscreen ? () => setCollapsed((c) => !c) : undefined}
-        lead={lead} slot={setSlot} menu={menu} actions={<>{actions}{closeBtn}</>} />
+      <FileToolbar title={tabbed ? undefined : title} collapsed={isFile && !fullscreen && collapsed} onToggle={isFile && !fullscreen ? () => setCollapsed((c) => !c) : undefined}
+        lead={lead} slot={setSlot} menu={menu} host={menuHost} actions={actions} close={closeBtn} />
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       {!(collapsed && !fullscreen) && (
         <div className="viewer-body" ref={body}>
