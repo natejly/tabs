@@ -17,6 +17,27 @@ const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.
 const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
 const CREW = ' (crew)'
 
+/** Save a file (or a canvas as HTML) through the browser's download. */
+export async function saveFile(f: Pick<FileRef, 'type' | 'id' | 'name'>): Promise<void> {
+  const isFile = f.type === 'file'
+  const b = isFile ? new Blob([await api.bytes(`/api/files/${f.id}/blob`)]) : new Blob([(await api.canvas(f.id)).html], { type: 'text/html' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(b)
+  a.download = isFile ? f.name : `${f.name}.html`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+/** The Move to Trash confirm, shared by the menu and Library Quick Look. `done` runs after the server has deleted. */
+export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'id' | 'name'>; onClose(): void; done(p: Promise<unknown>): void }) {
+  return (
+    <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={onClose} footer={<>
+      <button type="button" className="btn" onClick={onClose}>Cancel</button>
+      <button type="button" className="btn danger" onClick={() => { onClose(); done(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id)) }}>Move to Trash</button>
+    </>}><p>Moves to Trash for 30 days.</p></Modal>
+  )
+}
+
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
 export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, trigger = 'more', children }: {
   f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. */ trigger?: 'more' | 'share'; children?: ReactNode
@@ -30,14 +51,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   const isFile = f.type === 'file'
   const fail = (e: unknown) => setMsg(errText(e))
   const run = (p: Promise<unknown>, done?: () => void) => void p.then(() => { done?.(); onChanged?.() }).catch(fail)
-  const download = async () => {
-    const b = isFile ? new Blob([await api.bytes(`/api/files/${f.id}/blob`)]) : new Blob([(await api.canvas(f.id)).html], { type: 'text/html' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(b)
-    a.download = isFile ? f.name : `${f.name}.html`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
+  const download = () => saveFile(f)
   const exportAs = async (format: ExportFormat) => {
     const d = f.type === 'doc' ? await (f.id === 'guide' ? api.guide() : api.document(f.id)) : null
     if (d && d.format !== 'markdown') throw new Error('Only markdown docs export')
@@ -79,12 +93,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       {msg && <span className="hint" role="status">{msg}</span>}
       {pop.view}
       {dlg === 'rename' && <RenameDialog f={f} onClose={() => setDlg(null)} onDone={(n) => { setDlg(null); onRenamed?.(n); onChanged?.() }} />}
-      {dlg === 'delete' && (
-        <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={() => setDlg(null)} footer={<>
-          <button type="button" className="btn" onClick={() => setDlg(null)}>Cancel</button>
-          <button type="button" className="btn danger" onClick={() => { setDlg(null); run(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id), onDeleted) }}>Move to Trash</button>
-        </>}><p>Moves to Trash for 30 days.</p></Modal>
-      )}
+      {dlg === 'delete' && <TrashDialog f={f} onClose={() => setDlg(null)} done={(p) => run(p, onDeleted)} />}
       {dlg === 'move' && <MoveDialog f={f} onClose={() => setDlg(null)} onDone={() => { setDlg(null); onChanged?.() }} />}
       {dlg === 'history' && <HistoryDialog f={f} onClose={() => setDlg(null)} onDone={() => { setDlg(null); onChanged?.() }} />}
     </span>

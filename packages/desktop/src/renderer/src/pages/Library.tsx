@@ -4,17 +4,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { FileMenu } from '../components/FileMenu'
 import { thumbUrl } from '../components/FileThumb'
-import { FullView } from '../components/FullView'
-import { PopOutButton } from '../components/PopOutButton'
-import { Viewer } from '../components/Viewer'
+import { QuickLook } from '../components/QuickLook'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
+import { requestAttach } from '../lib/bus'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
-import type { PanelItem } from '../lib/panel'
+import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { Avatar, EmptyState, SkeletonList } from '../ui'
 import { ErrorBanner } from './common'
 
-const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
+const key = qlKey
 const PAGE = 60
 type Bot = 'all' | 'deleted' | (string & {}) // a Bot id, or one of the two groups
 type Cat = 'all' | LibraryCategory
@@ -27,7 +26,7 @@ const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spr
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
 /** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
-function Card({ i, bot, delay, onOpen, onChanged }: { i: LibraryItem; bot?: string; /** Set only while the grid plays its first-load entrance. */ delay?: number; onOpen(i: LibraryItem): void; onChanged(): void }) {
+function Card({ i, bot, delay, onQuick, onBeside, onChanged }: { i: LibraryItem; bot?: string; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
@@ -50,18 +49,28 @@ function Card({ i, bot, delay, onOpen, onChanged }: { i: LibraryItem; bot?: stri
     return () => { dead = true }
   }, [wantsThumb, seen, i.open?.type, i.open?.id, i.open?.version]) // eslint-disable-line react-hooks/exhaustive-deps
   const b = badgeOf(i)
+  const tile = {
+    'data-lib-key': key(i),
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      if (e.detail === 0 || e.detail >= 2) return onBeside(i) // Enter on the focused tile (or the second click of a double-click)
+      const r = e.currentTarget.getBoundingClientRect()
+      onQuick(i, { x: r.left + r.width / 2, y: r.top + r.height / 2 })
+    },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === ' ') { e.preventDefault(); onQuick(i, null) } },
+    onKeyUp: (e: React.KeyboardEvent) => { if (e.key === ' ') e.preventDefault() },
+  }
   const src = sourceLine(i, bot)
   const open = i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined
   const caption = <span className="lib-card-cap"><span className="lib-card-name">{name}</span>{src && <span className="lib-card-src">{src}</span>}{i.match && <span className="lib-card-src lib-match">{i.match}</span>}</span>
   const wave = url === null && cat === 'media'
   const card = url !== null || wave ? (
-    <button type="button" className="lib-card-main lib-card-img" data-nav-item="" aria-label={name} title={name} onClick={() => onOpen(i)}>
+    <button type="button" className="lib-card-main lib-card-img" data-nav-item="" aria-label={name} title={name} {...tile}>
       {wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>
         : url ? <img className={painted ? 'lib-img on' : 'lib-img'} src={url} alt="" ref={(el) => { if (el?.complete && el.naturalWidth) setPainted(true) }} onLoad={() => setPainted(true)} onError={() => setUrl(null)} /> : <span className="skeleton lib-card-wait" />}
       {caption}
     </button>
   ) : (
-    <button type="button" className="lib-card-main" data-nav-item="" title={open} onClick={() => onOpen(i)}>
+    <button type="button" className="lib-card-main" data-nav-item="" title={open} {...tile}>
       <span className="lib-card-head"><span className={`lib-badge t-${b.tint}`} aria-hidden="true">{b.label}</span><span className="lib-card-name">{name}</span></span>
       {src && <span className="lib-card-src">{src}</span>}
       {i.match && <span className="lib-card-src lib-match">{i.match}</span>}
@@ -74,9 +83,9 @@ function Card({ i, bot, delay, onOpen, onChanged }: { i: LibraryItem; bot?: stri
   )
 }
 
-/** The Library: a rail of Bots, category chips with counts, and a masonry grid of everything the Bots hold. A click opens the file full screen. */
+/** The Library: a rail of Bots, category chips with counts, and a masonry grid of everything the Bots hold. A click is Quick Look (←/→ through the grid, Esc closes); double-click or Enter opens the file beside its Bot's chat. */
 export function Library() {
-  const { agents, subscribeCanvas, navigate } = useApp()
+  const { agents, subscribeCanvas, openBeside, select } = useApp()
   const [page, setPage] = useState<LibraryPage | null>(null)
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
@@ -84,8 +93,8 @@ export function Library() {
   const [cat, setCat] = useState<Cat>('all')
   const [limit, setLimit] = useState(PAGE)
   const [err, setErr] = useState<unknown>(null)
-  const [sel, setSel] = useState<{ item: PanelItem; agentId?: string } | null>(null)
-  const [full, setFull] = useState(false)
+  const [ql, setQl] = useState<{ key: string; at: { x: number; y: number } | null } | null>(null) // Quick Look: the open file's key, and where a pointer opened it
+  const qlLast = useRef(0)
   const upTo = useRef<string | null>(null)
   const pick = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
@@ -105,11 +114,26 @@ export function Library() {
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
   useEffect(() => { if (bot === 'deleted' && page && !page.deleted) setBot('all') }, [bot, page])
 
-  const open = (i: LibraryItem) => {
+  const list = qlItems(page?.items ?? [])
+  const at = ql ? resolveIndex(list, ql.key, qlLast.current) : -1
+  if (ql && at >= 0) qlLast.current = at
+  useEffect(() => { if (ql && at < 0 && page) setQl(null) }, [ql, at, page]) // the last file was deleted or filtered out
+  const wasOpen = useRef(false)
+  useEffect(() => { // closing returns focus to the tile you were on (arrowing moved it)
+    if (ql) { wasOpen.current = true; return }
+    if (!wasOpen.current) return
+    wasOpen.current = false
+    const k = list[qlLast.current] ? key(list[qlLast.current]!) : ''
+    ;(document.querySelector<HTMLElement>(`[data-lib-key="${CSS.escape(k)}"]`) ?? document.querySelector<HTMLElement>('.lib-grid [data-lib-key]'))?.focus()
+  }, [ql]) // eslint-disable-line react-hooks/exhaustive-deps
+  const beside = (i: LibraryItem) => {
     const p = panelItemOf(i)
-    if (p) { setSel({ item: p, agentId: i.agentId }); setFull(true) }
+    if (p) { setQl(null); openBeside(p, i.agentId) } // opens the Bot's chat with the file in its side pane
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
+  const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: key(i), at: from }); else beside(i) }
+  const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((q) => q && { ...q, key: key(list[n]!) }) }
+  const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId) }
   const upload = (files: FileList | null) => {
     const id = upTo.current
     if (!files?.length || !id) return
@@ -149,13 +173,13 @@ export function Library() {
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
             {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 ? (
               <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
-                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} onOpen={open} onChanged={() => { if (sel?.item.id === i.open?.id) setSel(null); load() }} />)}
+                {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} onQuick={quick} onBeside={beside} onChanged={load} />)}
               </ul>
             ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
             {page && page.total > page.items.length && <button type="button" className="btn sm lib-more" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
           </div>
         </main>
-        {full && sel && <FullView onEscape={() => setFull(false)}><Viewer item={sel.item} onClose={() => setFull(false)} /></FullView>}
+        {ql && at >= 0 && <QuickLook list={list} index={at} bots={bots} at={ql.at} onStep={step} onClose={() => setQl(null)} onBeside={beside} onAsk={ask} onChanged={load} />}
       </div>
     </div>
   )

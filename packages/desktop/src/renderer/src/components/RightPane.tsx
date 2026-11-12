@@ -277,6 +277,8 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
         <BotFiles agent={agent} viewOnly onView={onView} {...fo} />
+      </section>
+      <section className="pane-section">
         <BotLibrary agent={agent} onView={onView} />
       </section>
     </>
@@ -296,9 +298,10 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      <h3 className="pane-title">Canvases</h3>
       <ul className="list compact">
         {rows.map((r) => (
-          <li key={`${r.type}:${r.id}`} className="item-col">
+          <li key={`${r.type}:${r.id}`} className="item-col pane-tile">
             <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id }} onChanged={load}>
               <button data-nav-item="" className="pane-row" onClick={() => onView(r)}>
                 <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
