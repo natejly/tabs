@@ -76,6 +76,7 @@ enum Render {
     let model = NotchModel()
     model.renderTime = Date(timeIntervalSince1970: ((obj["now"] as? Double) ?? 1_700_000_134_000) / 1000)
     model.renderHover = obj["hoverStop"] as? String
+    model.renderAge = obj["poseAge"] as? Double
     model.reduceMotion = (obj["reduceMotion"] as? Bool) ?? false
     model.flash = obj["flash"] as? String ?? ""
     model.status = obj["status"] as? String ?? ""

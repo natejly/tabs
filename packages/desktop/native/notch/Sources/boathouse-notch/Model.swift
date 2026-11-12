@@ -44,10 +44,10 @@ final class NotchModel: ObservableObject {
   /// The Bot whose Stop is armed ("Stop?").
   @Published var confirmStop: String?
   @Published var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-  private var cheer: [String: Date] = [:]
 
-  /// --render only: a fixed clock, and a row whose Stop button is shown.
+  /// --render only: a fixed clock, seconds into the mood (a done hop or a nudge is mid-play at ~0.55 / 0.1), and a row whose Stop button is shown.
   var renderTime: Date?
+  var renderAge: Double?
   var renderHover: String?
   var now: Date { renderTime ?? Date() }
 
@@ -65,7 +65,6 @@ final class NotchModel: ObservableObject {
   private var bodySize: CGSize = .zero
   private var unsupported = false
   private var confirmTimer: Timer?
-  private var cheerTimer: Timer?
   private let driver = HoverDriver()
 
   var visible: Bool {
@@ -74,16 +73,9 @@ final class NotchModel: ObservableObject {
 
   var indicator: RightIndicator { CrewLayout.rightIndicator(crew: crew, voice: voice, meeting: meeting, flash: flash, status: status) }
 
-  var earAnimates: Bool {
-    guard !reduceMotion, renderTime == nil else { return false }
-    return crew.prefix(EarLayout.maxShown).contains { $0.state == .running || $0.state == .needs } || cheer.values.contains { now.timeIntervalSince($0) < cheerSeconds }
-  }
-
-  private let cheerSeconds = 1.2
-  func cheerProgress(_ id: String, at: Date) -> Double {
-    guard renderTime == nil, let t = cheer[id] else { return 0 }
-    let p = at.timeIntervalSince(t) / cheerSeconds
-    return p < 1 ? max(0, p) : 0
+  /// A character for this member. Motion stops with Reduce Motion; --render pins the clock.
+  func mate(_ m: CrewMember, size: CGFloat) -> CrewmateView {
+    CrewmateView(shape: m.shape, color: m.color, mood: m.mood, size: size, seed: CrewGeo.seed(m.id), animate: !reduceMotion, nudge: true, time: renderTime?.timeIntervalSinceReferenceDate, age: renderAge)
   }
 
   /// One line for VoiceOver: who needs the owner, who works, who finished.
@@ -291,15 +283,7 @@ final class NotchModel: ObservableObject {
   private var flashTimer: Timer?
 
   func take(_ s: StateMsg) {
-    let prev = Dictionary(uniqueKeysWithValues: crew.map { ($0.id, $0.state) })
     let next = CrewLayout.ordered(previous: crew.map(\.id), crew: s.crew, frozen: expanded)
-    for m in next where m.state == .done && prev[m.id] != nil && prev[m.id] != .done { cheer[m.id] = Date() }
-    if !cheer.isEmpty {
-      cheerTimer?.invalidate()
-      cheerTimer = Timer.scheduledTimer(withTimeInterval: cheerSeconds + 0.1, repeats: false) { [weak self] _ in
-        Task { @MainActor in self?.cheer = self?.cheer.filter { Date().timeIntervalSince($0.value) < 1.3 } ?? [:]; self?.objectWillChange.send() }
-      }
-    }
     if let id = confirmStop, !next.contains(where: { $0.id == id && $0.state == .running }) { disarm() }
     crew = next
     voice = s.voice
@@ -316,7 +300,9 @@ final class NotchModel: ObservableObject {
       let none = Animation.linear(duration: 0)
       notch.transitionConfiguration = .init(openingAnimation: none, closingAnimation: none, conversionAnimation: none, skipIntermediateHides: true)
     } else {
-      notch.transitionConfiguration = .init(skipIntermediateHides: true)
+      // Expand and collapse share one spring: response 0.35, damping 0.85.
+      let spring = Animation.spring(response: 0.35, dampingFraction: 0.85)
+      notch.transitionConfiguration = .init(openingAnimation: spring, closingAnimation: spring, conversionAnimation: spring, skipIntermediateHides: true)
     }
   }
 
