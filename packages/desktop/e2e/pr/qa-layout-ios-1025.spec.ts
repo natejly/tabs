@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, method: string, path: string, body?: unknown) => {
@@ -60,7 +61,7 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Rou
 test('fullscreen: Source switch edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
   await expect(full.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await full.getByRole('button', { name: 'Source', exact: true }).click() // plain text has a View/Source switch, no Edit button
+  await viewerMenu(page, full, 'Source') // plain text has a View/Source switch, no Edit button
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
   await full.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
@@ -79,9 +80,9 @@ test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', a
   await expect(frame).toHaveAttribute('sandbox', /allow-scripts/)
   await expect(frame).not.toHaveAttribute('sandbox', /allow-same-origin/)
   await expect(page.frameLocator('.fullview iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
-  await full.getByRole('button', { name: 'Edit source' }).click()
+  await viewerMenu(page, full, 'Edit source')
   await expect(full.locator('iframe.viewer-frame')).toHaveCount(0)
-  await full.getByRole('button', { name: 'Rendered' }).click()
+  await viewerMenu(page, full, 'Rendered')
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
 })
 
