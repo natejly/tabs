@@ -46,7 +46,8 @@
 .slash-pop li, .combo-list li, .bot-picker li, .cmp-suggest li, .ctx-menu button, .ctx-menu [role='menuitem'], .bar-pop button { border-radius: calc(var(--radius-lg) - var(--s-1)); }
 .composer { border-radius: var(--radius-xl); box-shadow: var(--glass-highlight), var(--glass-shadow); border-color: var(--control-border); /* the input's boundary stays >= 3:1 (WCAG 1.4.11) */ }
 .composer-model select { border-radius: var(--r-inner); }
-.chat-float .btn, .viewer-head.float { border-radius: var(--radius-full); }
+.viewer-head.float { border-radius: var(--radius-full); }
+.chat-float .btn { border-radius: var(--radius-md); } /* a plain header icon button, not a detached circle */
 .viewer-head.float .btn { border-radius: var(--radius-full); }
 .pane-tabs { border-width: 0 0 1px; border-radius: 0; box-shadow: none; background: var(--glass-bg-strong); }
 .pane-tabs [role='tab'] { border-radius: var(--radius-full); }
