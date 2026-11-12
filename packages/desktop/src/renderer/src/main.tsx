@@ -6,6 +6,7 @@ import { parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
+import './glass.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
 import './plugins/genui/register'
@@ -24,6 +25,7 @@ const PopOut = lazy(() => import('./components/PopOut').then((m) => ({ default: 
 installErrorReporting()
 prepaint()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
+if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)
 
 /** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
 function Root() {
