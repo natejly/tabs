@@ -57,6 +57,8 @@ export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOp
 }
 
 const PROVIDERS_CHANGED = 'boathouse:providers-changed'
+/** Tell every picker to refetch (a plan was connected or switched). */
+export const providersChanged = (): void => { window.dispatchEvent(new Event(PROVIDERS_CHANGED)) }
 /** Providers + their models from the server; `list` is null until loaded and stays null if the server can't say. */
 export function useProviders() {
   const [list, setList] = useState<ProviderInfo[] | null>(null)

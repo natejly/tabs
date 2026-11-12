@@ -86,9 +86,9 @@ test('Notifications: one Phone alerts card, the meeting cards, check-ins; Run no
 test('Bots: Routines; schedules are set in each Bot editor, not in a table', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Bots')
-  await expect(page.getByText('Heartbeat, active hours and digest are set per Bot in its editor.')).toBeVisible()
+  await expect(page.getByText('To give a Bot its own model, open the Bot and choose a model there. Schedules and check-ins are set in the Bot too.')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Edit .*schedule$/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Per Bot', exact: true }).locator('table')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Bot models', exact: true }).locator('table')).toHaveCount(0)
 
   // A routine that Stop all paused says so on its row.
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -126,24 +126,24 @@ test('Models, Bots and Usage: providers then defaults, an overrides list with Re
   await tab(page, 'Models')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
-  expect(['Providers', 'Defaults', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
+  expect(['Connect', 'Default model', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toHaveCount(0) // per-Bot models are on Bots
   const pick = await page.getByRole('combobox', { name: 'Default model', exact: true }).boundingBox()
-  const card = await page.getByRole('region', { name: 'Defaults', exact: true }).boundingBox()
+  const card = await page.getByRole('region', { name: 'Default model', exact: true }).boundingBox()
   expect(pick!.x + pick!.width, 'Default model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
   await tab(page, 'Bots')
   await expect(page.getByText('These Bots use their own model')).toHaveCount(0)
   await expect(page.getByText('Every Bot uses the default model.')).toBeVisible() // only Bots with their own model are listed
   await tab(page, 'Models')
-  await expect(page.getByLabel('Local backend')).toHaveCount(0) // stays Dev
+  await expect(page.getByLabel('Models on this Mac')).toHaveCount(0) // stays Dev
   // Power settings sit under a collapsed More.
   await expect(page.getByRole('heading', { name: 'Spending caps' })).toHaveCount(0) // caps are on Usage
-  for (const n of ['Live activity line', 'Quick checks']) await expect(page.getByRole('switch', { name: n })).toHaveCount(0)
+  for (const n of ['Show what the Bot is doing', 'Quick checks']) await expect(page.getByRole('switch', { name: n })).toHaveCount(0)
   const m = await more(page)
-  await expect(m.getByRole('switch', { name: 'Live activity line' })).toBeVisible()
+  await expect(m.getByRole('switch', { name: 'Show what the Bot is doing' })).toBeVisible()
   await expect(m.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
-  await expect(m.getByLabel('Quick check model')).toBeVisible()
-  await expect(m.getByLabel('Effort')).toBeVisible()
+  await expect(m.getByLabel('Quick check model')).toHaveCount(0) // Dev mode only
+  await expect(m.getByLabel('Thinking effort')).toBeVisible()
   // A Bot with its own model gets a row with a model select and Reset; Reset puts it back on the default and the row goes away.
   const opts = await page.getByRole('combobox', { name: 'Default model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
   const own = opts.find((v) => v)!
@@ -227,7 +227,7 @@ test('plain mode shows your own controls: appearance extras under More, by-Bot u
   const m = await more(page)
   for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(m.getByLabel(n, { exact: true })).toBeVisible()
   await tab(page, 'Models')
-  await expect(page.getByText('Used by every Bot that has no model of its own.')).toBeVisible()
+  await expect(page.getByText('The model your Bots use unless a Bot has its own.')).toBeVisible()
   await tab(page, 'Usage')
   await expect(page.getByRole('columnheader', { name: 'Bot' }).first()).toBeVisible()
 })

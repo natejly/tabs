@@ -25,17 +25,13 @@
     ],
     "Models": [
       "models.activity",
-      "models.activity-model",
       "models.chatgpt-plan",
       "models.claude-plan",
       "models.default",
       "models.effort",
       "models.fallback",
-      "models.plan-fallback",
-      "models.plan-only",
       "models.providers",
       "models.quick-checks",
-      "models.quick-model",
       "models.reviewer"
     ],
     "Bots": [
@@ -170,8 +166,6 @@
       "models.fallback",
       "models.local-backend",
       "models.model-details",
-      "models.plan-fallback",
-      "models.plan-only",
       "models.providers",
       "models.quick-checks",
       "models.quick-model",

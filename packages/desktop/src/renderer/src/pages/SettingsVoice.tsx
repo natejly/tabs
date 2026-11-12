@@ -28,7 +28,7 @@ export function QuickChecks({ save, part, setting }: { save: Save; part: 'switch
   if (part === 'switch') {
     return (
       <>
-      <SettingRow setting={setting} label="Quick checks" desc="A cheaper model answers simple checks.">
+      <SettingRow setting={setting} label="Quick checks" desc="Lets a small, cheap model answer simple yes or no questions.">
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </SettingRow>
       <LocalFallbackHint feature="quick-checks" />

@@ -10,7 +10,7 @@ test('meeting cards, quick checks and Memory are listed without Dev mode', async
   await openSettingsPage(page, 'Models')
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // under More
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
-  await expect(page.getByLabel('Quick check model')).toBeVisible()
+  await expect(page.getByLabel('Quick check model')).toHaveCount(0) // the model picker is Dev mode only
 
   await openSettingsPage(page, 'Appearance')
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()

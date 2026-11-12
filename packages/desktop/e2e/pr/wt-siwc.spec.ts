@@ -11,9 +11,8 @@ test('Models shows the ChatGPT plan and the shared picker groups', async ({ page
   const plan = page.getByRole('group', { name: 'ChatGPT plan' })
   await expect(plan).toBeVisible()
   await expect(plan.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeVisible()
-  const fallback = plan.getByRole('switch', { name: 'When my ChatGPT plan runs out, use my API key' })
-  await expect(fallback).toHaveAttribute('aria-checked', 'true') // default flipped to on in 6e1b0fdb
-  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
+  await expect(plan.getByRole('switch')).toHaveCount(0) // billing switches mean nothing until signed in
+  await expect(page.getByRole('group', { name: 'OpenAI', exact: true })).toBeVisible()
   const quick = page.getByLabel('Quick check model')
   await expect(quick.locator('optgroup[label="API key (pay per use)"]')).toBeAttached()
   await expect(quick.locator('optgroup[label="On this Mac (free)"]')).toBeAttached()

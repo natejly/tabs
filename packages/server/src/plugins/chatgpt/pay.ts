@@ -4,7 +4,7 @@ export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
 export const PLAN_NO_KEY = (until: number): string => `ChatGPT plan limit reached. Add an OpenAI API key in Settings → Models to keep going, or wait until it resets (around ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}).`
 export const PLAN_SIGNED_OUT = 'Your ChatGPT sign-in expired. Sign in again in Settings → Models, or turn on "When my ChatGPT plan runs out, use my API key".'
-export const PLAN_ONLY_STOPPED = 'ChatGPT plan only is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
+export const PLAN_ONLY_STOPPED = '"Never use my API key while signed in" is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
 export const SKIPPED: Record<'image' | 'not_on_plan', string> = {
   image: 'This message has an image, so it was billed to your OpenAI API key.',
   not_on_plan: 'This model is not on your ChatGPT plan, so it was billed to your OpenAI API key.',
