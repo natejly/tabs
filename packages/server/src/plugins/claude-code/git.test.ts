@@ -19,7 +19,7 @@ const REFUSED: string[][] = [
   ['worktree', 'add', '-B', 'x', '/y', 'base'], ['worktree', 'add', '-b', 'x', '/y', '-base'], ['worktree', 'add', '-b', '../x', '/y', 'base'], ['worktree', 'remove', '--force', 'x'], ['worktree', 'remove', '-f', '/x'], ['worktree', 'remove', '/x', '--force'], ['branch', '-d', '-x'], ['branch', '-d', 'a', 'b'], ['worktree', 'prune'],
   ['fetch', '-p'], ['fetch', '--prune'], ['fetch', '--prune', 'origin'], ['fetch', '-x'],
   ['diff', '--output=/tmp/x'], ['diff', '--output=/tmp/x', '--', 'a'], ['diff', '-x', '--', 'a'], ['diff', 'abc', '--', '-a'], ['diff', '--no-index', '--', '/dev/null', '-a'],
-  ['merge', '--no-ff', '--', '-x'], ['merge', '--no-ff', '--no-edit', '-x'], ['merge', '--hard'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
+  ['merge', '--no-ff', '--no-edit', 'x'], ['merge', '--abort'], ['push'], ['diff', '--name-only', '--diff-filter=U'], ['reset', '--hard', 'ORIG_HEAD'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
 ]
 test('git refuses everything outside the allowed shapes before spawning', opts, async () => {
   const orig = env.execFile
@@ -29,10 +29,10 @@ test('git refuses everything outside the allowed shapes before spawning', opts, 
     for (const a of REFUSED) await assert.rejects(git('/tmp', a), GitRefused, a.join(' '))
     assert.equal(spawned, 0)
     const OK: string[][] = [
-      ['status', '--porcelain'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
+      ['status', '--porcelain'], ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', 'HEAD'],
       ['merge-base', 'origin/main', 'HEAD'], ['worktree', 'list', '--porcelain'], ['worktree', 'add', '-b', 'feat', '/a b/c', 'origin/main'],
-      ['branch', '--list', '-r', 'origin/*'], ['fetch', 'origin'], ['merge', '--no-ff', '--no-edit', 'feat'], ['merge', '--abort'], ['push'],
-      ['diff', '--name-status', '--no-renames', '-z', 'abc123'], ['diff', '--name-only', '--diff-filter=U'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
+      ['branch', '--list', '-r', 'origin/*'], ['fetch', 'origin'], 
+      ['diff', '--name-status', '--no-renames', '-z', 'abc123'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
       ['ls-files', '--others', '--exclude-standard', '-z'], ['worktree', 'remove', '/a b/c'], ['branch', '-d', 'feat'],
     ]
     for (const a of OK) await git('/tmp', a)

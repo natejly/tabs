@@ -12,8 +12,8 @@ import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
-import { interrupt, resume, steer, stop } from './runner.js'
-import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { resume, steer, stop } from './runner.js'
+import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
 const Repo = z.object({
@@ -44,10 +44,9 @@ async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodTy
 export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/summary', (c) => {
     const all = sessions(ctx).list()
-    const jobs = merges(ctx).list()
     const out: CodeSummary = {
       active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
-      memoryPct: Math.round(mem.level()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
+      memoryPct: Math.round(mem.level()),
     }
     return c.json(out)
   })
@@ -89,12 +88,6 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Steer)
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
-    return c.json({ ok: true })
-  })
-  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const b = await body(c, z.object({ expectedTurnId: z.string().max(64).optional() }), true)
-    get(c.req.param('id'))
-    await interrupt(ctx, c.req.param('id'), b.expectedTurnId)
     return c.json({ ok: true })
   })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))

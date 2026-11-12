@@ -21,7 +21,6 @@ import { phaseOf } from './phase.js'
 import { syncInbox } from './codeinbox.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
-import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
@@ -118,15 +117,13 @@ const lastSync = new Map<string, number>()
 const syncTimers = new Map<string, NodeJS.Timeout>()
 const SYNC_MS = 500
 
-/** A new turn begins: fresh turn id, remember the brief, and fold in notes queued while idle. */
+/** A new turn begins: fresh turn id, remember the brief. */
 function beginTurn(s: Rec, text: string): string {
   lastFull.delete(s.id)
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
   s.lastBrief = text
-  const n = s.pendingNotes
-  delete s.pendingNotes
-  return n?.length ? `[Notes queued while you were idle]\n${n.map((x) => `- ${x}`).join('\n')}\n\n${text}` : text
+  return text
 }
 const stale = (s: Rec, expected?: string): void => {
   if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
@@ -513,13 +510,12 @@ export function repoShipsRules(dir: string): boolean {
   })
 }
 /** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
-function admit(ctx: Ctx, confirm?: boolean, agentId?: string): CodeNeedsConfirm | undefined {
+function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
   if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
   const level = mem.level()
-  const floor = hasCodingSkill(agentId ? ctx.agents.get(agentId) : undefined) ? CODING_FREE_PCT : LOW_MEMORY_PCT
-  if (level < floor && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
+  if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
 
 function failNow(ctx: Ctx, s: Rec, msg: string): void {
@@ -775,7 +771,7 @@ export const defaultBranch = (title: string): string => `${slug(title)}-${uid().
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
-  const ask = admit(ctx, o.confirm, o.agentId)
+  const ask = admit(ctx, o.confirm)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
   if (!repo) throw new HttpError(404, `No such repo "${o.repoId}"`)
@@ -850,6 +846,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
 }
 
+/** Internal: Stop all (haltSessions) and the stop path use it. No tool or route exposes it. */
 export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
   const s = need(ctx, id)
   stale(s, expectedTurnId)
@@ -862,15 +859,6 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
-}
-
-/** Queue FYI context for the session's next turn. Never wakes it or touches the live input. */
-export function queueNote(ctx: Ctx, id: string, text: string): void {
-  const s = need(ctx, id)
-  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
-  s.pendingNotes = [...(s.pendingNotes ?? []), text.trim().slice(0, 2000)].slice(-50)
-  note(ctx, s, `Queued note: ${text.trim().slice(0, 500)}`)
-  save(ctx, s)
 }
 
 export async function stop(ctx: Ctx, id: string): Promise<void> {
@@ -910,7 +898,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
-  const ask = admit(ctx, confirm, s.agentId)
+  const ask = admit(ctx, confirm)
   if (ask) return ask
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
 }

@@ -4,14 +4,13 @@ import { z } from 'zod'
 import { eventLine, quoted } from '../../eventline.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { HttpError } from '../../util.js'
-import { enqueue, qaReview } from './merge.js'
-import { guardQuickFile } from '../coding/gate.js'
+import { guardQuickFile } from './quickfile.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
 import { git } from './git.js'
 import { ghProblem } from './gh.js'
 import { measuredLine, prLine } from './facts.js'
-import { create, defaultBranch, evidenceOfAsync, shipNote, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
-import { codeBus, events, sessions, type Rec } from './store.js'
+import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
+import { events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
 const own = (c: ToolCtx, id: unknown): Rec => {
@@ -43,7 +42,6 @@ const row = (s: Rec): string => {
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
   return `${s.id} · ${s.title} · ${s.state} · ${cost(s)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
-const NEWS = new Set(['waiting', 'idle', 'failed', 'stopped'])
 type Preview = { mode?: string; base?: string; why?: string }
 /** What approving the start card authorises, in plain words (empty when the repo is not known yet). */
 const shipSentence = (i: Record<string, unknown>): string => {
@@ -58,7 +56,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
     ...GATED,
-    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a repo: a configured one by id or label, or any git repo by absolute path. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not a known id/label (and not an absolute git repo path), the owner gets a 'Choose repo' card to pick the folder and the session starts when they do.",
+    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a repo: a configured one by id or label, or any git repo by absolute path. The brief must be self-contained: the worker sees nothing else from this chat. It runs in its own new git worktree and task branch by default, and the server adds the pull-request instructions itself. Sessions run in the background; the owner is told the result, with measured facts, directly. The owner approves risky steps on the approval card. If repo is missing or not a known id/label (and not an absolute git repo path), the owner gets a 'Choose repo' card to pick the folder and the session starts when they do.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
@@ -103,14 +101,14 @@ export const codeTools: ToolDef[] = [
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
-      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner gets the full result in chat by itself and you are not woken: do not promise to report back. Check progress with claude_code_status.`
+      return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. ${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends the owner is notified directly with measured facts and you are not woken: do not promise to report back and do not poll. Use claude_code_status only when the owner asks.`
     },
   },
   {
     name: 'claude_code_status',
     readOnly: true,
     poll: true,
-    description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, merge state and recent activity. Use the turn id as expectedTurnId when steering or interrupting.",
+    description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, measured result (phase, commits, pull request) and recent activity. Use the turn id as expectedTurnId when steering.",
     properties: { id: S('Session id (optional)') },
     required: [],
     summary: (i) => (i.id ? `Check coding session ${String(i.id)}` : 'List coding sessions'),
@@ -123,7 +121,7 @@ export const codeTools: ToolDef[] = [
       const recent = events(c.ctx, s.id, 0, 5000).slice(-20).map(oneLine)
       return [
         row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
-        ...(s.error ? [`Error: ${s.error}`] : []), ...(s.merge ? [`Merge: ${s.merge.state} (${s.merge.jobId})`] : []),
+        ...(s.error ? [`Error: ${s.error}`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
         ...(s.phase ? [`Phase: ${s.phase}`] : []), ...(s.result ? [measuredLine(s.result), ...[prLine(s.result)].filter((x): x is string => !!x)] : []),
         ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
@@ -134,7 +132,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_steer',
     ...GATED,
-    description: 'Send an instruction to a live Claude Code session, delivered now (mid-turn, or it wakes an idle one into a new turn). A session that finished and was closed is resumed with your message. Pass expectedTurnId from claude_code_status so you do not steer a turn that already ended. For FYI context that should not start work, use claude_code_note.',
+    description: 'Send an instruction to a live Claude Code session, delivered now (mid-turn, or it wakes an idle one into a new turn). A session that finished and was closed is resumed with your message. Pass expectedTurnId from claude_code_status so you do not steer a turn that already ended.',
     properties: { id: S('Session id'), text: S('What to tell the session'), expectedTurnId: S('Turn id from claude_code_status; rejected if the session has moved on') },
     required: ['id', 'text'],
     write: true,
@@ -155,74 +153,9 @@ export const codeTools: ToolDef[] = [
     },
   },
   {
-    name: 'claude_code_interrupt',
-    description: 'Interrupt the current turn of a live Claude Code session; it goes idle and keeps its context. Pass expectedTurnId from claude_code_status to avoid interrupting a newer turn.',
-    properties: { id: S('Session id'), expectedTurnId: S('Turn id from claude_code_status') },
-    required: ['id'],
-    write: true,
-    summary: (i) => `Interrupt coding session ${String(i.id)}`,
-    async run(i, c) {
-      const s = own(c, i.id)
-      await interrupt(c.ctx, s.id, opt(i.expectedTurnId))
-      return `Interrupted "${s.title}".`
-    },
-  },
-  {
-    name: 'claude_code_note',
-    description: "Queue an FYI note for a Claude Code session's NEXT turn. It does not wake the session or start work (unlike steer or resume); it is prepended to the next prompt.",
-    properties: { id: S('Session id'), text: S('The note') },
-    required: ['id', 'text'],
-    write: true,
-    summary: (i) => `Queue a note for coding session ${String(i.id)}`,
-    detail: (i) => String(i.text ?? ''),
-    async run(i, c) {
-      const s = own(c, i.id)
-      queueNote(c.ctx, s.id, str(i.text, 'text'))
-      return `Queued a note for "${s.title}"; it arrives with its next turn.`
-    },
-  },
-  {
-    name: 'claude_code_wait',
-    readOnly: true,
-    poll: true,
-    description: 'Block until one of the sessions has news (turn finished, failed, stopped, waiting for the owner to approve, or owner input) or the timeout passes. Use instead of polling claude_code_status when you have nothing else to do.',
-    properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Session ids to watch' }, timeoutMs: { type: 'number', description: 'Max wait in ms (default 60000, min 1000, max 300000)' } },
-    required: ['ids'],
-    summary: (i) => `Wait for coding sessions ${[i.ids].flat().join(', ')}`,
-    async run(i, c) {
-      const ids = [...new Set((Array.isArray(i.ids) ? i.ids : String(i.ids ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean))].map((id) => own(c, id).id)
-      if (!ids.length) throw new Error('ids is required')
-      const ms = Math.min(Math.max(Math.floor(Number(i.timeoutMs)) || 60_000, 1000), 300_000)
-      const cur = (id: string): Rec => liveRec(c.ctx, id) ?? sessions(c.ctx).get(id)!
-      const ended = (id: string): boolean => { const s = cur(id); return s.state === 'failed' || s.state === 'stopped' || (s.state === 'idle' && !liveRec(c.ctx, id)) } // a live idle session (owner-opened) is not news: it may take a steer
-      let news = ids.filter((id) => cur(id).state === 'waiting' || ended(id))
-      let steered = false
-      if (!news.length) {
-        let h!: (sid: string, e: CodeEvent) => void
-        let tm!: NodeJS.Timeout
-        news = await new Promise<string[]>((res) => {
-          const end = (r: string[]) => (clearTimeout(tm), c.signal.removeEventListener('abort', ab), c.steerSignal?.removeEventListener('abort', st), codeBus.off('event', h), res(r))
-          const ab = () => end([])
-          const st = () => { steered = true; end([]) }
-          h = (sid, e) => { if (ids.includes(sid) && (e.kind === 'result' || (e.kind === 'status' && NEWS.has(e.state)) || (e.kind === 'note' && e.text.startsWith('Owner')))) end([sid]) }
-          tm = setTimeout(() => end([]), ms)
-          codeBus.on('event', h)
-          if (c.signal.aborted) ab()
-          else c.signal.addEventListener('abort', ab, { once: true })
-          if (c.steerSignal?.aborted) st() // L11: the owner wrote; stop waiting
-          else c.steerSignal?.addEventListener('abort', st, { once: true })
-        })
-        if (steered) return 'interrupted by owner message; answer them, then wait again if you still need to'
-      }
-      for (const id of ids) readTainted(c, cur(id)) // error and step lines are worker output
-      const line = (id: string) => { const s = cur(id); return `${s.id} · ${s.title} · ${s.state} · turn ${s.turnId ?? '-'}${s.step ? ` · ${s.step}` : ''}${s.error ? ` · error: ${s.error.slice(-200)}` : ''}` }
-      return [news.length ? `News: ${news.join(', ')}` : 'timed out', ...ids.map(line)].join('\n')
-    },
-  },
-  {
     name: 'claude_code_resume',
     ...GATED,
-    description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). Queued notes are delivered with it. On a session that is still live (even idle, waiting for input) a prompt is delivered to it as a new turn.',
+    description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). On a session that is still live (even idle, waiting for input) a prompt is delivered to it as a new turn.',
     properties: { id: S('Session id'), prompt: S('What to do next (default: continue)') },
     required: ['id'],
     write: true,
@@ -234,25 +167,11 @@ export const codeTools: ToolDef[] = [
         const p = opt(i.prompt)
         if (!p) return `"${s.title}" is already live (${s.state}). Use claude_code_steer to send it work.`
         await steer(c.ctx, s.id, p, 'now')
-        return `Sent to live session "${s.title}" as a new turn. Check progress with claude_code_status.`
+        return `Sent to live session "${s.title}" as a new turn. The owner is notified when it ends.`
       }
       const r = await resume(c.ctx, s.id, opt(i.prompt))
       if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
-      return `Resumed "${s.title}". Check progress with claude_code_status.`
-    },
-  },
-  {
-    name: 'claude_code_logs',
-    readOnly: true,
-    description: "The last events of a Claude Code session (text, tools, results, notes), oldest first.",
-    properties: { id: S('Session id'), limit: { type: 'number', description: 'How many events (default 50, max 200)' } },
-    required: ['id'],
-    summary: (i) => `Read logs of coding session ${String(i.id)}`,
-    async run(i, c) {
-      const s = own(c, i.id)
-      readTainted(c, s)
-      const n = Math.min(Math.max(Math.floor(Number(i.limit)) || 50, 1), 200)
-      return [row(s), ...events(c.ctx, s.id, 0, 5000).slice(-n).map(oneLine)].join('\n')
+      return `Resumed "${s.title}". The owner is notified when it ends.`
     },
   },
   {
@@ -265,27 +184,6 @@ export const codeTools: ToolDef[] = [
       const s = own(c, i.id)
       await stop(c.ctx, s.id)
       return `Stopped "${s.title}".`
-    },
-  },
-  {
-    name: 'claude_code_merge',
-    ...GATED,
-    description: "Queue QA (mode 'qa') or QA and merge into the repo's target checkout (default). Only when the owner explicitly asks for QA or a merge; never on your own after a session finishes. Pushing stays the owner's click.",
-    properties: { id: S('Session id'), mode: { type: 'string', enum: ['qa', 'merge'], description: "'qa' runs the checks only; 'merge' (default) runs them and merges" } },
-    required: ['id'],
-    write: true,
-    summary: (i) => `Queue ${i.mode === 'qa' ? 'QA' : 'QA and merge'} for coding session ${String(i.id)}`,
-    async run(i, c) {
-      const s = own(c, i.id)
-      mark(c, s)
-      const mode = i.mode === 'qa' ? 'qa' : 'merge'
-      const cmd = await qaReview(c.ctx, s)
-      if (cmd) { // E20: the command comes from the worktree or the diff touches what it runs; the owner sees it first (Skip on an attended turn waives, inside gate)
-        const g = await c.ctx.gate.ask({ t: c.t, surface: 'host_shell', toolName: 'claude_code_merge', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { id: s.id, mode, command: cmd }, intent: `Run the QA command ${cmd}`, summary: `Run QA command: ${cmd}`.slice(0, 300), detail: `This command comes from the session's own files, or the session changed package.json, a lockfile or scripts/:\n\n${cmd}`, title: 'Claude Code: run QA command', strict: true, signal: c.signal, source: c.source })
-        if (!g.ok) return `Not queued: the owner did not approve running "${cmd}".`
-      }
-      const job = enqueue(c.ctx, s.id, mode)
-      return `Queued ${mode === 'qa' ? 'QA' : 'QA and merge'} job ${job.id} for "${s.title}". Check claude_code_status for the result.`
     },
   },
 ]
