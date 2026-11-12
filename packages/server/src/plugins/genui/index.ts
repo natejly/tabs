@@ -1,6 +1,7 @@
 import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
+import { deckTools } from './deck/tools.js'
 import { deleteUi, genuiRoutes, genuiTools, deleteForAgent, purgeAll, uis, UI_GUIDE } from './tools.js'
 
 const genui: PluginManifest = {
@@ -8,11 +9,13 @@ const genui: PluginManifest = {
   name: 'Generative UI',
   icon: 'layout',
   version: '1.0.0',
-  description: 'Draw small interactive forms, calculators, tables and charts in the chat',
-  tools: genuiTools,
+  description: 'Draw interactive forms, tables and charts in chat, and build and preview PowerPoint decks',
+  tools: [...genuiTools, ...deckTools], // decks are part of Generative UI: same section, same always-on rule, tool names unchanged
   hot: [],
   outbound: [],
-  defaultEnabled: false,
+  defaultEnabled: true,
+  partOfCore: true,
+  coreSection: 'Generative UI',
   collections: ['genui', 'genui_versions', 'genui_state'],
   guide: UI_GUIDE,
   opened: (ctx, _a, tool, i) => (tool === 'ui_read' ? [opened('genui', 'ui', String(i.id), uis(ctx).get(String(i.id))?.title ?? String(i.id))] : []),

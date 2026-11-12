@@ -32,7 +32,7 @@ export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boole
 }
 
 /** Tools that run only in the no-network sandbox and write only under versioned files: by built-in plugin id, then exact tool name (a same-named tool from another plugin is not covered). */
-export const SANDBOX_AUTO: Record<string, readonly string[]> = { deck: ['deck_build', 'deck_render', 'deck_check', 'deck_view'], python: ['python_run'] }
+export const SANDBOX_AUTO: Record<string, readonly string[]> = { genui: ['deck_build', 'deck_render', 'deck_check', 'deck_view'], python: ['python_run'] }
 export const sandboxAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
   !!ownerPlugin && Object.hasOwn(SANDBOX_AUTO, ownerPlugin) && SANDBOX_AUTO[ownerPlugin]!.includes(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
 

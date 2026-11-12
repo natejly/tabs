@@ -72,7 +72,7 @@ export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   const appCard = (r: AppRow) => {
     // Core stands in for its folded plugins: it is not ready while any of them needs setup, so their Connect prompts stay visible.
     const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: 'Needs setup', tone: 'warn' } : pillOf(r)
-    const desc = r.includes?.length ? `Includes ${r.includes.map((i) => i.name).join(', ')}` : r.description
+    const desc = r.includes?.length ? `Includes ${[...new Set(r.includes.map((i) => i.section))].join(', ')}` : r.description
     return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={desc} pill={p.label} tone={p.tone} badge={defaultBadge(r)} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
       footer={r.connect && r.state === 'needs_connection' ? <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} /> : undefined} />
   }
