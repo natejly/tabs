@@ -59,3 +59,14 @@ test('box_edit_file: refuses a file with invalid UTF-8 or NUL bytes (never write
   assert.equal(s.files.get('/home/box/a.txt'), 'a\0b')
   s.cleanup()
 })
+
+test('box_read_file: numeric strings work; bad from/to are refused with the file length', async () => {
+  const s = setup('a\nb\nc')
+  const read = (i: Record<string, unknown>) => tool('box_read_file').run({ path: '/home/box/a.txt', ...i }, s.c)
+  assert.equal(await read({ from: '2', to: '3' }), 'lines 2-3 of 3\nb\nc')
+  await assert.rejects(read({ from: 0 }), /from must be 1 or more/)
+  await assert.rejects(read({ from: 3, to: 2 }), /to \(2\) is before from \(3\)/)
+  await assert.rejects(read({ from: 9 }), /past the end: the file has 3 lines/)
+  await assert.rejects(read({ from: 'two' }), /whole line number/)
+  s.cleanup()
+})

@@ -86,7 +86,7 @@ export const boxTools: ToolDef[] = [
     required: ['path'],
     strictLast: true,
     summary: (i) => `Read ${i.path}`,
-    run: async (i, c) => readRaw(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal }), i),
+    run: async (i, c) => readRaw('box_read_file', await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal }), i),
   },
   {
     name: 'box_view_image',
