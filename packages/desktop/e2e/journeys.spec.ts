@@ -381,9 +381,9 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await openBot(page, 'Detail Bot')
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
-  await expect(pane).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // coding work is a card in the chat
   await page.getByRole('tab', { name: 'Subagents' }).click()
+  await expect(pane).toBeVisible() // an empty Details tab renders nothing (8dcb1432), so the body only has a box on a tab with content
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
