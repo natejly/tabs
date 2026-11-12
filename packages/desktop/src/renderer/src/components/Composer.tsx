@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
-import { emit, on } from '../lib/bus'
+import { consumeAttach, emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
@@ -13,6 +13,7 @@ import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/up
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ComposerModel } from './ComposerModel'
+import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
 
 /** /model choices: the shared usable-model list, tagged with who pays. */
@@ -239,6 +240,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const attachRef = useRef(attachLibrary)
   attachRef.current = attachLibrary
+  useEffect(() => { // Library Quick Look's "Ask <Bot> about this"
+    const take = () => { const id = consumeAttach(agentId); if (!id) return; void attachRef.current(id).catch((err) => setAttachErr(errText(err))); area.current?.focus() }
+    take()
+    return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
+  }, [agentId])
   useEffect(() => {
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
@@ -429,7 +435,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           )}
           {voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
-            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send" aria-label="Start live voice" disabled={halted}
+            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send voice" aria-label="Start live voice" disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
               onPointerUp={() => { if (push) talk.hold(false) }}
               onPointerLeave={() => { if (push) talk.hold(false) }}
@@ -448,7 +454,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         <div className={`composer-meta${mode !== 'normal' ? ` mode-${mode}` : ''}`} role="group" aria-label="Model and permissions">
           <ComposerModel agentId={agentId} />
           <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>
-          {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </div>
       )}
     </div>

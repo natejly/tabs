@@ -21,10 +21,14 @@ public enum RightIndicator: Equatable, Sendable {
   case none
   /// A flash line (no dot) or the dictation status (red dot). Transient, so it wins.
   case text(String, dot: Bool)
+  /// "Needs you" in butter; the count is the approvals waiting.
   case needs(Int)
   case voice(level: Double?, live: Bool)
   case meeting(startedAt: Double?)
-  case work(workers: Int, startedAt: Double?)
+  /// "Drive" and how many Bots are working.
+  case work(bots: Int)
+  /// "Done" (or "Error" when a finished run failed and none succeeded) while a finished card is on show.
+  case finished(error: Bool)
 }
 
 public enum CrewLayout {
@@ -61,9 +65,9 @@ public enum CrewLayout {
     if voice.shows { return .voice(level: voice.level, live: voice.mode == .call || voice.mode == .dictating || voice.mode == .listening) }
     if meeting.active { return .meeting(startedAt: meeting.startedAt) }
     let running = crew.filter { $0.state == .running }
-    if let lead = running.min(by: { ($0.startedAt ?? .infinity) < ($1.startedAt ?? .infinity) }) {
-      return .work(workers: running.reduce(0) { $0 + $1.workers }, startedAt: lead.startedAt)
-    }
+    if !running.isEmpty { return .work(bots: running.count) }
+    let finished = crew.filter { $0.state == .done || $0.state == .error }
+    if !finished.isEmpty { return .finished(error: !finished.contains { $0.state == .done }) }
     return .none
   }
 
@@ -78,6 +82,14 @@ public enum Words {
     guard let at = startedAtMs, at > 0 else { return "0:00" }
     let s = max(0, Int(now.timeIntervalSince1970 - at / 1000))
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+  }
+
+  /// "now", "2m", "1h": how long since a run finished, for "Finished · 2m".
+  public static func since(endedAtMs: Double?, now: Date) -> String {
+    guard let at = endedAtMs else { return "" }
+    let s = max(0, Int(now.timeIntervalSince1970 - at / 1000))
+    if s < 60 { return "now" }
+    return s < 3600 ? "\(s / 60)m" : "\(s / 3600)h"
   }
 
   public static func ago(endedAtMs: Double?, now: Date) -> String {
@@ -131,30 +143,40 @@ public enum NotchGeometry {
 }
 
 public enum EarLayout {
-  public static let rowerWidth: CGFloat = 33
-  public static let rowerHeight: CGFloat = 16
-  public static let step: CGFloat = 19
+  /// Collapsed characters are 16 pt, overlapping by 3 pt like a crew in a boat.
+  public static let mateSize: CGFloat = 16
+  public static let step: CGFloat = 13
   public static let maxShown = 3
   public static let moreWidth: CGFloat = 20
 
-  public static func shown(_ crew: [CrewMember]) -> (rowers: [CrewMember], more: Int) {
+  public static func shown(_ crew: [CrewMember]) -> (mates: [CrewMember], more: Int) {
     (Array(crew.prefix(maxShown)), max(0, crew.count - maxShown))
   }
 
   public static func leftWidth(_ crew: [CrewMember]) -> CGFloat {
     let s = shown(crew)
-    guard !s.rowers.isEmpty else { return 0 }
-    return rowerWidth + step * CGFloat(s.rowers.count - 1) + (s.more > 0 ? moreWidth : 0)
+    guard !s.mates.isEmpty else { return 0 }
+    return mateSize + step * CGFloat(s.mates.count - 1) + (s.more > 0 ? moreWidth : 0)
+  }
+
+  /// The words in the right ear, or nil when it shows something else.
+  public static func words(_ i: RightIndicator) -> String? {
+    switch i {
+    case .needs: return "Needs you"
+    case .work(let n): return n > 1 ? "Drive \(n)" : "Drive"
+    case .finished(let e): return e ? "Error" : "Done"
+    default: return nil
+    }
   }
 
   public static func rightWidth(_ i: RightIndicator) -> CGFloat {
     switch i {
     case .none: return 0
     case .text(let t, let dot): return min(230, (dot ? 14 : 0) + 6.3 * CGFloat(t.count) + 6)
-    case .needs(let n): return n > 9 ? 36 : 30
+    case .needs(let n): return 6.6 * 9 + 8 + (n > 1 ? 16 : 0)
     case .voice: return 40
     case .meeting: return 54
-    case .work(let w, _): return w > 0 ? 62 : 44
+    case .work, .finished: return 6.6 * CGFloat(words(i)?.count ?? 0) + 8
     }
   }
 }

@@ -158,3 +158,19 @@ export function nudge(l: CrewLayout, id: string, delta: -1 | 1, list: 'pins' | '
   ;[arr[i], arr[j]] = [arr[j]!, arr[i]!]
   return n
 }
+
+/** The character mood a rail Bot shows; mood is the status, so tiles carry no dot. Names are the app's AvatarMood. */
+export type RailMood = 'idle' | 'thinking' | 'working' | 'approval' | 'error' | 'sleeping'
+export function railMood(a: { status?: string; archived?: boolean; hidden?: boolean }, failed: boolean): RailMood {
+  if (failed) return 'error'
+  if (a.status === 'waiting') return 'approval'
+  if (a.status === 'working') return 'working'
+  if (a.status === 'thinking') return 'thinking'
+  return a.archived || a.hidden ? 'sleeping' : 'idle'
+}
+
+/** The tile's count bubble: pending approvals when there are any (a waiting Bot counts at least 1), else a plain dot for unread. The app has no unread count. */
+export function railBubble(a: { status?: string }, pending: number | undefined, unread: boolean): { n: number } | 'dot' | null {
+  const n = Math.max(pending ?? 0, a.status === 'waiting' ? 1 : 0)
+  return n > 0 ? { n } : unread ? 'dot' : null
+}

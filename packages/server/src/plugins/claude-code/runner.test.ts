@@ -27,7 +27,9 @@ interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes
 /** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
 function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
   test(name, async () => {
-    // E2: the Approvals classifier (one `auto-mode` review on the Background model) is stubbed to allow, so agent-decides cases stay about the runner; quick checks are unanswered (they fail soft to the card).
+    // E2: the Approvals classifier is one auto-mode review on the Background model; stub it to allow. Quick checks stay unanswered and fail soft to the card.
+    const prevKey = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'sk-test-classifier'
     const claude = new FakeClaude([])
     const review = claude.review.bind(claude)
     claude.review = async (r) => {
@@ -55,6 +57,7 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
       fake.restore()
       mem.level = origLevel
       clock.now = origNow
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey
       cleanup()
     }
   })

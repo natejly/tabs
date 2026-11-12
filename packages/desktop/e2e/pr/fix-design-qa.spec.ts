@@ -125,7 +125,7 @@ test('approval card: friendly title, no raw tool id, scoped buttons', async ({ p
     await card.locator('.approval-more > summary').click()
     await expect(card.getByRole('button', { name: 'Always allow' })).toBeVisible()
     await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
-    await card.getByRole('button', { name: /^Deny/ }).click()
+    await card.getByRole('button', { name: /^Not now/ }).click()
   } finally {
     writeFileSync(env.fakeScript, before)
     await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), approvalModes: s.approvalModes, assistant: s.assistant, autonomyOverride: s.autonomyOverride })

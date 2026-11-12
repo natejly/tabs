@@ -1,72 +1,41 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
 import { isBigFile, pushedFor } from '../../lib/fileview'
-import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
-import type { PanelItem } from '../../lib/panel'
+import { isBinaryFile, isHtmlName, markdownNotes, viewerFor } from '../../lib/uploads'
+import { fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
 import { useApp } from '../../context'
+import { emit } from '../../lib/bus'
 import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
 import { askConfirm, Skeleton, useNow, type MenuItem } from '../../ui'
 import { Markdown } from '../../components/Markdown'
-import { Icon } from '../../components/icons'
+import type { ViewerProps } from '../../components/Viewer'
+import { escClose, useSourceBot, ViewerHeader } from '../../components/viewer/ViewerHeader'
+import { Outline } from '../../components/viewer/Outline'
+import { SelectionBar } from '../../components/viewer/SelectionBar'
+import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
+import { CanvasSurface } from './CanvasSurface'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
-import { ViewerClose, ViewerMenu, type MenuHost } from './ViewerMore'
-
-/** One thin header row: title, the editor's status slot, actions, and an overflow menu for everything rare (`menu`). */
-export function FileToolbar({ title, collapsed, onToggle, menu, host, actions, lead, slot, close }: {
-  /** Omitted in a side-pane tab, which already shows it. */
-  title?: string
-  collapsed: boolean
-  /** Omitted: the title is plain text, with no collapse arrow (fullscreen). */
-  onToggle?(): void
-  menu: MenuItem[]
-  host?: MenuHost
-  actions?: ReactNode
-  close?: ReactNode
-  /** Before the title (a back arrow). */
-  lead?: ReactNode
-  /** Where the editor portals its save status and Done. */
-  slot?(el: HTMLElement | null): void
-}) {
-  return (
-    <header className="viewer-head">
-      {lead}
-      {title === undefined ? null : onToggle && !lead ? (
-        <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
-          <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
-          <span className="truncate" title={title}>{title}</span>
-        </button>
-      ) : <span className="viewer-title truncate" title={title}>{title}</span>}
-      <span className="viewer-slot" ref={slot} />
-      {actions}
-      <ViewerMenu items={menu} host={host} />
-      {close}
-    </header>
-  )
-}
 
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
 const VIEW_KEY = 'boathouse.docView'
-const VIEWS: [DocView, string][] = [['live', 'Live preview'], ['split', 'Side by side']]
 const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY); if (v === 'live' || v === 'split') return v; if (v === 'source') localStorage.setItem(VIEW_KEY, 'live') } catch { /* storage blocked */ } return 'live' }
 
-/** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
-const who = (a: string, label?: string) => (a === 'owner' ? (label === 'manual' ? 'You · manual edit' : label === 'restore' ? 'You · restored' : 'You') : a === 'agent' || a === 'bot' ? 'The Bot' : a)
-
-export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen, lead, tabbed, menuHost }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; tabbed?: boolean; menuHost?: MenuHost; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean; lead?: ReactNode }) {
+/** Canvas frame, doc or text file under the shell header: versions, View | Edit, share. Markdown view and edit are the same white page. */
+export function DocCanvasView({ item, ...host }: ViewerProps) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
-  const [editing, setEditing] = useState(startEditing)
+  const [editing, setEditing] = useState(false)
   const [docView, setDocView] = useState(readView)
-  const [collapsed, setCollapsed] = useState(false)
-  const { panelDispatch, selectedId, subscribeCanvas, settings } = useApp()
+  const app = useApp()
+  const { panelDispatch, selectedId, subscribeCanvas, settings } = app
   const diffs = settings.docDiffs !== false
   const [openRev, setOpenRev] = useState<number | null>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -99,7 +68,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
     return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
-  useEffect(() => { setMode('view'); setOpenRev(null); setCanvas(null); setDoc(null); setFile(null); setEditing(startEditing) }, [item.id, startEditing])
+  useEffect(() => { setMode('view'); setOpenRev(null); setCanvas(null); setDoc(null); setFile(null); setEditing(false) }, [item.id])
   useEffect(() => {
     if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
@@ -107,7 +76,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const html = isCanvas ? canvas?.html : doc?.format === 'html' ? doc.content : undefined
   const text = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const title = (isCanvas ? canvas?.title : isFile ? file?.name : doc?.title) ?? item.title
-  const curVersion = isCanvas ? canvas?.version : file?.version
+  const curVersion = isCanvas ? canvas?.version : isFile ? file?.version : undefined
   // Any write to this item (agent tool, Claude Code, another window) refetches in place; scroll stays where it was. An open editor sees the new version and shows its conflict bar.
   useEffect(() => subscribeCanvas((m) => {
     if (!pushedFor(m, item.id, curVersion)) return
@@ -131,7 +100,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
     navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   }
   const restore = async (v: number) => {
-    try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
+    await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view')
   }
 
   const revert = async (v: number) => {
@@ -146,73 +115,112 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
   const mdFile = isFile && !!file && canEditFile && !htmlFile && markdownNotes(file.kind, file.name)
   const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked */ } }
-  // Markdown is always editable, in the chosen view (a huge file falls back to Source: live preview renders every block).
+  // A huge file falls back to Source when edited: live preview renders every block.
   const effView: DocView = docView === 'live' && file && isBigFile(file.text) ? 'source' : docView
-  const pick = (label: string, on: boolean, onSelect: () => void): MenuItem => ({ label, checked: on, onSelect })
-  const viewItems: MenuItem[] = mode !== 'view' || !canEditFile ? []
-    : mdFile ? VIEWS.map(([v, l]) => pick(l, docView === v, () => chooseView(v)))
-    : htmlFile ? (fullscreen ? [{ label: editing ? 'Rendered' : 'Edit source', onSelect: () => setEditing((e) => !e) }] : [pick('View source', editing, () => setEditing((e) => !e))])
-    : [pick('View', !editing, () => setEditing(false)), pick('Source', editing, () => setEditing(true))]
-  const historyItem = pick('History', mode === 'history', () => toggle('history'))
-  const closeBtn = !tabbed && onClose && <ViewerClose onClose={onClose} />
-  const menu: MenuItem[] = isFile ? [...viewItems, historyItem] : [
-    { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
-    ...(isCanvas ? [historyItem] : []),
-    ...(text !== undefined ? [pick('View source', mode === 'source', () => toggle('source'))] : []),
-    isCanvas ? { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, onSelect: () => { if (html !== undefined) save() } } : { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+  const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
+  const editable = mode === 'view' && canEditFile
+  // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
+  // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
+  const menuItems: MenuItem[] = isCanvas ? [] : isFile
+    ? [...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
+    : [
+      { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
+      ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
+      { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+    ]
+  const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
+  const bot = useSourceBot(owner)
+  const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId }
+    : isFile ? { type: 'file' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: file?.agentId, ownerKind: file?.ownerKind === 'crew' ? 'crew' as const : undefined, kind: file?.kind ?? item.kind }
+    : { type: 'doc' as const, id: item.id, name: title }
+  const history = isCanvas || isFile ? {
+    load: () => (isFile ? api.fileVersions : api.canvasVersions)(item.id) as Promise<Versions>,
+    restore,
+    review: () => setMode('history'),
+  } : undefined
+  const loaded = isCanvas ? !!canvas : isFile ? !!file : !!doc
+  const content = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
+  const onAsk = app.agents.length ? () => { app.navigate(`chat:${bot?.id ?? selectedId ?? app.agents[0]!.id}`); setTimeout(() => emit('prefill', `Draft ${title}: `), 300) } : undefined
+  const paper = mdFile && mode === 'view' && !editing
+  const canvasTools = [
+    { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
+    { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
+    { label: 'View source', icon: 'code' as const, pressed: mode === 'source', onClick: () => toggle('source') },
+    { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, icon: 'file' as const, onClick: save },
   ]
   return (
-    <div className="viewer">
-      <FileToolbar title={tabbed ? undefined : title} collapsed={isFile && !fullscreen && collapsed} onToggle={isFile && !fullscreen ? () => setCollapsed((c) => !c) : undefined}
-        lead={lead} slot={setSlot} menu={menu} host={menuHost} actions={actions} close={closeBtn} />
-      {err && <div className="viewer-err error-text" role="alert">{err}</div>}
-      {!(collapsed && !fullscreen) && (
+    <div className="viewer" onKeyDown={escClose(host)}>
+      <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
+        version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
+        slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
+      {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
+      <div className="viewer-cols">
+        {mdFile && mode === 'view' && content !== undefined && <Outline md={content} scroller={body} />}
         <div className="viewer-body" ref={body}>
-          {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : (mdFile || editing) && file && mode === 'view' ? (
-            <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
-          ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
-            : mode === 'history' ? (
-              <>
-              {diffs && steps.length > 0 && (
-                <div className="row gap docdiff-nav">
-                  <button type="button" className="btn sm ghost" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)}>Prev</button>
-                  <button type="button" className="btn sm ghost" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)}>Next</button>
-                  <span className="hint">{openRev !== null && steps.includes(openRev) ? `Change ${steps.length - steps.indexOf(openRev)} of ${steps.length}` : `${steps.length} agent change${steps.length === 1 ? '' : 's'}`}</span>
-                </div>
-              )}
-              <ul className="list viewer-history" tabIndex={diffs ? 0 : undefined} onKeyDown={stepKey}>
-                {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => {
-                  const dv = diffs && v.author === 'agent'
-                  const open = dv && openRev === v.version
-                  return (
-                  <li key={v.version} className={dv ? 'docdiff-item' : 'row gap'}>
-                    <div className="row gap">
-                      <span className="tnum">v{v.version}</span>
-                      {dv
-                        ? <button type="button" className="btn sm ghost grow truncate docdiff-head" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)}>{revLabel(v)} · {formatRelative(v.createdAt, now)}</button>
-                        : <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>}
-                      {dv && <button type="button" className="btn sm ghost" onClick={() => void revert(v.version)}>Revert this change</button>}
-                      {v.version === curVersion
-                        ? <span className="hint">Current</span>
-                        : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
-                    </div>
-                    {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
-                  </li>
-                  )
-                })}
-              </ul>
-              </>
+          {gone ? <ViewerGone kind={isCanvas ? 'canvas' : isFile ? 'file' : 'document'} agentId={owner} />
+            : err && !loaded ? <ViewerError name={title} message={err} agentId={owner} onRetry={() => void load()} />
+            : editing && editable && file ? (
+              <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
             )
-            : isCanvas ? (canvas
-              ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
-              : !err && <Skeleton lines={6} />)
-            : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
-            : doc ? (doc.format === 'html'
-              ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
-              : <div className="viewer-doc"><Markdown text={doc.content} embeds={{ agentId: selectedId ?? undefined }} /></div>)
-            : !err && <Skeleton lines={6} />}
+            : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
+              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} frame={frame} source={mode === 'source'} tools={canvasTools}>
+                {(zoom) => mode === 'source'
+                  ? <pre className="viewer-source">{canvas.html}</pre>
+                  : <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" style={zoom} title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />}
+              </CanvasSurface>
+            )
+            : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
+              : mode === 'history' ? (
+                <>
+                <div className="row gap viewer-history-bar">
+                  <strong className="grow">Version history</strong>
+                  {diffs && steps.length > 0 && (
+                    <>
+                      <button type="button" className="btn sm ghost" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)}>Prev</button>
+                      <button type="button" className="btn sm ghost" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)}>Next</button>
+                      <span className="hint">{openRev !== null && steps.includes(openRev) ? `Change ${steps.length - steps.indexOf(openRev)} of ${steps.length}` : `${steps.length} agent change${steps.length === 1 ? '' : 's'}`}</span>
+                    </>
+                  )}
+                  <button type="button" className="btn sm" onClick={() => setMode('view')}>Done</button>
+                </div>
+                <ul className="list viewer-history" tabIndex={diffs ? 0 : undefined} onKeyDown={stepKey}>
+                  {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => {
+                    const dv = diffs && v.author === 'agent'
+                    const open = dv && openRev === v.version
+                    return (
+                    <li key={v.version} className={dv ? 'docdiff-item' : 'row gap'}>
+                      <div className="row gap">
+                        <span className="tnum">v{v.version}</span>
+                        {dv
+                          ? <button type="button" className="btn sm ghost grow truncate docdiff-head" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)}>{revLabel(v)} · {formatRelative(v.createdAt, now)}</button>
+                          : <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>}
+                        {dv && <button type="button" className="btn sm ghost" onClick={() => void revert(v.version)}>Revert this change</button>}
+                        {v.version === curVersion
+                          ? <span className="hint">Current</span>
+                          : <button className="btn sm ghost" onClick={() => void restore(v.version).catch((e) => setErr(errText(e)))}>Restore</button>}
+                      </div>
+                      {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
+                    </li>
+                    )
+                  })}
+                </ul>
+                </>
+              )
+              : isCanvas ? (canvas
+                ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+                : <ViewerLoading name={title} agentId={owner} />)
+              : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} />
+                  : mdFile && !file.text.trim() ? <ViewerEmpty name={title} agentId={owner} botName={bot?.name} onAsk={onAsk} />
+                  : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : <ViewerLoading name={title} agentId={owner} />)
+              : doc ? (doc.format === 'html'
+                ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
+                : <div className="viewer-doc"><Markdown text={doc.content} embeds={{ agentId: selectedId ?? undefined }} /></div>)
+              : <ViewerLoading name={title} agentId={owner} />}
         </div>
-      )}
+      </div>
+      {paper && <SelectionBar root={body} agentId={owner} />}
     </div>
   )
 }
+
+const who = (a: string, label?: string) => (a === 'owner' ? (label === 'manual' ? 'You · manual edit' : label === 'restore' ? 'You · restored' : 'You') : a === 'agent' || a === 'bot' ? 'The Bot' : a)

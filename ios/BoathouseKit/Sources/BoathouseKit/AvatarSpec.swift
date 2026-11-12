@@ -6,12 +6,14 @@ public struct AvatarSpec: Codable, Equatable, Hashable, Sendable {
     public var shape = "pebble", expression = "auto", outfit = "none", prop = "none", badge = "none", background = "none"
     public var blush = true
     public var archetype: String?
+    /// Crewmate look; nil on specs saved before Crewmates (`Mate.for` derives one from the Bot id).
+    public var mate: MateSpec?
     /// Owner photo as a small image data URL (png/jpeg/webp); shown clipped to the body instead of the drawn character.
     public var photo: String?
     public init(glyph: String = "none", hat: String = "none", eyewear: String = "none", accessory: String = "none", accent: String = "ink") {
         self.glyph = glyph; self.hat = hat; self.eyewear = eyewear; self.accessory = accessory; self.accent = accent
     }
-    private enum CodingKeys: String, CodingKey { case glyph, hat, eyewear, accessory, colors, shape, expression, blush, outfit, prop, badge, background, archetype, photo }
+    private enum CodingKeys: String, CodingKey { case glyph, hat, eyewear, accessory, colors, shape, expression, blush, outfit, prop, badge, background, archetype, mate, photo }
     private enum ColorKeys: String, CodingKey { case accent }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -20,6 +22,10 @@ public struct AvatarSpec: Codable, Equatable, Hashable, Sendable {
         shape = s(.shape, "pebble"); expression = s(.expression, "auto"); outfit = s(.outfit, "none"); prop = s(.prop, "none"); badge = s(.badge, "none"); background = s(.background, "none")
         blush = (try? c.decodeIfPresent(Bool.self, forKey: .blush)) ?? true
         archetype = try? c.decodeIfPresent(String.self, forKey: .archetype)
+        // cleanAvatar: an unknown shape or color inside a stored mate falls back to squircle / lavender.
+        if let m = try? c.decodeIfPresent([String: String].self, forKey: .mate) {
+            mate = MateSpec(shape: Mate.shapes.contains(m["shape"] ?? "") ? m["shape"]! : "squircle", color: Mate.colors.contains { $0.id == m["color"] } ? m["color"]! : "lavender")
+        }
         photo = try? c.decodeIfPresent(String.self, forKey: .photo)
         accent = (try? c.nestedContainer(keyedBy: ColorKeys.self, forKey: .colors).decodeIfPresent(String.self, forKey: .accent)) ?? "ink"
     }
@@ -28,7 +34,7 @@ public struct AvatarSpec: Codable, Equatable, Hashable, Sendable {
         try c.encode(glyph, forKey: .glyph); try c.encode(hat, forKey: .hat); try c.encode(eyewear, forKey: .eyewear); try c.encode(accessory, forKey: .accessory)
         try c.encode(shape, forKey: .shape); try c.encode(expression, forKey: .expression); try c.encode(blush, forKey: .blush)
         try c.encode(outfit, forKey: .outfit); try c.encode(prop, forKey: .prop); try c.encode(badge, forKey: .badge); try c.encode(background, forKey: .background)
-        try c.encodeIfPresent(archetype, forKey: .archetype); try c.encodeIfPresent(photo, forKey: .photo)
+        try c.encodeIfPresent(archetype, forKey: .archetype); try c.encodeIfPresent(mate, forKey: .mate); try c.encodeIfPresent(photo, forKey: .photo)
         var k = c.nestedContainer(keyedBy: ColorKeys.self, forKey: .colors); try k.encode(accent, forKey: .accent)
     }
 

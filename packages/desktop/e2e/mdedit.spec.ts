@@ -1,5 +1,4 @@
 import { expect, test } from './fixtures'
-import { viewerMenu } from './viewerMenu'
 
 test('files: open a text file, edit and save, and the text survives a reload', async ({ page, env, boot }) => {
   const call = async (method: string, path: string, body?: unknown) => {
@@ -15,8 +14,8 @@ test('files: open a text file, edit and save, and the text survives a reload', a
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await expect(page.locator('.viewer-title').getByText('notes.txt')).toBeVisible()
-  await viewerMenu(page, page.locator('.fullview'), 'Source')
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.txt')
+  await page.locator('.fullview').getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit notes.txt')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -52,7 +51,7 @@ test('files: a newer server version offers keep mine, take the bot\'s, and a dif
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await viewerMenu(page, page.locator('.fullview'), 'Source')
+  await page.locator('.fullview').getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('Q')

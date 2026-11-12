@@ -54,6 +54,7 @@ const P = {
   bell: 'M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14.5h3',
   expand: 'M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9',
   popout: 'M9 2.5h4.5V7M13.5 2.5 8 8M12 9.5v4h-9v-9h4',
+  share: 'M8 10V2.5M5 5 8 2.5 11 5M3.5 8.5v5h9v-5',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
 } as const
 export type IconName = keyof typeof P
@@ -65,6 +66,18 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: 'none' }}
     >
       <path d={P[name]} />
+    </svg>
+  )
+}
+
+/** Two-tone rail icons (22px box, mockup App-Rail): body in currentColor, cut-out in the rail ground so it reads on any tile fill. */
+export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'settings'; size?: number }) {
+  const cut = 'var(--rail-ground, var(--bg))'
+  return (
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
+      {name === 'library' && <><rect x="3" y="2" width="16" height="18" rx="4" fill="currentColor" /><rect x="5" y="4" width="12" height="14" rx="2.5" fill={cut} /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
+      {name === 'search' && <><circle cx="9.5" cy="9.5" r="7" fill="currentColor" /><circle cx="9.5" cy="9.5" r="5" fill={cut} /><rect x="14" y="15" width="3" height="7" rx="1.5" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
+      {name === 'settings' && <><rect x="2" y="5" width="18" height="2" rx="1" fill="currentColor" /><rect x="2" y="15" width="18" height="2" rx="1" fill="currentColor" /><circle cx="14" cy="6" r="3.2" fill="currentColor" /><circle cx="8" cy="16" r="3.2" fill="currentColor" /></>}
     </svg>
   )
 }
