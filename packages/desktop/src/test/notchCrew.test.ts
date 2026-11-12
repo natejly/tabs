@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { MATE_COLORS, mateFor } from '@boathouse/protocol'
 import { decodeTo, encodeTo } from '../renderer/src/lib/notch'
 import {
   createThrottle, deriveCrew, dismiss, DONE_MS, emptyTrack, MIN_RUN_MS, nextExpiry, noteError, plain, runPhrase,
@@ -11,7 +12,7 @@ const T0 = 1_700_000_000_000
 const run = (startedAt: number, tool: string | null = null): RunTrack => ({ startedAt, tool, step: tool ? 1 : 0, seen: new Set() })
 const input = (over: Partial<CrewInput> = {}): CrewInput => ({
   live: true, halted: false,
-  agents: new Map([['a', { name: 'Ada', status: 'idle' as const, color: '#6fa8dc' }], ['b', { name: 'Bo', status: 'idle' as const }]]),
+  agents: new Map([['a', { name: 'Ada', status: 'idle' as const, mate: { shape: 'blob' as const, color: 'sky' as const } }], ['b', { name: 'Bo', status: 'idle' as const }]]),
   runs: new Map(), activity: new Map(), tasks: new Map(), approvals: new Map(), visibleChat: null, now: T0, ...over,
 })
 const states = (r: { crew: { id: string; state: string }[] }) => r.crew.map((m) => `${m.id}:${m.state}`)
@@ -103,7 +104,7 @@ test('a phrase is never a raw tool id, whether it comes from the tool or from th
 })
 
 test('the crew is a valid v2 message even with hostile names and phrases', () => {
-  const agents = new Map([['a', { name: ' Ada\nthe\u0007  Bot ' + 'z'.repeat(80), status: 'working' as const, color: 'not a color' }]])
+  const agents = new Map([['a', { name: ' Ada\nthe\u0007  Bot ' + 'z'.repeat(80), status: 'working' as const}]])
   const { crew } = deriveCrew(emptyTrack(), input({ agents, runs: new Map([['a', run(T0)]]), activity: new Map([['a', 'Reading \u0000 the\nweb ' + 'y'.repeat(200)]]) }))
   const line = encodeTo({ v: 2, op: 'state', voice: { mode: 'off' }, meeting: { recording: false, transcribing: false, startedAt: null }, crew })
   assert.ok(line)
@@ -131,4 +132,20 @@ test('throttle: at most 5 a second, only on change, the last change is never los
   const n = sent.length
   t('v49')
   assert.equal(sent.length, n + 1)
+})
+
+test('each member carries its Crewmate: the stored mate, else one derived from the id; mood follows state', () => {
+  const agents = new Map([['a', { name: 'Ada', status: 'idle' as const, mate: { shape: 'blob' as const, color: 'sky' as const } }], ['b', { name: 'Bo', status: 'idle' as const }]])
+  const runs = new Map([['a', run(T0 - 1000)], ['b', run(T0 - 500)]])
+  const approvals = new Map([['ap1', { agentId: 'b', title: 'Send an email' }]])
+  const { crew } = deriveCrew(emptyTrack(), input({ agents, runs, approvals }))
+  const a = crew.find((m) => m.id === 'a')!, b = crew.find((m) => m.id === 'b')!
+  assert.deepEqual([a.shape, a.color, a.mood], ['blob', '#5DB4F6', 'working'])
+  assert.deepEqual([b.shape, b.color, b.mood], [mateFor('b').shape, MATE_COLORS[mateFor('b').color], 'waiting'])
+  assert.ok(!('avatar' in a))
+  // done and error moods
+  let track = deriveCrew(emptyTrack(), input({ agents, runs: new Map([['a', run(T0 - 40_000)], ['b', run(T0 - 40_000)]]), now: T0 - 40_000 + 1 })).track
+  track = noteError(track, 'b')
+  const end = deriveCrew(track, input({ agents, now: T0 }))
+  assert.deepEqual(end.crew.map((m) => `${m.id}:${m.mood}`), ['b:error', 'a:done'])
 })
