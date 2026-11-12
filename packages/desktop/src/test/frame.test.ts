@@ -12,8 +12,8 @@ const token = (name: string) => {
   return Number(m[1])
 }
 
-test('traffic lights sit in the top-left corner at the frame gap; default rail is a bit wider', () => {
-  assert.ok(RAIL_MIN >= 72 + 20 && RAIL_MIN <= 72 + 40, `rail min ${RAIL_MIN} should be 20–40px over 72`)
+test('traffic lights sit in the top-left corner at the frame gap; the default rail is the mockup 76', () => {
+  assert.equal(RAIL_MIN, 76)
   assert.equal(railInset(), (RAIL_MIN - RAIL_TILE) / 2)
   const frame = darwinFrame('darwin')
   assert.deepEqual(frame, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_INSET } })
