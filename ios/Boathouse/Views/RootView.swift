@@ -55,10 +55,10 @@ struct RootView: View {
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
-            FloatingWindow(shown: state.talk != nil && !state.locked) {
+            FloatingWindow(shown: state.talk != nil && !state.locked, full: !state.talkMinimized) {
                 if let t = state.talk {
                     TalkView(agentId: t.id).id(t.id)
-                        .padding(.top, 4)
+                        .padding(.top, state.talkMinimized ? 4 : 0)
                         .environment(state)
                         .preferredColorScheme(Appearance.scheme(Appearance.theme))
                 }
