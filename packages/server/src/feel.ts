@@ -64,7 +64,7 @@ export function isNarration(text: string): boolean {
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 
-export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'host_write_file', 'docs_create', 'docs_append'])
+export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'box_edit_file', 'host_write_file', 'host_edit_file', 'docs_create', 'docs_append'])
 const READERS = new Set(['file_read', 'box_read_file', 'host_read_file'])
 const pathOf = (i: Record<string, unknown>): string => (typeof i.path === 'string' ? i.path : typeof i.name === 'string' ? i.name : '').trim()
 const BUILD = /\b(pnpm|npm run|yarn)( -r| --filter \S+)? (build|lint|typecheck)\b|\b(tsc|eslint|cargo (build|check)|go (build|vet))\b/
@@ -109,7 +109,7 @@ export function untriedRoutes(available: string[], used: Set<string>): string[] 
 export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[], priorTotal = priorFails): string {
   const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200).replace(/\.+$/, '') // the template adds the period
   // The call's own arguments were wrong: fixing them is the move, not another route. The call site passes only the first line, so match that.
-  const badInput = /Invalid input for|must be a string|"old" not found|unknown op|is at version/.test(why)
+  const badInput = /Invalid input for|must be a string|"old" not found|"old" matches \d+ times|unknown op|is at version/.test(why)
   // The limit is per tool, so one flaky tool does not use up the budget of unrelated ones; the run total (2x) is the backstop.
   if (priorFails + 1 >= FAIL_LIMIT[persistence] || priorTotal + 1 >= 2 * FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
   const alt = badInput ? ` Fix the input and call ${tool} again; do not switch tools for this.` : untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'

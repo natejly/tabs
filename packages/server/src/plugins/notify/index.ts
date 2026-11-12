@@ -11,7 +11,7 @@ const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a pu
 
 const notifyTool: ToolDef = {
   name: 'notify',
-  description: "Push a short notification to the owner's phone. Send a headline, not private details (\"Mom emailed\", not the email text).",
+  description: "Push a short notification to the owner's phone. Send a headline, not private details (\"Mom emailed\", not the email text). Interrupting the owner has a cost: not for routine progress or an answer they are waiting on in chat; send when they have likely walked away and something needs them, or when they asked to be told.",
   properties: { title: S('Short title (80 chars max)'), message: S('The headline (500 chars max)'), urgent: { type: 'boolean', description: 'High priority' } },
   required: ['message'],
   gateWhenTainted: true, // an injected page must not buzz the phone; not a send (it is his own phone)
