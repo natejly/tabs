@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { DANGER_IDS } from '@boathouse/protocol'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js' // first: loads the plugin graph in its normal order
-import { treeHash, deckRuntimeDir, ensureDeckRuntime, SOFFICE_MISSING } from '../../deck/runtime.js'
+import { treeHash, runtimeDir, ensureRuntime, inputsHash } from '../../sandbox/runtime.js'
 import { irreversible } from '../../checkpoint.js'
 import { dangerHit } from '../../feel.js'
-import { deckAutoAllow, gateDecision, isOutbound, surfaceOf, targetOf } from '../../toolpipeline.js'
+import { sandboxAutoAllow, gateDecision, isOutbound, surfaceOf, targetOf } from '../../toolpipeline.js'
 import type { Block } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
@@ -17,7 +18,7 @@ import { files } from '../files/tools.js'
 import google from '../google/index.js'
 import routines from '../routines/index.js'
 import deck from './index.js'
-import { deckTools } from './tools.js'
+import { deckTools, SOFFICE_MISSING } from './tools.js'
 
 const NAMES = ['deck_build', 'deck_render', 'deck_check', 'deck_view']
 const mac = process.platform === 'darwin'
@@ -37,12 +38,12 @@ function setup() {
 }
 /** A runtime on disk whose "python" is a script; the lock is written the way the installer does. */
 function fakeRuntime(root: string, python: string): void {
-  const rt = deckRuntimeDir(root)
+  const rt = runtimeDir(root)
   fs.mkdirSync(path.join(rt, 'venv', 'bin'), { recursive: true })
   fs.mkdirSync(path.join(rt, 'node', 'node_modules'), { recursive: true })
   fs.writeFileSync(path.join(rt, 'venv', 'bin', 'python'), `#!/bin/sh\n${python}\n`, { mode: 0o755 })
   const base = execFileSync(py, ['-c', 'import sys,os;print(os.path.realpath(sys.base_prefix))'], { encoding: 'utf8' }).trim()
-  fs.writeFileSync(path.join(rt, 'deck.lock.json'), JSON.stringify({ version: 1, python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) }, node: { bin: fs.realpathSync(process.execPath), treeSha256: treeHash(path.join(rt, 'node')) }, soffice: null, installedAt: 'now' }))
+  fs.writeFileSync(path.join(rt, 'deck.lock.json'), JSON.stringify({ version: 1, python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) }, node: { bin: fs.realpathSync(process.execPath), treeSha256: treeHash(path.join(rt, 'node')) }, soffice: null, inputs: inputsHash(), installedAt: 'now' }))
 }
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(100, 1)])
 
@@ -73,7 +74,7 @@ const cardFor = (def: ToolDef, listed: boolean, input: Record<string, unknown>, 
   const hit = dangerHit(def.name, input, DANGER_IDS, { outbound })
   const gd = gateDecision({ decide, hit: !!hit, outbound, tainted, destructive, hard, planned: false, blocked: false, policy })
   // as loop.ts composes them: plan, then the deck rule, then decide / gate
-  return !!surface && !deckAutoAllow(def.name, owner, { outbound, destructive, policy, blocked: false }) && gd.kind === 'gate'
+  return !!surface && !sandboxAutoAllow(def.name, owner, { outbound, destructive, policy, blocked: false }) && gd.kind === 'gate'
 }
 test('deck_* open no approval card, in normal or tainted sessions', () => {
   for (const def of deckTools) for (const taint of [false, true]) for (const decide of [false, true])
@@ -89,12 +90,12 @@ test('the rule is exact name + owning plugin; Ask, outbound and other plugins\' 
   const send = google.tools.find((t) => t.name === 'gmail_send')!, rc = routines.tools.find((t) => t.name === 'routine_create')!
   assert.equal(cardFor(send, google.outbound.includes('gmail_send'), { to: 'a@b.co', subject: 's', body: 'b' }, false, 'allow', true, 'google'), true)
   assert.equal(cardFor(rc, routines.outbound.includes('routine_create'), { name: 'r', prompt: 'p', cron: '0 9 * * *' }, true, 'allow', true, 'routines'), true)
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: true, destructive: false, policy: 'allow', blocked: false }), false)
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: true, policy: 'allow', blocked: false }), false)
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: true }), false, 'a blocked surface stays blocked')
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hit: true }), false, 'a danger-pattern hit still cards')
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hard: true }), false)
-  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false }), true)
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: true, destructive: false, policy: 'allow', blocked: false }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: true, policy: 'allow', blocked: false }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: true }), false, 'a blocked surface stays blocked')
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hit: true }), false, 'a danger-pattern hit still cards')
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hard: true }), false)
+  assert.equal(sandboxAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false }), true)
 })
 
 // ---- paths ----
@@ -149,7 +150,7 @@ test('deck_check returns structured JSON; deck_render returns the LibreOffice me
     const r = JSON.parse(await s.run('deck_check', { file: 'decks/j/d.pptx' }))
     assert.deepEqual([r.ok, r.errors, r.warnings, r.issues[0].kind], [false, 1, 1, 'overflow'])
     assert.equal(await s.run('deck_render', { file: 'decks/j/d.pptx' }), SOFFICE_MISSING)
-    const { rt } = await ensureDeckRuntime(s.root)
+    const { rt } = await ensureRuntime(s.root)
     assert.ok(fs.existsSync(path.join(rt, 'py', 'check.py')), 'vendored scripts staged for the sandbox')
   } finally { s.cleanup() }
 })
@@ -199,4 +200,28 @@ test('loop: in a tainted turn deck_build asks nobody, a look-alike from another 
       }
     } finally { m.cleanup() }
   }
+})
+
+const pyPptx = process.env.DECK_PY || 'python3'
+let hasPptx = true
+try { execFileSync(pyPptx, ['-c', 'import pptx, PIL, lxml'], { stdio: 'ignore' }) } catch { hasPptx = false }
+test('check.py warns on auto-fit text boxes only', { skip: !hasPptx }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autofit-'))
+  const f = path.join(dir, 'a.pptx')
+  const gen = `import sys
+from pptx import Presentation
+from pptx.util import Inches
+from pptx.enum.text import MSO_AUTO_SIZE
+A='{http://schemas.openxmlformats.org/drawingml/2006/main}'
+p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6])
+for i,m in enumerate(['sp',MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE,MSO_AUTO_SIZE.NONE]):
+    tf=s.shapes.add_textbox(Inches(1),Inches(.8+i*1.5),Inches(6),Inches(1)).text_frame; tf.word_wrap=True; tf.text='Box %d'%i
+    if m=='sp': tf._txBody.bodyPr.append(tf._txBody.bodyPr.makeelement(A+'spAutoFit',{}))
+    else: tf.auto_size=m
+p.save(sys.argv[1])`
+  execFileSync(pyPptx, ['-c', gen, f])
+  const r = spawnSync(pyPptx, [path.join(import.meta.dirname, 'py', 'check.py'), f, '--json'], { encoding: 'utf8' })
+  const af = (JSON.parse(r.stdout) as { kind: string; level: string; shape: string }[]).filter((i) => i.kind === 'autofit')
+  assert.deepEqual(af.map((i) => [i.level, i.shape]), [['warn', 'TextBox 1'], ['warn', 'TextBox 2']])
+  fs.rmSync(dir, { recursive: true, force: true })
 })
