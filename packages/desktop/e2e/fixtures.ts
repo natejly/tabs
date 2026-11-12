@@ -138,7 +138,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
       return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
     }) as typeof page.addInitScript
-    const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
+    const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.querySelector('.main') ?? document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
     const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
     const modes = new Map<string, { planMode: boolean; skipPermissions: boolean; autoMode: boolean }>()
