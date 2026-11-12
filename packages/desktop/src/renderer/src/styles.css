@@ -7,7 +7,8 @@
  *   --s-1..--s-12 (4px multiples) --fs-0 (12) --fs-1 (13) --fs-3 (15) --fs-5 (20); --fs-00/2/4 alias 12/13/15; --lh-1..5 --font --mono
  *   --ease --dur-1 (140ms) --dur-spring (280ms); springs in motion.css --spring --spring-snappy --lift (0)
  *   --glass-bg --glass-bg-strong --glass-rail-bg --glass-border --glass-highlight --glass-shadow --glass-blur --glass-saturate (glass.css)
- *   --shadow-1 (none) --shadow-2 (floating only) --rail-w --col-w
+ *   --shadow-1 (none) --shadow-2 (floating only) --rail-w --col-w --radius-panel (18)
+ *   --bot --bot-contrast --bot-tint --bot-ring --bot-strong (per-Bot color, lib/botColor.ts) --font-display (Space Grotesk)
  *   --st-idle --st-thinking --st-working --st-waiting (avatar ring colors)
  *
  * CLASSES (contract):
@@ -29,19 +30,19 @@
  */
 
 :root, [data-theme='dark'] {
-  --bg: #13101b;
-  --surface: #1a1624;
-  --surface-2: #241f30;
-  --surface-hover: #2b2539;
-  --border: #2b2538;
-  --border-strong: #40395a;
+  --bg: #111117; /* the panel; the frame behind it is --glass-rail-bg #0b0b10 */
+  --surface: #17171f; /* raised: cards, owner bubble, composer */
+  --surface-2: #1d1d27; /* overlays */
+  --surface-hover: #1f1f29;
+  --border: #24242f;
+  --border-strong: #3a3a4a;
   --control-border: #74727b; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
-  --text: #f0f0f4;
-  --text-2: #c3c3cc;
-  --text-3: #a6a6b2;
+  --text: #ededf3;
+  --text-2: #c4c4d2;
+  --text-3: #9b9bb0;
   --accent: #ececf2; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
   --accent-hover: #ffffff;
-  --accent-fg: #15121c;
+  --accent-fg: #111117;
   --bad-fg: #0b0d18;
   --accent-soft: rgba(190, 194, 255, 0.12); /* selected row: lilac */
   --ok: #4cc38a;
@@ -69,7 +70,7 @@
   /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
-  --glass-rail-bg: color-mix(in srgb, var(--bg) 70%, #000); /* the sidebar frame: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
+  --glass-rail-bg: #0b0b10; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
@@ -83,6 +84,7 @@
   --radius-lg: 16px;
   --radius-xl: 24px;
   --radius-bubble: 22px; /* chat message bubbles only */
+  --radius-panel: 18px; /* the inset main panel */
   --radius-full: 999px;
   --radius-icon: 6px;
   --r-inner: calc(var(--radius-xl) - var(--s-2)); /* a child inset by --s-2 inside an xl panel */
@@ -94,7 +96,8 @@
   --fs-0: 11.25px; --fs-00: 11.25px; --fs-1: 13.125px; --fs-2: 13.125px; --fs-3: 15px; --fs-4: 16.875px; --fs-5: 22.5px;
   --lh-1: 18px; --lh-2: 20px; --lh-3: 22px; --lh-4: 24px; --lh-5: 28px;
 
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', -apple-system, system-ui, sans-serif; /* big headings only: Bot editor title, rail legend */
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-1: 120ms;
@@ -106,22 +109,24 @@
   --dur-hover: 120ms;
   --lift: 0px;
   --rail-w: 104px;
-  --col-w: 768px;
+  --col-w: 760px;
+  --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
+  --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
 }
-/* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a chat bubble's .md is not paper in dark, it keeps the dark tokens */
-:root:not([data-theme='light']) :is(.md:not(.bubbles .bub-agent .assistant > .md), .viewer-doc), [data-theme='light'] {
-  --bg: #f9f9fb;
-  --surface: #ffffff;
-  --surface-2: #f0f0f4;
-  --surface-hover: #ececf2;
-  --border: #dbdbe5;
-  --border-strong: #c0c0d1;
+/* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a Bot reply in the transcript (prose or bubble) is not paper, it keeps the theme's tokens */
+:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md), .viewer-doc), [data-theme='light'] {
+  --bg: #ffffff; /* the panel; the frame behind it is --glass-rail-bg #f6f5f2 */
+  --surface: #f0eee9; /* raised: cards, owner bubble, composer (warm, darker than the panel) */
+  --surface-2: #f3f1ec;
+  --surface-hover: #f3f1ec;
+  --border: #e4e2dc;
+  --border-strong: #cfccc4;
   --control-border: #838388;
-  --text: #15151f;
-  --text-2: #41414a;
-  --text-3: #5c5c65;
-  --accent: #1b1b26; /* near-black ink */
+  --text: #1a1a22;
+  --text-2: #44444f;
+  --text-3: #5c5c6e;
+  --accent: #1a1a22; /* near-black ink */
   --accent-hover: #33333f;
   --accent-fg: #ffffff;
   --bad-fg: #ffffff;
@@ -137,7 +142,7 @@
   --backdrop: rgba(20, 16, 40, 0.25);
   --overlay-bg: var(--surface);
   --overlay-shadow: 0 1px 2px rgba(20, 22, 26, 0.1), 0 8px 24px rgba(20, 22, 26, 0.14), 0 24px 56px rgba(20, 22, 26, 0.14);
-  --glass-rail-bg: var(--surface-hover); /* the frame: darker than the page and the cards */
+  --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);
@@ -150,6 +155,14 @@
   --syn-keyword: var(--hl-kw); --syn-string: var(--hl-str); --syn-comment: var(--hl-comment); --syn-number: var(--hl-num);
   color-scheme: light;
 }
+/* Per-Bot color (lib/botColor.ts): .app gets the selected Bot's vars inline; any other element that shows a Bot (rail tile, editor) adds .bot-scope. --bot-strong is --bot adjusted to >= 3:1 on the theme's surfaces. */
+.app, .bot-scope { --bot-strong: var(--bot-strong-d); }
+[data-theme='light'] .app, [data-theme='light'] .bot-scope { --bot-strong: var(--bot-strong-l); }
+
+/* Bundled variable fonts (OFL, see assets/fonts); latin only, other scripts fall back to the system stack */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2-variations'); }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 300 700; font-display: swap; src: url('./assets/fonts/space-grotesk-latin-wght-normal.woff2') format('woff2-variations'); }
+
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -579,7 +592,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* messages */
 .row-user { display: flex; justify-content: flex-end; }
-.bubble.user { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-sm) var(--radius-bubble); padding: var(--s-2) var(--s-4); max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); }
+.bubble.user { background: var(--surface); border: 1px solid var(--border); border-radius: 18px 18px var(--s-1) 18px; padding: var(--s-3) var(--s-4); max-width: min(82%, 480px); overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); }
 .thumbs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0 var(--s-2); }
 .thumb { max-width: 220px; max-height: 180px; border-radius: var(--radius-md); display: block; }
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
@@ -806,7 +819,7 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
-:root:not([data-theme='light']) :is(.md:not(.bubbles .bub-agent .assistant > .md), .viewer-doc), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #636c76; }
+:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md), .viewer-doc), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #636c76; }
 .md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
@@ -1274,7 +1287,7 @@ button.sysline:hover { color: var(--text-2); }
 .tool-group-body { border-left: 0; }
 .codeblock { border: 0; }
 .codeblock-head { border: 0; }
-.bubble.user { border: 0; }
+.bubble.user { border: 1px solid var(--border); } /* neutral raised bubble, not Bot-tinted */
 
 /* dev gallery (#rowers) */
 .rower-grid { display: grid; grid-template-columns: repeat(4, 260px); gap: var(--s-4); padding: var(--s-4); }
@@ -1537,7 +1550,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .pdf-pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); } /* 4px gutter */
 .pdf-page { flex: none }
 .pdf-page, .md, .viewer-doc { background: #fff } /* paper stays white in both themes */
-.bubbles .bub-agent .assistant > .md { background: transparent } /* the bubble is the surface (dark) or the paper (light, below) */
+.transcript .assistant > .md { background: transparent } /* Bot prose sits on the panel; in a bubble the bubble is the surface */
 .md, .viewer-doc { color: var(--text); }
 .pdf-page canvas { display: block; }
 
@@ -1978,8 +1991,8 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent { align-items: flex-start; }
 .bubbles .bub:not(.bub-tail) { margin-bottom: calc(2px - var(--s-4)); }
 .bubbles .bub > div { max-width: 75%; min-width: 0; }
-.bubbles .bub-user .bubble.user { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: transparent; border-radius: var(--radius-bubble); max-width: none; }
-.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--radius-sm); }
+.bubbles .bub-user .bubble.user { border-radius: 18px; max-width: none; }
+.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--s-1); }
 /* owner bubble in the chat's Bot color; vars set inline from bubblePair (fg is AA on bg) */
 .bubble.user.tinted, .bubbles .bub-user .bubble.user.tinted { --ub-bg: var(--ub-bg-d); --ub-fg: var(--ub-fg-d); background: var(--ub-bg); color: var(--ub-fg); border-color: transparent; }
 [data-theme='light'] .bubble.user.tinted, [data-theme='light'] .bubbles .bub-user .bubble.user.tinted { --ub-bg: var(--ub-bg-l); --ub-fg: var(--ub-fg-l); }
