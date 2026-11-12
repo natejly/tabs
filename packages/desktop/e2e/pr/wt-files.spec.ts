@@ -21,7 +21,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
   const main = page.locator('.fullview')
-  await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
@@ -39,8 +39,8 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await page.getByRole('radio', { name: 'Recent' }).click()
   await expect(search).toBeVisible()
   await page.getByRole('button', { name: /notes\.md/ }).first().click()
-  await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await expect(main.getByRole('button', { name: 'More for notes.md' })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Share notes.md' })).toBeVisible()
 })
 
 test('settings models keeps long replies', async ({ page }) => {
@@ -55,7 +55,7 @@ test('closing a file in the Bot panel returns to its files', async ({ page }) =>
   const pane = page.locator('.right-pane')
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await pane.getByRole('button', { name: 'Back to Files', exact: true }).click()
+  await pane.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(pane.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true')
   await expect(pane.getByRole('button', { name: 'notes.md', exact: true })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'Tool running' })).toHaveCount(0)

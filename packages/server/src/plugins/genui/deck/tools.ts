@@ -1,13 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { ensureRuntime, runtimeDir } from '../../sandbox/runtime.js'
-import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
-import { resourcePath } from '../../resources.js'
-import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { atomicWrite } from '../files/disk.js'
-import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
-import { noteJob, taintJob, taintReadable } from '../files/readable.js'
-import { cleanRel, filesDir, readFileSafe } from '../files/paths.js'
+import { ensureRuntime, runtimeDir } from '../../../sandbox/runtime.js'
+import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../../sandbox/sandbox.js'
+import { resourcePath } from '../../../resources.js'
+import { S, str, type ToolCtx, type ToolDef } from '../../../tools/types.js'
+import { atomicWrite } from '../../files/disk.js'
+import { adoptDelivered, deliveredFile, postDelivered } from '../../files/deliver.js'
+import { noteJob, taintJob, taintReadable } from '../../files/readable.js'
+import { cleanRel, filesDir, readFileSafe } from '../../files/paths.js'
 
 /**
  * Approval: deckAutoAllow (toolpipeline.ts) lets these four tools, by exact name and only as the `deck` plugin's, skip the card. They run

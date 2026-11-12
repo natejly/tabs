@@ -10,7 +10,9 @@ import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/
 import { findMatches, replaceAll, step } from '../../lib/find'
 import { markdownNotes } from '../../lib/uploads'
 import { toLine, toPreview, type Anchor } from '../../lib/scrollSync'
-import { findExt, highlight, mdKeys, showFind, theme } from './cm'
+import { SelectionBar } from '../../components/viewer/SelectionBar'
+import { apply, type Shortcut } from '../../lib/mdShortcuts'
+import { findExt, highlight, mdKeys, runSel, showFind, theme } from './cm'
 import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
 import { LiveDoc, type LiveApi } from './LiveDoc'
@@ -21,7 +23,9 @@ export type DocView = 'live' | 'split' | 'source'
  * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
  * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, bar, onSaved, onExit, onSeen }: {
+export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen }: {
+  /** The Bot "Ask about this" goes to. */
+  agentId?: string
   /** The viewer header's slot: status and Done share its row. Without it they render in a bar above the editor. */
   bar?: HTMLElement | null
   /** Latest server copy (the viewer refreshes it when the Bot writes). */
@@ -252,11 +256,12 @@ export function FileEditor({ file, title, view, bar, onSaved, onExit, onSeen }: 
 
   const bits = <>
     <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
-      {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
+      {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
     </span>
-    {!live && <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>}
   </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
+  // The selection toolbar formats through whichever editor holds the selection: the live page's blocks, or the source editor.
+  const format = isMd ? (n: Shortcut) => { if (live) liveApi.current?.format(n); else if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
   return (
     <div className="file-editor" ref={rootEl} tabIndex={-1} onKeyDown={onKeyDown} onBlur={onBlur}>
       {bar ? createPortal(bits, bar) : <div className="editor-bar row gap"><span className="grow" />{bits}</div>}
@@ -277,6 +282,7 @@ export function FileEditor({ file, title, view, bar, onSaved, onExit, onSeen }: 
           <span className="hint">- is the Bot's version, + is yours.</span>
         </div>
       )}
+      <SelectionBar root={rootEl} agentId={agentId} format={format} />
       {live ? (
         <div className="lp-scroll">
           <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
