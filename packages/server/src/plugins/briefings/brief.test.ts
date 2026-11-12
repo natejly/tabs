@@ -224,3 +224,37 @@ test('run now and the schedule go through one path: data in the prompt, one repo
     assert.equal(ctx.scheduler.get(self.id)!.lastResult?.outcome, 'quiet')
   }, [[toolUse('r1', 'routine_report', { message: long })], [text('done')], [toolUse('r2', 'routine_report', { message: 'Second brief, different words entirely: lunch moved.' })], [text('done')]])
 })
+
+test('PATCH /api/routines/:id edits cron and prompt for any routine; invalid input is refused and feed cannot be touched', async () => {
+  await withCtx(async ({ ctx, main }) => {
+    await recover(ctx)
+    const brief = briefs(ctx)[0]!
+    const plain = ctx.scheduler.create(main, { name: 'Plain', prompt: 'old prompt', cron: '0 9 * * *' })
+    const hook = ctx.scheduler.create(main, { name: 'Hook', prompt: 'x', trigger: { kind: 'webhook' } })
+    const rem = ctx.scheduler.create(main, { name: 'Rem', prompt: 'Reminder', reminder: 'Hi.', cron: '0 10 * * *' })
+    const app = createApp(ctx, 'tok')
+    const patch = (id: string, body: unknown) => app.request(`/api/routines/${id}`, { method: 'PATCH', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const ok = await patch(brief.id, { cron: '30 7 * * 1-5', prompt: 'Make it short.' })
+    assert.equal(ok.status, 200)
+    const after = ctx.scheduler.get(brief.id)!
+    assert.equal(after.cron, '30 7 * * 1-5')
+    assert.equal(after.trigger.kind === 'cron' && after.trigger.cron, '30 7 * * 1-5')
+    assert.equal(after.prompt, 'Make it short.')
+    assert.equal(after.feed, FEED)
+    assert.ok(after.nextRunAt && after.nextRunAt > Date.now())
+    assert.equal((await patch(plain.id, { prompt: 'new prompt', cron: '15 6 * * *' })).status, 200)
+    assert.equal(ctx.scheduler.get(plain.id)!.prompt, 'new prompt')
+    for (const bad of [{ cron: 'nonsense' }, { cron: '* * * * *' }, { prompt: '' }, { prompt: '   ' }, { prompt: 'x'.repeat(20_001) }]) {
+      assert.equal((await patch(plain.id, bad)).status, 400, JSON.stringify(bad).slice(0, 40))
+    }
+    assert.equal(ctx.scheduler.get(plain.id)!.cron, '15 6 * * *') // refused edits changed nothing
+    assert.equal((await patch(hook.id, { cron: '0 9 * * *' })).status, 400)
+    assert.equal((await patch(rem.id, { prompt: 'p' })).status, 400)
+    // feed cannot be set on another routine or cleared on the brief
+    await patch(plain.id, { feed: FEED, name: 'Plain2' })
+    assert.equal(ctx.scheduler.get(plain.id)!.feed, undefined)
+    await patch(brief.id, { feed: null, name: 'Daily brief' })
+    assert.equal(ctx.scheduler.get(brief.id)!.feed, FEED)
+    assert.equal(ctx.scheduler.get(brief.id)!.agentId, main)
+  })
+})

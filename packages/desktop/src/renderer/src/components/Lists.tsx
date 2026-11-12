@@ -93,6 +93,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
   const now = useNow(30_000)
   const { visible: shown, completed } = splitRoutines(routines.filter((r) => !removed.has(r.id)))
   const [showDone, setShowDone] = useState(false)
@@ -106,6 +107,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
   }
   const target = [...shown, ...completed].find((r) => r.id === menu?.id)
   const items = (r: Routine): MenuItem[] => [
+    ...(r.state !== 'done' ? [{ label: 'Edit', icon: 'edit' as const, onSelect: () => setEditId(r.id) }] : []),
     { label: 'Run now', icon: 'play' as const, onSelect: () => void run(api.runRoutine(r.id)) },
     { label: 'Delete', icon: 'trash' as const, onSelect: () => del(r) },
     'sep' as const,
@@ -121,7 +123,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
       <ul className="routine-cards">
         {[...shown, ...(showDone ? completed : [])].map((r) => (
           <RoutineCard
-            key={r.id} routine={r} now={now} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}
+            key={r.id} routine={r} now={now} editing={editId === r.id} onEdit={() => setEditId(r.id)} onEditDone={() => setEditId(null)} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}
             onOpen={pane ? () => goRoutine(r.id) : undefined}
             onRun={() => run(api.runRoutine(r.id))} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}
