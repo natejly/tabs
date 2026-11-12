@@ -45,7 +45,7 @@ import type { PaneTab } from '../lib/commands'
 import { TileControls } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { splitThreads, stepThread, threadsOf } from '../lib/threads'
+import { splitThreads, stepThread, threadsOf, useThreadState } from '../lib/threads'
 import { ThreadTabs } from './ThreadTabs'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
@@ -63,6 +63,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  const threadState = useThreadState(crew ? '' : agentId, sessionId)
+  const working = !crew && !!agent && agent.status !== 'idle' && threadState !== 'idle' // this thread, not another thread of the Bot
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
   const flagged = unread.has(agentId) || !!agent?.markedUnread
   useEffect(() => { if (flagged) markRead(agentId) }, [flagged, agentId, markRead])
@@ -102,9 +104,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const keepScroll = () => { const el = scroller.current; if (el) anchor.current = { h: el.scrollHeight, top: el.scrollTop } }
   /** Is there anything older than `seq` (a previous session)? */
   const probe = useCallback((seq: number | undefined) => {
-    if (seq === undefined) return setHasPrev(false)
+    if (seq === undefined || !crew) return setHasPrev(false) // a Bot's threads are separate chats: never stitched above this one
     api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
-  }, [agentId])
+  }, [agentId, crew])
 
   const lv = useRef({ agentId, sessionId, crew: !!crew })
   lv.current = { agentId, sessionId, crew: !!crew }
@@ -228,7 +230,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
-    const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
+    const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {
       if (!active.current) return
@@ -344,7 +346,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode)))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const [pending, setPending] = useState(false)
-  const inFlight = pending || (crew ? !!floor?.running : !!agent && agent.status !== 'idle') || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
+  const inFlight = pending || (crew ? !!floor?.running : working) || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const failed = useMemo(() => (devMode ? null : failedSteps(entries, feed, inFlight)), [entries, feed, devMode, inFlight])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -392,7 +394,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
-  useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
+  useEffect(() => { if (working) setPending(false) }, [working])
   const backTab = panel.tabs.length === 0 ? restorePaneTab(paneWasOpen.current, currentPane()?.tab) : null
   useEffect(() => {
     if (!backTab) return
@@ -400,7 +402,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     right({ t: 'openPane', req: { tab: backTab as PaneTab, focus: currentPane()?.focus } })
   }, [backTab])
   if (!agent && !crew) return null
-  const busy = crew ? !!floor?.running : agent!.status !== 'idle'
+  const busy = crew ? !!floor?.running : working
   const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
   const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
