@@ -167,7 +167,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setText('')
     try {
       await c.run(args, {
-        agentId, newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        agentId, newChat: onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
@@ -312,7 +312,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
   }
-  const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
+  const stop = () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId).catch((e) => setError(errText(e)))
 
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
   const recording = usePttRecording(agentId)

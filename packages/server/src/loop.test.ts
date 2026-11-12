@@ -839,11 +839,11 @@ test('B: a clean turn logs no invariant', async () => {
   } finally { cleanup() }
 })
 
-test('C: a message sent after New chat is not steered into the old chat\'s turn; it queues and is answered once, in the new chat', async () => {
+test('C: a message sent after New chat is not steered into the old chat\'s turn; it runs at once as its own turn and is answered once, in the new chat', async () => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   let began = 0
-  const claude = new FakeClaude([[text('old answer')], [text('new answer')], [text('unexpected')]])
+  const claude = new FakeClaude([(req) => [text(JSON.stringify(req.messages).includes('NEWCHATQUESTION') ? 'new answer' : 'old answer')], (req) => [text(JSON.stringify(req.messages).includes('NEWCHATQUESTION') ? 'new answer' : 'old answer')], [text('unexpected')]]) // the new chat's turn calls first while the old one waits on its gate
   const orig = claude.stream.bind(claude)
   claude.stream = async (req, h) => {
     if (!began++) { began = 1; await gate }
@@ -860,15 +860,17 @@ test('C: a message sent after New chat is not steered into the old chat\'s turn;
     const newSid = ctx.agents.fresh(main.id).currentSessionId
     assert.notEqual(newSid, oldSid)
     const r = await send(ctx, main.id, 'b', 'NEWCHATQUESTION')
-    assert.equal(r.mode, 'queued')
+    assert.equal(r.mode, 'started')
+    await waitFor(() => ctx.tx.page(main.id, undefined, 200, newSid).some((e) => e.body.kind === 'assistant_text')) // while the old chat is still running
     release()
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 2) // one call per message: b was delivered exactly once
     const inSession = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'user_message' ? [`${e.body.kind}:${e.body.text}`] : []))
     assert.deepEqual(inSession(oldSid), ['user_message:old question', 'assistant_text:old answer'])
     assert.deepEqual(inSession(newSid), ['user_message:NEWCHATQUESTION', 'assistant_text:new answer'])
-    assert.equal(JSON.stringify(claude.calls[0].messages).includes('NEWCHATQUESTION'), false)
-    assert.equal(JSON.stringify(claude.calls[1].messages).includes('old question'), false)
+    const sent = claude.calls.map((c) => JSON.stringify(c.messages))
+    assert.equal(sent.find((x) => x.includes('old question'))!.includes('NEWCHATQUESTION'), false)
+    assert.equal(sent.find((x) => x.includes('NEWCHATQUESTION'))!.includes('old question'), false)
   } finally { cleanup() }
 })
 
@@ -991,7 +993,7 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
   } finally { cleanup() }
 })
 
-test('G3: a full Stop that drops a queued owner message says so in that message\'s chat, once, and replays nothing', async () => {
+test('G3: a full Stop that drops a queued owner message says so in that message\'s chat only, once, and replays nothing', async () => {
   const claude = new FakeClaude([[], [text('replayed?')]])
   const orig = claude.stream.bind(claude)
   let hung = 0
@@ -1007,24 +1009,20 @@ test('G3: a full Stop that drops a queued owner message says so in that message\
     await waitFor(() => hung === 1)
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u2', text: 'queued in the old chat', queue: true })
     const newSid = ctx.agents.fresh(main.id).currentSessionId
-    await send(ctx, main.id, 'u3', 'asked in the new chat')
     assert.equal(ctx.loop.interrupt(main.id), true)
     await ctx.loop.idle(main.id)
     const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
     assert.equal(ns(oldSid).filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the old chat\'s queued message')
-    const fresh = ns(newSid)
-    assert.equal(fresh.filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the new chat\'s message, in the new chat')
-    assert.match(fresh.join('\n'), /Send it again/)
-    assert.equal(fresh.filter((t) => /waiting for a reply/.test(t)).length, 1, 'the earlier waiting notice is not duplicated')
+    assert.deepEqual(ns(newSid).filter((t) => !/fresh conversation/.test(t)), [], 'nothing from the old chat in the new one')
     assert.equal(claude.calls.length, 0)
   } finally { cleanup() }
 })
 
-test('G4: an old chat\'s reply finishing after New chat leaves one notice in the current chat saying where the answer is; a normal reply leaves none', async () => {
+test('G4: an old chat\'s reply finishing after New chat leaves nothing in the current chat', async () => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   let began = 0
-  const claude = new FakeClaude([[text('first answer')], [text('queued answer')], [text('plain answer')]])
+  const claude = new FakeClaude([[text('first answer')], [text('queued answer')]])
   const orig = claude.stream.bind(claude)
   claude.stream = async (req, h) => {
     if (!began++) { began = 1; await gate }
@@ -1033,21 +1031,14 @@ test('G4: an old chat\'s reply finishing after New chat leaves one notice in the
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    const oldSid = main.currentSessionId
     await send(ctx, main.id, 'a', 'first question')
     await waitFor(() => began === 1)
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'queued in the old chat', queue: true })
     const newSid = ctx.agents.fresh(main.id).currentSessionId
     release()
     await ctx.loop.idle(main.id)
-    const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
-    const pointers = ns(newSid).filter((t) => /previous conversation/.test(t))
-    assert.equal(pointers.length, 1, 'two replies in the old chat, one notice')
-    assert.match(pointers[0], /Show previous conversation/)
-    assert.equal(ns(oldSid).filter((t) => /previous conversation/.test(t)).length, 0)
-    await send(ctx, main.id, 'c', 'plain question')
-    await ctx.loop.idle(main.id)
-    assert.equal(ns(newSid).filter((t) => /previous conversation/.test(t)).length, 1, 'a reply in the current chat adds none')
+    const ns = ctx.tx.page(main.id, undefined, 200, newSid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.deepEqual(ns.filter((t) => !/fresh conversation/.test(t)), [], 'no pointer to the other thread')
   } finally { cleanup() }
 })
 
@@ -1058,7 +1049,7 @@ test('G5: the Stop notice for a dropped job result names the place the owner can
   try {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u1', 'work on it')
-    await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has(main.id))
+    await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has(main.currentSessionId))
     for (const [i, why] of ['Background job "Build" finished'].entries()) await ctx.loop.sendPrompt({ agentId: main.id, messageId: `k${i}`, text: 'R', initiator: 'task', why, hidden: true, plain: true })
     assert.equal(ctx.loop.interrupt(main.id), true)
     await ctx.loop.idle(main.id)
