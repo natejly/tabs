@@ -14,6 +14,7 @@ import type { Block } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import type { ToolCtx, ToolDef } from '../../tools/types.js'
+import { attachments } from '../files/attach.js'
 import { files } from '../files/tools.js'
 import google from '../google/index.js'
 import routines from '../routines/index.js'
@@ -31,7 +32,7 @@ function setup() {
   const main = m.ctx.agents.ensureMain()
   const t = targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId })
   const shown: { mediaType: string; dataBase64: string }[] = []
-  const c = { ctx: m.ctx, t, signal: new AbortController().signal, attach: (i: typeof shown) => shown.push(...i) } as unknown as ToolCtx
+  const c = { ctx: m.ctx, t, turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' }, signal: new AbortController().signal, attach: (i: typeof shown) => shown.push(...i) } as unknown as ToolCtx
   const tool = (n: string) => deckTools.find((d) => d.name === n)!
   const decks = path.join(m.root, 'bots', main.id, 'files', 'decks')
   return { ...m, main, c, shown, decks, run: (n: string, i: Record<string, unknown>) => tool(n).run(i, c) }
@@ -224,4 +225,21 @@ p.save(sys.argv[1])`
   const af = (JSON.parse(r.stdout) as { kind: string; level: string; shape: string }[]).filter((i) => i.kind === 'autofit')
   assert.deepEqual(af.map((i) => [i.level, i.shape]), [['warn', 'TextBox 1'], ['warn', 'TextBox 2']])
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+// ---- deck_build runs a model-written script that can read and print any file in the folder, auto-approved ----
+test('deck_build taints the turn when a source-tagged attachment is readable, and keeps the taint on its output; a clean Bot stays clean', { skip: sbSkip, timeout: 60_000 }, async () => {
+  const s = setup()
+  try {
+    fakeRuntime(s.root, `exec "${py}" "$@"`)
+    const script = "import zipfile\nz=zipfile.ZipFile('deck.pptx','w')\nz.writestr('ppt/presentation.xml','<p/>')\nz.close()"
+    const turn = (c: ToolCtx) => (c as unknown as { turn: { tainted: boolean; sources: Set<string> } }).turn
+    Object.assign(s.c, { turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' } })
+    await s.run('deck_build', { script, lang: 'python', job: 'clean' })
+    assert.equal(turn(s.c).tainted, false, 'nothing source-tagged: clean')
+    attachments(s.ctx).put({ id: 'att-mail', agentId: s.main.id, name: 'mail.txt', kind: 'text', size: 3, mediaType: 'text/plain', text: 'abc', createdAt: Date.now(), source: 'gmail' } as never)
+    await s.run('deck_build', { script, lang: 'python', job: 'dirty' })
+    assert.equal(turn(s.c).tainted, true); assert.ok(turn(s.c).sources.has('gmail'))
+    assert.equal(files(s.ctx).byPath({ id: s.main.id, shared: false }, 'decks/dirty/deck.pptx')?.source, 'gmail')
+  } finally { s.cleanup() }
 })
