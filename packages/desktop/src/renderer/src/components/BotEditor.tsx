@@ -1,4 +1,4 @@
-import { AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 
@@ -91,6 +91,32 @@ function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: 
         {devices.filter((d) => d.canRunAgents).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
       </select>
     )}</Field>
+  )
+}
+
+/** Per-Bot approvals: tools this Bot may always use (with Remove) and the Never asks flag (can be turned off here, only on from the message box). Saves at once. */
+function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; name: string; allowTools?: string[]; skipPermissions?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+  const [err, setErr] = useState<string | null>(null)
+  const run = (patch: { allowTools?: string[]; skipPermissions?: boolean }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const tools = agent.allowTools ?? []
+  return (
+    <fieldset>
+      <legend>Always allowed</legend>
+      {err && <div className="error-text" role="alert">{err}</div>}
+      {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}
+      {tools.map((t) => (
+        <div key={t} className="row gap">
+          <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
+          <button type="button" className="btn sm ghost" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })}>Remove</button>
+        </div>
+      ))}
+      {agent.skipPermissions && (
+        <div className="row gap">
+          <span className="grow">Never asks is on for {agent.name}.</span>
+          <button type="button" className="btn sm ghost" onClick={() => void run({ skipPermissions: false })}>Turn off</button>
+        </div>
+      )}
+    </fieldset>
   )
 }
 
@@ -422,6 +448,7 @@ export function BotEditor() {
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
                 <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
                 <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
+                {existing && <BotPermissions agent={existing} devMode={devMode} onSaved={refreshAgents} />}
                 {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
                 {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
               </div>

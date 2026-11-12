@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -153,3 +153,18 @@ export const mockVoice: DesktopApi['voice'] = (() => {
   }
 })()
 
+
+/** Sample Usage page report for `#mock`: a few Bots over the period, shaped like the server's range report. */
+export function mockUsageRange(ids: string[], range: UsageRange): UsageRangeResponse {
+  const n = range === 'today' ? 24 : range === '7d' ? 7 : range === '30d' ? 30 : 12
+  const buckets = Array.from({ length: n }, (_, i) => ({ key: range === 'today' ? `2026-11-12T${String(i).padStart(2, '0')}` : `2026-11-${String(Math.max(1, 13 - n + i)).padStart(2, '0')}`, byBot: Object.fromEntries(ids.slice(0, 4).map((id, b) => [id, 0.2 + ((i * 7 + b * 3) % 5) * 0.3])) as Record<string, number>, usd: 0 }))
+  for (const b of buckets) b.usd = Object.values(b.byBot).reduce((s, v) => s + v, 0)
+  const total = buckets.reduce((s, b) => s + b.usd, 0)
+  return {
+    range, from: buckets[0]!.key.slice(0, 10), to: buckets.at(-1)!.key.slice(0, 10), prevFrom: '', prevTo: '', total, prevTotal: total * 0.85, calls: Math.round(total * 68), prevCalls: 0, buckets,
+    bots: ids.slice(0, 4).map((id) => ({ id, usd: buckets.reduce((s, b) => s + (b.byBot[id] ?? 0), 0), calls: 40, topModel: 'anthropic:claude-sonnet-5-5' })),
+    models: [{ model: 'anthropic:claude-sonnet-5-5', usd: total * 0.8, calls: 200, mainUsd: total * 0.7, backgroundUsd: total * 0.1, mainCalls: 150, backgroundCalls: 50 }, { model: 'openai:gpt-5-mini', usd: 0, calls: 40, mainUsd: 0, backgroundUsd: 0, mainCalls: 40, backgroundCalls: 0 }],
+    features: [{ key: 'chat', usd: total * 0.5, calls: 120 }, { key: 'routines', usd: total * 0.3, calls: 60 }, { key: 'memory', usd: total * 0.2, calls: 60 }],
+    routes: [{ route: 'anthropic_key', usd: total, calls: 200, included: false }, { route: 'chatgpt_plan', usd: 0, calls: 40, included: true }], unpriced: false,
+  }
+}
