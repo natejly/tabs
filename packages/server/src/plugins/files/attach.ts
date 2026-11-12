@@ -66,7 +66,7 @@ export const sweep = (ctx: Ctx): number => sweepBlobs(ctx.cfg.dataRoot, referenc
 
 /** Hourly: unsent attachments older than 24 h go, then unreferenced blobs. */
 export function expire(ctx: Ctx, now = Date.now()): void {
-  for (const a of attachments(ctx).list()) if (!a.sentAt && now - a.createdAt > UNSENT_TTL_MS) attachments(ctx).del(a.id)
+  for (const a of attachments(ctx).list()) if (!a.sentAt && now - a.createdAt > UNSENT_TTL_MS) { attachments(ctx).del(a.id); unmaterialize(ctx, a) } // the copy carries no source, so it must not outlive its row
   sweep(ctx)
 }
 

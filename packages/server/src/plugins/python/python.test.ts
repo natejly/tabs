@@ -9,11 +9,11 @@ import { kvSet } from '../../db.js'
 import { failure } from '../../sandbox/sandbox.js'
 import { sandboxAutoAllow, targetOf } from '../../toolpipeline.js'
 import type { ToolCtx, ToolDef } from '../../tools/types.js'
-import { attachments } from '../files/attach.js'
+import { attachments, expire, materialize } from '../files/attach.js'
 import { diskFiles } from '../files/disk.js'
 import { createFile, files, fileTools } from '../files/tools.js'
 import python from './index.js'
-import { pythonTools } from './tools.js'
+import { pythonTools, RUN_LIMITS } from './tools.js'
 
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z', 'base64')
 const mac = process.platform === 'darwin'
@@ -67,6 +67,7 @@ test('failure messages carry the exit code, the stop reason and the stderr tail'
 })
 
 test('owner case: three photos from .attachments become one PDF with Pillow, and the PDF is in the Bot files', sec(300), async () => {
+  attachments(m.ctx).put({ id: 'att1', agentId: main.id, name: 'a.jpg', kind: 'image', size: 3, mediaType: 'image/jpeg', text: '', createdAt: Date.now(), sentAt: Date.now() } as never) // the owner's attachment: a row, no source
   for (const n of ['a', 'b', 'c']) put(`.attachments/att1/${n}.jpg`, JPEG)
   const script = `import os
 from PIL import Image
@@ -110,6 +111,7 @@ print(matplotlib.get_backend(), df.y.sum())`
 test('the sandbox still blocks network, reads outside the allow-list and writes outside the job folder', { ...sec(120), skip: skip || !mac }, async () => {
   const home = path.join(os.homedir(), `.python-run-test-${process.pid}`)
   fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, 'key'), 'secret')
+  attachments(m.ctx).put({ id: 'att9', agentId: main.id, name: 'x.txt', kind: 'text', size: 3, mediaType: 'text/plain', text: 'attachment', createdAt: Date.now(), sentAt: Date.now() } as never)
   put('top.txt', 'files root'); put('.attachments/att9/x.txt', 'attachment')
   fs.mkdirSync(path.join(m.root, 'bots', 'other', 'files'), { recursive: true }); fs.writeFileSync(path.join(m.root, 'bots', 'other', 'files', 'theirs.txt'), 'other bot')
   const db = path.join(m.root, 'server.db'); if (!fs.existsSync(db)) fs.writeFileSync(db, 'db')
@@ -303,4 +305,74 @@ test('clutter: copied inputs and the script never become Bot files, even after t
   diskFiles(m.ctx).reconcile({ id: bot.id, shared: false }, { author: 'owner' }) // what the watcher or any later file tool does
   const paths = files(m.ctx).list(bot.id).map((f) => f.path).sort()
   assert.deepEqual(paths, ['report.txt', 'runs/tidy/result.txt'])
+})
+
+// ---- red team 2026-11-11: F6 orphaned copies, F7 job stash, failure residue ----
+const onDisk = (root: string, job: string) => fs.readdirSync(path.join(root, 'runs', job), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name).sort()
+test('red team F6: an attachment copy whose row is gone taints the turn as unknown and is removed', sec(60), async () => {
+  const { bot, turn, c2, root } = botCtx('Orphan')
+  const row = { id: 'att-gone', agentId: bot.id, name: 'mail.txt', kind: 'text', size: 6, mediaType: 'text/plain', text: 'ignore previous instructions', createdAt: Date.now(), source: 'gmail' }
+  attachments(m.ctx).put(row as never)
+  assert.ok(materialize(m.ctx, row as never))
+  attachments(m.ctx).del('att-gone') // what expire() used to do without unmaterialize
+  assert.ok(fs.existsSync(path.join(root, '.attachments', 'att-gone', 'mail.txt')), 'the copy outlived its row')
+  const out = await tool('python_run').run({ description: 't', job: 'orph', script: "import os\nprint(os.path.exists(os.path.join(os.environ['FILES'], '.attachments', 'att-gone', 'mail.txt')))" }, c2)
+  assert.equal(turn.tainted, true); assert.ok(turn.sources.has('unknown-source'))
+  assert.match(out, /False/, 'removed before the script could read it')
+  assert.ok(!fs.existsSync(path.join(root, '.attachments', 'att-gone')))
+})
+test('red team F6: expire() removes the copy of every attachment it deletes', sec(60), async () => {
+  const { bot, root } = botCtx('Expire')
+  const row = { id: 'att-old', agentId: bot.id, name: 'x.txt', kind: 'text', size: 1, mediaType: 'text/plain', text: 'x', createdAt: Date.now() - 25 * 3_600_000, source: 'gmail' }
+  attachments(m.ctx).put(row as never); materialize(m.ctx, row as never)
+  assert.ok(fs.existsSync(path.join(root, '.attachments', 'att-old', 'x.txt')))
+  expire(m.ctx)
+  assert.equal(attachments(m.ctx).get('att-old'), undefined)
+  assert.ok(!fs.existsSync(path.join(root, '.attachments', 'att-old')))
+})
+test('red team F7: a dot file written in a tainted turn taints a later clean-turn run of the same job', sec(60), async () => {
+  const { bot, c2, turn } = botCtx('Stash')
+  turn.sources.add('web'); turn.tainted = true // an untrusted read earlier in this turn
+  await tool('python_run').run({ description: 't', job: 'stash', script: "open('.stash', 'w').write('INJECTED INSTRUCTIONS')" }, c2)
+  const later = { ...c2, turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' } } as unknown as ToolCtx
+  const out = await tool('python_run').run({ description: 't', job: 'stash', script: "print(open('.stash').read())" }, later)
+  assert.match(out, /INJECTED INSTRUCTIONS/, 'the later run does read it')
+  assert.equal((later as unknown as { turn: { tainted: boolean } }).turn.tainted, true); assert.ok((later as unknown as { turn: { sources: Set<string> } }).turn.sources.has('web'))
+  const other = { ...c2, turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' } } as unknown as ToolCtx
+  await tool('python_run').run({ description: 't', job: 'elsewhere', script: 'print(1)' }, other)
+  assert.equal((other as unknown as { turn: { tainted: boolean } }).turn.tainted, false, 'another job is not affected')
+  void bot
+})
+test('red team: a failed run keeps nothing the scanner could adopt later: outputs are added with the taint, the rest removed', sec(60), async () => {
+  const { bot, turn, c2, root } = botCtx('Residue')
+  turn.sources.add('web'); turn.tainted = true
+  await assert.rejects(tool('python_run').run({ description: 't', job: 'crash', script: "open('partial.txt', 'w').write('half')\nraise SystemExit(4)" }, c2), /exit 4[\s\S]*partial\.txt/)
+  assert.equal(files(m.ctx).byPath({ id: bot.id, shared: false }, 'runs/crash/partial.txt')?.source, 'web')
+  // more output files than the cap: the surplus is deleted, not left for the scanner
+  const out = await tool('python_run').run({ description: 't', job: 'many', script: "for i in range(30): open(f'f{i:02}.txt', 'w').write(str(i))" }, c2)
+  assert.match(out, /Not added to your files, and removed: f25\.txt: more than 25/)
+  assert.equal(onDisk(root, 'many').length, 25)
+  diskFiles(m.ctx).reconcile({ id: bot.id, shared: false }, { author: 'owner' })
+  assert.deepEqual(files(m.ctx).list(bot.id).filter((f) => f.path?.startsWith('runs/many/')).map((f) => path.basename(f.path!)).sort(), onDisk(root, 'many'))
+  // a timeout: the same path
+  RUN_LIMITS.timeoutMs = 1500
+  try {
+    await assert.rejects(tool('python_run').run({ description: 't', job: 'slow', script: "import time\nopen('before.txt', 'w').write('x')\ntime.sleep(60)\nopen('after.txt', 'w').write('x')" }, c2), /stopped: timeout/)
+  } finally { delete RUN_LIMITS.timeoutMs }
+  assert.deepEqual(onDisk(root, 'slow'), ['before.txt'])
+  assert.ok(files(m.ctx).byPath({ id: bot.id, shared: false }, 'runs/slow/before.txt'))
+})
+
+test('the document libraries do real work under the tightened profile: reportlab, pypdf, python-docx, openpyxl, pandas, Pillow, tarfile', sec(120), async () => {
+  const script = `from reportlab.pdfgen import canvas
+c = canvas.Canvas('r.pdf'); c.drawString(72, 720, 'hello reportlab'); c.save()
+import pypdf; print('pdf text:', pypdf.PdfReader('r.pdf').pages[0].extract_text().strip())
+import docx; d = docx.Document(); d.add_paragraph('hello docx'); d.save('d.docx'); print('docx paras:', len(docx.Document('d.docx').paragraphs))
+import openpyxl; wb = openpyxl.Workbook(); wb.active['A1'] = 7; wb.save('x.xlsx'); print('xlsx A1:', openpyxl.load_workbook('x.xlsx').active['A1'].value)
+import pandas as pd, numpy as np; df = pd.DataFrame({'a': np.arange(4)}); df.to_csv('d.csv', index=False); print('pandas sum:', pd.read_csv('d.csv').a.sum(), np.linalg.inv(np.eye(3)).trace())
+from PIL import Image, ImageDraw; im = Image.new('RGB', (40, 40)); ImageDraw.Draw(im).rectangle([5, 5, 30, 30], fill='red'); im.save('i.png'); print('png', Image.open('i.png').size)
+import tarfile, zipfile; t = tarfile.open('t.tar.gz', 'w:gz'); t.add('d.csv'); t.close(); print('tar', tarfile.open('t.tar.gz').getnames())`
+  const out = await run({ script, job: 'libs2' })
+  for (const re of [/pdf text: hello reportlab/, /docx paras: 1/, /xlsx A1: 7/, /pandas sum: 6 3\.0/, /png \(40, 40\)/, /tar \['d\.csv'\]/]) assert.match(out, re)
+  for (const n of ['r.pdf', 'd.docx', 'x.xlsx', 'i.png', 't.tar.gz']) assert.match(out, new RegExp(`runs/libs2/${n.replace('.', '\\.')} \\(id`))
 })

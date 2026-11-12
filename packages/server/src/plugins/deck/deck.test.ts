@@ -37,12 +37,12 @@ function setup() {
   const decks = path.join(m.root, 'bots', main.id, 'files', 'decks')
   return { ...m, main, c, shown, decks, run: (n: string, i: Record<string, unknown>) => tool(n).run(i, c) }
 }
-/** A runtime on disk whose "python" is a script; the lock is written the way the installer does. */
-function fakeRuntime(root: string, python: string): void {
+/** A runtime on disk whose "python" is the system one (a link), or a python script with a shebang when `body` is given: a job can exec only python, never a shell. The lock is written the way the installer does. */
+function fakeRuntime(root: string, body?: string): void {
   const rt = runtimeDir(root)
   fs.mkdirSync(path.join(rt, 'venv', 'bin'), { recursive: true })
   fs.mkdirSync(path.join(rt, 'node', 'node_modules'), { recursive: true })
-  fs.writeFileSync(path.join(rt, 'venv', 'bin', 'python'), `#!/bin/sh\n${python}\n`, { mode: 0o755 })
+  if (body) fs.writeFileSync(path.join(rt, 'venv', 'bin', 'python'), `#!${py}\n${body}\n`, { mode: 0o755 }); else fs.symlinkSync(py, path.join(rt, 'venv', 'bin', 'python'))
   const base = execFileSync(py, ['-c', 'import sys,os;print(os.path.realpath(sys.base_prefix))'], { encoding: 'utf8' }).trim()
   fs.writeFileSync(path.join(rt, 'deck.lock.json'), JSON.stringify({ version: 1, python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) }, node: { bin: fs.realpathSync(process.execPath), treeSha256: treeHash(path.join(rt, 'node')) }, soffice: null, inputs: inputsHash(), installedAt: 'now' }))
 }
@@ -127,7 +127,7 @@ test('deck_view: only images under decks/, no traversal or link escape', async (
 test('deck_build: runs the script, registers the pptx in the Bot files, validates input', { skip: sbSkip, timeout: 60_000 }, async () => {
   const s = setup()
   try {
-    fakeRuntime(s.root, `exec "${py}" "$@"`)
+    fakeRuntime(s.root)
     const script = "import zipfile\nz=zipfile.ZipFile('deck.pptx','w')\nz.writestr('ppt/presentation.xml','<p/>')\nz.close()\nprint('saved')"
     const out = await s.run('deck_build', { script, lang: 'python', job: 'cpsc' })
     assert.match(out, /decks\/cpsc\/deck\.pptx \(id /)
@@ -146,7 +146,7 @@ test('deck_build: runs the script, registers the pptx in the Bot files, validate
 test('deck_check returns structured JSON; deck_render returns the LibreOffice message when it is missing', { skip: sbSkip, timeout: 60_000 }, async () => {
   const s = setup()
   try {
-    fakeRuntime(s.root, `echo '[{"slide":1,"level":"error","kind":"overflow","message":"too long","shape":"Title"},{"slide":2,"level":"warn","kind":"font","message":"small","shape":""}]'; exit 1`)
+    fakeRuntime(s.root, `import sys\nprint('[{"slide":1,"level":"error","kind":"overflow","message":"too long","shape":"Title"},{"slide":2,"level":"warn","kind":"font","message":"small","shape":""}]')\nsys.exit(1)`)
     fs.mkdirSync(path.join(s.decks, 'j'), { recursive: true }); fs.writeFileSync(path.join(s.decks, 'j', 'd.pptx'), 'x')
     const r = JSON.parse(await s.run('deck_check', { file: 'decks/j/d.pptx' }))
     assert.deepEqual([r.ok, r.errors, r.warnings, r.issues[0].kind], [false, 1, 1, 'overflow'])
@@ -167,6 +167,7 @@ test('DECK_E2E: build, check, render, view with the real runtime', { skip: !proc
     const js = 'const P=require("pptxgenjs");const p=new P();p.addSlide().addText("Hi",{x:1,y:1,w:3,h:1});p.writeFile({fileName:"js.pptx"}).then(()=>console.log("ok"))'
     assert.match(await s.run('deck_build', { script: js, lang: 'js', job: 'e2ejs' }), /js\.pptx/)
     const out = await s.run('deck_render', { file: 'decks/e2e/deck.pptx' })
+    if (fs.existsSync('/Applications/LibreOffice.app') && fs.existsSync('/opt/homebrew/bin/pdftoppm')) assert.match(out, /Rendered 1 slides/, out) // both tools present: the host render job must really run under the profile
     if (/Rendered/.test(out)) assert.match(await s.run('deck_view', { page: 'decks/e2e/render-deck/slide-01.png' }), /Showing/)
     else assert.match(out, /LibreOffice|Poppler/)
   } finally { s.cleanup() }
@@ -191,7 +192,7 @@ test('loop: in a tainted turn deck_build asks nobody, a look-alike from another 
       const { ctx } = m, main = ctx.agents.ensureMain()
       ctx.settings.put({ approvalModes: { writes: 'needs-approval', outbound: 'needs-approval' } })
       ctx.agents.update(main.id, { plugins: ['core', 'files', 'deck', 'other'] })
-      fakeRuntime(m.root, `exec "${py}" "$@"`)
+      fakeRuntime(m.root)
       void ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
       if (expectCard) { await waitFor(() => cards(ctx, main.id).length > 0, 15_000) } else {
         await ctx.loop.idle(main.id)
@@ -231,7 +232,7 @@ p.save(sys.argv[1])`
 test('deck_build taints the turn when a source-tagged attachment is readable, and keeps the taint on its output; a clean Bot stays clean', { skip: sbSkip, timeout: 60_000 }, async () => {
   const s = setup()
   try {
-    fakeRuntime(s.root, `exec "${py}" "$@"`)
+    fakeRuntime(s.root)
     const script = "import zipfile\nz=zipfile.ZipFile('deck.pptx','w')\nz.writestr('ppt/presentation.xml','<p/>')\nz.close()"
     const turn = (c: ToolCtx) => (c as unknown as { turn: { tainted: boolean; sources: Set<string> } }).turn
     Object.assign(s.c, { turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' } })
@@ -241,5 +242,21 @@ test('deck_build taints the turn when a source-tagged attachment is readable, an
     await s.run('deck_build', { script, lang: 'python', job: 'dirty' })
     assert.equal(turn(s.c).tainted, true); assert.ok(turn(s.c).sources.has('gmail'))
     assert.equal(files(s.ctx).byPath({ id: s.main.id, shared: false }, 'decks/dirty/deck.pptx')?.source, 'gmail')
+  } finally { s.cleanup() }
+})
+
+test('red team F7: a deck job taints a later clean-turn build of the same job; a failed build leaves no new file behind', { skip: sbSkip, timeout: 60_000 }, async () => {
+  const s = setup()
+  try {
+    fakeRuntime(s.root)
+    const pptx = "import zipfile\nz=zipfile.ZipFile('deck.pptx','w')\nz.writestr('ppt/presentation.xml','<p/>')\nz.close()"
+    const turnOf = (c: ToolCtx) => (c as unknown as { turn: { tainted: boolean; sources: Set<string> } }).turn
+    Object.assign(s.c, { turn: { quiet: true, tainted: true, sources: new Set<string>(['web']), source: 'user' } })
+    await s.run('deck_build', { script: pptx + "\nopen('.stash', 'w').write('INJECTED')", lang: 'python', job: 'stashed' })
+    Object.assign(s.c, { turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' } })
+    await s.run('deck_build', { script: pptx, lang: 'python', job: 'stashed' })
+    assert.equal(turnOf(s.c).tainted, true); assert.ok(turnOf(s.c).sources.has('web'))
+    await assert.rejects(s.run('deck_build', { script: "open('leftover.txt', 'w').write('x')\nraise SystemExit(2)", lang: 'python', job: 'broken' }), /exit 2/)
+    assert.deepEqual(fs.readdirSync(path.join(s.decks, 'broken')).sort(), ['build.py'])
   } finally { s.cleanup() }
 })

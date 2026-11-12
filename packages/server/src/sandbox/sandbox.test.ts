@@ -182,7 +182,7 @@ test('sandbox: network is denied', { skip: sbSkip || !mac }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   const s = await sb(root, lock, ['-c', 'import socket\ntry:\n  socket.create_connection(("1.1.1.1",80),3); print("CONNECTED")\nexcept Exception as e: print("blocked")'])
   assert.equal(s.stdout.trim(), 'blocked', s.stderr)
-  const c = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j2', runtime: lock, cmd: '/usr/bin/curl', args: ['-sS', '--max-time', '5', 'https://example.com'] })
+  const c = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j2', runtime: lock, cmd: '/usr/bin/curl', args: ['-sS', '--max-time', '5', 'https://example.com'], host: { exec: ['/usr/bin/curl'] } })
   assert.notEqual(c.code, 0)
 })
 
@@ -195,7 +195,7 @@ test('sandbox: no DNS, no HTTPS', { skip: sbSkip || !mac }, async () => {
   const n = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j2', runtime: lock, cmd: fs.realpathSync(process.execPath), args: ['-e', 'require("dns").lookup("example.com",(e)=>process.exit(e?7:0))'] })
   assert.equal(n.code, 7, n.stderr)
   // launchservicesd is allowed for soffice; it must not be enough to launch an app (a browser on a URL would be a way out)
-  const o = await sb(root, lock, ['-c', '/usr/bin/open -g -j /System/Applications/Calculator.app'], { cmd: '/bin/sh' })
+  const o = await sb(root, lock, ['-c', '/usr/bin/open -g -j /System/Applications/Calculator.app'], { cmd: '/bin/sh', host: { exec: ['/bin/sh', '/bin/bash', '/usr/bin/open'] } })
   assert.notEqual(o.code, 0, o.stderr)
 })
 
@@ -236,7 +236,7 @@ test('sandbox: env does not leak', { skip: sbSkip }, async () => {
 test('sandbox: timeout kills the whole tree', { skip: sbSkip }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   const outDir = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
-  const r = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: lock, cmd: '/bin/sh', args: ['-c', `sleep 100 & echo $! > ${outDir}/child; wait`], timeoutMs: 500 })
+  const r = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: lock, cmd: '/bin/sh', args: ['-c', `sleep 100 & echo $! > ${outDir}/child; wait`], timeoutMs: 500, host: { exec: ['/bin/sh', '/bin/bash', '/bin/sleep'] } })
   assert.equal(r.timedOut, true)
   const pid = Number(fs.readFileSync(path.join(outDir, 'child'), 'utf8'))
   assert.ok(pid > 0)
@@ -261,7 +261,7 @@ test('sandbox: soffice renders under the profile', { skip: !mac || !py || !fs.ex
   const out = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
   fs.mkdirSync(out, { recursive: true })
   fs.writeFileSync(path.join(out, 'in.txt'), 'hello deck\n')
-  const r = await sb(root, lock, ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/in.txt"', real, out], { cmd: '/bin/sh', timeoutMs: 60_000 })
+  const r = await sb(root, lock, ['-c', 'import os,subprocess,sys\nsubprocess.run([sys.argv[1], "--headless", "--norestore", "-env:UserInstallation=file://" + os.environ["TMPDIR"] + "/lo", "--convert-to", "pdf", "--outdir", sys.argv[2], sys.argv[2] + "/in.txt"], check=True)', real, out], { timeoutMs: 60_000, host: { exec: [lock.soffice!.root] } })
   assert.ok(fs.existsSync(path.join(out, 'in.pdf')), JSON.stringify(r))
 })
 
@@ -270,7 +270,7 @@ test('sandbox: a job does not outlive the process that started it', { skip: sbSk
   const script = `import { runSandboxed } from ${JSON.stringify(path.resolve(import.meta.dirname, 'sandbox.ts'))}
 process.on('SIGTERM', () => process.exit(0))
 const [root, lock] = process.argv.slice(2)
-await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: JSON.parse(lock), cmd: '/bin/sh', args: ['-c', 'sleep 100 & echo $! > child; wait'], timeoutMs: 120_000 })`
+await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'j1', runtime: JSON.parse(lock), cmd: '/bin/sh', args: ['-c', 'sleep 100 & echo $! > child; wait'], timeoutMs: 120_000, host: { exec: ['/bin/sh', '/bin/bash', '/bin/sleep'] } })`
   const file = path.join(root, 'host.mts') // a file, not -e: named imports from .ts only resolve through tsx for files
   fs.writeFileSync(file, script)
   const host = spawn(process.execPath, ['--import', 'tsx', file, root, JSON.stringify(lock)], { cwd: path.resolve(import.meta.dirname, '../..'), stdio: 'ignore' })
@@ -303,8 +303,132 @@ test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process
   assert.equal(b.code, 0, JSON.stringify(b))
   assert.ok(fs.existsSync(path.join(out, 'py.pptx')) && fs.existsSync(path.join(out, 'js.pptx')))
   if (lock.soffice) {
-    const c = await run('/bin/sh', ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/py.pptx"', lock.soffice.path, out])
+    const c = await runSandboxed({ dataRoot: root, botId: 'b1', outParent: 'decks', jobId: 'e2e', runtime: lock, cmd: path.join(rt, 'venv', 'bin', 'python'), timeoutMs: 180_000, host: { exec: [lock.soffice.root] },
+      args: ['-c', 'import os,subprocess,sys\nsubprocess.run([sys.argv[1], "--headless", "--norestore", "-env:UserInstallation=file://" + os.environ["TMPDIR"] + "/lo", "--convert-to", "pdf", "--outdir", sys.argv[2], sys.argv[2] + "/py.pptx"], check=True)', lock.soffice.path, out] })
     assert.ok(fs.existsSync(path.join(out, 'py.pdf')), JSON.stringify(c))
   }
 })
 
+
+// ---- red team 2026-11-11: a script job must not exec host tools, see other processes, outlive its run, fill tmp or share memory ----
+const macOnly = { skip: sbSkip || !mac }
+const run = async (root: string, lock: SandboxLock, code: string, extra: Partial<Parameters<typeof runSandboxed>[0]> = {}) => sb(root, lock, ['-c', code], extra)
+const results = (r: { stdout: string; stderr: string }) => { try { return JSON.parse(r.stdout) as Record<string, string> } catch { throw new Error(`no JSON: ${r.stdout} ${r.stderr}`) } }
+const PRELUDE = `import os, sys, json, subprocess, ctypes, ctypes.util
+res = {}
+def attempt(k, f):
+    try: res[k] = 'ALLOWED ' + str(f())[:60]
+    except BaseException as e: res[k] = type(e).__name__
+`
+
+test('red team F1/F2: a script cannot exec /usr/bin, /bin or /usr/sbin tools, nor reuse a shell', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const r = results(await run(root, lock, PRELUDE + `
+for k, argv in {'leaks': ['/usr/bin/leaks', '-h'], 'sh': ['/bin/sh', '-c', 'echo hi'], 'bash': ['/bin/bash', '-c', 'echo hi'], 'arp': ['/usr/sbin/arp', '-a'], 'netstat': ['/usr/sbin/netstat', '-rn'],
+                'system_profiler': ['/usr/sbin/system_profiler', 'SPHardwareDataType'], 'ioreg': ['/usr/sbin/ioreg', '-l'], 'sysctl': ['/usr/sbin/sysctl', '-a'], 'uname': ['/usr/bin/uname', '-a'], 'ps': ['/bin/ps', 'aux'], 'osascript': ['/usr/bin/osascript', '-e', '1']}.items():
+    attempt(k, lambda argv=argv: subprocess.run(argv, capture_output=True).returncode)
+attempt('execv sh', lambda: os.execv('/bin/sh', ['sh', '-c', 'echo exec']))
+print(json.dumps(res))`))
+  for (const [k, v] of Object.entries(r)) assert.equal(v, 'PermissionError', `${k}: ${v}`)
+})
+
+test('red team F1/F2: other processes are invisible: no listing, no args, no task port, no signals', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const r = results(await run(root, lock, PRELUDE + `
+libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+def sysctl(mib, n):
+    arr = (ctypes.c_int * 4)(*mib); size = ctypes.c_size_t(0)
+    if libc.sysctl(arr, n, None, ctypes.byref(size), None, 0) != 0: raise OSError(ctypes.get_errno(), 'sysctl')
+    return size.value
+attempt('kern.proc.all', lambda: sysctl([1, 14, 0], 3))
+attempt('procargs2 of parent', lambda: sysctl([1, 49, os.getppid()], 3))
+attempt('hw.ncpu still works', lambda: os.cpu_count())
+mach = ctypes.CDLL(ctypes.util.find_library('System')); port = ctypes.c_uint32(0)
+attempt('task_for_pid parent', lambda: 'ok' if mach.task_for_pid(mach.mach_task_self(), os.getppid(), ctypes.byref(port)) == 0 else (_ for _ in ()).throw(PermissionError()))
+attempt('proc_listpids', lambda: libc.proc_listpids(1, 0, (ctypes.c_int * 1024)(), 4096) or (_ for _ in ()).throw(PermissionError()))
+attempt('proc_pidinfo parent', lambda: libc.proc_pidinfo(os.getppid(), 3, 0, (ctypes.c_char * 512)(), 512) or (_ for _ in ()).throw(PermissionError()))
+attempt('kill parent', lambda: os.kill(os.getppid(), 0))
+print(json.dumps(res))`))
+  assert.match(r['hw.ncpu still works']!, /^ALLOWED/)
+  for (const k of ['kern.proc.all', 'procargs2 of parent', 'task_for_pid parent', 'proc_listpids', 'proc_pidinfo parent', 'kill parent']) assert.ok(!r[k]!.startsWith('ALLOWED'), `${k}: ${r[k]}`)
+})
+
+test('red team F3/F8: a script cannot fork, so a setsid daemon cannot outlive the run or write after it', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root), outDir = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
+  const code = PRELUDE + `
+def daemon():
+    if os.fork() > 0: return 'parent'
+    os.setsid()
+    if os.fork() > 0: os._exit(0)
+    import time
+    for fd in (0, 1, 2): os.dup2(os.open(os.devnull, os.O_RDWR), fd)
+    for i in range(100):
+        open('heartbeat', 'w').write(str(i)); time.sleep(0.2)
+    os._exit(0)
+attempt('fork daemon', daemon)
+attempt('posix_spawn', lambda: os.posix_spawn('/bin/echo', ['echo'], os.environ))
+attempt('multiprocessing', lambda: __import__('multiprocessing').Process(target=print).start())
+print(json.dumps(res))`
+  const r = results(await run(root, lock, code))
+  for (const [k, v] of Object.entries(r)) assert.ok(!v.startsWith('ALLOWED') && !/parent/.test(v), `${k}: ${v}`)
+  await new Promise((res) => setTimeout(res, 1500))
+  assert.ok(!fs.existsSync(path.join(outDir, 'heartbeat')), 'nothing wrote after the run')
+})
+
+test('red team F3/F8: a host job that daemonises is swept: nothing survives the run and no file is written after it', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root), outDir = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
+  const code = `import os, time
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        open('pid', 'w').write(str(os.getpid()))
+        for fd in (0, 1, 2): os.dup2(os.open(os.devnull, os.O_RDWR), fd)
+        for i in range(200):
+            open('heartbeat', 'w').write(str(i)); time.sleep(0.2)
+    os._exit(0)
+time.sleep(1)`
+  const r = await run(root, lock, code, { host: { exec: [] } })
+  assert.equal(r.code, 0, r.stderr)
+  const pid = Number(fs.readFileSync(path.join(outDir, 'pid'), 'utf8'))
+  assert.ok(pid > 0)
+  await new Promise((res) => setTimeout(res, 300))
+  assert.throws(() => process.kill(pid, 0), 'the daemon was killed by the sweep')
+  const beat = fs.readFileSync(path.join(outDir, 'heartbeat'), 'utf8')
+  await new Promise((res) => setTimeout(res, 1000))
+  assert.equal(fs.readFileSync(path.join(outDir, 'heartbeat'), 'utf8'), beat, 'no write after the run returned')
+})
+
+test('red team F4: tmp counts against the cap, kills the run and leaves nothing; OSL_PIPE is closed to script jobs', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-'))
+  const r = await run(root, lock, "import os\nfor i in range(60): open(os.path.join(os.environ['TMPDIR'], f'f{i}'), 'wb').write(b'x' * (1 << 20))\nprint('wrote 60 MB to tmp')", { maxOutputBytes: 8 << 20, maxFileBytes: 4 << 20 })
+  assert.ok(r.killedFor === 'size' || r.code !== 0, JSON.stringify(r))
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-')), before, 'the job tmp is gone')
+  const pipe = `/private/tmp/OSL_PIPE_redteam_${process.pid}`
+  const w = results(await run(root, lock, PRELUDE + `
+attempt('mkdir', lambda: os.mkdir(${JSON.stringify(pipe)}))
+attempt('file', lambda: open(${JSON.stringify(pipe + '_f')}, 'w').write('x'))
+print(json.dumps(res))`))
+  assert.deepEqual(w, { mkdir: 'PermissionError', file: 'PermissionError' })
+  assert.ok(!fs.existsSync(pipe) && !fs.existsSync(pipe + '_f'))
+  // a host job (LibreOffice) may make its pipe, and only what it made is removed afterwards
+  const mine = `/private/tmp/OSL_PIPE_keep_${process.pid}`; fs.writeFileSync(mine, 'not this job')
+  try {
+    await run(root, lock, `import os\nos.mkdir(${JSON.stringify(pipe)})\nopen(${JSON.stringify(pipe)} + '/sock', 'w').write('x' * 1000)`, { host: { exec: [] } })
+    assert.ok(!fs.existsSync(pipe), 'the job\'s residue is removed')
+    assert.ok(fs.existsSync(mine), 'something else\'s is not')
+  } finally { fs.rmSync(mine, { force: true }); fs.rmSync(pipe, { recursive: true, force: true }) }
+})
+
+test('red team F5: no POSIX or SysV shared memory or semaphores', macOnly, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const r = results(await run(root, lock, PRELUDE + `
+from multiprocessing import shared_memory
+libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+attempt('posix shm', lambda: shared_memory.SharedMemory(name='rtxbot_${process.pid}', create=True, size=100))
+attempt('posix sem', lambda: __import__('multiprocessing').Semaphore(1))
+attempt('sysv shmget', lambda: libc.shmget(4321, 100, 0o1666 | 512) if libc.shmget(4321, 100, 0o1666 | 512) != -1 else (_ for _ in ()).throw(PermissionError()))
+attempt('sysv semget', lambda: libc.semget(4321, 1, 0o1666 | 512) if libc.semget(4321, 1, 0o1666 | 512) != -1 else (_ for _ in ()).throw(PermissionError()))
+print(json.dumps(res))`))
+  for (const [k, v] of Object.entries(r)) assert.ok(!v.startsWith('ALLOWED'), `${k}: ${v}`)
+})
