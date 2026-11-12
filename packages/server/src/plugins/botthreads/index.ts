@@ -6,7 +6,7 @@ import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Entry, Agent } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
-import { COLL, backfill, create, onAgent, onEntry, open, patch, view } from './threads.js'
+import { COLL, backfill, create, onAgent, onEntry, open, patch, remove, view } from './threads.js'
 
 const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional() }).refine((b) => b.title !== undefined || b.archived !== undefined, 'Nothing to change')
 
@@ -34,6 +34,7 @@ const botthreads: PluginManifest = {
     app.post('/api/agents/:id/threads', (c) => c.json(create(ctx, c.req.param('id'))))
     app.post('/api/agents/:id/threads/:tid/switch', (c) => c.json(open(ctx, c.req.param('id'), c.req.param('tid'))))
     app.patch('/api/agents/:id/threads/:tid', async (c) => c.json(patch(ctx, c.req.param('id'), c.req.param('tid'), body.parse(await c.req.json()))))
+    app.delete('/api/agents/:id/threads/:tid', (c) => (remove(ctx, c.req.param('id'), c.req.param('tid')), c.json({ ok: true })))
   },
   migrate(ctx) {
     if (kvGet(ctx.db, 'botthreads.backfilled')) return
