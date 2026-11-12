@@ -132,6 +132,8 @@ export interface ToolDef {
   noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
   poll?: true
+  /** Anthropic strict mode is granted to this tool only after every other eager tool has had its turn (it adds optional params past the 24-param budget; keeps older tools strict). */
+  strictLast?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */

@@ -52,7 +52,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
 const tools: ToolDef[] = [
   {
     name: 'memory_note',
-    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action.',
+    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action. Never store passwords, keys, or card, bank or ID numbers.',
     properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,

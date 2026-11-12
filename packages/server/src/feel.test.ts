@@ -18,9 +18,11 @@ test('prompt: reply first, sparse updates, no fabrication, drafts, one question'
     'Never go silent', 'No narration', 'skip the acknowledgement', 'Never invent numbers, names, or results', 'say it is missing',
     'waiting on X', 'ask_owner', 'Do not start over', 'different route', 'create the routine',
     'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'Never send as the owner on your own',
+    'cut-short read', 'is not approval', 'which reading you took', 'open with one sentence saying what you are about to do', 'Chat is prose',
   ]) assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(PRODUCT_PROMPT, /"Working on it"/)
-  assert.doesNotMatch(PRODUCT_PROMPT, /names the actual first step/)
+  // The owner asked on 2026-11-12 for an opening sentence on tool tasks in owner chat (reverses 7a980e06 for that case only).
+  assert.match(PRODUCT_PROMPT, /In chat with the owner, for a task that takes more than a quick tool call, open with one sentence/)
   assert.equal(openerOf('Working on it.'), 'working on it')
   assert.deepEqual(repeatedStockOpeners(['Working on it.', 'Working on it.']), ['working on it'])
   assert.equal(DEFAULT_ASSISTANT.decide, true)
@@ -325,4 +327,14 @@ test('E11: gh comment/review/create and GitHub comment POSTs are sends', async (
   const { skipFloor } = await import('./feel.js')
   for (const c of ['gh pr comment 5 --body hi', 'gh issue create -t x', 'gh pr review 5 --approve', "curl -X POST https://api.github.com/repos/a/b/issues/5/comments -d '{}'"]) assert.equal(skipFloor('bash', { command: c }), 'send', c)
   for (const c of ['gh pr view 5', 'gh pr checkout 5', 'curl https://api.github.com/repos/a/b/issues/5/comments']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
+})
+
+test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge', async () => {
+  const { errorNudge } = await import('./feel.js')
+  const { replaceText } = await import('./tools/edit.js')
+  for (const [text, old] of [['a b b', 'b'], ['a', 'zzz']] as const) {
+    let why = ''
+    try { replaceText('box_edit_file', text, old, 'y', false) } catch (e) { why = (e as Error).message }
+    assert.match(errorNudge('box_edit_file', why, 0, 'high', ['another route']), /Fix the input and call box_edit_file again/)
+  }
 })

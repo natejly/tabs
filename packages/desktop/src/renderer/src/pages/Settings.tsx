@@ -26,6 +26,7 @@ import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { BriefingsView } from '../plugins/briefings/BriefingsView'
 import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
+import { SystemPromptView } from '../components/SystemPromptView'
 import { Placed } from '../components/PluginSurfaces'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
@@ -161,7 +162,7 @@ export function Settings() {
             </>
           )}
           {cur === 'privacy' && <PrivacyPage save={save} devMode={devMode} />}
-          {cur === 'advanced/context' && <ContextPage save={save} />}
+          {cur === 'advanced/context' && <><ContextPage save={save} /><SystemPromptView /></>}
           {cur === 'advanced/loop' && <LimitsPage save={save} />}
           {cur === 'advanced/computer' && blocks}
           {cur === 'advanced/engines' && <EnginesPage />}
