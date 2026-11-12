@@ -11,6 +11,9 @@ import { previewText } from '../lib/preview'
 import { botNeedsYou, pendingApprovals } from '../lib/inbox'
 import { agentForDigit } from '../lib/shortcuts'
 import { crewsForRail, dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
+import { CALLS } from '../lib/bean'
+import './rail-bots.css'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -204,7 +207,7 @@ export function Sidebar() {
   const stateOf = (a: Agent, active: boolean) => rowState({ error: failed(a), needsYou: botNeedsYou(a, inbox), status: a.status, unread: (unread.has(a.id) || !!a.markedUnread) && !active })
   /** The row's single status mark; same words as the tooltip and aria. */
   const mark = (s: RowState, status?: string) => s === 'none' ? null : <span className={`row-dot ${s}${s === 'unread' ? ' unread-dot' : ''}`} role="img" aria-label={rowWords(s, status)} />
-  const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : undefined)} />
+  const state = (a: Agent, s: RowState) => <BotLabel agent={a} meta={s === 'needs' ? `${CALLS.waiting} · ${rowWords(s, a.status)}` : rowWords(s, a.status) ?? (devMode ? agentStatusLabel(a.status) : CALLS.idle)} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
@@ -212,7 +215,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     return (
       <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
-        <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
+        <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={RAIL_AV} />} />
         {mark(st, a.status)}
       </Tile>
     )
@@ -231,7 +234,7 @@ export function Sidebar() {
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
-            <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
+            <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={RAIL_AV} />} />
             {mark(st, a.status)}
           </span>
           <span className="rail-row-txt">
@@ -254,7 +257,7 @@ export function Sidebar() {
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
           <span className="rail-row-av">
-            <CrewAvatar members={members} size={38} />
+            <CrewAvatar members={members} size={RAIL_AV} />
             {mark(rowState({ unread: unread.has(c.id) && !active }))}
           </span>
           <span className="rail-row-txt">
@@ -270,7 +273,7 @@ export function Sidebar() {
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
-          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={46} /></span>
+          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={RAIL_FOLDER_AV} /></span>
           {mark(rowState({ unread: unread.has(c.id) && !active }))}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
