@@ -10,7 +10,7 @@ import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import proactive from './index.js'
 import type { Signal } from './rules.js'
 import type { Nudge } from './state.js'
-import { calSignal, DEFAULTS, getConfig, nudges, overlapOn, recordOwnerMessage, rowOf, runSweep, setConfig, sources, sweepDue } from './sweep.js'
+import { DEFAULTS, dropConflicts, getConfig, nudges, recordOwnerMessage, rowOf, runSweep, setConfig, sources, sweepDue } from './sweep.js'
 
 const HOUR = 3_600_000
 const real_sources = { ...sources } // run() swaps the collectors for fakes
@@ -225,151 +225,21 @@ test('calendar and tasks sweeps make no Google call for an account whose Calenda
   })
 })
 
-// ---- calendar overlap: one card per recurring series pair ----
+// ---- removed calendar-overlap check: leftover cards are dropped at startup ----
 
-const E = (key: string, title: string, start: number, end: number, o: Partial<Signal> = {}): Signal => ({ source: 'calendar', key, title, text: title, at: start, start, end, ...o })
-/** One occurrence of the recurring pair A/B, starting at `at`; instance ids differ per occurrence like Google's. */
-const pair = (at: number): Signal[] => [E(`cal:A_${at}`, 'Standup', at, at + 2 * HOUR, { series: 'A' }), E(`cal:B_${at}`, 'Dentist', at + 30 * 60_000, at + 3 * HOUR, { series: 'B' })]
-const ID = 'nudge:conflict:series:A|series:B'
-const DAY = 24 * HOUR
-const on = (ctx: Ctx, id: string, a: string) => { const it = ctx.inbox.get(id)!; return proactive.inbox!.act!(ctx, it, it.actions!.find((x) => x.id === a)!) }
-const oneOffs = (at: number): Signal[] => [E('cal:a', 'Standup', at, at + 2 * HOUR), E('cal:b', 'Dentist', at + 30 * 60_000, at + 3 * HOUR)]
-const rec = (o: Partial<Nudge>): Nudge => ({ id: 'x', agentId: 'm', kind: 'conflict', source: 'calendar', title: 't', why: 'w', next: 'n', at: NOW, deadline: NOW + HOUR, fp: '1|2', status: 'open', near: false, firstSeenAt: NOW, surfacedAt: NOW, updatedAt: NOW, ...o })
+const rec = (o: Partial<Nudge>): Nudge => ({ id: 'x', agentId: 'm', kind: 'conflict' as Nudge['kind'], source: 'calendar', title: 't', why: 'w', next: 'n', at: NOW, deadline: NOW + HOUR, fp: '1|2', status: 'open', near: false, firstSeenAt: NOW, surfacedAt: NOW, updatedAt: NOW, ...o })
 
-for (const act of ['done', 'dismiss', 'mute']) {
-  test(`${act} on a recurring pair covers every later occurrence, even one within a day`, async () => {
-    await run(async ({ ctx, cal }) => {
-      cal([...pair(NOW + 3 * DAY), ...pair(NOW + 4 * DAY)])
-      assert.equal(await runSweep(ctx, NOW), 1)
-      assert.equal(rows(ctx)[0]!.id, ID)
-      await on(ctx, ID, act)
-      cal(pair(NOW + 10 * DAY))
-      assert.equal(await runSweep(ctx, NOW + 5 * DAY), 0)
-      cal(pair(NOW + 6 * DAY + 5 * HOUR))
-      assert.equal(await runSweep(ctx, NOW + 6 * DAY), 0)
-      assert.equal(rows(ctx).length, 0)
-    })
-  })
-}
-
-test('an open series card follows the next occurrence in place: same row, still read, nothing retracted', async () => {
-  await run(async ({ ctx, cal }) => {
-    cal(pair(NOW + 2 * HOUR))
-    await runSweep(ctx, NOW)
-    ctx.inbox.markRead(ID, true)
-    cal(pair(NOW + 26 * HOUR))
-    assert.equal(await runSweep(ctx, NOW + 3 * HOUR), 0)
-    assert.equal(nudges(ctx).get(ID)!.deadline, NOW + 26 * HOUR)
-    assert.equal(rows(ctx).length, 1)
-    assert.equal(ctx.inbox.get(ID)!.read, true)
-    assert.match(ctx.inbox.get(ID)!.summary ?? '', /due/)
-    const events: unknown[] = []
-    ctx.hub.subscribe((ch) => ch === 'inbox' && events.push(1))
-    await runSweep(ctx, NOW + 4 * HOUR)
-    assert.equal(events.length, 0)
-  })
-})
-
-test('an open series card with no occurrence left expires by deletion, and a later occurrence posts again', async () => {
-  await run(async ({ ctx, cal }) => {
-    cal(pair(NOW + 2 * HOUR))
-    await runSweep(ctx, NOW)
-    cal([])
-    await runSweep(ctx, NOW + 3 * DAY)
-    assert.equal(nudges(ctx).get(ID), undefined)
-    assert.equal(rows(ctx).length, 0)
-    cal(pair(NOW + 4 * DAY))
-    assert.equal(await runSweep(ctx, NOW + 3 * DAY + HOUR), 1)
-  })
-})
-
-test('a multi-day series occurrence that started 2+ days ago and is still running keeps its card: no expiry, no re-post', async () => {
-  await run(async ({ ctx, cal }) => {
-    const long = (at: number) => pair(at).map((s) => ({ ...s, end: at + 10 * DAY }))
-    cal(long(NOW + HOUR))
-    await runSweep(ctx, NOW)
-    const before = JSON.stringify(ctx.inbox.get(ID))
-    ctx.inbox.markRead(ID, true)
-    assert.equal(await runSweep(ctx, NOW + 3 * DAY), 0)
-    assert.equal(await runSweep(ctx, NOW + 3 * DAY + HOUR), 0)
-    assert.equal(rows(ctx).length, 1)
-    assert.equal(ctx.inbox.get(ID)!.read, true)
-    assert.equal(JSON.stringify({ ...ctx.inbox.get(ID), read: false }), before.replace(/"read":true/, '"read":false'))
-  })
-})
-
-test('a dismissed one-off pair still returns when a start moves or when it comes within a day', async () => {
-  await run(async ({ ctx, cal }) => {
-    cal(oneOffs(NOW + 3 * DAY))
-    await runSweep(ctx, NOW)
-    await on(ctx, 'nudge:conflict:cal:a|cal:b', 'dismiss')
-    assert.equal(await runSweep(ctx, NOW + HOUR), 0)
-    cal(oneOffs(NOW + 3 * DAY + HOUR))
-    assert.equal(await runSweep(ctx, NOW + 2 * HOUR), 1)
-    await on(ctx, 'nudge:conflict:cal:a|cal:b', 'dismiss')
-    assert.equal(await runSweep(ctx, NOW + 3 * HOUR), 0)
-    assert.equal(await runSweep(ctx, NOW + 2.5 * DAY), 1)
-  })
-})
-
-test('calendarOverlap off: no conflict card, an open one is retired, mail still posts, reconcile omits it', async () => {
-  await run(async ({ ctx, set, cal }) => {
-    assert.equal(overlapOn(ctx), true)
-    cal(pair(NOW + 2 * HOUR))
-    await runSweep(ctx, NOW)
-    assert.equal(rows(ctx).length, 1)
-    ctx.settings.put({ plugins: { proactive: { calendarOverlap: false } } })
-    assert.equal(overlapOn(ctx), false)
-    assert.deepEqual(proactive.inbox!.reconcile!(ctx), [])
-    set([mail('t1')])
-    assert.equal(await runSweep(ctx, NOW + HOUR), 1)
-    assert.deepEqual(rows(ctx).map((r) => r.id), ['nudge:gmail:a:t1'])
-    assert.equal(nudges(ctx).get(ID), undefined)
-  })
-})
-
-test('turning calendarOverlap off clears the card at once through the settings event, with no sweep', async () => {
-  await run(async ({ ctx, cal }) => {
-    const stop = proactive.start!(ctx) as () => void
-    cal(pair(NOW + 2 * HOUR))
-    await runSweep(ctx, NOW)
-    ctx.settings.put({ plugins: { proactive: { calendarOverlap: false } } })
-    assert.equal(rows(ctx).length, 0)
-    stop()
-  })
-})
-
-test('a dismissed series stays dismissed across an off/on toggle', async () => {
-  await run(async ({ ctx, cal }) => {
-    cal(pair(NOW + 3 * DAY))
-    await runSweep(ctx, NOW)
-    await on(ctx, ID, 'dismiss')
-    ctx.settings.put({ plugins: { proactive: { calendarOverlap: false } } })
-    await runSweep(ctx, NOW + HOUR)
-    ctx.settings.put({ plugins: { proactive: { calendarOverlap: true } } })
-    assert.equal(await runSweep(ctx, NOW + 2 * HOUR), 0)
-  })
-})
-
-test('a pre-series occurrence row is retired on sweep; an old one-off conflict row is left alone', async () => {
+test('dropConflicts deletes stored conflict cards and retracts the open ones, leaving other kinds', async () => {
   await run(async ({ ctx, main }) => {
-    const old = rec({ id: 'nudge:conflict:cal:A_20261103T150000Z|cal:B_20261103T150000Z', agentId: main })
-    const oneOff = rec({ id: 'nudge:conflict:cal:a|cal:b', agentId: main })
-    for (const r of [old, oneOff]) { nudges(ctx).put(r); ctx.inbox.publish(rowOf(ctx, r)) }
-    await runSweep(ctx, NOW)
-    assert.equal(nudges(ctx).get(old.id), undefined)
-    assert.equal(ctx.inbox.get(old.id), undefined)
-    assert.equal(nudges(ctx).get(oneOff.id)!.status, 'open')
-    assert.ok(ctx.inbox.get(oneOff.id))
+    const open = rec({ id: 'nudge:conflict:a|b', agentId: main })
+    const dismissed = rec({ id: 'nudge:conflict:c|d', agentId: main, status: 'dismissed' })
+    const keep = rec({ id: 'nudge:deadline:x', agentId: main, kind: 'deadline' })
+    for (const r of [open, dismissed, keep]) { nudges(ctx).put(r); ctx.inbox.publish(rowOf(ctx, r)) }
+    dropConflicts(ctx)
+    assert.equal(nudges(ctx).get(open.id), undefined)
+    assert.equal(nudges(ctx).get(dismissed.id), undefined)
+    assert.equal(ctx.inbox.get(open.id), undefined)
+    assert.ok(nudges(ctx).get(keep.id))
+    assert.ok(ctx.inbox.get(keep.id))
   })
-})
-
-test('calSignal maps recurringEventId to series; one-offs carry none', () => {
-  const e = { id: 'A_20261103T150000Z', summary: 'Standup', recurringEventId: 'A', start: { dateTime: '2026-11-03T15:00:00Z' }, end: { dateTime: '2026-11-03T16:00:00Z' } }
-  assert.equal(calSignal(e, 1, 2).series, 'A')
-  assert.equal('series' in calSignal({ ...e, recurringEventId: undefined }, 1, 2), false)
-})
-
-test('the manifest declares calendarOverlap, on by default', () => {
-  assert.deepEqual(proactive.settings!.fields.map((f) => [f.key, f.kind, f.default]), [['calendarOverlap', 'toggle', true]])
 })
