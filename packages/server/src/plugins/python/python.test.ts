@@ -303,6 +303,7 @@ test('clutter: copied inputs and the script never become Bot files, even after t
   diskFiles(m.ctx).reconcile({ id: bot.id, shared: false }, { author: 'owner' }) // what the watcher or any later file tool does
   const paths = files(m.ctx).list(bot.id).map((f) => f.path).sort()
   assert.deepEqual(paths, ['report.txt', 'runs/tidy/result.txt'])
+})
 
 // ---- the chat card: one files.delivered entry per run that wrote files, built from the stored rows ----
 const cq = { ...c, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' }, toolUseId: 'tu-card' } as unknown as ToolCtx
