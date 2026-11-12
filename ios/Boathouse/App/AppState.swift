@@ -126,6 +126,7 @@ final class AppState {
     // MARK: lifecycle
 
     func launch() {
+        Notify.install(self)
         monitor.pathUpdateHandler = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }
@@ -522,7 +523,11 @@ final class AppState {
         for en in batch {
             var preview: String?
             switch en.body {
-            case .approval: Task { await refreshApprovals() }
+            case .approval(let a):
+                Task { await refreshApprovals() }
+                if a.status == .pending { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+            case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
+            case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active":
                 // A notice card (held send, reconnect, routine failure...) is a new message in that Bot's chat: unread until it is opened.
                 if path.last != .chat(en.agentId) { unreadAgents.insert(en.agentId) }
