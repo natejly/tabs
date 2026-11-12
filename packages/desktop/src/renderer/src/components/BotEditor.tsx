@@ -23,11 +23,11 @@ function BrowserAgentFields({ agent, fallback, onAgent, onFallback }: { agent: B
   const { list } = useProviders()
   const oa = list?.find((p) => p.id === 'openai')
   const keyed = !!oa?.connected
-  const models = [...(oa?.models ?? []), ...(oa?.unavailable ?? [])]
+  const models = keyed ? (oa?.models ?? []) : []
   return (
     <>
       <Field label="Browser agent">{(id) => <><select id={id} value={agent} onChange={(e) => onAgent(e.target.value as BrowserAgent)}><option value="default">OpenAI Ultrafast (default)</option>{agent === 'openai-ultrafast' && <option value="openai-ultrafast">OpenAI Ultrafast</option>}<option value="openai-decisions">OpenAI Decisions (step loop)</option><option value="model">Bot's model</option></select><span className="hint desc">{agent === 'default' && !keyed && list ? "No OpenAI key is set, so the Bot's model drives Chrome for now. Add a key in Settings to use Ultrafast." : "Who drives your Chrome. Ultrafast hands browsing tasks to a fast OpenAI model that picks each step in one quick request, and switches to the slower Decisions step loop if it gets stuck; the owner still approves risky steps."}</span></>}</Field>
-      {agent !== 'model' && <Field label="Browser fallback model">{(id) => <><select id={id} value={fallback} onChange={(e) => onFallback(e.target.value)}><option value="">Default</option>{models.map((m) => <option key={m.id} value={m.id} disabled={!keyed && m.id !== fallback}>{m.label}</option>)}</select><span className="hint desc">Used when your key can't reach the Decisions model.</span></>}</Field>}
+      {agent !== 'model' && <Field label="Browser fallback model">{(id) => <><select id={id} value={fallback} onChange={(e) => onFallback(e.target.value)}><option value="">Default</option>{fallback && !models.some((m) => m.id === fallback) && <option value={fallback}>{[...(oa?.models ?? []), ...(oa?.unavailable ?? [])].find((m) => m.id === fallback)?.label ?? fallback} (not connected)</option>}{models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select><span className="hint desc">Used when your key can't reach the Decisions model.</span></>}</Field>}
     </>
   )
 }
