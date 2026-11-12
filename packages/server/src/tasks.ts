@@ -48,8 +48,11 @@ export class Tasks {
   list = (agentId?: string): Task[] => this.coll.list(agentId)
   get = (id: string): Task | undefined => this.coll.get(id)
 
-  start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind): { task: Task; signal: AbortSignal } {
-    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now(), ...bind }
+  /** `sources`: untrusted sources the job's output may carry; its finish wake starts tainted with them (a box command can print a tagged file). */
+  start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind & { sources?: string[] }): { task: Task; signal: AbortSignal } {
+    const { sources, ...row } = bind ?? {}
+    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now(), ...row }
+    if (sources?.length) this.taint.set(task.id, sources)
     if (kind === 'subagent') {
       task.worker = worker ?? task.id
       task.handle ??= `sub:${task.worker}`
