@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
@@ -237,6 +237,7 @@ export const api = {
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
   ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${id}/ctxpanel`),
   setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),

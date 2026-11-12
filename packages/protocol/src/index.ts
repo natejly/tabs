@@ -1215,6 +1215,8 @@ export interface CtxPanelResponse {
   scope: ContextOverride
   effective: ResolvedContext
 }
+/** GET /api/agents/:id/context/system: the system blocks the next owner turn sends, scrubbed. `cached`: the block carries a cache breakpoint. */
+export interface SystemPromptResponse { blocks: { text: string; cached: boolean }[]; chars: number }
 export interface ExactRequest {
   model: string
   system: unknown[]
