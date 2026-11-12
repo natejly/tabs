@@ -48,3 +48,14 @@ export function senderRuns(items: RenderItem[]): { sender: string | null; first:
     return { sender, first: near(i, -1) !== sender, last: near(i, 1) !== sender }
   })
 }
+
+/** Prose layout: per item, is it the first Bot message after the owner's last one (the 24px character sits beside it)? */
+export function turnStarts(items: RenderItem[]): boolean[] {
+  let open = false
+  return items.map((it) => {
+    const side = sideOf(it)
+    if (side === 'user') { open = false; return false }
+    if (side === 'agent' && !open) { open = true; return true }
+    return false
+  })
+}

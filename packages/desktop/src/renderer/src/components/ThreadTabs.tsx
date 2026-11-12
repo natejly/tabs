@@ -40,7 +40,7 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
       const pinned = [...el.children].filter((c) => c !== tabs.current?.parentElement)
       const gaps = 8 * others.length + 4 * pinned.length
       const cs = getComputedStyle(row)
-      const spare = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others.reduce((n, c) => n + w(c), 0) - pinned.reduce((n, c) => n + w(c), 0) - gaps - 72 // 72: room for the "All threads" button when it appears
+      const spare = row.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - others.reduce((n, c) => n + w(c), 0) - pinned.reduce((n, c) => n + w(c), 0) - gaps - 100 // 100: the header divider and room for the "All threads" button when it appears
       setBudget(tabBudget(spare))
     }
     measure()
@@ -79,9 +79,9 @@ export function ThreadTabs({ agent }: { agent: Agent }) {
             ) : (
               <button key={t.id} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className={`thread-tab${on ? ' on' : ''}`} title={threadTitle(t)}
                 onClick={() => open(t)} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, t }) }}>
-                {t.state !== 'idle' && <span className={`thread-state ${t.state}`} role="img" aria-label={t.state === 'working' ? 'Working' : 'Waiting'} />}
+                {t.state !== 'idle' ? <span className={`thread-state ${t.state}`} role="img" aria-label={t.state === 'working' ? 'Working' : 'Waiting'} />
+                  : t.unread && !on ? <span className="thread-unread" role="img" aria-label="New reply" /> : null}
                 <span className="thread-label truncate">{threadTitle(t)}</span>
-                {t.unread && !on && <span className="thread-unread" role="img" aria-label="New reply" />}
               </button>
             )
           })}
@@ -146,11 +146,10 @@ function MoreMenu({ open, onToggle, live, cur, hidden, archived, flagged, onOpen
     return (
       <div key={t.id} id={`${uid}-o${i}`} role="option" aria-selected={t.id === cur} className={`thread-opt${i === act ? ' act' : ''}`} title={archivedRow ? 'Restore and open' : threadTitle(t)}
         onClick={() => pick(t)} onPointerMove={() => setAct(i)}>
-        <span className="thread-mark">{st ? <span className={`thread-state ${st.cls === 'unread' ? '' : st.cls}`} role="img" aria-label={st.label} /> : null}</span>
+        <span className="thread-opt-check">{t.id === cur && <Icon name="check" size={14} />}</span>
         <span className="truncate thread-opt-title">{threadTitle(t)}</span>
-        {st && <span className={`thread-opt-st ${st.cls}`}>{st.label}</span>}
+        {st && <span className={`thread-opt-st ${st.cls}`}><span className={`thread-state ${st.cls === 'unread' ? '' : st.cls}`} role="img" aria-label={st.label} />{st.label}</span>}
         <span className="thread-opt-time">{formatRelative(t.lastActivityAt, now)}</span>
-        <span className="thread-opt-check">{t.id === cur && <Icon name="check" size={13} />}</span>
       </div>
     )
   }

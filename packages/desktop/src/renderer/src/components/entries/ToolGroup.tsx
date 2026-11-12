@@ -18,12 +18,13 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
   return (
     <div className="tool-group">
       <button type="button" className="tool-group-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
-        <span>{summary}</span>
+        <span className={`tool-dot${running ? ' running' : waiting ? ' waiting' : failed ? ' failed' : ''}`} aria-hidden="true" />
+        <span className="tool-group-label">{summary}</span>
         {note && <span className="tool-group-note">{note}</span>}
         {running && <span className="spinner sm" role="img" aria-label="Running" />}
         {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
         {failed > 0 && <span className="badge bad">{failed} failed</span>}
+        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
       {open && <div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
@@ -36,10 +37,11 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
 export function FailedSteps({ steps }: { steps: FailedStep[] }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="tool-group failed-steps">
+    <div className="tool-group failed-steps bot-item">
       <button type="button" className="tool-group-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="tool-dot failed" aria-hidden="true" />
+        <span className="tool-group-label">{steps.length === 1 ? '1 step failed' : `${steps.length} steps failed`}</span>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
-        <span>{steps.length === 1 ? '1 step failed' : `${steps.length} steps failed`}</span>
       </button>
       {open && <div className="tool-group-body">{steps.map((s, i) => <div key={i}><span>{s.label}:</span> <span className="hint">{s.reason}</span></div>)}</div>}
     </div>
@@ -52,8 +54,9 @@ export function SubagentFold({ title, entries }: { title: string; entries: Entry
   return (
     <div className="tool-group subagent-fold">
       <button type="button" className="tool-group-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="tool-dot" aria-hidden="true" />
+        <span className="tool-group-label">Subagent · {title}</span>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
-        <span>Subagent · {title}</span>
       </button>
       {open && (
         <div className="tool-group-body">
