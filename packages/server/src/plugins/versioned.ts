@@ -169,7 +169,7 @@ export function versioned<T extends VItem>(s: VSpec) {
       for (const v of versions(ctx).list(n.id).slice(0, -KEEP_VERSIONS)) versions(ctx).del(v.id)
       return n
     })()
-    ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
+    ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version, by: author })
     return next
   }
 
