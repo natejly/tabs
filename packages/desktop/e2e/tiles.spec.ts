@@ -121,24 +121,9 @@ test('six tiles rebalance, and every close button matches', async ({ page, env }
   await page.evaluate(() => document.querySelector('.qa-focus-start')?.remove())
 })
 
-test('minimize and restore collapse a tile to a chip and bring it back', async ({ page }) => {
+test('exit split screen from the last tile close and from Escape', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await tile(page, 'Bot 02').getByRole('button', { name: 'Minimize Bot 02' }).click()
-  await expect(tile(page, 'Bot 02')).toHaveCount(0)
-  await expect(page.locator('.tile')).toHaveCount(2)
-  const chip = page.getByRole('button', { name: 'Restore Bot 02' })
-  await expect(chip).toBeVisible()
-  await expect(page.locator('.tile-chip .tile-close')).toHaveCount(1)
-  await chip.click()
-  await expect(tile(page, 'Bot 02')).toBeVisible()
-  await expect(page.locator('.tile')).toHaveCount(3)
-  await expect(page.locator('.tile-chip')).toHaveCount(0)
-})
-
-test('exit split screen from the button and from Escape', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await page.getByRole('button', { name: 'Exit split screen' }).click()
+  await tile(page, 'Bot 02').getByRole('button', { name: 'Close Bot 02' }).click()
   await expect(page.locator('.tiles')).toHaveCount(0)
   await expect(page.locator('.chat-float')).toBeVisible() // single chat: no title bar, just the floating pane toggle
   await expect(page.locator('.composer textarea')).toHaveCount(1)
@@ -241,19 +226,17 @@ test('narrow window keeps both tiles (scroll or compact) instead of a tab strip'
 const region = (l: ReturnType<Page['locator']>) => l.evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region'))
 const onTop = (l: ReturnType<Page['locator']>) => l.evaluate((e) => { const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === e || e.contains(hit)) ? true : `${hit?.tagName}.${typeof hit?.className === 'string' ? hit.className : ''} at ${Math.round(r.x)},${Math.round(r.y)}` })
 
-test('split view: close, minimize and pop out are clickable (not drag regions, not covered)', async ({ page }) => {
+test('split view: close and pop out are clickable (not drag regions, not covered)', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
   await expect(page.locator('.tile')).toHaveCount(3)
   for (const name of ['Bot 01', 'Bot 02', 'Bot 05']) {
-    for (const label of [`Close ${name}`, `Minimize ${name}`, `Pop out ${name}`]) {
+    for (const label of [`Close ${name}`, `Pop out ${name}`]) {
       const b = tile(page, name).getByRole('button', { name: label })
       expect(await region(b), label).toBe('no-drag')
       await expect.poll(() => onTop(b), { message: `${label} is covered` }).toBe(true) // waits out the tile view transition
     }
   }
-  await tile(page, 'Bot 05').getByRole('button', { name: 'Minimize Bot 05' }).click()
-  await expect(page.locator('.tile')).toHaveCount(2)
   await tile(page, 'Bot 01').getByRole('button', { name: 'Close Bot 01' }).click()
   await expect(tile(page, 'Bot 01')).toHaveCount(0)
 })

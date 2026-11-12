@@ -12,7 +12,6 @@ export const COMPACT_W = 200
 export const COMPACT_H = 140
 export const TILE_GAP = 8
 const KEY = 'tiles.layout'
-const MIN_KEY = 'tiles.minimized'
 
 const isLeaf = (n: TileNode): n is { bot: string } => 'bot' in n
 export const leaves = (n: TileNode | null): string[] => (!n ? [] : isLeaf(n) ? [n.bot] : [...leaves(n.a), ...leaves(n.b)])
@@ -150,27 +149,11 @@ export function gridOf(ids: string[], w: number, h: number): Grid {
   return { cols, rows, rects, contentW, contentH, scroll: contentW > w + 0.5 || contentH > h + 0.5 }
 }
 
-/** Bots still drawn as tiles. Ids in `minimized` that are not tiled are ignored. */
-export function openIds(ids: readonly string[], minimized: Iterable<string>): string[] {
-  const hide = new Set(minimized)
-  return ids.filter((id) => !hide.has(id))
-}
-
 export function loadLayout(known: Iterable<string>): TileNode | null {
   try { return sanitize(JSON.parse(localStorage.getItem(KEY) ?? 'null'), known) } catch { return null }
 }
 export function saveLayout(n: TileNode | null): void {
   try { n ? localStorage.setItem(KEY, JSON.stringify(n)) : localStorage.removeItem(KEY) } catch { /* private mode etc. */ }
-}
-
-export function loadMinimized(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(MIN_KEY) ?? '[]')
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-  } catch { return [] }
-}
-export function saveMinimized(ids: readonly string[]): void {
-  try { ids.length ? localStorage.setItem(MIN_KEY, JSON.stringify([...ids])) : localStorage.removeItem(MIN_KEY) } catch { /* private mode etc. */ }
 }
 
 const FOCUS = 'tiles.focus'
