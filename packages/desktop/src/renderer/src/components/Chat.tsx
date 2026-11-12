@@ -1,4 +1,4 @@
-import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
+import { toolLabel, type AgentStatus, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -8,12 +8,13 @@ import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
-import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
+import { bubblesOn, bubbleRuns, senderRuns, turnStarts } from '../lib/bubbles'
+import './chat-fidelity.css'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, failedSteps, presenceLine, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
@@ -369,6 +370,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
+  const starts = useMemo(() => turnStarts(items), [items])
+  const lastStart = starts.lastIndexOf(true)
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
   const shared = useMemo(() => ({ entries }), [entries])
@@ -424,6 +427,10 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const entryAt = lastActivityAt(entries, sessionId, undefined)
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
   const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
+  // The header character and call line: this thread's state in rowing calls, plus what the Bot is doing now.
+  const hdrStatus: AgentStatus = waiting ? 'waiting' : working ? (agent?.status === 'thinking' ? 'thinking' : 'working') : 'idle'
+  const doing = agent && hdrStatus === 'working' ? presenceLine(true, activity[agent.id]) : null
+  const hdrDetail = hdrStatus === 'idle' ? 'ready when you are' : hdrStatus === 'waiting' ? 'needs your OK' : doing ? (/^[A-Z][a-z]/.test(doing) ? doing[0]!.toLowerCase() + doing.slice(1) : doing) : undefined
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
@@ -449,7 +456,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     </header>
   ) : (
     <div className="chat-bar">
-      <ChatIdentity agent={agent} />
+      <ChatIdentity agent={agent} status={hdrStatus} detail={hdrDetail} />
       <ThreadTabs agent={agent} />
       <div className="chat-float">{toggle}</div>
     </div>
@@ -473,14 +480,17 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
             if (it.type === 'tools') return devMode
-              ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
+              ? <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : null
-            if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
+            if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item"><SubagentFold title={it.title} entries={it.entries} /></div>
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
+            // Prose layout: the Bot's character beside the first message of each Bot turn (crews and other Bots' routed replies carry their own).
+            const turnAva = !!agent && !crew && !bubbles && starts[i] && (!it.entry.authorAgentId || it.entry.authorAgentId === it.entry.agentId)
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
+                {turnAva && <span className="turn-ava" aria-hidden="true"><Avatar agent={{ ...agent!, status: i === lastStart ? hdrStatus : 'idle' }} size={24} /></span>}
                 <ErrorBoundary fallback={(e) => <div className="sysline" role="status">This item could not be shown.{devMode && ` ${redact(e.message)}`}</div>}>
                   <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
                 </ErrorBoundary>
@@ -505,7 +515,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const st = n && eid ? failed?.get(eid) : undefined
             // One keyed node, so foldCards' flags stay index-aligned; a footer under a doc card splits that fold row (flag off below).
             return st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
-          }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards">{kids}</div>)}
+          }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
