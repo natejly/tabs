@@ -219,7 +219,7 @@
       },
       {
         "name": "box_read_file",
-        "description": "Read a text file from your own computer.",
+        "description": "Read a text file from your own computer. from/to (1-based lines) read part of it.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -227,6 +227,14 @@
             "path": {
               "type": "string",
               "description": "Absolute path, or relative to /home/box"
+            },
+            "from": {
+              "type": "number",
+              "description": "First line (1-based)"
+            },
+            "to": {
+              "type": "number",
+              "description": "Last line (inclusive)"
             }
           },
           "required": [
@@ -448,7 +456,6 @@
       {
         "name": "output_read",
         "description": "Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset (characters, 8000 per read) or query to find lines containing some text.",
-        "strict": true,
         "input_schema": {
           "type": "object",
           "properties": {
@@ -467,8 +474,7 @@
           },
           "required": [
             "id"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       {
@@ -997,13 +1003,21 @@
       },
       {
         "name": "box_read_file",
-        "description": "Read a text file from your own computer.",
+        "description": "Read a text file from your own computer. from/to (1-based lines) read part of it.",
         "input_schema": {
           "type": "object",
           "properties": {
             "path": {
               "type": "string",
               "description": "Absolute path, or relative to /home/box"
+            },
+            "from": {
+              "type": "number",
+              "description": "First line (1-based)"
+            },
+            "to": {
+              "type": "number",
+              "description": "Last line (inclusive)"
             }
           },
           "required": [

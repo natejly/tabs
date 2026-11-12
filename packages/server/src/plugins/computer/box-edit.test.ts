@@ -38,3 +38,15 @@ test('box_edit_file: refuses a file the read cut off', async () => {
   await assert.rejects(s.edit({ old: 'x', new: 'y' }), /too large to edit/)
   s.cleanup()
 })
+
+test('box_read_file: from/to return a lines header and the slice; a cut read says the line count and how to read a part', async () => {
+  const lines = Array.from({ length: 5 }, (_, n) => `l${n + 1}`).join('\n')
+  const s = setup(lines)
+  const read = (i: Record<string, unknown>) => tool('box_read_file').run({ path: '/home/box/a.txt', ...i }, s.c)
+  assert.equal(await read({}), lines)
+  assert.equal(await read({ from: 2, to: 3 }), 'lines 2-3 of 5\nl2\nl3')
+  assert.equal(await read({ from: 4 }), 'lines 4-5 of 5\nl4\nl5')
+  s.files.set('/home/box/a.txt', 'x\n'.repeat(60_000))
+  assert.match(await read({}), /^\[cut: the file has 60001 lines; read a part with from and to\]\n/)
+  s.cleanup()
+})

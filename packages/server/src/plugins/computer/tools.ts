@@ -5,6 +5,7 @@ import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
 import { EDIT_PROPS, replaceText } from '../../tools/edit.js'
+import { LINE_PROPS, readRaw } from '../../tools/range.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
@@ -80,11 +81,11 @@ export const boxTools: ToolDef[] = [
   },
   {
     name: 'box_read_file',
-    description: 'Read a text file from your own computer.',
-    properties: { path: S('Absolute path, or relative to /home/box') },
+    description: 'Read a text file from your own computer. from/to (1-based lines) read part of it.',
+    properties: { path: S('Absolute path, or relative to /home/box'), ...LINE_PROPS },
     required: ['path'],
     summary: (i) => `Read ${i.path}`,
-    run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal })),
+    run: async (i, c) => readRaw(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'), { signal: c.signal }), i),
   },
   {
     name: 'box_view_image',
