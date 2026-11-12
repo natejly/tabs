@@ -63,16 +63,16 @@ test('General holds timezone, resume, voice, setup and Dev mode; phone alerts mo
   await expect(page.locator('section[aria-label="Logins"]')).toHaveCount(0) // Privacy now
 })
 
-test('Notifications: one Phone alerts card, the morning briefing, check-ins; Run now is Dev mode', async ({ page }) => {
+test('Notifications: one Phone alerts card, the meeting cards, check-ins; Run now is Dev mode', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'Notifications')
   const card = page.getByRole('region', { name: 'Phone alerts', exact: true })
   await expect(card.getByRole('switch', { name: 'Notifications' })).toBeVisible()
   await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // folded into the morning briefing
-  await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Send a morning briefing' })).toBeVisible() // the card has its rows, not just a heading
-  await expect(page.getByRole('combobox', { name: 'Time' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Send a card before meetings' })).toBeVisible() // the card has its rows, not just a heading
+  await expect(page.getByRole('combobox', { name: 'Lead time' })).toHaveCount(0) // meeting rows show once the card is on
   await expect(page.getByRole('switch', { name: 'Proactive check-ins' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Flag overlapping calendar events' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)

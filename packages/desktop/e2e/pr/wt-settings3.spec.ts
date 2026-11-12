@@ -55,7 +55,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
   await openSettingsPage(page, 'Notifications') // the morning note became the Briefings card's morning briefing
   await expect(page.getByLabel('Morning note')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await openSettingsPage(page, 'General') // Voice is a section of General
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
