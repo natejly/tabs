@@ -218,12 +218,17 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' || status === 'stopped' ? 'muted' : 'bad'
 
   const resolved = !pending
+  // Only a card the owner watched resolve plays the tick; history opened later is already settled.
+  const watched = useRef(false)
+  if (pending) watched.current = true
+  const settled = resolved && watched.current
+  const line = resolved ? resolvedLine(approval, status, botName) : ''
   return (
     <div
-      ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status, botName)}</button>}
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
