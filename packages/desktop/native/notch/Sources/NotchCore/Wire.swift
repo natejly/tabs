@@ -38,14 +38,27 @@ public struct CrewMember: Equatable, Identifiable, Sendable {
   }
 }
 
+/// Where a call is. `ended` holds the notch for a moment after hang-up. Old senders omit it (the call is then listening or speaking by `mode`).
+public enum CallPhase: String, Sendable { case listening, thinking, speaking, ended }
+
 public struct VoiceInfo: Equatable, Sendable {
   public var mode: VoiceMode = .off
   public var muted = false
   public var level: Double?
   public var partial: String?
-  public init(mode: VoiceMode = .off, muted: Bool = false, level: Double? = nil, partial: String? = nil) {
+  /// Call fields, all optional: the talking Bot's name and Crewmate, the phase, what it is saying (<= 80 chars) and when the call began (ms).
+  public var phase: CallPhase?
+  public var name: String?
+  public var shape: MateShape?
+  public var color: String?
+  public var caption: String?
+  public var startedAt: Double?
+  public init(mode: VoiceMode = .off, muted: Bool = false, level: Double? = nil, partial: String? = nil, phase: CallPhase? = nil, name: String? = nil, shape: MateShape? = nil, color: String? = nil, caption: String? = nil, startedAt: Double? = nil) {
     self.mode = mode; self.muted = muted; self.level = level; self.partial = partial
+    self.phase = phase; self.name = name; self.shape = shape; self.color = color; self.caption = caption; self.startedAt = startedAt
   }
+  /// A call from a sender that named its Bot: the notch draws that Bot's Crewmate.
+  public var showsMate: Bool { (mode == .call || mode == .speaking) && shape != nil && color != nil }
   /// wake-armed alone is ambient: it never shows the pill.
   public var shows: Bool { mode != .off && mode != .wakeArmed }
 }
@@ -128,6 +141,13 @@ public enum Wire {
     if let m = o["muted"] { guard let b = m as? Bool, !(m is NSNull) else { return nil }; v.muted = b }
     if let l = o["level"] { guard let n = num(l), n >= 0, n <= 1 else { return nil }; v.level = n }
     if let p = o["partial"] { guard let t = p as? String, !t.isEmpty, t.count <= 80, !hasControl(t) else { return nil }; v.partial = t }
+    if let c = o["caption"] { guard let t = c as? String, !t.isEmpty, t.count <= 80, !hasControl(t) else { return nil }; v.caption = t }
+    if let n = o["name"] { guard let t = text(n, 60) else { return nil }; v.name = t }
+    if let c = o["color"] { guard let h = c as? String, isHex(h) else { return nil }; v.color = h }
+    if let t = o["startedAt"] { guard let at = optTime(t) else { return nil }; v.startedAt = at.value }
+    // An unknown phase or shape (a newer sender) takes the default instead of dropping the state.
+    v.phase = (o["phase"] as? String).flatMap(CallPhase.init(rawValue:))
+    v.shape = (o["shape"] as? String).flatMap(MateShape.init(rawValue:))
     return v
   }
 

@@ -1,8 +1,8 @@
-import type { NotchDisplay, NotchPrefs, NotchState } from '@boathouse/protocol'
+import { MATE_COLORS, mateFor, type NotchDisplay, type NotchPrefs, type NotchState, type NotchVoice } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { voiceTurn, errText } from '../api'
 import { useApp } from '../context'
-import { oneLine, voiceFrom } from '../lib/notch'
+import { endedVoice, oneLine, voiceFrom } from '../lib/notch'
 import { recorder } from '../plugins/meetings/lib/recorder'
 import { getPanel, usePanel } from '../lib/talk/panel'
 import { Switch } from '../ui'
@@ -13,7 +13,12 @@ import { useTalk } from './TalkProvider'
 export function NotchHost() {
   const talk = useTalk()
   const panel = usePanel()
-  const { selected } = useApp()
+  const { selected, agents } = useApp()
+  const agentsRef = useRef(agents)
+  agentsRef.current = agents
+  const lastCall = useRef<NotchVoice | null>(null) // the call just ended, held so the notch can say so before it shrinks
+  const endUntil = useRef(0)
+  const began = useRef(0)
   const talkRef = useRef(talk)
   talkRef.current = talk
   const agent = useRef<string | null>(null)
@@ -45,6 +50,23 @@ export function NotchHost() {
     return () => { for (const o of offs) o?.() }
   }, [])
 
+  /** The voice section, with the talking Bot, phase and caption while a call is up, and "Call ended" for a moment after it. */
+  const callVoice = (t: typeof talk, p: ReturnType<typeof getPanel>, active: boolean): NotchVoice => {
+    const who = agentsRef.current.find((a) => a.id === (t.agentId ?? p.agentId))
+    if (active && !began.current) began.current = t.startedAt || Date.now()
+    if (!active) began.current = 0
+    const mate = who ? mateFor(who.id, who.avatar, who.isMain) : null
+    const bot = active && who && mate ? { name: who.name, shape: mate.shape, color: MATE_COLORS[mate.color], startedAt: began.current } : undefined
+    const v = voiceFrom(active, t.active ? t.muted : p.muted, t.level.current, p, ptt.current, wake.current, bot)
+    if (bot) { lastCall.current = v; endUntil.current = 0; return v }
+    if (!active && lastCall.current && v.mode === 'off') {
+      if (!endUntil.current) endUntil.current = Date.now() + 2200
+      if (Date.now() < endUntil.current) return endedVoice(lastCall.current)
+      lastCall.current = null; endUntil.current = 0
+    }
+    return v
+  }
+
   useEffect(() => {
     const id = setInterval(() => {
       const t = talkRef.current
@@ -54,7 +76,7 @@ export function NotchHost() {
       const recording = rec.phase === 'recording' || rec.phase === 'starting'
       const transcribing = rec.phase === 'recording' || rec.phase === 'processing'
       const state: NotchState = {
-        voice: voiceFrom(active, t.active ? t.muted : p.muted, t.level.current, p, ptt.current, wake.current),
+        voice: callVoice(t, p, active),
         meeting: { recording, transcribing, startedAt: recording || transcribing ? (rec.localStart || null) : null },
       }
       const line = JSON.stringify(state)
