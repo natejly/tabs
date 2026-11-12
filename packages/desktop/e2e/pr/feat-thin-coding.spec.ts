@@ -109,7 +109,8 @@ async function restoreOpen(env: { app: { evaluate: (f: (a: { shell: { openExtern
   await env.app.evaluate(({ shell }) => { const g = globalThis as unknown as { __real?: unknown }; if (g.__real) shell.openExternal = g.__real })
 }
 /** Screenshots land in test-results/screenshots/thin-coding/ (copied to shots/thin-coding/ by the runner of this PR). */
-const snap = async (l: Locator | Page, name: string, theme: string, size: string) => { await (l as Locator).screenshot({ path: shotPath('thin-coding', `${name}-${theme}${size === 'small' ? '-small' : ''}.png`) }) }
+const sfx = (size: { width: number }) => (size.width < 1000 ? '-small' : '')
+const snap = async (l: Locator | Page, name: string, theme: string, size: { width: number }) => { await (l as Locator).screenshot({ path: shotPath('thin-coding', `${name}-${theme}${sfx(size)}.png`) }) }
 
 test('the card shows only its current phase: one chip word, the right sections and one primary action', async ({ page, env, theme, size }) => {
   await load(page, env, { cards: CARDS })
@@ -123,8 +124,10 @@ test('the card shows only its current phase: one chip word, the right sections a
   await expect(chip('Add hello route')).toHaveText('Running')
   await expect(run).toContainText('api · cc/running')
   await expect(run).toContainText('Editing src/hello.ts')
-  const t0 = await run.locator('.tnum').innerText()
-  await expect.poll(() => run.locator('.tnum').innerText(), { timeout: 5000 }).not.toBe(t0)
+  const clock = () => run.locator('.tnum').textContent() // not innerText: an offscreen transcript row has no layout in a short window
+  const t0 = await clock()
+  expect(t0).toMatch(/^\d\d:\d\d$/)
+  await expect.poll(clock, { timeout: 5000 }).not.toBe(t0)
   await expect(btn('Add hello route', 'Stop')).toBeVisible()
   await expect(run.getByRole('textbox', { name: 'Tell it something' })).toHaveAttribute('placeholder', 'Tell it something')
   await expect(run).not.toContainText('Measured')
@@ -164,7 +167,7 @@ test('the card shows only its current phase: one chip word, the right sections a
   await expect(pr.locator('.cc-menu button')).toHaveText(['Diff', 'Log', 'Refresh', 'Discard'])
   await expect(pr.locator('.cc-menu-row').last()).toContainText('removes its worktree and branch') // clean and pushed: nothing is kept
   const box = (await pr.boundingBox())!
-  await page.screenshot({ path: shotPath('thin-coding', `card-ready-pr-menu-${theme}${size === 'small' ? '-small' : ''}.png`), clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 150), width: box.width + 16, height: box.height + 158 } })
+  await page.screenshot({ path: shotPath('thin-coding', `card-ready-pr-menu-${theme}${sfx(size)}.png`), clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 150), width: box.width + 16, height: box.height + 158 } })
   await page.mouse.click(5, 5) // a click elsewhere closes it
   await expect(pr.locator('.cc-menu')).toBeHidden()
 
@@ -293,9 +296,9 @@ test('Inbox: coding items show the shared state chip, the task title, the PR act
     id: `code:${id}`, pluginId: 'claude-code', agentId: env.throwaway, kind, title, summary, createdAt: NOW() - 60_000, actionable: true, href: `chat/${env.throwaway}?entry=thin-${id}`, revision, read: false, archived: false, ...extra,
   })
   const inbox = [
-    item('approve', 'question', 'needs_you', 'Claude Code needs you: Fix flaky test', 'api · cc/approve. Run npm test?'),
-    item('pr', 'result', 'ready', 'Ready to review: Ship the theme tokens', `api · cc/pr. PR ${PR.url} (open). Measured: 3 commits ahead of origin/main, 5 files changed (+120 −14), pushed, working tree clean`, { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary', url: PR.url }] }),
-    item('failed', 'result', 'failed', 'Claude Code failed: Migrate the config file', 'api · cc/failed. Claude Code exited with code 1.'),
+    item('approve', 'question', 'needs_you', 'Needs you: Fix flaky test', 'api · cc/approve. Run npm test?'),
+    item('pr', 'result', 'ready', 'Ready for review: Ship the theme tokens', `api · cc/pr. PR ${PR.url} (open). Measured: 3 commits ahead of origin/main, 5 files changed (+120 −14), pushed, working tree clean`, { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary', url: PR.url }] }),
+    item('failed', 'result', 'failed', 'Failed: Migrate the config file', 'api · cc/failed. Claude Code exited with code 1.'),
   ]
   await load(page, env, { cards: CARDS, inbox })
   await stubOpen(env)
@@ -307,7 +310,7 @@ test('Inbox: coding items show the shared state chip, the task title, the PR act
     await expect(row('Fix flaky test').locator('.badge')).toHaveText('Needs you')
     await expect(row('Ship the theme tokens').locator('.badge')).toHaveText('Ready for review')
     await expect(row('Migrate the config file').locator('.badge')).toHaveText('Failed')
-    await expect(row('Ship the theme tokens').locator('.item-title')).toHaveText('Throwaway: Ship the theme tokens') // no "Ready to review:" prefix: the chip says it
+    await expect(row('Ship the theme tokens').locator('.item-title')).toHaveText('Throwaway: Ship the theme tokens') // no "Ready for review:" prefix: the chip says it
     await expect(page.locator('section[aria-label="Needs you"] .inbox-row')).toHaveCount(1)
     await expect(page.locator('section[aria-label="Results"] .inbox-row')).toHaveCount(2)
     await snap(page.locator('.page'), 'inbox', theme, size)

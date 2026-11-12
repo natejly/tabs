@@ -40,7 +40,7 @@ final class VisibilityTests: XCTestCase {
         XCTAssertTrue(Visibility.isShown(entry(widget("core.choice"))))
         XCTAssertTrue(Visibility.isShown(entry(widget("shop.Checkout"))))
         XCTAssertFalse(Visibility.isShown(entry(widget("canvas.preview"))))
-        XCTAssertFalse(Visibility.isShown(entry(widget("claude-code.session"))))
+        XCTAssertTrue(Visibility.isShown(entry(widget("claude-code.session")))) // the one living task card: approve, stop, resume and the PR link are on it
         XCTAssertFalse(Visibility.isShown(entry(text("On it."))))
         XCTAssertFalse(Visibility.isShown(entry(text("Working on it! On it"))))
         XCTAssertFalse(Visibility.isShown(entry(text("  "))))

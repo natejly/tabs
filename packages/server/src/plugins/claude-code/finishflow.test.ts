@@ -217,7 +217,9 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   // ready, with a PR
   let it = one()
   assert.equal(it.id, id)
-  assert.equal(it.href, `chat/${x.agentId}`)
+  assert.equal(it.href, `chat/${x.agentId}`) // no card posted in this fixture
+  const withCard = x.get(r.id); withCard.cardId = 'card-1'; save(x.ctx, withCard, true)
+  assert.equal(one().href, `chat/${x.agentId}?entry=card-1`, 'the row opens the task card in its chat')
   assert.equal(it.actionable, true)
   assert.match(it.title, /Task i-1/)
   assert.match(it.summary, /Repo · i-1/)
