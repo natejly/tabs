@@ -115,3 +115,37 @@ struct AccentButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
+
+
+/// Liquid Glass for floating chrome only (controls, composer, bars). Content stays on Theme.bg.
+/// iOS 26: system glass. Older: ultraThinMaterial. Reduce Transparency: opaque surface. Increase Contrast: hairline stroke.
+private struct GlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    let tint: Color?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let stroke = shape.strokeBorder(contrast == .increased || reduceTransparency ? Theme.borderStrong : Color.clear, lineWidth: 1)
+        if reduceTransparency {
+            content.background(tint ?? Theme.surface2, in: shape).overlay(stroke)
+        } else if #available(iOS 26, *) {
+            content.glassEffect(glass, in: shape).overlay(stroke)
+        } else {
+            content.background(tint?.opacity(0.9) ?? Color.clear, in: shape).background(.ultraThinMaterial, in: shape).overlay(stroke)
+        }
+    }
+
+    @available(iOS 26, *) private var glass: Glass {
+        var g = Glass.regular
+        if let tint { g = g.tint(tint) }
+        return interactive ? g.interactive() : g
+    }
+}
+
+extension View {
+    func glassSurface<S: InsettableShape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        modifier(GlassSurface(shape: shape, interactive: interactive, tint: tint))
+    }
+}
