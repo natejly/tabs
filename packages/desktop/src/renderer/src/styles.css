@@ -1257,7 +1257,14 @@ button.sysline:hover { color: var(--text-2); }
 .rail-dot.live { background: var(--st-working); }
 .proactive-why { cursor: pointer; }
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */
-.right-pane { border-left: 0; background: var(--surface); }
+.right-pane { border-left: 1px solid var(--border); background: var(--bg); } /* flush with the chat, one hairline between: the same page color, no tinted strip */
+/* Library tiles in the pane: the filename already names the type, so the thumb's tag (it clipped to "ANVAS" at 28px) is hidden, and the ⋯ shows on hover/focus like the Library page's cards. */
+.right-pane .file-thumb-tag { display: none; }
+.right-pane .pane-tabs { background: var(--bg); }
+.right-pane .pane-tile { position: relative; }
+.right-pane .pane-tile .btn.icon { position: absolute; top: var(--s-2); right: var(--s-2); opacity: 0; background: var(--surface-2); }
+.right-pane .pane-tile:hover .btn.icon, .right-pane .pane-tile:focus-within .btn.icon { opacity: 1; }
+.right-pane .pane-tile:hover .pane-row .hint, .right-pane .pane-tile:focus-within .pane-row .hint { visibility: hidden; }
 .right-pane .card { background: var(--surface-2); }
 .modal-head, .modal-foot { border: 0; }
 .modal-foot { background: transparent; }
