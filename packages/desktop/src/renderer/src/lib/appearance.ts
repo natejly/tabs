@@ -3,7 +3,9 @@ import { ACCENTS, BAD_FG, contrast, controlBorder, themeById, type Settings, typ
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
 
 const SYS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif"
-const FONTS = { system: SYS, inter: `'Inter', ${SYS}`, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
+const INTER = `'Inter', ${SYS}` // the stylesheet's default --font (bundled variable woff2)
+// 'system' = the Boathouse default (Inter); 'inter' predates the bundled font and rendered the system stack, so it keeps meaning that
+const FONTS = { system: INTER, inter: SYS, serif: "'New York', ui-serif, Georgia, serif", mono: 'var(--mono)' }
 const DENSITY = { compact: -1, default: 0, comfortable: 1 }
 const RADII = { sharp: [3, 4, 6, 8], default: [8, 12, 16, 24], round: [12, 16, 22, 30] }
 const WIDTHS = { narrow: 640, default: 768, wide: 960 }
@@ -28,6 +30,8 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
   v['--control-border'] = controlBorder(def.t)
+  // The frame behind the inset panel: the mockup's ground for the stock themes, else the panel pushed darker (dark) or the hover tone (light)
+  v['--glass-rail-bg'] = def.id === 'dark' ? '#0b0b10' : def.id === 'light' ? '#f6f5f2' : def.base === 'dark' ? `color-mix(in srgb, ${def.t.bg} 70%, #000)` : def.t.surfaceHover
   // 9% tint: strong enough to read, light enough that status/text3 keep 4.5:1 on it over every surface (themes.test.ts)
   // Selected rows: the stock Dark/Light themes use lilac (oklch .832 .085 281.4) at 12% / 30%; a picked accent or another theme tints its own accent.
   const sel = !a ? SELECTED[def.id] : undefined
@@ -40,7 +44,7 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
 export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, string> {
   const v = themeVars(def, s.accent)
   const font = FONTS[s.fontFamily ?? 'system']
-  if (font !== SYS) v['--font'] = font
+  if (font !== INTER) v['--font'] = font
   const d = DENSITY[s.density ?? 'default']
   if (d) FS.forEach((n, i) => { v[`--fs-${i + 1}`] = `${n + d}px`; v[`--lh-${i + 1}`] = `${LH[i] + d * 2}px` })
   const r = RADII[s.radius ?? 'default']
