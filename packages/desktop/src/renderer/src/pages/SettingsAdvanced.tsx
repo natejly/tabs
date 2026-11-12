@@ -115,7 +115,7 @@ export function ProvidersSec() {
     <Sec title="Connect" setting="models.providers">
       {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}
       <p className="hint">Connect at least one. Your Bots can use any model from what you connect.</p>
-      <div className="stack gap">
+      <div className="stack provider-routes">
         <PluginSettings place="models" />
         <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
         <div className="card" role="group" aria-label="API keys">
@@ -249,14 +249,15 @@ function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown
   }, 'Connection OK')
   const k = keyState(p, dev)
   const link = KEY_LINKS[p.id]
+  const origin = k.origin ?? (p.source === 'settings' ? 'Saved in Boathouse' : null)
+  const meta = [k.line && <>Key ending in <span className="mono">{p.last4}</span></>, origin].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', x] : [x]))
   return (
     <div className="key-row" role="group" aria-label={p.name}>
       <div className="row gap">
         <strong className="grow">{p.name}</strong>
         <span className={`badge ${k.badge.cls}`.trim()}>{k.badge.text}</span>
       </div>
-      {k.line && <div className="hint">Key ending in <span className="mono">{p.last4}</span></div>}
-      {k.origin && <div className="hint">{k.origin}</div>}
       {k.error && <div className="error-text" role="alert">{errText(k.error)}</div>}
       {editing ? (
         <div className="row gap">
@@ -265,11 +266,14 @@ function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown
           <button className="btn sm ghost" onClick={() => { setEditing(false); setKey('') }}>Cancel</button>
         </div>
       ) : (
-        <div className="row gap">
-          {!k.hasKey && link && <ExtLink href={link}>Get a key</ExtLink>}
-          <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>{k.primary}</button>
-          {k.hasKey && k.canRemove && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
-          {k.hasKey && <button className="btn sm" disabled={busy} aria-busy={busy} onClick={test}>Test</button>}
+        <div className="key-line">
+          {meta && <div className="hint key-meta">{meta}</div>}
+          <div className="key-actions">
+            {!k.hasKey && link && <ExtLink href={link}>Get a key</ExtLink>}
+            <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>{k.primary}</button>
+            {k.hasKey && k.canRemove && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
+            {k.hasKey && <button className="btn sm" disabled={busy} aria-busy={busy} onClick={test}>Test</button>}
+          </div>
         </div>
       )}
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
@@ -283,7 +287,7 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
 ]
 
-/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Usage › Spending caps. */
+/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Usage › Daily limits. */
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew

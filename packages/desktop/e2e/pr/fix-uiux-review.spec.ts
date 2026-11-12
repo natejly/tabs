@@ -45,12 +45,12 @@ test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', as
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Usage') // the caps are its Spending caps
+  await openSettingsPage(page, 'Usage') // the caps are its Daily limits
   const s = page.locator('.settings-page')
-  await expect(s.getByRole('heading', { name: 'Spending caps' })).toBeVisible()
+  await expect(s.getByRole('heading', { name: 'Daily limits' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
 
   const before = ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop as boolean
-  await s.getByRole('switch', { name: 'Stop calls at the limit' }).click()
+  await s.getByRole('switch', { name: 'Stop at the limit' }).click()
   await expect.poll(async () => ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop).toBe(!before)
 })

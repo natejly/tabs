@@ -45,7 +45,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await openSettingsPage(page, 'Voice')
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible() // hands-free is always on, so the voice settings show the speed slider
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on, so the voice settings show the speed slider
 
   await openMore(page, 'Voice')
   await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
@@ -73,7 +73,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await setVoice(page, false)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice')
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toHaveCount(0, { timeout: 10_000 })
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0, { timeout: 10_000 })
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
@@ -87,7 +87,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await setVoice(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice')
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible({ timeout: 10_000 })
   await openMore(page, 'Voice')
   await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
 })

@@ -12,6 +12,8 @@ export interface SettingsContribution {
   title: string
   /** Settings page that renders the section (`general`, `models`). */
   place: string
+  /** Sort key among surfaces of one place (lower first; default 0). */
+  order?: number
 }
 
 export interface MoreContribution {

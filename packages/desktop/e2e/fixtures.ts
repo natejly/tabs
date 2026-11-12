@@ -9,7 +9,7 @@ import { isMainUrl } from './mainWindow'
 import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 
-export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
+export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))
 const desktopDir = join(here, '..')
 const serverDir = join(here, '../../server')
@@ -35,6 +35,11 @@ async function freePort(): Promise<number> {
   }
   throw new Error('no free port')
 }
+
+/** Provider keys the throwaway server and app see. keys:false blanks every one (an empty string counts as set, so server/src/config.ts loadEnvFiles never refills it from a .env in cwd, the repo or its parent folder); the fresh BOATHOUSE_DATA_ROOT has no stored key and no data-root .env. */
+const keyEnv = (keys: boolean): Record<string, string> => keys
+  ? { ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }
+  : { ANTHROPIC_API_KEY: '', CLAUDE_KEY: '', OPENAI_API_KEY: '', FIREWORKS_API_KEY: '', BRAVE_API_KEY: '' }
 
 const LONG = 'Quarterly Financial Reconciliation and Audit Assistant for the North-West Regional Office'
 
@@ -69,14 +74,15 @@ type TestFx = { page: Page; boot: () => Promise<void> }
 export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   size: [{ width: 1600, height: 1000 }, { option: true, scope: 'worker' }],
   theme: ['dark', { option: true, scope: 'worker' }],
-  env: [async ({ size, theme }, use) => {
+  keys: [true, { option: true, scope: 'worker' }],
+  env: [async ({ size, theme, keys }, use) => {
     const root = mkdtempSync(join(tmpdir(), 'boathouse-e2e-'))
     const port = await freePort()
     const url = `http://localhost:${port}`
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
-    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' })
+    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ...keyEnv(keys) })
     let app: ElectronApplication | undefined
     try {
       for (let i = 0; ; i++) {
@@ -90,7 +96,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
         env: {
           ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1',
-          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
+          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ...keyEnv(keys),
         },
       })
       await mainWindow(app)

@@ -36,11 +36,11 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
           <span className="row gap"><button className="btn sm" onClick={() => open(IOS)}>App Store</button><button className="btn sm" onClick={() => open(ANDROID)}>Google Play</button></span>
         </li>
         <li className="stack">
-          <strong>2. Pick your private topic</strong>
+          <strong>2. Get your private address</strong>
           {!cfg?.configured ? (
             <>
-              <span className="hint desc">We generate a long random topic only you know. In ntfy, tap + and subscribe to it.</span>
-              <span className="row"><button className="btn primary" disabled={busy || !cfg} aria-busy={busy} onClick={() => save({})}>Generate a topic</button></span>
+              <span className="hint desc">We make a long random address (a "topic") only you know. In ntfy, tap + and subscribe to it.</span>
+              <span className="row"><button className="btn primary" disabled={busy || !cfg} aria-busy={busy} onClick={() => save({})}>Make my address</button></span>
             </>
           ) : (
             <>
@@ -56,7 +56,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
             </>
           )}
           <details>
-            <summary className="hint">Use my own topic or server</summary>
+            <summary className="hint">Advanced: use my own topic or server</summary>
             <div className="stack">
               <Field label="Topic">{(id) => <input id={id} className="input" value={own.topic} placeholder="8-64 letters, digits, - or _" maxLength={64} onChange={(e) => setOwn({ ...own, topic: e.target.value })} />}</Field>
               <Field label="Server (optional)">{(id) => <input id={id} className="input" value={own.server} placeholder="https://ntfy.sh" onChange={(e) => setOwn({ ...own, server: e.target.value })} />}</Field>

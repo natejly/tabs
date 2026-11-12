@@ -1,4 +1,5 @@
 import { shotPath } from './shot'
+import { openSettingsPage } from './settingsNav'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -287,9 +288,9 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.getByRole('tab', { name: 'Agent loop' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Usage › Spending caps (Agent loop does not duplicate them)
+  // Daily caps live in Usage › Daily limits (Agent loop does not duplicate them)
   await page.getByRole('tab', { name: 'Usage' }).click()
-  const cap = page.getByLabel('All Bots (USD)')
+  const cap = page.getByLabel('All Bots, per day')
   await cap.fill('5')
   await page.getByRole('button', { name: 'Save limits' }).click()
   await shot('limits-capped')
@@ -324,7 +325,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible() // hands-free is always on: no switch (88f98196)
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on: no switch (88f98196)
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
@@ -350,8 +351,8 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('models-voice')
   await page.getByRole('tab', { name: 'Voice engines', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
-  await page.getByRole('tab', { name: 'General', exact: true }).click()
-  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible()
+  await openSettingsPage(page, 'voice')
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()
   await page.getByRole('tab', { name: 'Engines & plugins', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()

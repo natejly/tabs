@@ -142,9 +142,9 @@ function PairWithHome() {
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
-    <Sec title="Pair this computer with a home device" setting="devices.pair-home">
-      <p className="hint">Connects this Mac to a Boathouse on another computer.</p>
-      <Field label="Home address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
+    <Sec title="Connect to another Boathouse" setting="devices.pair-home">
+      <p className="hint">Use a Boathouse that runs on another computer.</p>
+      <Field label="Its address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">
         <button className="btn" disabled={busy || !url.trim() || code.length !== 6} aria-busy={busy} onClick={go}>Pair</button>

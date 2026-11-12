@@ -1,7 +1,7 @@
 import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
-import { MoreRows, Sec } from '../pages/common'
+import { MoreRows, MoreSec, Sec } from '../pages/common'
 import { TalkProvider } from './TalkProvider'
 
 type PanelProps = { agentId?: string }
@@ -37,10 +37,17 @@ export function PluginSettings({ place }: { place: string }) {
 }
 
 /** A titled Settings section for a place, hidden while no enabled plugin contributes to it. Surfaces in `morePlace` come last, under the section's one collapsed More toggle (it is always the card's final row, whatever other plugins add above it). */
-export function Placed({ title, place, setting, morePlace }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string; morePlace?: string }) {
+export function Placed({ title, place, setting, morePlace, split }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string; morePlace?: string; /** One Sec per surface, titled by the surface's own `title`; `morePlace` rows then get the page's own trailing More section. */ split?: boolean }) {
   const settings = useDesktopPlugins().settings
   const n = settings.filter((s) => s.place === place).length
   const more = morePlace ? settings.filter((s) => s.place === morePlace).length : 0
   if (n + more === 0) return null
+  if (split) {
+    const mine = settings.filter((s) => s.place === place).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    return <>{mine.map((s) => {
+      const C = SETTING[s.pluginId]?.[s.id]
+      return C ? <Sec key={`${s.pluginId}:${s.id}`} title={s.title}><C /></Sec> : null
+    })}{more > 0 && <MoreSec><PluginSettings place={morePlace!} /></MoreSec>}</>
+  }
   return <Sec title={title} setting={setting}><PluginSettings place={place} />{more > 0 && <MoreRows><PluginSettings place={morePlace!} /></MoreRows>}</Sec>
 }

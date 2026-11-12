@@ -40,9 +40,9 @@ test('crews: hidden in plain mode, members still listed; Dev mode shows them', a
   await page.keyboard.press('Escape')
 })
 
-test('package install UI: plain mode keeps Add server, hides catalog and URL install', async ({ page }) => {
+test('package install UI: plain mode keeps Add a custom app, hides catalog and URL install', async ({ page }) => {
   await settingsApps(page)
-  await expect(page.getByRole('button', { name: /Add server/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Add a custom app/ })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Install from URL/ })).toHaveCount(0)
   await devOn(page)

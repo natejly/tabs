@@ -51,12 +51,12 @@ test('General holds timezone, resume, setup and Dev mode (voice has its own page
   await openSettings(page)
   await tab(page, 'General')
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Resume interrupted work on launch' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible()
-  await expect(page.getByText('Container runtime', { exact: true })).toBeVisible() // the setup checklist
+  await expect(page.getByText('Bot computers', { exact: true })).toBeVisible() // the setup checklist
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
-  for (const n of ['Notifications', 'Proactive check-ins', 'Quick checks', 'Save long replies as files', 'Incoming webhooks', 'Local execution']) {
+  for (const n of ['Notifications', 'Check-ins', 'Quick checks', 'Save long replies as files', 'Let other apps start routines', 'Commands on this Mac']) {
     await expect(page.locator('.settings-page').getByLabel(n, { exact: true }), n).toHaveCount(0) // not the Notifications nav tab
   }
   await expect(page.getByRole('button', { name: 'Stop all' })).toHaveCount(0)
@@ -73,7 +73,7 @@ test('Notifications: one Phone alerts card, the meeting cards, check-ins; Run no
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Send a card before meetings' })).toBeVisible() // the card has its rows, not just a heading
   await expect(page.getByRole('combobox', { name: 'Lead time' })).toHaveCount(0) // meeting rows show once the card is on
-  await expect(page.getByRole('switch', { name: 'Proactive check-ins' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Check-ins' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Flag overlapping calendar events' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
   await setDev(page, true)
@@ -108,8 +108,8 @@ test('Voice holds voice, dictation, instant commands; the notch is Appearance; e
   await tab(page, 'Voice')
   const voice = page.getByRole('region', { name: 'Voice', exact: true })
   await expect(voice).toBeVisible()
-  await expect(voice.getByRole('switch', { name: 'Dictate anywhere' })).toBeVisible()
-  await expect(voice.getByRole('switch', { name: 'Instant commands' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Dictate anywhere', exact: true }).getByRole('switch', { name: 'Dictate anywhere' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Instant commands', exact: true }).getByRole('switch', { name: 'Instant commands' })).toBeVisible()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Voice engines', exact: true })).toHaveCount(0)
   await tab(page, 'Appearance')
@@ -137,7 +137,7 @@ test('Models, Bots and Usage: providers then defaults, an overrides list with Re
   await tab(page, 'Models')
   await expect(page.getByLabel('Models on this Mac')).toHaveCount(0) // stays Dev
   // Power settings sit under a collapsed More.
-  await expect(page.getByRole('heading', { name: 'Spending caps' })).toHaveCount(0) // caps are on Usage
+  await expect(page.getByRole('heading', { name: 'Daily limits' })).toHaveCount(0) // caps are on Usage
   for (const n of ['Show what the Bot is doing', 'Quick checks']) await expect(page.getByRole('switch', { name: n })).toHaveCount(0)
   const m = await more(page)
   await expect(m.getByRole('switch', { name: 'Show what the Bot is doing' })).toBeVisible()
@@ -162,7 +162,7 @@ test('Setup checklist: Phone access reports and links to Connections; settings:s
   await openSettings(page)
   await tab(page, 'General')
   const setup = page.getByRole('region', { name: 'Setup', exact: true })
-  await expect(setup.getByText('Container runtime', { exact: true })).toBeVisible()
+  await expect(setup.getByText('Bot computers', { exact: true })).toBeVisible()
   // Phone access Off / not installed / not connected is gray, not a red failure.
   const phone = setup.locator('.field', { hasText: 'Phone access' }).first()
   await expect(phone).toBeVisible()
@@ -177,7 +177,7 @@ test('Setup checklist: Phone access reports and links to Connections; settings:s
   }
   // Nothing set up is not a fault: the image row waits gray, never red.
   await tab(page, 'General')
-  await expect(setup.locator('.field', { hasText: 'Bot computer image' }).locator('.dot.bad')).toHaveCount(0)
+  await expect(setup.locator('.field', { hasText: 'Bot computer setup' }).locator('.dot.bad')).toHaveCount(0)
   await setDev(page, true)
   await env.app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:system')
@@ -187,7 +187,7 @@ test('Setup checklist: Phone access reports and links to Connections; settings:s
   await setDev(page, false)
 })
 
-test('Privacy & Approvals: Stop all, Local execution, Always ask, Exceptions; Skip permissions and webhooks under More', async ({ page, env }) => {
+test('Privacy & Approvals: Stop all, Commands on this Mac, Always ask, Exceptions; Bots that never ask and other-app starts under More', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Privacy & Approvals')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
@@ -195,15 +195,15 @@ test('Privacy & Approvals: Stop all, Local execution, Always ask, Exceptions; Sk
   expect(['Autonomy', 'Needs your OK', 'Always ask me before', 'Exceptions', 'Stop and local control', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   const stop = page.getByRole('region', { name: 'Stop and local control', exact: true })
   await expect(stop.getByRole('button', { name: 'Stop all' })).toBeVisible()
-  await expect(stop.getByRole('combobox', { name: 'Local execution' })).toBeVisible()
-  // Local execution keeps its confirm flow: Always allow stays disabled until "I understand".
-  await stop.getByRole('combobox', { name: 'Local execution' }).selectOption('always')
+  await expect(stop.getByRole('combobox', { name: 'Commands on this Mac' })).toBeVisible()
+  // Commands on this Mac keeps its confirm flow: Always allow stays disabled until "I understand".
+  await stop.getByRole('combobox', { name: 'Commands on this Mac' }).selectOption('always')
   await expect(page.getByRole('button', { name: 'Always allow' })).toBeDisabled()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toHaveCount(0)
   const m = await more(page)
-  await expect(m.getByRole('switch', { name: 'Incoming webhooks' })).toBeVisible()
-  await expect(m.getByText('Skip permissions by Bot')).toBeVisible()
+  await expect(m.getByRole('switch', { name: 'Let other apps start routines' })).toBeVisible()
+  await expect(m.getByText('Bots that never ask')).toBeVisible()
   await expect(m.getByText('None.')).toBeVisible()
   await expect(m.getByRole('button', { name: /Turn on/ })).toHaveCount(0)
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
