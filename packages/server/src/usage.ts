@@ -1,8 +1,7 @@
 import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
-import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageRange, UsageRangeResponse, UsageResponse, UsageRow } from '@boathouse/protocol'
+import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { rangeReport } from './usageRange.js'
 import { FALLBACK_PRICE, priceOf, providerOf } from './providers/models.js'
 
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
@@ -163,11 +162,6 @@ export class Usage {
     }
     if (out.length || Object.keys(seen).length !== Object.keys(all).length) kvSet(this.db, 'budgetAlerts', JSON.stringify(seen))
     return out
-  }
-
-  /** Usage page report for a period, with the previous period's totals (server/src/usageRange.ts). */
-  rangeReport(range: UsageRange): UsageRangeResponse {
-    return rangeReport(this.db, { range, now: this.now(), timezone: this.settings().timezone })
   }
 
   report(days = 7): UsageResponse {
