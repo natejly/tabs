@@ -27,3 +27,22 @@ export function upsertById<T>(list: T[], item: T, key: (t: T) => string): T[] {
   next[i] = item
   return next
 }
+
+/**
+ * Decides which arriving entries flag a Bot unread. A finished reply, report, error or pending approval flags it when it is new,
+ * from this session, and the owner is not looking at that chat. `since` is what a reconnect resumes from: without it the stream
+ * resent recent entries and chats the owner had read lit up again.
+ */
+export function unreadWatcher(startedAt: number) {
+  let seen = 0
+  return {
+    since: () => seen,
+    flags(e: Entry, viewing: string | null): boolean {
+      const replay = e.updatedSeq <= seen
+      seen = Math.max(seen, e.updatedSeq)
+      const b = e.body
+      const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
+      return notable && !replay && e.createdAt >= startedAt && viewing !== e.agentId
+    },
+  }
+}
