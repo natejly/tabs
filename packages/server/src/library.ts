@@ -43,7 +43,8 @@ export function mergeLibrary(ctx: Ctx, f: LibraryQuery): LibraryPage {
   for (const i of all) counts[libraryCategory(i)]++
   const cat = LIBRARY_CATEGORIES.find((c) => c === f.category)
   const rows = cat ? all.filter((i) => libraryCategory(i) === cat) : all
-  rows.sort((a, b) => b.updatedAt - a.updatedAt)
+  // A Bot's own Library lists its pinned items first.
+  rows.sort((a, b) => (f.agentId ? Number(!!b.pinned) - Number(!!a.pinned) : 0) || b.updatedAt - a.updatedAt)
   const offset = Math.max(0, f.offset ?? 0)
   return { items: rows.slice(offset, offset + Math.min(Math.max(f.limit ?? 200, 1), 500)), total: rows.length, counts, deleted }
 }

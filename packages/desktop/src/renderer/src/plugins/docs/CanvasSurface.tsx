@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
+import type { Routine } from '@boathouse/protocol'
 import { useApp } from '../../context'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon, type IconName } from '../../components/icons'
 import { Tip } from '../../ui'
+import { PinnedCard, useCanvasPresence } from './CanvasLive'
 import { ZOOM_FIT, ZOOM_MAX, ZOOM_MIN, zoomIn, zoomOut, zoomPct, zoomStyle } from '../../lib/canvasZoom'
 
-const PRESENCE_MS = 4000
-
 /** The canvas body: the frame (or its source) edge to edge, with controls floating over it. Title, version and pop-out belong to the viewer header above. */
-export function CanvasSurface({ canvasId, agentId, frame, source, children, tools, pointSlot }: {
+export function CanvasSurface({ canvasId, agentId, frame, source, children, tools, pointSlot, routine }: {
   canvasId: string
   agentId: string
+  /** The routine keeping this canvas updated, if any: its run shows the presence chip. */
+  routine?: Routine
   frame: RefObject<HTMLIFrameElement | null>
   /** Showing the source instead of the frame: no zoom. */
   source?: boolean
@@ -20,30 +22,18 @@ export function CanvasSurface({ canvasId, agentId, frame, source, children, tool
   pointSlot?: ReactNode
   tools: { label: string; icon: IconName; pressed?: boolean; onClick(): void }[]
 }) {
-  const { agents, subscribeCanvas } = useApp()
+  const { agents } = useApp()
   const [z, setZ] = useState(ZOOM_FIT)
-  const [editing, setEditing] = useState(false)
-  const bot = agents.find((a) => a.id === agentId)
-  const idle = useRef(false)
-  idle.current = bot?.status === 'idle' // a ref: a status change must not tear down the running timer
-  // ponytail: the event carries no author, so a write while the owning Bot is idle (owner restore, Claude Code) shows no chip; add an author to the SSE message to be exact.
-  useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined
-    const off = subscribeCanvas((m) => {
-      if (m.type !== 'updated' || m.id !== canvasId || idle.current) return
-      setEditing(true)
-      clearTimeout(t)
-      t = setTimeout(() => setEditing(false), PRESENCE_MS)
-    })
-    return () => { off(); clearTimeout(t); setEditing(false) }
-  }, [subscribeCanvas, canvasId])
+  const bot = agents.find((x) => x.id === agentId)
+  const presence = useCanvasPresence(canvasId, routine)
   return (
     <div className="canvas-surface">
       {children(source ? {} : zoomStyle(z))}
-      {editing && (
-        <div className="canvas-chip" role="status" aria-label={`${bot?.name ?? 'A Bot'} is editing`}>
+      <PinnedCard canvasId={canvasId} agentId={agentId} />
+      {presence && (
+        <div className="canvas-chip" role="status" aria-label={`${bot?.name ?? 'A Bot'} is ${presence === 'refresh' ? 'updating' : 'editing'}`}>
           <BotCrewmate agent={bot ?? { id: agentId, name: 'Bot' }} mood="working" size={20} />
-          <span className="truncate">{bot?.name ?? 'Bot'} is editing</span>
+          <span className="truncate">{presence === 'refresh' ? 'Updating…' : `${bot?.name ?? 'Bot'} is editing`}</span>
         </div>
       )}
       <div className="canvas-tools" role="toolbar" aria-label="Canvas tools">

@@ -1,7 +1,7 @@
 import type { BotFile, Canvas, LibraryDocument, LibraryItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
 
-export type LibraryRow = PanelItem & { updatedAt: number; agentId?: string }
+export type LibraryRow = PanelItem & { updatedAt: number; agentId?: string; pinned?: boolean }
 export interface LibraryFilter { kind: 'all' | 'canvas' | 'doc' | 'file'; agentId?: string; q?: string }
 
 /** Docs + canvases + files merged, newest first. The Bot filter keeps canvases and files only (docs have no Bot). */
@@ -10,12 +10,12 @@ export function libraryRows(docs: LibraryDocument[], canvases: Omit<Canvas, 'htm
   const rows: LibraryRow[] = []
   if (f.kind !== 'canvas' && f.kind !== 'file' && !f.agentId) for (const d of docs) rows.push({ type: 'doc', id: d.id, title: d.title, updatedAt: d.updatedAt })
   if (f.kind !== 'doc' && f.kind !== 'file') for (const c of canvases) {
-    if (!f.agentId || c.agentId === f.agentId) rows.push({ type: 'canvas', id: c.id, title: c.title, version: c.version, updatedAt: c.updatedAt, agentId: c.agentId })
+    if (!f.agentId || c.agentId === f.agentId) rows.push({ type: 'canvas', id: c.id, title: c.title, version: c.version, updatedAt: c.updatedAt, agentId: c.agentId, ...(c.pinned ? { pinned: true } : {}) })
   }
   if (f.kind !== 'doc' && f.kind !== 'canvas') for (const x of files) {
     if (!f.agentId || x.agentId === f.agentId) rows.push({ type: 'file', id: x.id, title: x.name, version: x.version, kind: x.kind, updatedAt: x.updatedAt, agentId: x.agentId })
   }
-  return rows.filter((r) => !q || r.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt)
+  return rows.filter((r) => !q || r.title.toLowerCase().includes(q)).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt) // pinned canvases first
 }
 
 /** How a row opens: in the side panel, or outside the app for Google files. */

@@ -73,17 +73,18 @@ function Card({ i, bot, delay, fresh, onQuick, onBeside, onChanged }: { i: Libra
       {wave ? <span className={`lib-wave t-${b.tint}`} aria-hidden="true">{bars(i.title).map((h, k) => <i key={k} style={{ height: `${h}%` }} />)}<b>{b.label}</b></span>
         : url ? <img className={painted ? 'lib-img on' : 'lib-img'} src={url} alt="" ref={(el) => { if (el?.complete && el.naturalWidth) setPainted(true) }} onLoad={() => setPainted(true)} onError={() => setUrl(null)} /> : <span className="skeleton lib-card-wait" />}
       {caption}
+      {i.pinned && <span className="pin-badge lib-pin" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
     </button>
   ) : (
     <button type="button" className="lib-card-main" data-nav-item="" title={open} {...tile}>
-      <span className="lib-card-head"><span className={`lib-badge t-${b.tint}`} aria-hidden="true">{b.label}</span><span className="lib-card-name">{name}</span></span>
+      <span className="lib-card-head"><span className={`lib-badge t-${b.tint}`} aria-hidden="true">{b.label}</span><span className="lib-card-name">{name}</span>{i.pinned && <span className="pin-badge" title="Pinned" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}</span>
       {src && <span className="lib-card-src">{src}</span>}
       {i.match && <span className="lib-card-src lib-match">{i.match}</span>}
     </button>
   )
   return (
     <li className="lib-card" ref={ref} data-fresh={fresh || undefined} style={delay === undefined ? undefined : { '--d': `${delay}ms` } as React.CSSProperties}>
-      {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind }} onChanged={onChanged}>{card}</FileMenu> : card}
+      {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={onChanged}>{card}</FileMenu> : card}
     </li>
   )
 }
