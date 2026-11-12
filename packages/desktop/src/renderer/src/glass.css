@@ -19,7 +19,17 @@
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight);
 }
-.glass-strong, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote {
+.glass-strong { /* floating, text-bearing: opaque body, glass only as a soft edge (highlight + shadow) */
+  background: var(--overlay-bg);
+  border: 1px solid var(--overlay-border);
+  box-shadow: var(--glass-highlight), var(--overlay-shadow);
+}
+.modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .version-list, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu, .version-list {
+  background: var(--overlay-bg);
+  border: 1px solid var(--overlay-border);
+  box-shadow: var(--glass-highlight), var(--overlay-shadow);
+}
+.quick-card { /* its own floating window over other apps: the only glass popup */
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -30,7 +40,7 @@
 
 /* Concentric corners: outer radius minus the padding between it and the child. */
 .modal, .palette { border-radius: var(--radius-xl); }
-.toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
+.toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .version-list, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
 .quick-card { border-radius: var(--radius-xl); }
 .palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
 .slash-pop li, .combo-list li, .bot-picker li, .cmp-suggest li, .ctx-menu button, .ctx-menu [role='menuitem'], .bar-pop button { border-radius: calc(var(--radius-lg) - var(--s-1)); }
@@ -41,9 +51,7 @@
 .pane-tabs { border-width: 0 0 1px; border-radius: 0; box-shadow: none; background: var(--glass-bg-strong); }
 .pane-tabs [role='tab'] { border-radius: var(--radius-full); }
 
-.modal-backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .modal-head, .modal-foot { background: transparent; }
-.tip { box-shadow: var(--glass-highlight), 0 4px 16px rgba(0, 0, 0, 0.25); }
 
 /* ---------- main window: native sidebar vibrancy ---------- */
 /* main/window.ts puts NSVisualEffectView (sidebar) behind a transparent page; only the rail lets it show. The content pane stays solid. */
