@@ -1,12 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
+import type { AttachmentRef, ImageInput, UploadKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
 import { assertUnder, BOX_FILES, filesDir } from './paths.js'
 import { HttpError, uid } from '../../util.js'
-import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
-import { type Detected } from '../../uploads/detect.js'
+import { assertRoom, blobPath, commitBlob, discardStaged, putBlob, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
+import { detectKind, type Detected } from '../../uploads/detect.js'
 import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { readStaged } from '../../uploads/read.js'
 import { imageSize, MAX_IMAGE_BYTES, MAX_IMAGE_PX } from '../../image.js'
@@ -124,6 +124,30 @@ export function claim(ctx: Ctx, agentId: string, ids: string[], sessionId: strin
   })
   const now = Date.now()
   return rows.map((a) => { materialize(ctx, a); return refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })) })
+}
+
+/**
+ * The `claimImages` hook: each inline picture the owner sent becomes an already-sent attachment (same row, blob and box copy as a
+ * composer upload), so attachment_read and the Bot's computer can open it. Sync, so the send path keeps its order. A picture that
+ * can't be stored (not really an image, disk nearly full, store error) is returned in `rest` and stays inline, as before.
+ */
+export function claimImages(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): { refs: AttachmentRef[]; rest: ImageInput[] } {
+  const refs: AttachmentRef[] = [], rest: ImageInput[] = []
+  images.forEach((im, i) => {
+    try {
+      const bytes = Buffer.from(im.dataBase64, 'base64')
+      const d = detectKind(`pasted.${im.mediaType.split('/')[1] ?? ''}`, bytes) // magic bytes decide the real type
+      if (d.kind !== 'image') throw new Error('not an image')
+      assertRoom(ctx.cfg.dataRoot, bytes.length)
+      const name = `pasted-${i + 1}.${d.mediaType === 'image/jpeg' ? 'jpg' : d.mediaType.slice(6)}`
+      const blobId = putBlob(ctx.cfg.dataRoot, bytes)
+      const ref = addAttachment(ctx, agentId, { name, d, size: bytes.length, blobId, text: '' }, { sentAt: Date.now(), sessionId })
+      ctx.audit.log('upload', agentId, { name, kind: 'image', size: bytes.length, sha256: blobId })
+      materialize(ctx, attachments(ctx).get(ref.id)!)
+      refs.push(ref)
+    } catch { rest.push(im) }
+  })
+  return { refs, rest }
 }
 
 const where = (a: { kind: UploadKind; pages?: number; sheets?: string[] }) =>
