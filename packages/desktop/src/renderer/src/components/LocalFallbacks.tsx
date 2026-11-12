@@ -13,7 +13,6 @@ const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '
 export function useLocalFallbacks(): LocalFallback[] {
   const [list, setList] = useState<LocalFallback[]>([])
   const settings = useAppOptional()?.settings
-  const quickModel = settings?.quickChecks?.enabled === false ? undefined : settings?.quickChecks?.model
   const backgroundModel = settings?.reviewerModel
   useEffect(() => {
     let live = true
@@ -28,9 +27,7 @@ export function useLocalFallbacks(): LocalFallback[] {
             fireworksKey: keyed('fireworks'),
             chatgptPlan: gpt?.status === 'connected' && gpt.sharing,
             localRuntime: !!rt?.runtimes.some((x) => x.running),
-            quickLocal: rt?.quickEngine === 'local',
             speech: true,
-            ...(quickModel ? { quickModel } : {}),
             ...(backgroundModel ? { backgroundModel } : {}),
             ...(r?.provider ? { retrieval: r.provider } : {}),
           }))
@@ -40,7 +37,7 @@ export function useLocalFallbacks(): LocalFallback[] {
     load()
     window.addEventListener('focus', load)
     return () => { live = false; window.removeEventListener('focus', load) }
-  }, [quickModel, backgroundModel])
+  }, [backgroundModel])
   return list
 }
 
