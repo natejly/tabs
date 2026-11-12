@@ -297,7 +297,7 @@ test('task worker model: low tier on the Bot provider by default; an explicit ru
     assert.equal(models.at(-1), 'openai:gpt-6.1-sol') // explicit job tier wins
     agent = ctx.agents.update(agent.id, { model: 'claude-cli:claude-sonnet-5-5' })
     await task.run({ description: 'a', prompt: 'p', background: false }, c())
-    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // no FAST entry: keeps the Bot's model
+    assert.equal(models.at(-1), 'claude-cli:claude-haiku-5-5') // the Background model: Haiku through the plan
   } finally { cleanup() }
 })
 

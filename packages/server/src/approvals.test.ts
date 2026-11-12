@@ -180,7 +180,7 @@ test('H5: reviewer allow on a host surface becomes ask', async () => {
     s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } })
     void s.gate('host_shell')
     await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
-    assert.equal(s.fake.reviews.length, 1)
+    assert.equal(s.fake.reviews.length, 0) // a host surface never reaches a model: the owner is asked directly
   } finally {
     s.cleanup()
   }

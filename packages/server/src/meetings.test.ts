@@ -610,11 +610,10 @@ test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss wor
 test('prefs: defaults, partial PUT merges and persists, bad body is 400', async () => {
   const s = setup()
   assert.deepEqual(await (await s.req('/prefs')).json(), DEFAULT_MEETING_PREFS)
-  const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json()
-  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, notesModel: 'm-x', summary: false })
+  const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json() // the removed notesModel is dropped like any unknown key
+  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, summary: false })
   assert.equal(((await (await s.req('/prefs')).json()) as { summary: boolean }).summary, false)
   assert.equal((await s.req('/prefs', 'PUT', { summary: 'no' })).status, 400)
-  assert.equal((await s.req('/prefs', 'PUT', { notesModel: 'x'.repeat(101) })).status, 400)
   s.cleanup()
 })
 
