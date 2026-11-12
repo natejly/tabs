@@ -2386,3 +2386,16 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .greet-opt { width: 100%; min-height: 44px; padding: var(--s-2) var(--s-3); text-align: left; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-2); font-size: var(--fs-1); }
 .greet-opt:hover { background: var(--surface-hover); color: var(--text); }
 .greet-opt:active { background: var(--surface-2); }
+
+/* Canvas body: edge to edge, controls float over it and reserve no space. */
+.canvas-surface { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; container-type: size; }
+.canvas-surface > .viewer-frame { position: absolute; top: 0; left: 0; flex: none; will-change: transform; }
+.canvas-surface > .viewer-source { position: absolute; inset: 0; overflow: auto; }
+.canvas-tools, .canvas-zoom, .canvas-chip { position: absolute; z-index: 2; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); animation: canvas-ctl-in var(--dur-hover) var(--ease) both; }
+.canvas-tools { bottom: var(--s-3); left: 50%; translate: -50% 0; }
+.canvas-zoom { bottom: var(--s-3); right: var(--s-3); }
+.canvas-zoom-pct { min-width: 3.4em; text-align: center; font-size: var(--fs-1); color: var(--text-2); }
+.canvas-chip { top: var(--s-3); right: var(--s-3); padding: var(--s-1) var(--s-2) var(--s-1) var(--s-1); max-width: 60%; font-size: var(--fs-1); color: var(--text-2); }
+@container (max-width: 520px) { .canvas-tools { left: var(--s-3); translate: none; } }
+@keyframes canvas-ctl-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .canvas-tools, .canvas-zoom, .canvas-chip { animation: none; } }
