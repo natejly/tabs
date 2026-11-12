@@ -20,7 +20,7 @@ const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) a
 
 test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (asks first) -> Normal -> Auto', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
-  const label = page.locator('.composer .mode-label')
+  const label = page.locator('.composer-meta .mode-label')
   await box.click()
   await expect(label).toHaveText('Auto') // new chats start in Auto
   expect(await flags(env)).toEqual([false, false, true])
@@ -46,7 +46,7 @@ test('Shift+Tab outside the composer still moves focus backwards', async ({ page
   await attach.focus()
   await page.keyboard.press('Shift+Tab')
   await expect(attach).not.toBeFocused()
-  await expect(page.locator('.composer .mode-label')).toHaveText('Auto') // unchanged
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Auto') // unchanged
   expect(await flags(env)).toEqual([false, false, true])
 })
 
@@ -59,14 +59,14 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
   await box.click()
   expect(await border()).toBe(idle) // focused
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Plan')
   expect(await border()).toBe(idle) // plan
   await box.press(CHORD)
   await confirmSkip(page)
-  await expect(page.locator('.composer .mode-label')).toHaveText('Skip permissions')
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Skip permissions')
   expect(await border()).toBe(idle) // skip
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveText('Ask')
+  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
 })
 

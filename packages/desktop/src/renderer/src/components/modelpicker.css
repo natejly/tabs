@@ -1,8 +1,12 @@
 /* Header model picker. Tokens and shared classes only, so theme restyles carry over. */
-.mp { position: relative; display: inline-flex; -webkit-app-region: no-drag; }
-.mp-trigger { gap: var(--s-2); max-width: 11rem; padding-inline: var(--s-2); width: auto; }
-.mp-trigger .mp-name { font-size: var(--fs-1); min-width: 0; }
-.mp-pop { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; display: flex; width: min(440px, calc(100vw - 2 * var(--s-4))); max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); overflow: hidden; }
+.mp { display: inline-flex; min-width: 2rem; flex: 0 1 auto; -webkit-app-region: no-drag; } /* the row is the popover's anchor */
+.mp-trigger { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font: inherit; font-size: 13px; cursor: pointer; }
+.mp-trigger:hover:not(:disabled), .mp-trigger.on { color: var(--text); }
+.mp-trigger:disabled { cursor: default; opacity: .6; }
+.mp-trigger .mp-name { min-width: 0; }
+.mp-effort { flex: none; color: var(--text-3); opacity: .75; }
+@media (max-width: 520px) { .mp-effort { display: none; } }
+.mp-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); right: 0; display: flex; width: min(440px, calc(100vw - 2 * var(--s-4))); max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); overflow: hidden; }
 .mp-rail { display: flex; flex-direction: column; align-items: stretch; width: 128px; gap: var(--s-1); padding: var(--s-2); background: var(--bg); border-right: 1px solid var(--border); flex: none; overflow-y: auto; }
 .mp-route { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); text-align: left; font-size: var(--fs-1); border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--text-2); cursor: pointer; }
 .mp-route-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -23,4 +27,3 @@
 .mp-err { color: var(--bad); }
 .mp-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0 calc(-1 * var(--s-3)); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-1); }
 .mp-foot select { width: auto; }
-@media (max-width: 760px) { .mp-trigger .mp-name { display: none; } .mp-trigger { padding-inline: 0; width: 32px; } }
