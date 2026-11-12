@@ -46,27 +46,19 @@ export function ModelDefaults({ save }: { save: Save }) {
   )
 }
 
-/** One overrides list for the Bots: each Bot's own model with a per-row Reset, and a link to its schedule in the Bot editor. */
+/** Read-only list of the Bots that have their own model; the model is chosen in the Bot editor (Edit). */
 export function BotOverrides() {
-  const { agents, refreshAgents } = useApp()
+  const { agents, setEditor } = useApp()
   const { list } = useProviders()
-  const [err, setErr] = useState<string | null>(null)
   const over = agents.filter((a) => a.kind === 'bot' && a.model)
-  const setBot = (a: Agent, model: string) => {
-    setErr(null)
-    api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
-  }
   return (
     <Sec title="Bot models" setting="models.per-bot">
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {over.length === 0 && <p className="hint">Every Bot uses the default model.</p>}
+      {over.length === 0 && <p className="hint">Every Bot uses the main model.</p>}
       {over.map((a) => (
         <SettingRow key={a.id} label={a.name}>
           <span className="row gap">
-            {list
-              ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
-              : <span className="hint">{a.model}</span>}
-            <button type="button" className="btn sm ghost" aria-label={`Reset ${a.name} to the default model`} onClick={() => setBot(a, '')}>Reset</button>
+            <span>{list ? modelName(list)(a.model!) ?? a.model : a.model}</span>
+            <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}`} onClick={() => setEditor({ agent: a })}>Edit</button>
           </span>
         </SettingRow>
       ))}
