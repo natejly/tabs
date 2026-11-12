@@ -3,41 +3,45 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { log } from '../log.js'
 import { resourcePath } from '../resources.js'
 
 /**
- * App-managed, pinned deck toolchain at `<dataRoot>/runtimes/deck`: a python venv (python-pptx), a node_modules (pptxgenjs) and the
- * machine's LibreOffice (detected, never downloaded). `deck.lock.json` records tree hashes; every use re-checks them and refuses on any difference.
+ * App-managed, pinned toolchain for sandboxed scripts at `<dataRoot>/runtimes/deck` (the dir and `deck.lock.json` keep the name from when only decks
+ * used it, so installs made then are upgraded in place): a python venv (python-pptx, numpy, pandas, matplotlib, Pillow, pypdf, openpyxl,
+ * python-docx, reportlab, ...), a node_modules (pptxgenjs) and the machine's LibreOffice (detected, never downloaded). The lock records tree hashes;
+ * every use re-checks them and refuses on any difference, and `inputs` (hash of the lock files) makes an older install reinstall itself.
  * Regenerate the python lock with `node gen-lock.mjs`; the node lock is package-lock.json (`npm install --package-lock-only`).
  */
 export const LOCK_VERSION = 1
 export interface SofficeInfo { path: string; root: string; version: string; sha256: string }
-export interface DeckLock {
+export interface SandboxLock {
   version: number
   python: { base_prefix: string; treeSha256: string }
   node: { bin: string; treeSha256: string }
   soffice: SofficeInfo | null
+  /** Hash of requirements.lock.txt + package*.json the install came from; absent on installs that predate it. */
+  inputs?: string
   installedAt: string
 }
 export interface ExecOpts { cwd?: string; env?: Record<string, string>; timeoutMs?: number }
-export interface DeckDeps {
+export interface RuntimeDeps {
   exec?: (cmd: string, args: string[], o: ExecOpts) => Promise<{ stdout: string }>
   /** Absolute path of a soffice executable, or null. */
   findSoffice?: () => string | null
   /** Absolute path of a program on PATH, or null. */
   which?: (name: string) => string | null
 }
-export class DeckIntegrityError extends Error {
-  constructor(why: string) { super(`The deck toolchain failed its integrity check (${why}); it was not used and not reinstalled.`) }
+export class IntegrityError extends Error {
+  constructor(why: string) { super(`The sandbox toolchain failed its integrity check (${why}); it was not used and not reinstalled.`) }
 }
-export const SOFFICE_MISSING = 'LibreOffice not installed; install it from libreoffice.org to render decks'
 
-// Lock files and py/ scripts: beside this file from source, in Resources/deck when packaged (the server is one bundle there).
-export const DECK_FILES = process.env.BOATHOUSE_RESOURCES ? resourcePath('deck') : path.dirname(new URL(import.meta.url).pathname)
-export const deckRuntimeDir = (dataRoot: string) => path.join(dataRoot, 'runtimes', 'deck')
+// Lock files: beside this file from source, in Resources/sandbox when packaged (the server is one bundle there).
+export const RUNTIME_FILES = process.env.BOATHOUSE_RESOURCES ? resourcePath('sandbox') : path.dirname(new URL(import.meta.url).pathname)
+export const runtimeDir = (dataRoot: string) => path.join(dataRoot, 'runtimes', 'deck')
 const LOCK = 'deck.lock.json'
 
-const defExec: NonNullable<DeckDeps['exec']> = (cmd, args, o) => new Promise((res, rej) => {
+const defExec: NonNullable<RuntimeDeps['exec']> = (cmd, args, o) => new Promise((res, rej) => {
   execFile(cmd, args, { cwd: o.cwd, env: o.env, timeout: o.timeoutMs ?? 600_000, maxBuffer: 16 << 20 }, (e, stdout, stderr) => e ? rej(new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${String(stderr || e.message).slice(-500)}`)) : res({ stdout }))
 })
 const defWhich = (name: string): string | null => {
@@ -68,23 +72,20 @@ export function treeHash(dir: string): string {
 }
 export const fileHash = (f: string) => createHash('sha256').update(fs.readFileSync(f)).digest('hex')
 
-/** Re-hash everything and compare with deck.lock.json. Throws DeckIntegrityError; returns the lock when sound. */
+/** Re-hash everything and compare with deck.lock.json. Throws IntegrityError; returns the lock when sound. */
 // ponytail: no per-process cache, so each use re-hashes venv+node (about a second); add an mtime-keyed cache if builds feel slow.
-export function verifyDeckRuntime(rt: string): DeckLock {
-  let lock: DeckLock
-  try { lock = JSON.parse(fs.readFileSync(path.join(rt, LOCK), 'utf8')) as DeckLock } catch { throw new DeckIntegrityError('deck.lock.json missing or unreadable') }
-  if (lock?.version !== LOCK_VERSION || !lock.python?.treeSha256 || !lock.node?.treeSha256) throw new DeckIntegrityError('deck.lock.json is malformed')
-  const safe = (f: () => string, what: string) => { try { return f() } catch { throw new DeckIntegrityError(`${what} is missing`) } }
-  if (safe(() => treeHash(path.join(rt, 'venv')), 'python environment') !== lock.python.treeSha256) throw new DeckIntegrityError('python environment changed')
-  if (safe(() => treeHash(path.join(rt, 'node')), 'node modules') !== lock.node.treeSha256) throw new DeckIntegrityError('node modules changed')
-  if (lock.soffice && safe(() => fileHash(lock.soffice!.path), 'LibreOffice') !== lock.soffice.sha256) throw new DeckIntegrityError('LibreOffice changed')
+export function verifyRuntime(rt: string): SandboxLock {
+  let lock: SandboxLock
+  try { lock = JSON.parse(fs.readFileSync(path.join(rt, LOCK), 'utf8')) as SandboxLock } catch { throw new IntegrityError('deck.lock.json missing or unreadable') }
+  if (lock?.version !== LOCK_VERSION || !lock.python?.treeSha256 || !lock.node?.treeSha256) throw new IntegrityError('deck.lock.json is malformed')
+  const safe = (f: () => string, what: string) => { try { return f() } catch { throw new IntegrityError(`${what} is missing`) } }
+  if (safe(() => treeHash(path.join(rt, 'venv')), 'python environment') !== lock.python.treeSha256) throw new IntegrityError('python environment changed')
+  if (safe(() => treeHash(path.join(rt, 'node')), 'node modules') !== lock.node.treeSha256) throw new IntegrityError('node modules changed')
+  if (lock.soffice && safe(() => fileHash(lock.soffice!.path), 'LibreOffice') !== lock.soffice.sha256) throw new IntegrityError('LibreOffice changed')
   return lock
 }
 
-/** Why rendering is unavailable, or null when LibreOffice is recorded. */
-export const renderStatus = (lock: DeckLock): string | null => lock.soffice ? null : SOFFICE_MISSING
-
-async function detectSoffice(deps: Required<DeckDeps>, env: Record<string, string>): Promise<SofficeInfo | null> {
+async function detectSoffice(deps: Required<RuntimeDeps>, env: Record<string, string>): Promise<SofficeInfo | null> {
   const found = deps.findSoffice()
   if (!found) return null
   const real = fs.realpathSync(found)
@@ -96,36 +97,42 @@ async function detectSoffice(deps: Required<DeckDeps>, env: Record<string, strin
   return { path: real, root, version, sha256: fileHash(real) }
 }
 
-async function install(rt: string, deps: Required<DeckDeps>): Promise<void> {
+export const inputsHash = () => createHash('sha256').update(['requirements.lock.txt', 'package.json', 'package-lock.json'].map((f) => fs.readFileSync(path.join(RUNTIME_FILES, f), 'utf8')).join('\0')).digest('hex')
+const stale = (rt: string): boolean => { try { return JSON.parse(fs.readFileSync(path.join(rt, LOCK), 'utf8')).inputs !== inputsHash() } catch { return false } }
+
+async function install(rt: string, deps: Required<RuntimeDeps>): Promise<void> {
   const parent = path.dirname(rt)
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
   const stage = `${rt}.staging-${randomBytes(4).toString('hex')}`
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'deck-install-'))
   const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp, TMPDIR: tmp, PYTHONDONTWRITEBYTECODE: '1', PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_CACHE_DIR: '1', npm_config_cache: path.join(tmp, 'npm'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }
   const py = deps.which('python3'), node = deps.which('node'), npm = deps.which('npm')
+  let swapped = false
   try {
     if (!py) throw new Error('python3 is not installed')
-    if (!node || !npm) throw new Error('node and npm are required to install the deck toolchain')
+    if (!node || !npm) throw new Error('node and npm are required to install the sandbox toolchain')
     fs.mkdirSync(stage, { mode: 0o700 })
     await deps.exec(py, ['-m', 'venv', path.join(stage, 'venv')], { env })
-    await deps.exec(path.join(stage, 'venv', 'bin', 'pip'), ['install', '--no-deps', '--require-hashes', '--only-binary=:all:', '--no-compile', '-r', path.join(DECK_FILES, 'requirements.lock.txt')], { env })
+    await deps.exec(path.join(stage, 'venv', 'bin', 'pip'), ['install', '--no-deps', '--require-hashes', '--only-binary=:all:', '--no-compile', '-r', path.join(RUNTIME_FILES, 'requirements.lock.txt')], { env })
     fs.mkdirSync(path.join(stage, 'node'))
-    for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(DECK_FILES, f), path.join(stage, 'node', f))
+    for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(RUNTIME_FILES, f), path.join(stage, 'node', f))
     await deps.exec(npm, ['ci', '--ignore-scripts', '--omit=dev'], { cwd: path.join(stage, 'node'), env })
-    fs.rmSync(rt, { recursive: true, force: true }) // only reached with no lock: an interrupted install
+    fs.rmSync(rt, { recursive: true, force: true }) // no lock (an interrupted install) or a stale one being replaced
+    swapped = true
     fs.renameSync(stage, rt)
     // Hashed after the rename: venv scripts embed their own path.
     const base = (await deps.exec(path.join(rt, 'venv', 'bin', 'python'), ['-c', 'import sys,os;print(os.path.realpath(sys.base_prefix))'], { env })).stdout.trim()
-    const lock: DeckLock = {
+    const lock: SandboxLock = {
       version: LOCK_VERSION,
       python: { base_prefix: base, treeSha256: treeHash(path.join(rt, 'venv')) },
       node: { bin: fs.realpathSync(node), treeSha256: treeHash(path.join(rt, 'node')) },
       soffice: await detectSoffice(deps, env),
+      inputs: inputsHash(),
       installedAt: new Date().toISOString(),
     }
     fs.writeFileSync(path.join(rt, LOCK), JSON.stringify(lock, null, 2))
   } catch (e) {
-    fs.rmSync(rt, { recursive: true, force: true })
+    if (swapped) fs.rmSync(rt, { recursive: true, force: true }) // before the swap a working older install is left alone
     throw e
   } finally {
     fs.rmSync(stage, { recursive: true, force: true })
@@ -134,14 +141,23 @@ async function install(rt: string, deps: Required<DeckDeps>): Promise<void> {
 }
 
 const inflight = new Map<string, Promise<void>>()
-/** Install once (lazily), then verify. Concurrent callers share one install. A runtime that exists with a lock is only ever verified, never replaced. */
-export async function ensureDeckRuntime(dataRoot: string, deps: DeckDeps = {}): Promise<{ rt: string; lock: DeckLock }> {
-  const rt = deckRuntimeDir(dataRoot)
-  const d: Required<DeckDeps> = { exec: deps.exec ?? defExec, findSoffice: deps.findSoffice ?? defFindSoffice, which: deps.which ?? defWhich }
-  if (!fs.existsSync(path.join(rt, LOCK))) {
+const upgradeFailed = new Set<string>()
+/**
+ * Install once (lazily), then verify. Concurrent callers share one install. A runtime whose lock predates the current lock files is rebuilt
+ * beside the old one and swapped in; if that fails (offline) the old one keeps serving, and the upgrade is retried after a restart.
+ */
+// ponytail: the swap removes the old tree just before the rename, so a job that starts in that instant sees no runtime and fails once.
+export async function ensureRuntime(dataRoot: string, deps: RuntimeDeps = {}): Promise<{ rt: string; lock: SandboxLock }> {
+  const rt = runtimeDir(dataRoot)
+  const d: Required<RuntimeDeps> = { exec: deps.exec ?? defExec, findSoffice: deps.findSoffice ?? defFindSoffice, which: deps.which ?? defWhich }
+  const missing = !fs.existsSync(path.join(rt, LOCK))
+  if (missing || (stale(rt) && !upgradeFailed.has(rt))) {
     let p = inflight.get(rt)
     if (!p) { p = install(rt, d).finally(() => inflight.delete(rt)); inflight.set(rt, p) }
-    await p
+    try { await p } catch (e) {
+      if (missing) throw e
+      upgradeFailed.add(rt); log.warn('sandbox', `[sandbox] toolchain upgrade failed, keeping the installed one: ${e instanceof Error ? e.message : String(e)}`)
+    }
   }
-  return { rt, lock: verifyDeckRuntime(rt) }
+  return { rt, lock: verifyRuntime(rt) }
 }

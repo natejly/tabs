@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { DECK_FILES, deckRuntimeDir, ensureDeckRuntime, renderStatus } from '../../deck/runtime.js'
-import { prepareOutDir, runSandboxed, type SandboxResult } from '../../deck/sandbox.js'
+import { ensureRuntime, runtimeDir } from '../../sandbox/runtime.js'
+import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail } from '../../sandbox/sandbox.js'
+import { resourcePath } from '../../resources.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { atomicWrite } from '../files/disk.js'
-import { adoptDelivered } from '../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
+import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 import { cleanRel, filesDir, readFileSafe } from '../files/paths.js'
 
 /**
@@ -14,8 +16,11 @@ import { cleanRel, filesDir, readFileSafe } from '../files/paths.js'
  */
 const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
 const MAX_SCRIPT = 500_000, MAX_IMAGE = 5 * 1024 * 1024
-const tail = (s: string, n = 2000) => (s.length > n ? '…' + s.slice(-n) : s).trim()
 const real = fs.realpathSync.native
+// The vendored render/check scripts: beside this file from source, in Resources/deck/py when packaged (the server is one bundle there).
+const DECK_PY = process.env.BOATHOUSE_RESOURCES ? resourcePath('deck', 'py') : path.join(import.meta.dirname, 'py')
+export const SOFFICE_MISSING = 'LibreOffice not installed; install it from libreoffice.org to render decks'
+const OUT = 'decks'
 
 const botOf = (c: ToolCtx) => ({ dataRoot: c.ctx.cfg.dataRoot, botId: c.t.agent.id })
 const decksRoot = (c: ToolCtx) => { const { dataRoot, botId } = botOf(c); return { files: real(filesDir(real(dataRoot), { id: botId, shared: false })) } }
@@ -30,16 +35,11 @@ export function deckPath(c: ToolCtx, input: unknown): { abs: string; rel: string
   return { abs, rel: parts.join('/'), job: parts[1]!, files }
 }
 
-function failure(what: string, r: SandboxResult): Error {
-  const why = r.killedFor ? ` (stopped: ${r.killedFor})` : r.signal ? ` (${r.signal})` : ''
-  return new Error(`${what} failed with exit ${r.code}${why}\n${tail(r.stderr) || tail(r.stdout)}`)
-}
-
 /** Fresh copies of the vendored scripts in the runtime dir (readable in the sandbox, rewritten each call so nothing there persists). */
 function stageScripts(dataRoot: string): string {
-  const dir = path.join(real(deckRuntimeDir(dataRoot)), 'py')
+  const dir = path.join(real(runtimeDir(dataRoot)), 'py')
   fs.mkdirSync(dir, { recursive: true })
-  for (const f of ['render.py', 'grid.py', 'check.py']) atomicWrite(path.join(dir, f), fs.readFileSync(path.join(DECK_FILES, 'py', f)))
+  for (const f of ['render.py', 'grid.py', 'check.py']) atomicWrite(path.join(dir, f), fs.readFileSync(path.join(DECK_PY, f)))
   return dir
 }
 const python = (rt: string) => path.join(rt, 'venv', 'bin', 'python')
@@ -64,16 +64,25 @@ const build: ToolDef = {
     const job = i.job === undefined || i.job === '' ? `deck-${Date.now().toString(36)}` : str(i.job, 'job')
     if (!JOB.test(job)) throw new Error('"job" must be 1-60 letters, digits, - or _')
     const { dataRoot, botId } = botOf(c)
-    const { rt, lock } = await ensureDeckRuntime(dataRoot)
-    const { files, outDir } = prepareOutDir(dataRoot, botId, job)
+    taintReadable(c) // the script can read and print any file in the folder, and deck_build is auto-approved
+    taintJob(c, OUT, job)
+    noteJob(c, OUT, job)
+    const { rt, lock } = await ensureRuntime(dataRoot)
+    const { files, outDir } = prepareOutDir(dataRoot, botId, OUT, job)
     const file = path.join(outDir, js ? 'build.cjs' : 'build.py')
+    const before = snapshotDir(outDir)
     atomicWrite(file, script, files)
-    const r = await runSandboxed({ dataRoot, botId, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file] })
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: job, runtime: lock, cmd: js ? lock.node.bin : python(rt), args: [file] })
     const made = fs.readdirSync(outDir).filter((n) => /\.pptx$/i.test(n)).sort()
+    if (r.code !== 0 || r.killedFor || !made.length) {
+      // A failed build leaves nothing new for the files scanner to adopt later as a clean file (the script itself stays).
+      for (const rel of changedSince(before, snapshotDir(outDir))) if (!before.has(rel) && rel !== path.basename(file)) fs.rmSync(path.join(outDir, rel), { force: true })
+    }
     if (r.code !== 0 || r.killedFor || !made.length) throw r.code === 0 && !r.killedFor ? new Error(`The script ran but saved no .pptx in its current directory.\n${tail(r.stdout)}`) : failure('The build', r)
     const rows = []
-    for (const n of made) rows.push(await adoptDelivered(c.ctx, botId, `decks/${job}/${n}`))
-    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')}${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
+    for (const n of made) rows.push(await adoptDelivered(c.ctx, botId, `decks/${job}/${n}`, { source: [...c.turn.sources][0] }))
+    postDelivered(c, rows.map((f) => deliveredFile(f)), { note: `${OUT}/${job}/` })
+    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')} (shown to the owner as a card in chat; do not list them again)${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
   },
 }
 
@@ -88,13 +97,12 @@ const render: ToolDef = {
     const d = deckPath(c, i.file)
     if (!/\.pptx$/i.test(d.abs)) throw new Error('Only .pptx decks can be rendered')
     const { dataRoot, botId } = botOf(c)
-    const { rt, lock } = await ensureDeckRuntime(dataRoot)
-    const why = renderStatus(lock)
-    if (why) return why
+    const { rt, lock } = await ensureRuntime(dataRoot)
+    if (!lock.soffice) return SOFFICE_MISSING
     const pdf = pdftoppm()
     if (!pdf) return 'Poppler (pdftoppm) is not installed; install it (brew install poppler) to render decks'
-    const out = path.join(prepareOutDir(dataRoot, botId, d.job).outDir, `render-${path.basename(d.abs, path.extname(d.abs))}`)
-    const r = await runSandboxed({ dataRoot, botId, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'render.py'), d.abs, out, '--soffice', lock.soffice!.path, '--pdftoppm', pdf], timeoutMs: 240_000 })
+    const out = path.join(prepareOutDir(dataRoot, botId, OUT, d.job).outDir, `render-${path.basename(d.abs, path.extname(d.abs))}`)
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'render.py'), d.abs, out, '--soffice', lock.soffice!.path, '--pdftoppm', pdf], timeoutMs: 240_000, host: { exec: [lock.soffice!.root, pdf] } }) // host-authored render: it forks LibreOffice and pdftoppm, which a script job may not
     if (r.code !== 0 || r.killedFor) throw failure('Rendering', r)
     const pages = r.stdout.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(d.files + path.sep)).map((l) => path.relative(d.files, l).split(path.sep).join('/'))
     return `Rendered ${Math.max(0, pages.length - 1)} slides. Pages (the last is the contact grid): ${pages.join(', ')}. See them with deck_view.`
@@ -112,8 +120,8 @@ const check: ToolDef = {
     const d = deckPath(c, i.file)
     if (!/\.pptx$/i.test(d.abs)) throw new Error('Only .pptx decks can be checked')
     const { dataRoot, botId } = botOf(c)
-    const { rt, lock } = await ensureDeckRuntime(dataRoot)
-    const r = await runSandboxed({ dataRoot, botId, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'check.py'), d.abs, '--json'], timeoutMs: 90_000 })
+    const { rt, lock } = await ensureRuntime(dataRoot)
+    const r = await runSandboxed({ dataRoot, botId, outParent: OUT, jobId: d.job, runtime: lock, cmd: python(rt), args: [path.join(stageScripts(dataRoot), 'check.py'), d.abs, '--json'], timeoutMs: 90_000 })
     let issues: { level: string }[]
     try { issues = JSON.parse(r.stdout) } catch { throw failure('The check', r) }
     if (!Array.isArray(issues) || r.killedFor) throw failure('The check', r)

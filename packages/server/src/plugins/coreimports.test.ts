@@ -41,7 +41,7 @@ const IMPORTS: Record<string, string[]> = {
   'tools/documents.ts': ['../plugins/canvas/compile.js', '../plugins/canvas/tools.js', '../plugins/files/change.js', '../plugins/files/tools.js'],
   'tools/routines.ts': ['../plugins/routines/present.js', '../plugins/routines/triggers.js'],
   'tools/task.ts': ['../plugins/agents/exchange.js', '../plugins/agents/present.js'],
-  'deck/sandbox.ts': ['../plugins/files/paths.js'],
+  'sandbox/sandbox.ts': ['../plugins/files/paths.js'],
   'plugins/versioned.ts': ['./packages/diff.js'],
 }
 
@@ -63,7 +63,7 @@ const IDS: Record<string, Record<string, number>> = {
   'settings.ts': { 'local': 1 },
   'snapshot.ts': { 'agents': 1, 'local': 2 },
   'suggestions.ts': { 'core': 1, 'crew': 3 },
-  'toolpipeline.ts': { 'deck': 1, 'mac': 1 },
+  'toolpipeline.ts': { 'mac': 1 },
   'usage.ts': { 'claude-code': 1, 'local': 3 },
 }
 

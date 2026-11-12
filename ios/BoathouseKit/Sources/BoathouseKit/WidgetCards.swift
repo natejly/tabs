@@ -72,7 +72,7 @@ public enum WidgetCards {
 
     /// Widget types with a phone-built card (kept so they look exactly as before). Any other type uses the server's `card` when it carries one.
     public static let custom: Set<String> = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                                             "computer.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.pick_repo"]
+                                             "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.pick_repo"]
     /// Custom card first, then the server-built card, then the switch's default (never blank, never a crash on a bad card).
     public static func resolve(type: String, data: JSONValue?, state: String?, fallback: String, card: JSONValue?) -> WidgetCardModel? {
         if !custom.contains(type), let m = WidgetCardModel(card: card) { return m }
@@ -140,11 +140,15 @@ public enum WidgetCards {
             m.rows = files.enumerated().map { i, f in .init(id: s(f["path"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: f["size"]?.numberValue.map(size)) }
             if active { m.actions = [.init(label: "Deliver all", action: "deliverAll", primary: true), .init(label: "Dismiss", action: "dismiss")] }
             return m
-        case "computer.delivered":
+        case "computer.delivered", "files.delivered": // the old type stays in stored transcripts
             let files = d?["files"]?.arrayValue ?? []
             var m = WidgetCardModel(title: "Delivered", chip: "\(files.count) file\(files.count == 1 ? "" : "s")")
-            m.lines = [s(d?["note"])].compactMap { $0 }
-            m.rows = files.enumerated().map { i, f in .init(id: s(f["id"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: f["size"]?.numberValue.map(size)) }
+            m.lines = [s(d?["note"]), files.count > 5 ? "+\(files.count - 5) more" : nil].compactMap { $0 } // a run can write 25; the phone lists the first few
+            m.rows = files.prefix(5).enumerated().map { i, f in
+                let v = f["version"]?.numberValue.flatMap { $0 > 1 ? "v\(Int($0))" : nil }
+                let detail = [v, f["size"]?.numberValue.map(size)].compactMap { $0 }.joined(separator: " · ")
+                return .init(id: s(f["id"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: detail.isEmpty ? nil : detail)
+            }
             return m
         case "botintro.offer":
             var m = WidgetCardModel(title: s(d?["title"]) ?? "Introduce yourself", lines: [s(d?["body"])].compactMap { $0 })
