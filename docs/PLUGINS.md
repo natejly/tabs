@@ -59,6 +59,10 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
 | `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
 
+### Core sections
+
+A plugin stays a separate module registered through the same hooks, but may be presented inside the Core card instead of as its own plugin: `partOfCore: true` (always on, no switch; `idsFor` unions it at read time so stored Bot lists stay as they were) and/or `coreSection` (the section it is listed under: `Basics` is the default for `partOfCore`, then `Generative UI`, `Code`, `Computers`, `Self-improvement`; order in `CORE_SECTIONS`, apps.ts). A plugin with `coreSection` but not `partOfCore` keeps its own per-Bot switch and its own defaults, shown inside its section. Decks are tools of the `genui` plugin (`plugins/genui/deck/`), not a plugin. The no-network sandbox (`src/sandbox/`) is core infrastructure with no switch. A migration of stored ids (the `deck` -> `genui` one is `plugins/core/sections.ts`) must stay fast: no shell-outs in `migrate`.
+
 ## 3. Lifecycle and Stop all
 
 Boot is `recover()` in `packages/server/src/ctx.ts`, in this order:

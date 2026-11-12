@@ -143,16 +143,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 html.vibrant .main:has(.tiles) { background: transparent; }
 .tiles { position: relative; }
 /* Exit lives in the title-bar strip above the cards (no layout row), so the cards start where the single card does. */
-.tile-toolbar { position: absolute; z-index: 8; top: 0; right: var(--s-3); min-height: 0; padding: 0; border: 0; background: transparent; -webkit-app-region: no-drag; }
-.tile-toolbar .btn { height: 18px; min-height: 0; padding: 0 var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
-.tile-toolbar .btn:hover { color: var(--text); }
 .tile.focused .chat-head { box-shadow: none; } /* focus = stronger card shadow, not an underline */
 .tile { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); box-shadow: 0 1px 2px rgba(20, 16, 40, 0.05); }
 .tile.focused { box-shadow: 0 2px 10px rgba(20, 16, 40, 0.14); }
 .tile.drop-target { outline-offset: 0; }
-.tile-dock { border-top: 0; padding: var(--s-1) var(--s-2) var(--s-2); }
-.tile-chip-restore { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--glass-bg-strong); box-shadow: var(--glass-highlight); }
-:root:not([data-theme='light']) .tile, :root:not([data-theme='light']) .tile-chip-restore { border-color: transparent; }
+:root:not([data-theme='light']) .tile { border-color: transparent; }
 
 /* ---------- right pane tab strip: one pill for the selected tab, no rule, no per-button boxes ---------- */
 .pane-tabs { border: 0; box-shadow: none; background: var(--surface); align-items: center; }
@@ -162,4 +157,4 @@ html.vibrant .main:has(.tiles) { background: transparent; }
 .pane-close { top: calc(var(--s-4) + 1px); }
 
 /* ---------- app chrome is not selectable (a stray selection painted grey boxes behind pane tabs); content stays selectable ---------- */
-button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .thread-bar, .pane-tabs, .mp-rail, .mp-opt, .mp-head, .tile-dock { -webkit-user-select: none; user-select: none; }
+button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .thread-bar, .pane-tabs, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
