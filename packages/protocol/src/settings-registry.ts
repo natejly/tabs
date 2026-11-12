@@ -111,7 +111,6 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.plugin-admin', 'Plugin availability and source', 'connections', { g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
   e('apps.notify', 'Phone notifications', 'notifications', { g: 'detail', cond: true, kw: ['ntfy', 'topic', 'push'] }),
   e('apps.memory-io', 'Export and import memories', 'memory', { g: 'detail', cond: true, kw: ['jsonl', 'backup'] }),
-  e('apps.codex-status', 'Codex status', 'connections', { g: 'detail', cond: true }),
   e('apps.view.backup', 'Backups', 'privacy', { g: 'detail', cond: true, kw: ['snapshots', 'encryption', 'restore'] }),
   e('apps.view.briefings', 'Briefings', 'notifications', { kw: ['morning', 'meeting cards'] }),
   e('apps.view.chromectl', 'Chrome connection', 'connections', { g: 'detail', cond: true, kw: ['extension', 'browser'] }),

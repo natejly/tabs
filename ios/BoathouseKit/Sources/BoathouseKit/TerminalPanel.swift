@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// The phone's coding-terminal panel: the Bot's running Claude Code / Cursor sessions, each openable as a live xterm.
+/// The phone's coding-terminal panel: the Bot's running Claude Code sessions, each openable as a live xterm.
 public struct TerminalsPanel: View {
     let agentId: String
     let source: TerminalSource

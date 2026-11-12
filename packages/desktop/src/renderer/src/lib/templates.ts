@@ -20,7 +20,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.',
       color: BLADE_COLORS.sky,
       badge: 'code',
-      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'codex', 'coding'],
+      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'coding'],
       skills: ['coding'],
     },
   },

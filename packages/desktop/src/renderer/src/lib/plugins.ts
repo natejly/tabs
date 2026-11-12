@@ -22,7 +22,7 @@ export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRo
   return { accounts: hit.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')), mcp: hit.filter((r) => r.kind === 'mcp') }
 }
 
-/** Settings > Apps page: apps (accounts, Claude Code, Cursor, MCP servers) and plugins (built in + packages). Without Dev mode, packages that are off stay hidden; built-in plugins always show. */
+/** Settings > Apps page: apps (accounts, Claude Code, MCP servers) and plugins (built in + packages). Without Dev mode, packages that are off stay hidden; built-in plugins always show. */
 export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppRow[]; plugins: AppRow[] } {
   const a = groupSettingsApps(rows, query), p = groupPlugins(rows, query)
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => dev || r.enabledGlobally)] }
