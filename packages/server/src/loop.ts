@@ -30,7 +30,7 @@ import { redactSecrets, redactStreaming, redactValue, redactWindow } from './red
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
-import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
@@ -1765,8 +1765,8 @@ export class Loop {
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
-        } else if (deckAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
-          ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'deck-sandbox' }) // no-network sandbox, writes only to versioned files
+        } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
+          ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'sandbox' }) // no-network sandbox, writes only to versioned files
         } else if (gd.kind === 'decide' && !autoVet) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {

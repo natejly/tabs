@@ -7,13 +7,25 @@ final class WidgetCardsTests: XCTestCase {
     /// Every widget type the desktop renders gets a real card on the phone, never raw JSON.
     func testEveryDesktopTypeHasACard() {
         let types = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                     "computer.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.pick_repo"]
+                     "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.pick_repo"]
         for t in types {
             let m = WidgetCards.model(type: t, data: j(#"{"title":"T","role":"r","subject":"S"}"#), state: "active", fallback: "")
             XCTAssertNotNil(m, t)
             XCTAssertFalse(m!.title.contains("{"), t)
             XCTAssertFalse(m!.lines.joined().contains("{\""), t)
         }
+    }
+
+    /// One card for both the new type and the old one in stored transcripts; a new version shows `v2`, and a long list is capped.
+    func testDeliveredCardAliasVersionAndCap() {
+        let files = (1...7).map { #"{"id":"f\#($0)","name":"n\#($0).pdf","size":2048,"kind":"pdf","version":\#($0 == 1 ? 2 : 1)}"# }.joined(separator: ",")
+        for t in ["files.delivered", "computer.delivered"] {
+            let m = WidgetCards.model(type: t, data: j(#"{"files":["# + files + #"],"note":"runs/x/"}"#), state: "active", fallback: "")!
+            XCTAssertEqual(m.title, "Delivered"); XCTAssertEqual(m.chip, "7 files")
+            XCTAssertEqual(m.rows.count, 5); XCTAssertEqual(m.rows[0].detail, "v2 · 2 KB"); XCTAssertEqual(m.rows[1].detail, "2 KB")
+            XCTAssertEqual(m.lines, ["runs/x/", "+2 more"]); XCTAssertTrue(m.actions.isEmpty)
+        }
+        XCTAssertTrue(Visibility.isDecisionWidget("files.delivered"))
     }
 
     func testEventRsvpSendsResponse() {

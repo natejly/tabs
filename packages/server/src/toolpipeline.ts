@@ -31,10 +31,10 @@ export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boole
   return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) || !!f.floor }
 }
 
-/** The deck plugin's sandboxed tools: exact names, and only when the built-in `deck` plugin owns the call (a same-named tool from another plugin is not covered). */
-export const DECK_AUTO = new Set(['deck_build', 'deck_render', 'deck_check', 'deck_view'])
-export const deckAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
-  ownerPlugin === 'deck' && DECK_AUTO.has(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
+/** Tools that run only in the no-network sandbox and write only under versioned files: by built-in plugin id, then exact tool name (a same-named tool from another plugin is not covered). */
+export const SANDBOX_AUTO: Record<string, readonly string[]> = { deck: ['deck_build', 'deck_render', 'deck_check', 'deck_view'], python: ['python_run'] }
+export const sandboxAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
+  !!ownerPlugin && Object.hasOwn(SANDBOX_AUTO, ownerPlugin) && SANDBOX_AUTO[ownerPlugin]!.includes(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
 
 /** The surface a tool_call card shows: its own, outbound, or writes. */
 export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>

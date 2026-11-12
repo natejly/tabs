@@ -5,11 +5,15 @@ import type { Ctx } from '../../ctx.js'
 import { putBlob } from '../../uploads/blobs.js'
 import { byExt, cleanName, textKindOf } from '../../uploads/detect.js'
 import { HttpError, uid } from '../../util.js'
+import type { ToolCtx } from '../../tools/types.js'
+import { DELIVERED, parseDelivered, type DeliveredData } from './widgets.js'
 import { prepare, serial, sweep } from './attach.js'
 import { COPY_FILE_MAX } from '../computer/docker.js'
 import { caps, diskFiles } from './disk.js'
 import { baseName, dirName, readFileSafe, resolveIn, type OwnerRef } from './paths.js'
 import { files, MAX_TEXT, uploadFile } from './tools.js'
+
+const FALLBACK = 'Files for you: '
 
 const MEDIA: Record<string, string> = {
   zip: 'application/zip', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', html: 'text/html', htm: 'text/html',
@@ -107,4 +111,20 @@ export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string, attemp
     }
     log.warn('files', `[files] "${f.path ?? f.name}" stays a plain file (no text could be read from it): ${(e as Error).message}`)
   }
+}
+
+/** A stored file row as the Delivered card lists it. `size` for rows that do not carry one (a text file adopted in place). */
+export const deliveredFile = (row: BotFile, size?: number): DeliveredData['files'][number] => ({ id: row.id, name: row.name, size: size ?? row.size ?? row.text.length, kind: row.kind, version: row.version })
+
+/**
+ * The one chat card for files a tool just wrote or delivered (every file-producing tool calls this after adoptDelivered/storeDelivered).
+ * Built from the stored rows, never from text the script printed. Posts as the files plugin (always on), not the calling tool's plugin,
+ * so no plugin needs to declare it. No Inbox item, push or haptic: the turn's own completion already notifies. A failure here never fails the tool.
+ */
+export function postDelivered(c: ToolCtx, rows: DeliveredData['files'], extra: { zipped?: boolean; note?: string } = {}): void {
+  if (!rows.length || c.turn.quiet) return
+  try {
+    const data = parseDelivered({ files: rows, ...extra })
+    c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'widget', pluginId: 'files', type: DELIVERED, data, fallback: (FALLBACK + data.files.map((f) => f.name).join(', ')).slice(0, 400), state: 'active', toolUseId: c.toolUseId }, c.t.author)
+  } catch (e) { log.warn('files', `[files] delivered card skipped: ${(e as Error).message}`) }
 }
