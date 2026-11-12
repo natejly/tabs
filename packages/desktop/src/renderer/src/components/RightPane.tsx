@@ -126,7 +126,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
     <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
       {!showing && doc ? (
-        <div className="right-pane-in pane-doc">
+        <div className={`right-pane-in pane-doc${doc.type === 'canvas' ? ' pane-bleed' : ''}`}>
           <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen menuHost={vmenu} lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><PopOutButton item={doc} inFull icon /><Tip label="Fullscreen"><button type="button" className="btn sm ghost icon" aria-label="Fullscreen" onClick={() => showFull(true)}><Icon name="expand" size={14} /></button></Tip><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open', 'popout', ...(isBinaryFile(doc.kind ?? '') ? [] : ['history' as const])]} extra={() => vmenu.current?.() ?? []} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
           {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
