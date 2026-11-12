@@ -10,7 +10,7 @@ const flags = async (env: Env) => {
 test('Shift+Tab into Skip permissions asks first; Cancel leaves Plan, Turn on enables Skip, leaving Skip needs no dialog', async ({ page, env }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
   const box = page.locator('.composer textarea')
-  const label = page.locator('.composer .mode-label')
+  const label = page.locator('.composer-meta .mode-label')
   const dlg = page.getByRole('dialog', { name: 'Skip permissions?' })
   await box.click()
   await expect(label).toHaveText('Auto') // new chats start in Auto

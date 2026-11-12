@@ -54,8 +54,8 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
   return { rows, routes: [...FIXED.filter((f) => used.has(f.key)), ...custom] }
 }
 
-/** Header model picker: sets the Bot's model (what the composer's Model select used to set). Effort is the global Settings value. */
-export function HeaderModelPicker({ agentId }: { agentId: string }) {
+/** Model picker under the composer: sets the Bot's model (what the composer's Model select used to set). Effort is the global Settings value. */
+export function ComposerModel({ agentId }: { agentId: string }) {
   const { agents, settings, devMode, refreshAgents, patchSettings } = useApp()
   const { list } = useProviders()
   const [open, setOpen] = useState(false)
@@ -127,11 +127,12 @@ export function HeaderModelPicker({ agentId }: { agentId: string }) {
 
   return (
     <span className="mp" ref={root}>
-      <Tip label={tipText}>
-        <button ref={trigger} type="button" className={`btn ghost mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
+      <Tip label={tipText} side="top">
+        <button ref={trigger} type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list || routes.length === 0} onClick={toggle}>
           <ProviderLogo model={current} fallback={<Mark id={cur?.mark ?? 'custom'} />} />
           <span className="mp-name truncate">{name}</span>
+          {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
         </button>
       </Tip>
       {open && shown && (

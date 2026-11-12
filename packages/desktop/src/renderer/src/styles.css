@@ -2197,9 +2197,15 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
 .mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
-.composer.mode-auto .mode-label { color: var(--text-2); }
-.composer.mode-plan .mode-label { color: var(--warn); }
-.composer.mode-skip .mode-label { color: var(--bad); }
+.composer-meta.mode-plan .mode-label { color: var(--warn); }
+.composer-meta.mode-skip .mode-label { color: var(--bad); }
+/* Quiet row under the composer: model, effort, permission mode, context. Plain text, no pills. The model name gives way first. */
+.composer-meta { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); min-width: 0; padding-inline: var(--s-2); margin-top: calc(var(--s-1) * -1); }
+.composer-meta .mode-label { height: 28px; font-size: 13px; color: var(--text-3); }
+.composer-meta .mode-label:hover { text-decoration: none; }
+.composer-meta:not(.mode-plan):not(.mode-skip) .mode-label:hover { color: var(--text); } /* warning colors stay put on hover */
+.composer-meta .mode-label:focus-visible, .mp-trigger:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
+.composer-meta .ctx { align-self: auto; margin: 0; flex: none; }
 .skip-tag { flex: none; font-size: var(--fs-1); font-weight: 500; color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-sm); padding: 1px var(--s-2); }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
 
@@ -2306,15 +2312,10 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .chat-bar .chat-id { position: static; flex: none; max-width: 30%; pointer-events: none; }
 .chat-bar .chat-float { position: static; flex: none; margin-left: auto; }
 .thread-bar { display: flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 32px; background: var(--bg); /* opaque: scrolled transcript text must not run under it */ }
-.thread-fade { position: relative; min-width: 0; display: flex; }
-.thread-fade::before, .thread-fade::after { content: ''; position: absolute; top: 0; bottom: 0; width: var(--s-4); z-index: 1; pointer-events: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
-.thread-fade::before { left: 0; background: linear-gradient(to right, var(--bg), transparent); }
-.thread-fade::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
-.thread-fade.l::before, .thread-fade.r::after { opacity: 1; }
-.thread-tabs { display: flex; align-items: center; gap: var(--s-1); min-width: 0; overflow-x: auto; scrollbar-width: none; padding-block: 2px; }
-.thread-tabs::-webkit-scrollbar { display: none; }
+.thread-fade { min-width: 0; display: flex; }
+.thread-tabs { display: flex; align-items: center; gap: var(--s-1); min-width: 0; overflow: hidden; padding-block: 2px; }
 .thread-tab, .thread-new, .thread-rename { flex: none; height: 28px; border-radius: var(--radius-lg); font-size: var(--fs-1); }
-.thread-tab { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 180px; padding-inline: var(--s-3); border: 1px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease); }
+.thread-tab { flex: 0 1 auto; min-width: 72px; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 160px; padding-inline: var(--s-3); border: 1px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease); }
 .thread-tab:hover { background: var(--surface-hover); color: var(--text-2); }
 .thread-tab.on { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
 .thread-tab:focus-visible, .thread-new:focus-visible { outline-offset: -2px; border-radius: var(--radius-lg); }
@@ -2326,11 +2327,24 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-new { display: inline-flex; align-items: center; gap: var(--s-1); padding-inline: var(--s-3); border: 1px dashed var(--border-strong); background: transparent; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .thread-new:hover { background: var(--surface-hover); color: var(--text); }
 .thread-new.quiet { border-style: solid; border-color: transparent; color: var(--text-3); }
-.thread-new.flagged::after { content: ''; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); margin-left: var(--s-1); }
+.thread-new.flagged::after { content: ''; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--warn); margin-left: var(--s-1); }
+.thread-all { padding-inline: var(--s-2); gap: var(--s-1); }
+.thread-all.on { color: var(--text); background: var(--surface-hover); }
+.thread-chev { display: grid; transform: rotate(90deg); }
+.thread-count { font-variant-numeric: tabular-nums; }
 .thread-more { position: relative; flex: none; }
-.thread-menu { position: absolute; top: calc(100% + var(--s-1)); left: 0; z-index: 20; width: 260px; max-height: 340px; overflow-y: auto; padding: var(--s-1); display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); }
-.thread-menu .ctx-item { display: flex; align-items: center; gap: var(--s-2); }
-.thread-menu .ctx-item .truncate { flex: 1; text-align: left; }
+.thread-menu { position: absolute; top: calc(100% + var(--s-1)); left: 0; z-index: 20; width: min(320px, calc(100vw - 2 * var(--s-4))); display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
+.thread-search { width: 100%; }
+.thread-list { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; outline: none; }
+.thread-opt { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-md); font-size: var(--fs-1); color: var(--text); cursor: pointer; }
+.thread-opt.act { background: var(--surface-hover); }
+.thread-list:focus-visible .thread-opt.act, .thread-search:focus-visible ~ .thread-list .thread-opt.act { outline: 2px solid var(--text-2); outline-offset: -2px; }
+.thread-mark { flex: none; width: 7px; display: grid; place-items: center; }
+.thread-opt-title { flex: 1; min-width: 0; }
+.thread-opt-st { flex: none; font-size: var(--fs-0); color: var(--text-2); }
+.thread-opt-st.queued { color: var(--warn); }
+.thread-opt-time { flex: none; font-size: var(--fs-0); color: var(--text-3); }
+.thread-opt-check { flex: none; width: 14px; display: grid; place-items: center; }
 .thread-group { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
 @media (prefers-reduced-motion: reduce) { .thread-state.working { animation: none; } }
 @media (max-width: 720px) { .thread-new span { display: none; } }
