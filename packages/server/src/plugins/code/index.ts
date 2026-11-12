@@ -135,6 +135,7 @@ const code: PluginManifest = {
   hot: [NAME],
   outbound: [],
   defaultEnabled: true,
+  coreSection: 'Code', // listed under Core in Settings; keeps its own per-Bot switch
   // Runs on This Mac by default (any Bot, no computer needed). Elsewhere only a ready sandbox slot (a Bot's computer, chosen per Bot) can run it: no way to run, no execute. Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
   status: (ctx) => {
     if (hostAvailable()) return { state: 'ready' }

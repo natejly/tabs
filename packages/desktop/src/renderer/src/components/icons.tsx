@@ -54,6 +54,7 @@ const P = {
   bell: 'M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14.5h3',
   expand: 'M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9',
   popout: 'M9 2.5h4.5V7M13.5 2.5 8 8M12 9.5v4h-9v-9h4',
+  share: 'M8 10V2.5M5 5 8 2.5 11 5M3.5 8.5v5h9v-5',
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.2V11M8 5h.01',
 } as const
 export type IconName = keyof typeof P

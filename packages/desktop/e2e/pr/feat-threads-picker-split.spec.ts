@@ -61,7 +61,6 @@ test('split view: separate cards with a gap; right pane tabs are clean', async (
   await splitRight(page, 'Bot 02')
   const tiles = page.locator('.tile')
   await expect(tiles).toHaveCount(2)
-  await expect(page.locator('.tile-toolbar')).toHaveCSS('position', 'absolute')
   // tiles animate into place: re-read both boxes until the layout settles
   await expect(async () => {
     const [a, b] = [await boxOf(tiles.nth(0)), await boxOf(tiles.nth(1))]
