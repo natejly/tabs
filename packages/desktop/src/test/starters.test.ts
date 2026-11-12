@@ -36,6 +36,6 @@ test('preset templates each get their own empty-chat tasks', () => {
   assert.deepEqual(startersFor(by('coding')), ['Fix a bug in this repo', 'Explain how this code works', 'Write a test for the change'])
   assert.deepEqual(startersFor(by('inbox')), ['Summarize unread email', 'Draft a reply I can send', 'Find a thread from this week'])
   assert.deepEqual(startersFor(by('research')), ['Look this up and summarize it', 'Compare two options for me', 'What changed about this recently'])
-  assert.ok(by('coding').skills?.includes('coding'))
-  assert.ok(by('coding').plugins?.includes('coding') && by('coding').plugins?.includes('claude-code'))
+  assert.ok(!by('coding').skills?.length && !by('coding').plugins?.includes('coding'), 'the coding plugin and skill are gone')
+  assert.ok(by('coding').plugins?.includes('claude-code'))
 })

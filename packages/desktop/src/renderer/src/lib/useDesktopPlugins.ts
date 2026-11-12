@@ -40,8 +40,7 @@ export function usePluginSync() {
       const family = CODING_SERVER_IDS.some((id) => id === e.id)
       const known = desktopPlugins.ids().includes(e.id)
       if (!known && !family) return
-      if (e.id === 'coding' && !e.enabled) desktopPlugins.setEnabled('coding', false)
-      else if (known && e.id !== 'coding') desktopPlugins.setEnabled(e.id, !!e.enabled)
+      if (known && e.id !== 'coding') desktopPlugins.setEnabled(e.id, !!e.enabled)
       void window.desktop?.pluginsRefresh?.()
       pull()
     })

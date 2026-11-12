@@ -25,7 +25,7 @@ export const COPY: Record<Step, { title: string; body: string }> = {
 
 /** Same presets as the New Bot dialog. */
 export const SETUP_TEMPLATES: { id: string; label: string; description: string; input: AgentInput }[] = [
-  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'coding'], skills: ['coding'] } },
+  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'] } },
   { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'] } },
   { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'] } },
 ]
