@@ -4,6 +4,7 @@ import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
+import { SiteIcon } from '../LinkIcon'
 import { toolIcon } from './toolIcon'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
@@ -115,7 +116,7 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
       <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
+        <span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
         {where && <span className="hint">{WHERE_LABEL[where]}</span>}

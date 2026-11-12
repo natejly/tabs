@@ -778,6 +778,8 @@ button.sysline:hover { color: var(--text-2); }
 .md a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
 .md a .link-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; border-radius: var(--radius-icon); overflow: hidden; background: #fff; }
 [data-theme='light'] .md a .link-icon { background: transparent; }
+.md-img-chip .link-icon, .tool-ico .link-icon { width: 14px; height: 14px; flex: none; border-radius: var(--radius-icon); background: #fff; }
+[data-theme='light'] .md-img-chip .link-icon, [data-theme='light'] .tool-ico .link-icon { background: transparent; }
 .md code { font-family: var(--mono); font-size: 0.88em; }
 .md :not(pre) > code { background: var(--code-bg, var(--surface-2)); border: 1px solid var(--border); padding: 1px 4px; border-radius: var(--radius-sm); }
 .md blockquote { padding: 2px 0 2px var(--s-4); border-left: 3px solid var(--border-strong); color: var(--text-2); margin-left: 0; }
