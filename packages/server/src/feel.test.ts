@@ -18,6 +18,7 @@ test('prompt: reply first, sparse updates, no fabrication, drafts, one question'
     'Never go silent', 'No narration', 'skip the acknowledgement', 'Never invent numbers, names, or results', 'say it is missing',
     'waiting on X', 'ask_owner', 'Do not start over', 'different route', 'create the routine',
     'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'Never send as the owner on your own',
+    'cut-short result', 'is not approval', 'which reading you took',
   ]) assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(PRODUCT_PROMPT, /"Working on it"/)
   assert.doesNotMatch(PRODUCT_PROMPT, /names the actual first step/)
