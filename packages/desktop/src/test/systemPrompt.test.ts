@@ -20,3 +20,29 @@ test('rendering: tag-like text stays visible, code stays untouched', () => {
   for (const n of ['Section', 'Checkbox', 'Table']) assert.ok(out.includes(`\\<${n}`))
   assert.ok(out.includes('`<code>`'))
 })
+
+test('rendering: fenced code is left exactly as written (``` and ~~~)', () => {
+  const a = 'x\n```\nkey:\nnext <tag>\n```\ny'
+  assert.equal(forRendering(a), 'x\n\n```\nkey:\nnext <tag>\n```\n\ny')
+  const b = '~~~\nRules:\n<Box>\n~~~'
+  assert.equal(forRendering(b), b)
+})
+
+test('rendering: table rows stay one block', () => {
+  assert.equal(forRendering('| a | b |\n|---|---|\n| 1 | 2 |'), '| a | b |\n|---|---|\n| 1 | 2 |')
+})
+
+test('rendering: an indented child line is not turned into bold or a paragraph', () => {
+  assert.equal(forRendering('- parent\n  - child:\n  - child two'), '- parent\n  - child:\n  - child two')
+  assert.equal(forRendering('    code <x>\n    more:'), '    code <x>\n    more:')
+})
+
+test('rendering: list items that end in a colon stay list items', () => {
+  assert.equal(forRendering('1. Steps:\n2. Next'), '1. Steps:\n2. Next')
+  assert.equal(forRendering('- Options:\n- More'), '- Options:\n- More')
+})
+
+test('rendering: backslash-escaped tags are not added inside tilde fences or indented code', () => {
+  assert.ok(!forRendering('~~~\n<a>\n~~~').includes('\\<'))
+  assert.ok(!forRendering('    <a>').includes('\\<'))
+})

@@ -30,12 +30,13 @@ function Card({ title, block }: { title: string; block: Block }) {
   )
 }
 
-/** Read-only view of the system prompt a Bot is sent. `agentId` fixed: no picker; omitted: a Bot select defaulting to the selected Bot. */
+/** Read-only view of the system prompt a Bot is sent. `agentId` fixed (the side pane): no picker and no section frame; omitted (Settings): a Bot select defaulting to the selected Bot. */
 export function SystemPromptView({ agentId }: { agentId?: string }) {
   const { agents, selected } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
-  const [picked, setPicked] = useState(selected?.kind === 'bot' ? selected.id : bots[0]?.id ?? '')
-  const id = agentId ?? picked
+  const [picked, setPicked] = useState('')
+  const fallback = selected?.kind === 'bot' ? selected.id : bots[0]?.id ?? '' // derived, so a Bot list that arrives after mount still resolves
+  const id = agentId ?? (picked || fallback)
   const [data, setData] = useState<SystemPromptResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [copied, setCopied] = useState(false)
@@ -48,12 +49,12 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
   }, [id])
   const copyAll = async () => { if (!data) return; try { await navigator.clipboard.writeText(data.blocks.map((b) => b.text).join('\n\n')); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* clipboard blocked */ } }
   const titles = data ? blockTitles(data.blocks) : []
-  return (
-    <Sec title="System prompt">
-      <p className="hint">Exactly what this Bot is told before every conversation. Read-only.</p>
+  const body = (
+    <>
+      <p className="hint">What this Bot is told before every conversation. Per-turn notes such as the clock are added to each message and are not shown. Read-only.</p>
       {!agentId && (
         <label className="row gap"><span className="item-title">Bot</span>
-          <select value={picked} onChange={(e) => setPicked(e.target.value)} aria-label="Bot">{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <select value={id} onChange={(e) => setPicked(e.target.value)} aria-label="Bot">{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         </label>
       )}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
@@ -67,6 +68,7 @@ export function SystemPromptView({ agentId }: { agentId?: string }) {
           {data.blocks.map((b, i) => <Card key={i} title={titles[i]!} block={b} />)}
         </div>
       )}
-    </Sec>
+    </>
   )
+  return agentId ? <div className="stack gap">{body}</div> : <Sec title="System prompt">{body}</Sec>
 }

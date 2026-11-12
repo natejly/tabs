@@ -37,7 +37,11 @@ const plugin: PluginManifest = {
   onAgentDelete: (ctx, id) => forget(ctx, id),
   routes: (app, ctx) => {
     // Dev mode: the exact system prompt blocks for this Bot (same path the loop builds them).
-    app.get('/api/agents/:id/context/system', async (c) => c.json(await systemPromptReport(ctx, bot(ctx, c.req.param('id')))))
+    app.get('/api/agents/:id/context/system', async (c) => {
+      const a = bot(ctx, c.req.param('id'))
+      if (a.kind !== 'bot') throw new HttpError(404, 'No such Bot') // like the neighbouring /context
+      return c.json(await systemPromptReport(ctx, a))
+    })
     app.get('/api/agents/:id/ctxpanel', (c) => c.json(panel(ctx, bot(ctx, c.req.param('id')))))
     app.put('/api/agents/:id/ctxpanel/scope', async (c) => {
       const a = bot(ctx, c.req.param('id'))
