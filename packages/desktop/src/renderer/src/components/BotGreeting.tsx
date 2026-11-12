@@ -11,7 +11,7 @@ export function BotGreeting({ avatar, name, role, starters, onPick }: { avatar: 
           {role && <div className="greet-role">{role}</div>}
           {!!starters?.length && (
             <ul className="greet-list" aria-label="Suggestions">
-              {starters.map((s) => <li key={s}><button type="button" className="greet-opt" onClick={() => onPick?.(s)}>{s}</button></li>)}
+              {starters.map((s) => <li key={s}><button type="button" className="greet-opt" onClick={() => onPick?.(s)}><span className="greet-arrow" aria-hidden="true">→</span><span>{s}</span></button></li>)}
             </ul>
           )}
         </div>
