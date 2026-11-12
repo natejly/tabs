@@ -1,4 +1,4 @@
-import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, SystemPromptResponse, ToolSearchMode } from '@boathouse/protocol'
+import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
 import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
@@ -8,6 +8,7 @@ import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
+import { SystemPromptView } from './SystemPromptView'
 import type { Tab } from './RightPane'
 
 type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
@@ -112,7 +113,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
         <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
       )}
 
-      {active !== 'manifest' && active !== 'request' && active !== 'scope' && <SystemPromptView agentId={agent.id} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />}
+      {active !== 'manifest' && active !== 'request' && active !== 'scope' && <SystemPromptView key={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} agentId={agent.id} />}
 
       {active === 'scope' && (
         <Scope agentId={agent.id} panel={panel} base={ctx} onChange={(p) => { setPanel(p); api.context(agent.id).then(setCtx).catch(() => {}) }} onError={setPanelErr} />
@@ -173,36 +174,6 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
           </ul>
         </div>
       ))}
-    </section>
-  )
-}
-
-/** Dev mode: the system prompt the next owner turn is sent, read-only. */
-function SystemPromptView({ agentId, turnKey }: { agentId: string; turnKey: string }) {
-  const [sys, setSys] = useState<SystemPromptResponse | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<unknown>(null)
-  const [copied, setCopied] = useState(false)
-  useEffect(() => { setSys(null) }, [turnKey, agentId])
-  const load = async () => { setBusy(true); setErr(null); try { setSys(await api.systemPrompt(agentId)) } catch (e) { setErr(e) } finally { setBusy(false) } }
-  const copy = async () => { if (!sys) return; try { await navigator.clipboard.writeText(sys.blocks.map((b) => b.text).join('\n\n')); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch (e) { setErr(e) } }
-  return (
-    <section className="pane-section">
-      <div className="row gap"><h3 className="pane-title grow">System prompt</h3></div>
-      <p className="hint">What the next message in this chat sends as the system prompt, with secrets removed.</p>
-      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <div className="row gap wrap">
-        <button className="btn sm" disabled={busy} aria-busy={busy} onClick={load}>{sys ? 'Refresh' : 'View'}</button>
-        {sys && <button className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
-      </div>
-      {sys && (
-        <div className="stack gap-1">
-          <p className="hint tnum">{sys.chars.toLocaleString()} characters · ~{Math.ceil(sys.chars / 4).toLocaleString()} tokens · {sys.blocks.length} blocks</p>
-          {sys.blocks.map((b, i) => (
-            <details key={i} className="cp-json" open={i === 0}><summary>Block {i + 1}{b.cached ? ' (cache breakpoint)' : ''} · {b.text.length.toLocaleString()} chars</summary><pre>{b.text}</pre></details>
-          ))}
-        </div>
-      )}
     </section>
   )
 }
