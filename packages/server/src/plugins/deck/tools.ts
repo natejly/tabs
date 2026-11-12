@@ -5,7 +5,7 @@ import { changedSince, failure, prepareOutDir, runSandboxed, snapshotDir, tail }
 import { resourcePath } from '../../resources.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { atomicWrite } from '../files/disk.js'
-import { adoptDelivered } from '../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
 import { cleanRel, filesDir, readFileSafe } from '../files/paths.js'
 
@@ -81,7 +81,8 @@ const build: ToolDef = {
     if (r.code !== 0 || r.killedFor || !made.length) throw r.code === 0 && !r.killedFor ? new Error(`The script ran but saved no .pptx in its current directory.\n${tail(r.stdout)}`) : failure('The build', r)
     const rows = []
     for (const n of made) rows.push(await adoptDelivered(c.ctx, botId, `decks/${job}/${n}`, { source: [...c.turn.sources][0] }))
-    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')}${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
+    postDelivered(c, rows.map((f) => deliveredFile(f)), { note: `${OUT}/${job}/` })
+    return `Built ${rows.map((f) => `${f.path} (id ${f.id})`).join(', ')} (shown to the owner as a card in chat; do not list them again)${r.removed.length ? `. Removed unsafe outputs: ${r.removed.join(', ')}` : ''}${r.stdout.trim() ? `\n${tail(r.stdout, 500)}` : ''}`
   },
 }
 

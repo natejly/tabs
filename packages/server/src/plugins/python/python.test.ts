@@ -307,6 +307,43 @@ test('clutter: copied inputs and the script never become Bot files, even after t
   assert.deepEqual(paths, ['report.txt', 'runs/tidy/result.txt'])
 })
 
+// ---- the chat card: one files.delivered entry per run that wrote files, built from the stored rows ----
+const cq = { ...c, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' }, toolUseId: 'tu-card' } as unknown as ToolCtx
+const cards = () => m.ctx.tx.page(main.id, undefined, 300, main.currentSessionId).filter((e) => e.body.kind === 'widget').sort((a, b) => a.seq - b.seq).map((e) => e.body as { pluginId: string; type: string; state: string; data: { files: { id: string; name: string; version: number; size: number; kind: string }[]; note?: string } })
+const runQ = (i: Record<string, unknown>) => tool('python_run').run({ description: 'test', ...i }, cq)
+
+test('card: two outputs post exactly one files.delivered card with both rows; none or a failing run post none; no Inbox row', sec(120), async () => {
+  const before = cards().length
+  await runQ({ script: 'print("only prints")', job: 'card-none' })
+  await assert.rejects(runQ({ script: "open('x.txt','w').write('x')\nraise SystemExit(2)", job: 'card-fail' }), /exit 2/)
+  assert.equal(cards().length, before, 'no files and a failed run: no card')
+  const out = await runQ({ script: "open('a.txt','w').write('A')\nopen('b.bin','wb').write(b'\\x00\\x01')\nprint('<b>hi</b>')", job: 'card-two' })
+  assert.match(out, /shown to the owner as a card/)
+  const made = cards().slice(before)
+  assert.equal(made.length, 1)
+  assert.equal(made[0]!.type, 'files.delivered'); assert.equal(made[0]!.pluginId, 'files'); assert.equal(made[0]!.state, 'active')
+  assert.deepEqual(made[0]!.data.files.map((f) => f.name), ['a.txt', 'b.bin'])
+  assert.deepEqual(made[0]!.data.files.map((f) => f.id), [row('runs/card-two/a.txt')!.id, row('runs/card-two/b.bin')!.id])
+  assert.equal(made[0]!.data.note, 'runs/card-two/')
+  assert.equal(m.ctx.inbox.list({ includeArchived: true }).length, 0)
+})
+
+test('card: rerunning a job posts a new card for only the rewritten file, as a new version (the same as a repeat deliver)', sec(120), async () => {
+  await runQ({ script: "open('a.txt','w').write('1')\nopen('k.txt','w').write('k')", job: 'card-rerun' })
+  const n = cards().length
+  await new Promise((r) => setTimeout(r, 20))
+  await runQ({ script: "open('a.txt','w').write('2')", job: 'card-rerun' })
+  const made = cards().slice(n)
+  assert.equal(made.length, 1)
+  assert.deepEqual(made[0]!.data.files.map((f) => [f.name, f.version]), [['a.txt', 2]])
+})
+
+test('card: a quiet turn posts none', sec(60), async () => {
+  const n = cards().length
+  await run({ script: "open('q.txt','w').write('q')", job: 'card-quiet' })
+  assert.equal(cards().length, n)
+})
+
 // ---- red team 2026-11-11: F6 orphaned copies, F7 job stash, failure residue ----
 const onDisk = (root: string, job: string) => fs.readdirSync(path.join(root, 'runs', job), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => e.name).sort()
 test('red team F6: an attachment copy whose row is gone taints the turn as unknown and is removed', sec(60), async () => {
