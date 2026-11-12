@@ -743,6 +743,7 @@ export interface CanvasVersion {
   createdAt: number
   author: 'agent' | 'owner'
 }
+import type { LibraryCategory } from './library.js'
 /** One row of the Library: whatever a plugin says it holds that the owner might want to open. */
 export type LibraryKind = 'doc' | 'canvas' | 'file' | 'upload' | 'code' | 'google'
 export interface LibraryItem {
@@ -767,7 +768,8 @@ export interface LibraryItem {
   /** Opens outside the app (https on the Google web apps only). */
   external?: { url: string; provider: 'google'; account?: string }
 }
-export interface LibraryPage { items: LibraryItem[]; total: number }
+/** `counts` and `deleted` are over the Bot and search scope, ignoring the category chip; `deleted` is items whose Bot no longer exists, across all Bots. */
+export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
@@ -2048,6 +2050,7 @@ export * from './noreply/noReply.js'
 export * from './where/where.js'
 export * from './display.js'
 export * from './plugin.js'
+export * from './library.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
