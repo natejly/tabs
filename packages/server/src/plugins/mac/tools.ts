@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { EDIT_PROPS, replaceText } from '../../tools/edit.js'
+import { LINE_PROPS, readRaw } from '../../tools/range.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -80,15 +81,15 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_file',
-    description: "Read a text file on the OWNER's computer. Needs their approval.",
-    properties: { path: S('Path on the owner computer') },
+    description: "Read a text file on the OWNER's computer. Needs their approval. from/to (1-based lines) read part of it.",
+    properties: { path: S('Path on the owner computer'), ...LINE_PROPS },
     required: ['path'],
     surface: 'host_read',
     prepare,
     summary: (i) => `Read ${i.path}`,
     detail: raw,
     async run(i, c) {
-      return exec(c).read(str(i.path, 'path'), c.authorizedBy, mid(i))
+      return readRaw((await exec(c).readBytes(str(i.path, 'path'), c.authorizedBy, mid(i))).toString('utf8'), i)
     },
   },
   {

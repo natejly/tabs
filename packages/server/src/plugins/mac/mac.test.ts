@@ -191,3 +191,14 @@ test('mac: host_edit_file replaces once, refuses ambiguous or no-op edits, retur
   assert.equal(await tool('host_read_file').run({ path: '/a.txt' }, c), 'one 2\n2 3\n')
   d.cleanup()
 })
+
+test('mac: host_read_file from/to return a lines header and the slice; no range is unchanged', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_write_file').run({ path: '/r.txt', content: 'a\nb\nc\nd' }, c)
+  assert.equal(await tool('host_read_file').run({ path: '/r.txt' }, c), 'a\nb\nc\nd')
+  assert.equal(await tool('host_read_file').run({ path: '/r.txt', from: 2, to: 3 }, c), 'lines 2-3 of 4\nb\nc')
+  d.cleanup()
+})

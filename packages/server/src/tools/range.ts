@@ -1,3 +1,4 @@
+import { cap } from '../util.js'
 import { optNum, S } from './types.js'
 
 /** Input schema bits shared by every ranged reader (file_read, canvas_read, document_read). */
@@ -38,4 +39,15 @@ export function readRange(text: string, i: Record<string, unknown>): { body: str
     b = next ? next.n - 1 : ls.length
   }
   return { body: ls.slice(a - 1, Math.max(a - 1, b)).join('\n'), note: `lines ${a}-${Math.max(a - 1, b)} of ${ls.length}${heading ? `, section "${String(i.heading)}"` : ''}` }
+}
+
+/** from/to only (no heading), for the raw readers box_read_file and host_read_file. */
+export const LINE_PROPS = { from: RANGE_PROPS.from, to: RANGE_PROPS.to }
+
+/** A raw file read: the from/to slice under a `lines a-b of N` header, or the whole text. When the output cap cuts it, say how long the file is and how to read a part. */
+export function readRaw(text: string, i: Record<string, unknown>): string {
+  const { body, note } = readRange(text, i)
+  const out = cap(body)
+  if (note) return `${note}\n${out}`
+  return out === body ? out : `[cut: the file has ${text.split('\n').length} lines; read a part with from and to]\n${out}`
 }
