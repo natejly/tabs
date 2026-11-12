@@ -18,6 +18,7 @@ import { fakeQuery } from './fakeprovider.js'
 import { addWorktree, resolveBase, worktrees } from './git.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { phaseOf } from './phase.js'
+import { syncInbox } from './codeinbox.js'
 import { contractFor, resolveShip } from './ship.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
@@ -137,6 +138,7 @@ const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ 
 export function save(ctx: Ctx, s: Rec, force = false): void {
   s.phase = phaseOf(s)
   sessions(ctx).put(s)
+  syncInbox(ctx, s) // the Inbox item follows the phase on every save
   const now = clock.now()
   if (force || now - (lastSync.get(s.id) ?? -Infinity) >= SYNC_MS) {
     lastSync.set(s.id, now)
@@ -347,7 +349,16 @@ function pushEnded(ctx: Ctx, s: Rec, what: string): void {
 const waitingOn = (what: string): boolean => /^is waiting/.test(what)
 
 /** Measure the task (server facts, never the worker's word) and store result and phase. Never throws; returns the record it saved. */
-export async function measure(ctx: Ctx, s: Rec, quiet = false, noPr = false): Promise<Rec> {
+const measuring = new Map<string, Promise<unknown>>()
+/** Resolves when a measure() in flight for this session has saved (discard waits so a late write cannot undo its cleanup). */
+export const settled = async (id: string): Promise<void> => void (await measuring.get(id)?.catch(() => {}))
+export function measure(ctx: Ctx, s: Rec, quiet = false, noPr = false): Promise<Rec> {
+  const p = measureNow(ctx, s, quiet, noPr)
+  measuring.set(s.id, p)
+  void p.finally(() => { if (measuring.get(s.id) === p) measuring.delete(s.id) })
+  return p
+}
+async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Promise<Rec> {
   const msg = lastFull.get(s.id) ?? s.lastText
   lastFull.delete(s.id)
   try {
@@ -905,9 +916,21 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
 }
 
 /** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
+const lastTick = new CtxWeakMap<number>()
+const WAKE_GAP_MS = 120_000
 export function tick(ctx: Ctx): void {
   const c = config(ctx)
   const now = clock.now()
+  // Wall time jumped far past the 15 s interval: the Mac slept. The stall, turn-cap and idle clocks measured sleep, not silence, so restart them instead of failing healthy sessions.
+  const gap = now - (lastTick.get(ctx) ?? now)
+  lastTick.set(ctx, now)
+  if (gap > WAKE_GAP_MS) for (const l of livesOf(ctx).values()) {
+    l.activeAt = now
+    if (l.idleAt) l.idleAt = now
+    if (l.toolSince !== undefined) l.toolSince = now
+    if (l.rec.turnAt) l.rec.turnAt = now
+    note(ctx, l.rec, `The computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks were restarted so it is not counted as silence`)
+  }
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }

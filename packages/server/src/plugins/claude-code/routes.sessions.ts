@@ -10,6 +10,8 @@ import { candidates } from './candidates.js'
 import { git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { addRepo, isRepo } from './repos.js'
+import { discard, refresh } from './finish.js'
+import { buildReport } from './report.js'
 import { interrupt, resume, steer, stop } from './runner.js'
 import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
@@ -102,9 +104,25 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
     return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
+  app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await refresh(ctx, c.req.param('id'))))
+  })
+  app.post('/api/claude-code/sessions/:id/discard', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await discard(ctx, c.req.param('id'))))
+  })
+  // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
+  app.get('/api/claude-code/worktrees/report', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+  })
   app.delete('/api/claude-code/sessions/:id', (c) => {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
     return c.json({ ok: true })
