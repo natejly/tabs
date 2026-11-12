@@ -22,8 +22,8 @@ const T = (id: string, label: string, base: 'light' | 'dark', v: string): ThemeD
 }
 // Token order = THEME_TOKENS: bg surface surface2 hover border borderStrong text text2 text3 accent accentHover accentFg ok warn bad info codeBg synKw synStr synCmt synNum
 export const THEMES: readonly ThemeDef[] = [
-  T('dark', 'Dark', 'dark', '#0e0f11 #15171a #1c1e22 #202227 #25282d #363a41 #ececee #b4b8bf #8e939c #7c93f0 #93a6f4 #0b0d18 #4cc38a #e5a93d #f2706b #62a8ff #15171a #c4a1ff #8fd9a8 #8d929b #f0b27a'),
-  T('light', 'Light', 'light', '#ffffff #f6f7f8 #eff0f2 #ebecef #e3e5e8 #c9cdd3 #17181a #45494f #5d626c #3a55c8 #2f47ab #ffffff #167145 #865900 #ba282e #0b60c0 #f6f7f8 #7b3fd0 #17794a #636873 #a8501f'),
+  T('dark', 'Dark', 'dark', '#13101b #1a1624 #241f30 #2b2539 #2b2538 #40395a #f0f0f4 #c3c3cc #a6a6b2 #ececf2 #ffffff #15121c #4cc38a #e5a93d #f57a75 #8d97ff #1a1624 #c4a1ff #8fd9a8 #a6a6b2 #f0b27a'),
+  T('light', 'Light', 'light', '#f9f9fb #ffffff #f0f0f4 #ececf2 #dbdbe5 #c0c0d1 #15151f #41414a #5c5c65 #1b1b26 #33333f #ffffff #13693f #7d5200 #b0242a #4750c4 #f4f4f8 #7b3fd0 #146b41 #5c5c65 #9c4a1a'),
   T('cream', 'Cream', 'light', '#faf6ee #f3ede0 #ece4d3 #e8dfcc #e4dccb #cbbfa6 #2b2218 #55483a #67594d #91451b #8c3f14 #fffaf0 #2c673a #7e5200 #ac241d #1f5e97 #f3ede0 #8a3f9e #2f6f3e #6b5d50 #9e4b1d'),
   T('midnight', 'Midnight', 'dark', '#000000 #0a0a0b #131315 #17171a #1f1f23 #34343a #ececee #b4b8bf #8d929b #7c93f0 #93a6f4 #0b0d18 #4cc38a #e5a93d #f2706b #62a8ff #0a0a0b #c4a1ff #8fd9a8 #8d929b #f0b27a'),
   T('solarized-light', 'Solarized Light', 'light', '#fdf6e3 #eee8d5 #e6dfc8 #e2dbc3 #d9d2bd #b8b095 #073642 #36525b #455c64 #1a5c8b #185a89 #fdf6e3 #4f5f00 #7a4f00 #a8211b #1a5d8c #eee8d5 #a8326f #566700 #4a636b #9a4608'),
