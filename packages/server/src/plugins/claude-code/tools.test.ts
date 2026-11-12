@@ -500,9 +500,29 @@ t('status of an ended session returns the whole final text (to 16 KB) and a git 
   assert.match(out, /Last message: z{9000}\n/)
   assert.match(out, /Git: (no commits|1 commit) since it started.*working tree clean\./)
   assert.match(out, /A check not shown in its output was not run\./)
-  assert.equal(turn.tainted, false)
-  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true })
+  assert.deepEqual([turn.tainted, [...turn.sources]], [true, ['claude-code']]) // a clean session's output is untrusted too
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true, taintSources: ['web'] })
   const t2 = { tainted: false, sources: new Set<string>() }
   assert.match(await x.call(x.agentId, 'claude_code_status', { id: a }, { turn: t2 }), /Last message: z{9000}\n/)
-  assert.deepEqual([t2.tainted, [...t2.sources]], [true, ['claude-code']])
+  assert.deepEqual([t2.tainted, [...t2.sources].sort()], [true, ['claude-code', 'web']])
+})
+
+t('a session created from a tainted turn keeps its sources, and status of it (by id or in the list) taints with them', () => [[init(), { wait: new Gate().promise }]], async (x) => {
+  const turn = { tainted: true, sources: new Set(['web', 'mcp:mail']) }
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }, { turn }))
+  assert.deepEqual(sessions(x.ctx).get(a)!.taintSources!.sort(), ['mcp:mail', 'web'])
+  for (const input of [{ id: a }, {}]) {
+    const t2 = { tainted: false, sources: new Set<string>() }
+    await x.call(x.agentId, 'claude_code_status', input, { turn: t2 })
+    assert.deepEqual([t2.tainted, [...t2.sources].sort()], [true, ['claude-code', 'mcp:mail', 'web']])
+  }
+  const t3 = { tainted: true, sources: new Set(['pdf']) } // a later steer from another tainted turn adds its sources
+  await x.call(x.agentId, 'claude_code_steer', { id: a, text: 'more' }, { turn: t3 })
+  assert.deepEqual(sessions(x.ctx).get(a)!.taintSources!.sort(), ['mcp:mail', 'pdf', 'web'])
+  const none = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' })) // clean turn: no stored sources, old-record shape
+  assert.equal(sessions(x.ctx).get(none)!.taintSources, undefined)
+})
+
+t('the plugin manifest lists status as untrusted, so a sibling outbound call in the same round is gated too', () => [], async (x) => {
+  assert.deepEqual(x.ctx.plugins.get('claude-code')!.untrusted, ['claude_code_status'])
 })

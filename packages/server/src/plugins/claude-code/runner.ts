@@ -373,6 +373,9 @@ export async function conclude(ctx: Ctx, s: Rec, what: string): Promise<void> {
   deliver(ctx, await measure(ctx, s), what)
 }
 
+/** Every line quoted: a quote block cannot be closed from inside, so the worker's text cannot pose as the measured block or the delimiter above it. */
+const quote = (m: string): string => m.replace(/^/gm, '> ')
+
 /** The owner's notice text: measured facts first (labelled as measured), then the worker's own message (labelled as its claim). */
 export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const r = s.result
@@ -380,20 +383,21 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${branch ? ` \u00b7 ${branch}` : ''}`
   const failed = /^failed/.test(what)
   const cut = /^was interrupted by a server restart/.test(what)
-  const why = failed ? what.replace(/^failed( to start)?: /, '') : undefined
-  const head = failed ? `Claude Code ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${s.title}" (${where})` : cut ? `Claude Code was interrupted by a server restart on "${s.title}" (${where})` : `Claude Code finished "${s.title}" (${where})`
+  const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
+  const why = failed ? flat(what.replace(/^failed( to start)?: /, '')) : undefined
+  const head = failed ? `Claude Code ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `Claude Code was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : `Claude Code finished "${flat(s.title, 200)}" (${where})`
   const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]
   const msg = r?.message ?? s.lastText
-  return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${msg}` : ''}`)
+  return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
 }
 
 /** One notice in the owning Bot's chat plus a phone push; no Bot turn on any backend (it never calls a model). The Bot only gets a one-line heads-up for its next turn. Never throws. */
 export function deliver(ctx: Ctx, s: Rec, what: string): void {
   if (waitingOn(what)) return
   try {
-    const clean = what.replace(/; claude_code_resume.*$/, '')
-    // A tainted session's text stays out of the Bot's notes: the owner reads it in the notice.
-    const note = s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" (${s.id}) ${clean}`.slice(0, 400)) + '. The owner already has the full report and result card in this chat; do not retell it unless asked.'
+    // No worker text reaches the Bot: the note names only the session and the server's own wording (what is fixed text for ends and restarts; a failure's reason stays in the owner's notice). The Bot reads the report through claude_code_status, which taints the turn.
+    const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
+    const note = `Claude Code session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
     postInstead(ctx, s.agentId, noticeText(ctx, s, what), note)
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
@@ -769,7 +773,7 @@ const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').re
 export const defaultBranch = (title: string): string => `${slug(title)}-${uid().slice(0, 4)}`
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
@@ -803,7 +807,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
   }
   const rec: Rec = {
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
-    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}), ship, phase: 'running',
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running',
   }
   await startSession(ctx, rec)
   note(ctx, rec, shipNote(ship))
