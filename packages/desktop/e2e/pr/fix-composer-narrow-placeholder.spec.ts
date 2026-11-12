@@ -92,7 +92,7 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
 
   // every control is clickable (not covered by a neighbour)
   for (const name of ['Attach files']) await composer.getByRole('button', { name }).click({ trial: true })
-  await composer.locator('.mode-label').click({ trial: true })
+  await page.locator(".composer-meta .mode-label").click({ trial: true })
   await composer.locator('.composer-model select').click({ trial: true })
   await composer.locator('button.send').click({ trial: true })
 

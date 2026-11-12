@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 
 test('/auto turns Auto on; Shift+Tab cycles Auto -> Plan -> Skip -> Normal -> Auto with exclusive flags', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
-  const label = page.locator('.composer .mode-label')
+  const label = page.locator('.composer-meta .mode-label')
   await box.fill('/auto')
   await box.press('Enter')
   await expect(label).toHaveText('Auto')
