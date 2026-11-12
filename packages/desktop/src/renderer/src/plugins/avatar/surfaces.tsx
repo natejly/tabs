@@ -4,9 +4,9 @@ import { SettingRow } from '../../pages/settingRow'
 import { MiniAva, RailAva } from './AvatarPresence'
 import { setAvatarPref, useAvatarPref } from './prefs'
 
-export const panels: Record<string, FC<{ agentId?: string }>> = {
+export const panels: Record<string, FC<{ agentId?: string; mood?: 'thinking' | 'working' }>> = {
   rail: ({ agentId }) => (agentId ? <RailAva agentId={agentId} /> : null),
-  mini: ({ agentId }) => (agentId ? <MiniAva agentId={agentId} /> : null),
+  mini: ({ agentId, mood }) => (agentId ? <MiniAva agentId={agentId} mood={mood} /> : null),
 }
 
 function PresenceSetting() {
