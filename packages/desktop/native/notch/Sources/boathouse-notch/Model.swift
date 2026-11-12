@@ -78,6 +78,19 @@ final class NotchModel: ObservableObject {
     CrewmateView(shape: m.shape, color: m.color, mood: m.mood, size: size, seed: CrewGeo.seed(m.id), animate: !reduceMotion, nudge: true, time: renderTime?.timeIntervalSinceReferenceDate, age: renderAge)
   }
 
+  /// Bar color: the Bot's color while you talk, green while it talks, gray when nothing is live.
+  var callTint: Color {
+    guard voice.showsMate else { return .white }
+    if !CallLook.barsLive(voice) { return .white.opacity(0.45) }
+    return voice.phase == .speaking ? Color(red: 0x5E / 255, green: 0xD3 / 255, blue: 0xA6 / 255) : Color(hex: voice.color ?? CrewMember.defaultColor)
+  }
+
+  /// The talking Bot's character for a call, in the mood its phase and mute give.
+  func callMate(size: CGFloat) -> CrewmateView {
+    let v = voice
+    return CrewmateView(shape: v.shape ?? .squircle, color: v.color ?? CrewMember.defaultColor, mood: CallLook.mood(v), size: size, seed: CrewGeo.seed(v.name ?? "call"), animate: !reduceMotion, nudge: false, time: renderTime?.timeIntervalSinceReferenceDate, age: renderAge)
+  }
+
   /// One line for VoiceOver: who needs the owner, who works, who finished.
   var summary: String {
     var parts: [String] = []
@@ -340,7 +353,7 @@ final class NotchModel: ObservableObject {
   func rects() -> (pill: CGRect, body: CGRect)? {
     guard visible, let s = pick(), allowed(s) else { return nil }
     let notch = NotchGeometry.notchRect(frame: s.frame, auxLeftWidth: s.auxiliaryTopLeftArea?.width, auxRightWidth: s.auxiliaryTopRightArea?.width, safeTop: s.safeAreaInsets.top, menubar: s.frame.maxY - s.visibleFrame.maxY)
-    let pill = NotchGeometry.pillRect(notch: notch, left: EarLayout.leftWidth(crew), right: EarLayout.rightWidth(indicator))
+    let pill = NotchGeometry.pillRect(notch: notch, left: EarLayout.leftWidth(crew, voice: voice), right: EarLayout.rightWidth(indicator))
     let body = expanded && bodySize.width > 0 ? NotchGeometry.expandedRect(notch: notch, content: bodySize) : CGRect.null
     return (pill, body)
   }
