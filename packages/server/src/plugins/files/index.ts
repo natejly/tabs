@@ -7,7 +7,7 @@ import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
 import { tool as exportPdf } from './pdf.js'
 import { shareTool, wantsReport } from './share.js'
-import { attachments, claim, content, expire, sweep } from './attach.js'
+import { attachments, claim, claimImages, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
@@ -57,6 +57,7 @@ const plugin: PluginManifest = {
     await autoSaveTurn(ctx, t, turn, finalText)
   },
   claimAttachments: claim,
+  claimImages,
   attachments: content,
   boxMounts: (ctx, id) => [{ host: diskFiles(ctx).ensure({ id, shared: false }), dest: BOX_FILES }],
   onAgentDelete: (ctx, id) => {
