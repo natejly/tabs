@@ -31,8 +31,7 @@ export function openEventLine(open: Open, go: (target: string) => void, reveal: 
       requestPane('Subagents', open.id)
       return
     case 'code':
-      if (openCode && open.id) return openCode(open.id) // an ended session has no tab to focus: open the session itself
-      requestPane('Coding', open.id)
+      if (openCode && open.id) openCode(open.id) // the task's Log in the side viewer; its card is in the chat
       return
   }
 }

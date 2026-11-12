@@ -1,0 +1,25 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Banner, Spinner } from '../../ui'
+import { terminalsApi } from '../coding/api'
+import { usePanelOpen, usePoll } from '../coding/hooks'
+import { TermView, type TermPage } from '../coding/TermView'
+import { codeApi } from './api'
+
+/** The session's pty: live websocket + typing when it is an interactive terminal, else the polled read-only scrollback. */
+function SessionTerm({ id, agentId, live, load }: { id: string; agentId: string; live: boolean; load: (after: number) => Promise<TermPage> }) {
+  const [interactive, setInteractive] = useState(false)
+  useEffect(() => { void terminalsApi.list(agentId).then((l) => setInteractive(!!l.find((t) => t.id === id)?.interactive)).catch(() => {}) }, [id, agentId, live])
+  const open = useCallback(() => terminalsApi.socket(id), [id])
+  const send = useCallback((d: string) => { void terminalsApi.input(id, d).catch(() => {}) }, [id])
+  const size = useCallback((c: number, r: number) => { void terminalsApi.resize(id, c, r).catch(() => {}) }, [id])
+  return <TermView key={String(interactive)} load={load} open={interactive ? open : undefined} onData={live && interactive ? send : undefined} onResize={interactive ? size : undefined} />
+}
+
+/** A task's terminal (or event log once it ended), opened from the card into the side viewer. Closing the tab never stops the session. */
+export function CodeLog({ id }: { id: string }) {
+  usePanelOpen()
+  const { data: s, err, reload } = usePoll(() => codeApi.session(id), 3000, id)
+  const load = useCallback((after: number) => codeApi.term(id, after), [id])
+  if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label="Loading…" />}</div>
+  return <div className="code-page"><SessionTerm id={id} agentId={s.agentId} live={s.live} load={load} /></div>
+}

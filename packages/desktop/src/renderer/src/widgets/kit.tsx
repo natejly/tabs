@@ -74,7 +74,7 @@ export function Row({ children, className = '' }: { children: ReactNode; classNa
 export function Meta({ children }: { children: ReactNode }) {
   return <span className="wg-meta truncate">{children}</span>
 }
-export function Chip({ children, tone }: { children: ReactNode; tone?: 'bad' | 'ok' }) {
+export function Chip({ children, tone }: { children: ReactNode; tone?: 'bad' | 'ok' | 'warn' | 'info' }) {
   return <span className={`wg-chip${tone ? ` ${tone}` : ''}`}>{children}</span>
 }
 export function Avatar({ name }: { name: string }) {

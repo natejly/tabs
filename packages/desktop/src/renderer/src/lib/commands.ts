@@ -16,8 +16,6 @@ export interface CommandEnv {
   openGuide(): void
   /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
   meeting(args: string): Promise<void> | void
-  /** `/code` arguments; the UI decides (open the panel, stop, hint). */
-  code(args: string): Promise<void> | void
   toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
@@ -100,7 +98,6 @@ export const COMMANDS: Command[] = [
   { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
-  { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
   { name: 'skip', description: 'Skip permissions in this chat (asks to confirm)', run: (_, e) => e.skip() },
   { name: 'auto', description: 'Auto mode: a safety check allows, asks or blocks each action', run: (_, e) => e.auto() },
