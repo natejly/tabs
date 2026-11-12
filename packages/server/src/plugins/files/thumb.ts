@@ -23,15 +23,34 @@ type Render = (s: Src) => Promise<Out | undefined>
 
 const IMG: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const EXT: Record<string, string> = { 'image/svg+xml': 'svg', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
-const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm'])
+const QL = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'mp4', 'mov', 'm4v'])
 const extOf = (n: string) => path.extname(n).slice(1).toLowerCase()
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** A mini first page: title and the first lines in monospace on a paper card. */
-export function textSvg(title: string, text: string): string {
-  const lines = text.replace(/\t/g, '  ').split(/\r?\n/).slice(0, 14).map((l) => esc(l.slice(0, 34)))
-  const body = lines.map((l, i) => `<text x="16" y="${64 + i * 16}" font-size="9.5" fill="#555" xml:space="preserve">${l}</text>`).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 320" width="256" height="320"><rect width="256" height="320" fill="#fbf9f4"/><rect x=".5" y=".5" width="255" height="319" fill="none" stroke="#e2ded4"/><g font-family="ui-monospace,Menlo,monospace"><text x="16" y="34" font-size="12" font-weight="700" fill="#222">${esc(title.slice(0, 26))}</text><line x1="16" y1="44" x2="240" y2="44" stroke="#e2ded4"/>${body}</g></svg>`
+const TEXTY = new Set('md markdown txt csv tsv log py ts tsx js jsx mjs cjs sh bash zsh go rs java kt swift c h cpp rb php sql css yaml yml toml xml json ipynb'.split(' '))
+const QL_BIG = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v']) // documents and video posters: Quick Look draws page one / a frame
+
+/** A mini first page on a paper card sized to its content (3 to 14 lines), faded only when clipped: a small table for CSV, light markdown for .md, monospace for everything else. The name is the tile caption's job. */
+export function textSvg(title: string, text: string, ext = extOf(title)): string {
+  const csv = ext === 'csv' || ext === 'tsv'
+  const max = csv ? 12 : 14, lh = csv ? 20 : 16
+  const all = text.replace(/\t/g, '  ').replace(/\s+$/, '').split(/\r?\n/)
+  const rows = all.slice(0, max), clipped = all.length > max
+  const h = 24 + Math.max(3, rows.length) * lh
+  let body = ''
+  if (csv) {
+    const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 4))
+    const w = 224 / Math.max(1, ...cells.map((c) => c.length))
+    body = cells.map((r, y) => `<rect x="16" y="${12 + y * 20}" width="224" height="20" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${20 + x * w}" y="${26 + y * 20}" font-size="9" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(c.trim().slice(0, Math.floor(w / 5.5)))}</text>`).join('')).join('')
+  } else if (ext === 'md' || ext === 'markdown') {
+    body = rows.map((l, i) => {
+      const hd = /^(#{1,6})\s+(.*)/.exec(l)
+      const t = (hd ? hd[2]! : l.replace(/^\s*[-*]\s+/, '• ')).replace(/[*_`]/g, '')
+      return `<text x="16" y="${28 + i * lh}" font-family="-apple-system,Helvetica,sans-serif" font-size="${hd ? 11 : 9.5}" fill="${hd ? '#222' : '#555'}"${hd ? ' font-weight="700"' : ''} xml:space="preserve">${esc(t.slice(0, 40))}</text>`
+    }).join('')
+  } else body = rows.map((l, i) => `<text x="16" y="${28 + i * lh}" font-size="9.5" fill="#555" xml:space="preserve">${esc(l.slice(0, 34))}</text>`).join('')
+  const fade = clipped ? `<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf9f4" stop-opacity="0"/><stop offset="1" stop-color="#fbf9f4"/></linearGradient></defs><rect y="${h - 60}" width="256" height="60" fill="url(#f)"/>` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 ${h}" width="256" height="${h}"><rect width="256" height="${h}" fill="#fbf9f4"/><g font-family="ui-monospace,Menlo,monospace">${body}</g>${fade}<rect x=".5" y=".5" width="255" height="${h - 1}" fill="none" stroke="#e2ded4"/></svg>`
 }
 
 async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>): Promise<T> {
@@ -58,11 +77,13 @@ export const renderThumb: Render = async (s) => {
     }
     return { bytes: s.bytes, type: IMG[ext]! }
   }
+  if (s.bytes && ext === 'svg') return { bytes: s.bytes, type: 'image/svg+xml' }
+  if (s.bytes && TEXTY.has(ext) && !s.bytes.subarray(0, 4096).includes(0)) s = { name: s.name, text: s.bytes.subarray(0, 8192).toString('utf8') }
   if (!s.bytes && s.text !== undefined && !QL.has(ext)) return { bytes: Buffer.from(textSvg(s.name, s.text)), type: 'image/svg+xml' }
   if (process.platform !== 'darwin' || !QL.has(ext)) return undefined
   try {
     return await withTmp(s, async (f, d) => {
-      await run('qlmanage', ['-t', '-s', '256', '-o', d, f], { timeout: 10_000 })
+      await run('qlmanage', ['-t', '-s', QL_BIG.has(ext) ? '512' : '256', '-o', d, f], { timeout: 10_000 })
       return { bytes: fs.readFileSync(`${f}.png`), type: 'image/png' }
     })
   } catch { return undefined }
@@ -112,7 +133,7 @@ export function thumbItem(ctx: Ctx, type: string, id: string): Item | undefined 
   if (type === 'file') {
     const f = files(ctx).get(id)
     if (!f) return
-    return { key: `file-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`, src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
+    return { key: `file2-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`, src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
   }
   if (type === 'attachment') {
     const a = attachments(ctx).get(id)

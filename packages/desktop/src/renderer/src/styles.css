@@ -218,21 +218,28 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-chip[aria-pressed='true'] { background: var(--surface-2); color: var(--text); }
 .lib-count { color: var(--text-3); }
 .lib-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-2) var(--s-4) var(--s-6); }
-.lib-grid { list-style: none; margin: 0; padding: 0; columns: 3 220px; column-gap: var(--s-3); }
+.lib-grid { list-style: none; margin: 0; padding: 0; column-width: 220px; column-gap: var(--s-3); }
 .lib-card { position: relative; break-inside: avoid; margin-bottom: var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); overflow: hidden; }
 .lib-card:hover { border-color: var(--border-strong); }
 .lib-card-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-3); width: 100%; padding: var(--s-4); cursor: pointer; }
 .lib-card-img { padding: 0; display: block; }
-.lib-card-img img { display: block; width: 100%; height: auto; }
-.lib-card-wait { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 0; }
+.lib-card-img { gap: 0; }
+.lib-card-img img { display: block; width: 100%; height: auto; background: #fbf9f4; }
+.lib-card-cap { display: flex; flex-direction: column; gap: 0; padding: 6px var(--s-3) 8px; min-width: 0; }
+.lib-card-cap .lib-card-name, .lib-card-cap .lib-card-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; font-size: 12px; line-height: 16px; }
+.lib-card-cap .lib-card-src { font-size: 11px; }
+.lib-wave { display: flex; align-items: center; gap: 3px; position: relative; width: 100%; aspect-ratio: 16 / 9; padding: 0 var(--s-4); box-sizing: border-box; background: var(--surface-2); color: var(--tint, var(--gc-purple)); }
+.lib-wave i { flex: 1; min-width: 2px; border-radius: 2px; background: currentColor; opacity: .55; }
+.lib-wave b { position: absolute; left: var(--s-4); top: var(--s-3); font-size: var(--fs-1, 11px); letter-spacing: .04em; opacity: .9; }
+.lib-card-wait { display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 0; }
 .lib-card-head { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .lib-card-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-3); color: var(--text); }
 .lib-card-src { color: var(--text-3); font-size: var(--fs-2); overflow-wrap: anywhere; }
 .lib-badge { flex: none; min-width: 36px; box-sizing: border-box; padding: 6px 6px; border-radius: var(--radius-lg); text-align: center; font: 600 11px/1 var(--mono); letter-spacing: 0.02em; color: var(--tint); background: color-mix(in srgb, var(--tint) 14%, var(--surface-2)); }
-.lib-badge.t-blue { --tint: var(--gc-blue); } .lib-badge.t-orange { --tint: var(--gc-orange); } .lib-badge.t-amber { --tint: var(--gc-amber); }
-.lib-badge.t-green { --tint: var(--gc-green); } .lib-badge.t-purple { --tint: var(--gc-purple); } .lib-badge.t-red { --tint: var(--gc-red); } .lib-badge.t-gray { --tint: var(--text-2); }
-.lib-card > .btn.icon { position: absolute; top: var(--s-2); right: var(--s-2); opacity: 0; background: var(--surface-2); }
-.lib-card:hover > .btn.icon, .lib-card:focus-within > .btn.icon { opacity: 1; }
+.lib-badge.t-blue, .lib-wave.t-blue { --tint: var(--gc-blue); } .lib-badge.t-orange { --tint: var(--gc-orange); } .lib-badge.t-amber { --tint: var(--gc-amber); }
+.lib-badge.t-green { --tint: var(--gc-green); } .lib-badge.t-purple, .lib-wave.t-purple { --tint: var(--gc-purple); } .lib-badge.t-red { --tint: var(--gc-red); } .lib-badge.t-gray, .lib-wave.t-gray { --tint: var(--text-2); }
+.lib-card .btn.icon { position: absolute; top: var(--s-2); right: var(--s-2); opacity: 0; background: var(--surface-2); }
+.lib-card:hover .btn.icon, .lib-card:focus-within .btn.icon { opacity: 1; }
 .lib-more { margin-top: var(--s-2); }
 .fullview { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); }
 .fullview-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; padding-top: 40px; -webkit-app-region: drag; }
