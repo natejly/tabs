@@ -8,7 +8,7 @@ import { useState } from 'react'
 export function usePopOut(item: PanelItem) {
   const [full, setFull] = useState(false)
   return {
-    run: () => { if (!popOut(item)) setFull(true) },
+    run: () => { const fail = () => setFull(true); if (!popOut(item, fail)) fail() },
     view: full ? <FullView onEscape={() => setFull(false)}><Viewer item={item} noPopOut onClose={() => setFull(false)} /></FullView> : null,
   }
 }
