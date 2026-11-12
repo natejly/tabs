@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
       if (m) {
         const s = sc.sessions.find((x) => x.id === m[1])
         if (m[2] === 'diff') return json(diff)
-        if (s && m[2] === 'term') return json({ text: term, next: term.length, reset: false, source: 'log' })
+        if (s && m[2] === 'term') { const after = Number(new URL(url, location.href).searchParams.get('after')) || 0; return json({ text: after ? '' : term, next: term.length, reset: false, source: 'log' }) }
         if (s && !m[2]) return json(s)
       }
       return orig(input, init)
@@ -163,7 +163,10 @@ test('the card shows only its current phase: one chip word, the right sections a
   await more(pr)
   await expect(pr.locator('.cc-menu button')).toHaveText(['Diff', 'Log', 'Refresh', 'Discard'])
   await expect(pr.locator('.cc-menu-row').last()).toContainText('removes its worktree and branch') // clean and pushed: nothing is kept
-  await shot('ready-pr-menu', 'Ship the theme tokens')
+  const box = (await pr.boundingBox())!
+  await page.screenshot({ path: shotPath('thin-coding', `card-ready-pr-menu-${theme}${size === 'small' ? '-small' : ''}.png`), clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 150), width: box.width + 16, height: box.height + 158 } })
+  await page.mouse.click(5, 5) // a click elsewhere closes it
+  await expect(pr.locator('.cc-menu')).toBeHidden()
 
   // Ready, branch only: the plain no-remote sentence, Open diff primary, no duplicate Diff in the menu.
   const br = wg(page, 'Refactor the paging code')
@@ -171,10 +174,11 @@ test('the card shows only its current phase: one chip word, the right sections a
   await expect(br.locator('.cc-facts')).toContainText('2 commits · 3 files · +40 −9 · not pushed · uncommitted changes')
   await expect(btn('Refactor the paging code', 'Open diff')).toHaveClass(/primary/)
   await expect(btn('Refactor the paging code', 'Open PR')).toHaveCount(0)
+  await shot('ready-branch', 'Refactor the paging code')
   await more(br)
   await expect(br.locator('.cc-menu button')).toHaveText(['Log', 'Refresh', 'Discard'])
   await expect(br.locator('.cc-menu-row').last()).toContainText('Kept, not deleted: the uncommitted changes in the worktree and 2 unpushed commits on cc/branch')
-  await shot('ready-branch', 'Refactor the paging code')
+  await page.mouse.click(5, 5)
 
   // Finished without changes: the summary and nothing else.
   const nc = wg(page, 'Look into the slow test')
@@ -238,6 +242,7 @@ test('card actions: approve and deny post their action, Stop, Resume, steer, ref
     await pr.getByRole('button', { name: 'Refresh', exact: true }).click()
     await expect.poll(last).toEqual({ id: 'thin-pr', body: { action: 'refresh' } })
     const n = (await acts(page)).length
+    await more(pr) // choosing an item closes the popover
     await pr.getByRole('button', { name: 'Discard', exact: true }).click() // first click only arms
     await expect(pr.getByRole('button', { name: 'Discard?', exact: true })).toBeVisible()
     expect((await acts(page)).length).toBe(n)
