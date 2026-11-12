@@ -2,9 +2,10 @@
 .mp { position: relative; display: inline-flex; -webkit-app-region: no-drag; }
 .mp-trigger { gap: var(--s-2); max-width: 11rem; padding-inline: var(--s-2); width: auto; }
 .mp-trigger .mp-name { font-size: var(--fs-1); min-width: 0; }
-.mp-pop { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; display: flex; width: min(360px, calc(100vw - 2 * var(--s-4))); max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); overflow: hidden; }
-.mp-rail { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-2); background: var(--bg); border-right: 1px solid var(--border); flex: none; overflow-y: auto; }
-.mp-route { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--text-2); cursor: pointer; }
+.mp-pop { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; display: flex; width: min(440px, calc(100vw - 2 * var(--s-4))); max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); overflow: hidden; }
+.mp-rail { display: flex; flex-direction: column; align-items: stretch; width: 128px; gap: var(--s-1); padding: var(--s-2); background: var(--bg); border-right: 1px solid var(--border); flex: none; overflow-y: auto; }
+.mp-route { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); text-align: left; font-size: var(--fs-1); border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--text-2); cursor: pointer; }
+.mp-route-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-route:hover { background: var(--surface-hover); color: var(--text); }
 .mp-route.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
 .mp-main { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: var(--s-3) var(--s-3) 0; }
