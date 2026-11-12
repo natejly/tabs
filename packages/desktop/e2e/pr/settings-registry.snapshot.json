@@ -40,12 +40,14 @@
       "voice.notch-other"
     ],
     "Bots & Models": [
+      "insight.jobs",
       "models.activity",
       "models.activity-model",
       "models.chatgpt-plan",
       "models.claude-plan",
       "models.default",
       "models.effort",
+      "models.fallback",
       "models.per-bot",
       "models.plan-fallback",
       "models.plan-only",
@@ -118,7 +120,6 @@
       "health.webhooks"
     ],
     "Connections (details)": [
-      "apps.codex-status",
       "apps.plugin-admin",
       "apps.tools",
       "apps.used-by",
@@ -170,13 +171,16 @@
       "voice.notch-other"
     ],
     "Bots & Models": [
+      "insight.jobs",
       "models.activity",
       "models.activity-model",
       "models.chatgpt-plan",
       "models.claude-plan",
       "models.default",
       "models.effort",
+      "models.fallback",
       "models.local-backend",
+      "models.model-details",
       "models.per-bot",
       "models.plan-fallback",
       "models.plan-only",
@@ -326,7 +330,6 @@
       "rawhealth.summary"
     ],
     "Connections (details)": [
-      "apps.codex-status",
       "apps.plugin-admin",
       "apps.tools",
       "apps.used-by",

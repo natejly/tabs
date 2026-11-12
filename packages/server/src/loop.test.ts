@@ -1079,7 +1079,7 @@ test('G4: an old chat\'s reply finishing after New chat leaves one notice in the
   } finally { cleanup() }
 })
 
-test('G5: the Stop notice for a dropped job or Cursor/Codex result names the place the owner can really look', async () => {
+test('G5: the Stop notice for a dropped job result names the place the owner can really look', async () => {
   const claude = new FakeClaude([[]])
   claude.stream = async (req) => new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
   const { ctx, cleanup } = makeCtx(claude)
@@ -1087,13 +1087,12 @@ test('G5: the Stop notice for a dropped job or Cursor/Codex result names the pla
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u1', 'work on it')
     await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has(main.id))
-    for (const [i, why] of ['Background job "Build" finished', 'Cursor run "Fix" finished', 'Codex run "Fix" failed'].entries()) await ctx.loop.sendPrompt({ agentId: main.id, messageId: `k${i}`, text: 'R', initiator: 'task', why, hidden: true, plain: true })
+    for (const [i, why] of ['Background job "Build" finished'].entries()) await ctx.loop.sendPrompt({ agentId: main.id, messageId: `k${i}`, text: 'R', initiator: 'task', why, hidden: true, plain: true })
     assert.equal(ctx.loop.interrupt(main.id), true)
     await ctx.loop.idle(main.id)
     const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
-    assert.equal(ns.length, 3)
+    assert.equal(ns.length, 1)
     assert.match(ns[0], /Dev mode.*Tasks/)
-    for (const n of ns.slice(1)) assert.match(n, /Coding tab/)
   } finally { cleanup() }
 })
 

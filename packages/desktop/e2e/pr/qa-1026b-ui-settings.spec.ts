@@ -53,7 +53,7 @@ test('Apps cards carry brand icons (svg/img, not just letters)', async ({ page }
   await page.screenshot({ path: `${S}/apps.png` })
   const info = await page.evaluate(() => [...document.querySelectorAll('.page [class*="app"], .page .card')].slice(0, 40).map((n) => `${(n as HTMLElement).innerText.split('\n')[0]}|img=${n.querySelectorAll('img,svg').length}`))
   console.log('APPS', JSON.stringify(info))
-  for (const name of ['Claude Code', 'Cursor', 'Codex']) {
+  for (const name of ['Claude Code']) {
     const card = page.locator('.settings-page').getByText(name, { exact: true }).first()
     await expect(card).toBeVisible()
   }

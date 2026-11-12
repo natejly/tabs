@@ -1,5 +1,7 @@
 import type { PanelItem } from '../lib/panel'
 import { canPopOut, popOut } from '../lib/popout'
+import { Tip } from '../ui'
+import { Icon } from './icons'
 import { FullView } from './FullView'
 import { Viewer } from './Viewer'
 import { useState } from 'react'
@@ -14,8 +16,11 @@ export function usePopOut(item: PanelItem) {
 }
 
 /** "Pop out": its own window on the desktop app, fullscreen in place in a browser. Documents, canvases and files only. `inFull`: already fullscreen, so a browser has nothing more to offer. */
-export function PopOutButton({ item, inFull }: { item: PanelItem; inFull?: boolean }) {
+export function PopOutButton({ item, inFull, icon }: { item: PanelItem; inFull?: boolean; /** Icon-only, for thin headers. */ icon?: boolean }) {
   const p = usePopOut(item)
   if (!canPopOut(item.type) || (inFull && !window.desktop?.popOut)) return null
-  return <><button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); p.run() }}>Pop out</button>{p.view}</>
+  const go = (e: { stopPropagation(): void }) => { e.stopPropagation(); p.run() }
+  return <>{icon
+    ? <Tip label="Pop out"><button type="button" className="btn sm ghost icon" aria-label="Pop out" onClick={go}><Icon name="popout" size={14} /></button></Tip>
+    : <button type="button" className="btn sm ghost" onClick={go}>Pop out</button>}{p.view}</>
 }

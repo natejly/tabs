@@ -51,8 +51,12 @@ const routines: PluginManifest = {
     }
     app.get('/api/routines', (c) => c.json(ctx.scheduler.list(c.req.query('agentId') || undefined).map((r) => pub(ctx, r))))
     app.patch('/api/routines/:id', async (c) => {
-      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional() }).parse(await c.req.json())
-      return c.json(pub(ctx, ctx.scheduler.update(c.req.param('id'), { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
+      // Unknown keys (feed, agentId, trigger...) are dropped by zod: a client cannot set or clear `feed`.
+      const b = z.object({ paused: z.boolean().optional(), name: z.string().min(1).max(100).optional(), reminder: z.string().min(1).max(500).optional(), prompt: z.string().trim().min(1).max(20_000).optional(), cron: z.string().min(1).max(100).optional() }).parse(await c.req.json())
+      const r = mine(c.req.param('id'))
+      if (b.cron !== undefined && r.trigger.kind !== 'cron') throw new HttpError(400, 'Only a scheduled routine has a cron')
+      if (b.prompt !== undefined && r.reminder) throw new HttpError(400, 'A reminder has a message, not a prompt')
+      return c.json(pub(ctx, ctx.scheduler.update(r.id, { ...b, ...(b.reminder ? { reminderUntrusted: false } : {}) }, actorOf(c)) as Stored))
     })
     app.delete('/api/routines/:id', (c) => (ctx.scheduler.remove(c.req.param('id')), c.json({ ok: true })))
     app.post('/api/routines/:id/run', (c) => (ctx.scheduler.runNow(c.req.param('id')), c.json({ ok: true })))

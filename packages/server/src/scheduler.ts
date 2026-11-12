@@ -8,7 +8,7 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean }
 
 const CATCH_UP_MS = 12 * 3_600_000
 
@@ -95,11 +95,11 @@ export class Scheduler {
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
-      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
-    this.event(r, 'created')
+    if (!i.silent) this.event(r, 'created')
     this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, trigger: trigger.kind, cron: r.cron, timezone, ...by })
     return r
   }

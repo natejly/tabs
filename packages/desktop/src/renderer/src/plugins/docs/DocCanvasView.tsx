@@ -9,45 +9,44 @@ import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
-import { askConfirm, Skeleton, useNow } from '../../ui'
+import { askConfirm, Skeleton, useNow, type MenuItem } from '../../ui'
 import { Markdown } from '../../components/Markdown'
 import { Icon } from '../../components/icons'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
+import { ViewerClose, ViewerMenu, type MenuHost } from './ViewerMore'
 
-/** File header: version chip, History, optional actions. Title row toggles body collapse. */
-export function FileToolbar({ title, version, history, collapsed, onToggle, onHistory, actions, switcher, lead }: {
-  title: string
-  version?: number
-  history: boolean
+/** One thin header row: title, the editor's status slot, actions, and an overflow menu for everything rare (`menu`). */
+export function FileToolbar({ title, collapsed, onToggle, menu, host, actions, lead, slot, close }: {
+  /** Omitted in a side-pane tab, which already shows it. */
+  title?: string
   collapsed: boolean
   /** Omitted: the title is plain text, with no collapse arrow (fullscreen). */
   onToggle?(): void
-  onHistory(): void
+  menu: MenuItem[]
+  host?: MenuHost
   actions?: ReactNode
-  /** The document view switch (live preview, side by side). */
-  switcher?: ReactNode
-  /** Top row before the title (a back arrow): the title and version move up into it. */
+  close?: ReactNode
+  /** Before the title (a back arrow). */
   lead?: ReactNode
+  /** Where the editor portals its save status and Done. */
+  slot?(el: HTMLElement | null): void
 }) {
-  const ver = version !== undefined && <span className="badge tnum">v{version}</span>
   return (
-    <>
-    {lead && <div className="pane-doc-bar viewer-top">{lead}<span className="viewer-title" title={title}>{title}</span>{ver}</div>}
     <header className="viewer-head">
-      {!lead && (onToggle ? (
+      {lead}
+      {title === undefined ? null : onToggle && !lead ? (
         <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
           <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
           <span className="truncate" title={title}>{title}</span>
         </button>
-      ) : <span className="viewer-title truncate" title={title}>{title}</span>)}
-      {!lead && ver}
-      {switcher}
-      <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
+      ) : <span className="viewer-title truncate" title={title}>{title}</span>}
+      <span className="viewer-slot" ref={slot} />
       {actions}
+      <ViewerMenu items={menu} host={host} />
+      {close}
     </header>
-    </>
   )
 }
 
@@ -60,7 +59,7 @@ const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY)
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string, label?: string) => (a === 'owner' ? (label === 'manual' ? 'You · manual edit' : label === 'restore' ? 'You · restored' : 'You') : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen, lead }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean; lead?: ReactNode }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen, lead, tabbed, menuHost }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; tabbed?: boolean; menuHost?: MenuHost; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean; lead?: ReactNode }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -77,6 +76,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const [versions, setVersions] = useState<Versions | null>(null)
   const [nonce, setNonce] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const now = useNow(60_000)
   const frame = useRef<HTMLIFrameElement>(null)
   const isCanvas = item.type === 'canvas'
@@ -148,43 +148,28 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked */ } }
   // Markdown is always editable, in the chosen view (a huge file falls back to Source: live preview renders every block).
   const effView: DocView = docView === 'live' && file && isBigFile(file.text) ? 'source' : docView
-  const seg = (opts: [string, string][], on: string, set: (v: string) => void) => (
-    <div className="seg" role="group" aria-label="Document view">{opts.map(([v, l]) => <button key={v} type="button" aria-pressed={on === v} onClick={() => set(v)}>{l}</button>)}</div>
-  )
-  const switcher = mode !== 'view' || !canEditFile ? undefined
-    : mdFile ? seg(VIEWS, docView, (v) => chooseView(v as DocView))
-    : htmlFile ? (fullscreen ? <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? 'Rendered' : 'Edit source'}</button> : undefined)
-    : seg([['view', 'View'], ['source', 'Source']], editing ? 'source' : 'view', (v) => setEditing(v === 'source'))
-  const fileBar = (
-    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={!fullscreen && collapsed} onToggle={fullscreen ? undefined : () => setCollapsed((c) => !c)}
-      switcher={switcher} lead={lead} actions={<>{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}{onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}</>}
-      onHistory={() => toggle('history')} />
-  )
+  const pick = (label: string, on: boolean, onSelect: () => void): MenuItem => ({ label, checked: on, onSelect })
+  const viewItems: MenuItem[] = mode !== 'view' || !canEditFile ? []
+    : mdFile ? VIEWS.map(([v, l]) => pick(l, docView === v, () => chooseView(v)))
+    : htmlFile ? (fullscreen ? [{ label: editing ? 'Rendered' : 'Edit source', onSelect: () => setEditing((e) => !e) }] : [pick('View source', editing, () => setEditing((e) => !e))])
+    : [pick('View', !editing, () => setEditing(false)), pick('Source', editing, () => setEditing(true))]
+  const historyItem = pick('History', mode === 'history', () => toggle('history'))
+  const closeBtn = !tabbed && onClose && <ViewerClose onClose={onClose} />
+  const menu: MenuItem[] = isFile ? [...viewItems, historyItem] : [
+    { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
+    ...(isCanvas ? [historyItem] : []),
+    ...(text !== undefined ? [pick('View source', mode === 'source', () => toggle('source'))] : []),
+    isCanvas ? { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, onSelect: () => { if (html !== undefined) save() } } : { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+  ]
   return (
     <div className="viewer">
-      {isFile ? fileBar : (
-      <>
-      {lead && <div className="pane-doc-bar">{lead}</div>}
-      <header className="viewer-head">
-        <strong className="truncate grow" title={title}>{title}</strong>
-        <span className="badge">{isCanvas ? 'Canvas' : 'Doc'}</span>
-        {curVersion !== undefined && <span className="badge tnum">v{curVersion}</span>}
-        <button className="btn sm ghost" onClick={() => { setNonce((n) => n + 1); void load() }}>Reload</button>
-        {isCanvas && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
-        {text !== undefined && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
-        {isCanvas
-          ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .{canvas?.format === 'tsx' ? 'tsx' : 'html'}</button>
-          : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
-        {actions}
-        {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
-      </header>
-      </>
-      )}
+      <FileToolbar title={tabbed ? undefined : title} collapsed={isFile && !fullscreen && collapsed} onToggle={isFile && !fullscreen ? () => setCollapsed((c) => !c) : undefined}
+        lead={lead} slot={setSlot} menu={menu} host={menuHost} actions={actions} close={closeBtn} />
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       {!(collapsed && !fullscreen) && (
         <div className="viewer-body" ref={body}>
           {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : (mdFile || editing) && file && mode === 'view' ? (
-            <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
+            <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
           ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
             : mode === 'history' ? (
               <>

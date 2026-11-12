@@ -15,7 +15,7 @@ const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\
 
 /**
  * Safety declarations every manifest must meet, at boot and again on runtime `register`.
- * Function-valued surfaces can't be read statically, so the host_* capability check only sees string surfaces (cursor/codex/mac all use strings).
+ * Function-valued surfaces can't be read statically, so the host_* capability check only sees string surfaces (mac uses strings).
  */
 export function checkSafety(m: PluginManifest): void {
   for (const t of m.tools) {

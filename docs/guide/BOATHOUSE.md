@@ -356,7 +356,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 - If the Bot says it will check back, or act once something lands, that promise becomes a scheduled follow-up.
 - Check-ins only arrive for a real change, a decision, or a blocker.
 - After it finishes something you are likely to ask for again, it offers one next step and waits for a yes.
-- A morning digest lands in the Inbox around the daily digest time: overnight runs, what's waiting on you, and what's scheduled today. A quiet morning posts nothing.
+- The **Daily brief** is a routine pre-loaded on your main Bot (08:00 by default). It lists today's calendar, upcoming deadlines, email that needs you, what's waiting on you in the app, and reminders, and leaves out any section with nothing in it. It is an ordinary routine: run it now, pause it, delete it, or ask the Bot to change its time or instructions. It is created once; deleting or pausing it is never undone.
 
 **Reminders**: "remind me to X at T" makes a plain reminder. The Bot writes the reminder text when it creates the routine, and at the time it just sends that text as a normal message (small "Reminder" tag and time) and the same text to your phone, titled with the Bot's name. No model run happens, and quiet hours never delay it. Older routines that only remind are converted automatically.
 

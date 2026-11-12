@@ -4,9 +4,9 @@ import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 
-export const STEPS = ['gmail', 'calendar', 'cursor', 'claude', 'model', 'defaults', 'templates', 'phone', 'tasks'] as const
+export const STEPS = ['gmail', 'calendar', 'claude', 'model', 'defaults', 'templates', 'phone', 'tasks'] as const
 export type Step = (typeof STEPS)[number]
-export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'cursor', 'claude', 'model']
+export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'claude', 'model']
 const isStep = (s: string): s is Step => (STEPS as readonly string[]).includes(s)
 
 export const AUTONOMY_LABEL = 'High autonomy'
@@ -15,7 +15,6 @@ export const NOTIFY_LABEL = 'On'
 export const COPY: Record<Step, { title: string; body: string }> = {
   gmail: { title: 'Connect Gmail', body: 'Sign in so this Bot can read and draft mail. Check runs the connection health check.' },
   calendar: { title: 'Connect Calendar', body: 'Sign in so this Bot can see your schedule. Check runs the connection health check.' },
-  cursor: { title: 'Cursor CLI', body: 'Boathouse looks for cursor-agent on your PATH.' },
   claude: { title: 'Claude CLI', body: 'Boathouse looks for the claude command, or the bundled Claude Code binary.' },
   model: { title: 'Model API key', body: 'Add a key for the provider this model uses, or check a key already on this computer.' },
   defaults: { title: 'Defaults', body: 'One tap sets the model, autonomy, and notifications. Change them later in Settings.' },
@@ -26,7 +25,7 @@ export const COPY: Record<Step, { title: string; body: string }> = {
 
 /** Same presets as the New Bot dialog. */
 export const SETUP_TEMPLATES: { id: string; label: string; description: string; input: AgentInput }[] = [
-  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'codex', 'coding'], skills: ['coding'] } },
+  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'coding'], skills: ['coding'] } },
   { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'] } },
   { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'] } },
 ]
@@ -47,7 +46,7 @@ export function suggestedTasks(bot: TaskBot): string[] {
   const buckets: string[][] = []
   if (has('google') && on('gmail')) buckets.push(EMAIL)
   if (has('google') && on('calendar')) buckets.push(CAL)
-  if ((has('claude-code') && on('claude')) || (has('cursor') && on('cursor')) || (has('code') && (on('claude') || on('cursor')))) buckets.push(CODE)
+  if ((has('claude-code') || has('code')) && on('claude')) buckets.push(CODE)
   if (has('web') || has('retrieval')) buckets.push(WEB)
   if (has('files') || has('docs')) buckets.push(FILES)
   const out: string[] = []

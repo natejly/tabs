@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 test('fullscreen file card: view switch instead of Edit, History, no collapse or Fullscreen button', async ({ page }) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
@@ -9,10 +10,10 @@ test('fullscreen file card: view switch instead of Edit, History, no collapse or
   await fullview.waitFor()
   // No Edit button: markdown has the Live preview / Side by side view switch
   await expect(fullview.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
-  await expect(fullview.getByRole('button', { name: 'Live preview', exact: true })).toBeVisible()
-  await expect(fullview.getByRole('button', { name: 'Side by side', exact: true })).toBeVisible()
-  // History button still there
-  await expect(fullview.getByRole('button', { name: 'History', exact: true })).toBeVisible()
+  // The view switch and History live in the one overflow menu
+  await openViewerMenu(fullview)
+  for (const m of ['Live preview', 'Side by side', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   // Already fullscreen: no Fullscreen button, and the title does not collapse the body (collapse is for side-panel cards)
   await expect(fullview.getByRole('button', { name: 'Fullscreen', exact: true })).toHaveCount(0)
   const body = page.locator('.viewer-body')
