@@ -50,14 +50,16 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `enable`, `disable` | Typed, but nothing calls them yet (comment in `types.ts`). |
 | `turnRoute` | Per owner message: `{ turnModel?, preface?, note? }`. First defined of each wins across plugins; asked of every registered plugin, enabled or not (`loop.ts` around L432). |
 | `context`, `ambient`, `contextOrder`, `contextInfo`, `contextSources`, `guide` | System-prompt blocks and context-panel metadata. `guide` is persona text added only when the turn has one of the plugin's tools. |
-| `index`, `library`, `search`, `viewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
+| `index`, `library`, `search`, `viewing`, `parseViewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
 | `turnAgent`, `onRequest`, `viewMessages`, `serverCompaction`, `scrubToolResult`, `approvalNote`, `turnDone`, `turnEnd`, `onSteer`, `holdResume` | Per-turn and per-result hooks. Errors are logged, not fatal. |
 | `inbox` | Notices: `ctx.inbox.publish` posts a card in the Bot chat. `act` for its inline buttons, `reconcile` run once per boot after `start`. |
 | `connect`, `disconnect`, `connectVia`, `connectFirst`, `account`, `status`, `purge`, `purgeSource` | App connection lifecycle. `status` of `needs_connection` / `error` removes the plugin's tools. |
 | `provides`, `consumes` | Slot implementations offered / slots used (`slots.ts`). Unavailable while a consumed slot has no ready provider. |
-| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
+| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `onRoutineRemove`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
 | `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
 | `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
+
+`parseViewing(raw)`: http parses only `kind`, `id`, `version`, `url` and `title` of a `viewing` ref on `/api/sendPrompt`; each plugin validates and returns its own extra fields (canvas: `point`) and throws `HttpError(400)` on bad input. Unknown keys are dropped. `onRoutineRemove(ctx, id)` runs from the scheduler when a routine is removed (canvas unpins its live-refresh link). Usage reporting routes (`/api/usage`, `/api/usage/range`) live in the hidden `usage` plugin; the ledger itself (`ctx.usage`) stays core storage.
 
 ### Core sections
 
