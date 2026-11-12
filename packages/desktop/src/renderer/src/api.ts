@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
@@ -293,6 +293,7 @@ export const api = {
       breakdown: u?.breakdown,
     }
   },
+  usageRange: (range: UsageRange) => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range })}`),
   stopAll: async (): Promise<void> => {
     if (window.desktop.stopAll) await window.desktop.stopAll()
     else await req('POST', '/api/stop-all')

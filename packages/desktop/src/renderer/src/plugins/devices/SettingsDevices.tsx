@@ -7,7 +7,6 @@ import { deviceKindLabel, pairGate, pairLink } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, useNow } from '../../ui'
 import { Sec } from '../../pages/common'
-import { rowShown } from '../../pages/settingRow'
 
 export function DevicesPage() {
   const { settings, patchSettings, devMode } = useApp()
@@ -55,7 +54,6 @@ export function DevicesPage() {
       </Sec>
       <PairDevice setting="devices.pair-phone" />
       <PairWithHome />
-      {rowShown('devices.capture', devMode) && <Capture />}
     </>
   )
 }
@@ -154,7 +152,8 @@ function PairWithHome() {
   )
 }
 
-function Capture() {
+/** Dev > Server: the capture token for the browser extension and the Mac helper. */
+export function CaptureSection() {
   const { agents } = useApp()
   const [st, setSt] = useState<Awaited<ReturnType<typeof api.captureStatus>> | null>(null)
   const [token, setToken] = useState<string | null>(null)
