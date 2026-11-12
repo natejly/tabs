@@ -650,6 +650,17 @@ final class AppState {
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
+    /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
+    func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
+        guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
+        do { try await api.resolveApproval(p.approvalId, r, actionHash: h); Haptics.nudge(); await refreshApprovals(); return true }
+        catch APIError.notFound { show("Already answered."); await refreshApprovals() }
+        catch APIError.server(409, _) { show("This card is out of date. Open the chat to see what will run."); await refreshApprovals() }
+        catch APIError.server(410, _) { show("This request expired; the action did not run."); await refreshApprovals() }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
+        return false
+    }
+
     func makeRule(_ a: ApprovalBody, agentId: String) async {
         guard let api, let h = a.actionHash else { return }
         do { _ = try await api.makeRule(approvalId: a.approvalId, actionHash: h); show("Rule saved."); await loadTranscript(agentId) }
