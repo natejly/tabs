@@ -193,8 +193,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
   claimAttachments?(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[]
-  /** The owner's inline pictures (pasted or dropped, base64) in a prompt: store what can be stored as already-sent attachments (refs, in message order) and hand back the rest, which stay inline. Sync; must never throw. */
-  claimImages?(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): { refs: AttachmentRef[]; rest: ImageInput[] }
+  /** The owner's inline pictures (pasted or dropped, base64) in a prompt: also store what can be stored as already-sent attachments and return their refs. The images stay inline in the message. Sync; must never throw. */
+  claimImages?(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): AttachmentRef[]
   /**
    * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.

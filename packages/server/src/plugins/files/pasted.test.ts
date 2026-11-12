@@ -42,11 +42,30 @@ test('three pasted photos become three sent attachments: rows, blobs, files, one
   const e = entryOf(ctx, a, 'm1')
   assert.equal(e.images?.length, 3)
   assert.equal(e.attachments, undefined)
-  // a later turn: notes stay (the Bot can attachment_read again), no image bytes
+  // a later turn: the pictures stay in history exactly as inline images do today (pruneImages), plus the notes
   await ctx.loop.sendPrompt({ agentId: a, messageId: 'm2', text: 'and now?' })
   await ctx.loop.idle(a)
-  assert.equal(imgBlocks(claude.calls[1]!.messages), 0)
+  const later = imgBlocks(claude.calls[1]!.messages)
+  assert.ok(later > 0)
   for (const r of rows) assert.ok(JSON.stringify(claude.calls[1]!.messages).includes(`id=${r.id}`))
+  // parity: with the hook off (what origin/build does) the same sequence keeps the same image blocks
+  let base = -1
+  await withCtx(async (b) => {
+    const m = b.ctx.plugins.get('files') as { claimImages?: unknown } // the manifest is shared by every ctx: put it back
+    const hook = m.claimImages
+    delete m.claimImages
+    await b.ctx.loop.sendPrompt({ agentId: b.a, messageId: 'm1', text: 'x', images: [jpeg(1), jpeg(2), jpeg(3)] })
+    await b.ctx.loop.idle(b.a)
+    await b.ctx.loop.sendPrompt({ agentId: b.a, messageId: 'm2', text: 'and now?' })
+    await b.ctx.loop.idle(b.a)
+    base = imgBlocks(b.claude.calls[1]!.messages)
+    m.claimImages = hook
+  })
+  assert.equal(later, base)
+  // the Bot can still view one through attachment_read
+  const shots: ImageInput[] = []
+  await ctx.plugins.get('files')!.tools.find((x) => x.name === 'attachment_read')!.run({ id: rows[0]!.id, image: true }, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, signal: new AbortController().signal, tail() {}, attach: (i: ImageInput[]) => shots.push(...i) } as never)
+  assert.equal(shots.length, 1)
   // attachment_read is offered on the turn the first picture arrives
   assert.ok(claude.calls[0]!.tools?.some((t) => (t as { name?: string }).name === 'attachment_read'))
 }))
@@ -131,7 +150,7 @@ test('a picture steered into a running turn reaches the model once, with its not
     const [row] = attachments(ctx).list()
     assert.ok(row?.sentAt)
     const second = JSON.stringify(claude.calls[1]!.messages)
-    assert.equal(imgBlocks(claude.calls[1]!.messages), 1)
+    assert.equal(imgBlocks(claude.calls[1]!.messages), 1, 'the steered picture is not doubled by its attachment row')
     assert.equal((second.match(new RegExp(`id=${row!.id}`, 'g')) ?? []).length, 1)
   } finally { cleanup() }
 })
