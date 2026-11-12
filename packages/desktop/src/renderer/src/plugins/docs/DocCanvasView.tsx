@@ -1,5 +1,6 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
@@ -18,6 +19,7 @@ import { Outline } from '../../components/viewer/Outline'
 import { SelectionBar } from '../../components/viewer/SelectionBar'
 import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { CanvasSurface } from './CanvasSurface'
+import { CanvasLiveBar } from './CanvasLive'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
@@ -79,6 +81,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const curVersion = isCanvas ? canvas?.version : isFile ? file?.version : undefined
   // Any write to this item (agent tool, Claude Code, another window) refetches in place; scroll stays where it was. An open editor sees the new version and shows its conflict bar.
   useEffect(() => subscribeCanvas((m) => {
+    if (m.type === 'meta') { if (m.id === item.id) void load(); return } // pinned or linked: refetch, no frame reload
     if (!pushedFor(m, item.id, curVersion)) return
     const top = body.current?.scrollTop ?? 0
     void load().then(() => requestAnimationFrame(() => { if (top && body.current) body.current.scrollTop = top }))
@@ -130,7 +133,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
     ]
   const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
   const bot = useSourceBot(owner)
-  const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId }
+  const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId, pinned: canvas?.pinned }
     : isFile ? { type: 'file' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: file?.agentId, ownerKind: file?.ownerKind === 'crew' ? 'crew' as const : undefined, kind: file?.kind ?? item.kind }
     : { type: 'doc' as const, id: item.id, name: title }
   const history = isCanvas || isFile ? {
@@ -142,6 +145,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const content = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const onAsk = app.agents.length ? () => { app.navigate(`chat:${bot?.id ?? selectedId ?? app.agents[0]!.id}`); setTimeout(() => emit('prefill', `Draft ${title}: `), 300) } : undefined
   const paper = mdFile && mode === 'view' && !editing
+  const routine = canvas?.refresh ? app.routines.find((r) => r.id === canvas.refresh!.routineId) : undefined
   const canvasTools = [
     { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
     { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
@@ -153,6 +157,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
       <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
         version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
         slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
+      {isCanvas && canvas && slot && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
         {mdFile && mode === 'view' && content !== undefined && <Outline md={content} scroller={body} />}
@@ -163,7 +168,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
               <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
-              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} frame={frame} source={mode === 'source'} tools={canvasTools}>
+              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} routine={routine} frame={frame} source={mode === 'source'} tools={canvasTools}>
                 {(zoom) => mode === 'source'
                   ? <pre className="viewer-source">{canvas.html}</pre>
                   : <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" style={zoom} title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />}

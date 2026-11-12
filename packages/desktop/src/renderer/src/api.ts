@@ -347,6 +347,10 @@ export const api = {
   putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  pinCanvas: (id: string, pinned: boolean) => req<unknown>('POST', `/api/canvases/${id}/pin`, { pinned }),
+  /** Keep a canvas updated: a routine on this cron asks its Bot to refresh it. */
+  keepCanvasUpdated: (id: string, cron: string) => req<unknown>('PUT', `/api/canvases/${id}/refresh`, { cron }),
+  stopCanvasUpdates: (id: string) => req<unknown>('DELETE', `/api/canvases/${id}/refresh`),
   // generative UI (the `genui` plugin)
   genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
   genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
