@@ -44,6 +44,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
     <Card>
       <Row><strong className="wg-title truncate">{m.title}</strong><Chip tone={m.chip.tone}>{m.chip.label}</Chip></Row>
       <Row><Meta>{m.where}</Meta></Row>
+      {m.editsLine && <Row><Meta>{m.editsLine}</Meta></Row>}
       {m.clock && <Row><Meta>{m.step ? `${m.step} · ` : ''}<Clock since={d.startedAt} /></Meta></Row>}
       {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}</div>}
       {m.error && <div className="cc-error" role="alert">{m.error}</div>}

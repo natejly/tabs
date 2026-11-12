@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
     if (!raw) return // inert unless this test set it (the fixture clears localStorage)
     const sc = JSON.parse(raw) as { agentId: string; entries: unknown[]; sessions: any[]; tasks: unknown[]; inbox: unknown[]; config?: unknown }
     const w = window as any
-    w.__acts = []
+    w.__acts = []; w.__puts = []
     const orig = window.fetch.bind(window)
     const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'content-type': 'application/json' } })
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
       if (/^\/api\/inbox\/[^/]+\/read$/.test(path)) return json({ ok: true })
       if (path === '/api/coding/terminals') return json([])
       if (path === '/api/claude-code/sessions') return json(sc.sessions)
-      if (path === '/api/claude-code/config') return json(sc.config ?? config)
+      if (path === '/api/claude-code/config') { if (init?.method === 'PUT') w.__puts.push(JSON.parse(String(init.body))); return json(sc.config ?? config) }
       if (/^\/api\/claude-code\/repos\/[^/]+\/branches$/.test(path)) return json({ branches: ['origin/develop', 'origin/main'] })
       const m = path.match(/^\/api\/claude-code\/sessions\/([^/]+)(?:\/(\w+))?$/)
       if (m) {
@@ -358,4 +358,29 @@ test('Settings › Claude Code: Base branch is a select of the repo branches; th
   await expect(base).toHaveValue('origin/main')
   await expect(page.getByLabel('Merge into')).toHaveCount(0)
   await expect(page.getByLabel('QA command')).toHaveCount(0)
+})
+
+test('Settings › Claude Code: File edits is a select that saves permissionMode; the card says edits are auto-approved', async ({ page, env, theme, size }) => {
+  await load(page, env, { cards: [card('auto', 'Add hello route', { phase: 'running', state: 'running', live: true, step: 'Editing src/hello.ts', editsAuto: true }), card('plain', 'Plain task', { phase: 'running', state: 'running', live: true })] })
+  await expect(page.locator('.wg')).toHaveCount(2, { timeout: 20_000 })
+  const LINE = 'File edits auto-approved in this worktree'
+  await expect(wg(page, 'Add hello route')).toContainText(LINE)
+  await expect(wg(page, 'Plain task')).not.toContainText(LINE)
+  await snap(wg(page, 'Add hello route'), 'card-edits-auto', theme, size)
+  await page.evaluate(() => (window as any).desktop.setDevMode(true))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Apps')
+  await page.getByRole('button', { name: /Claude Code/ }).click()
+  const sel = page.getByLabel('File edits')
+  await expect(sel).toHaveJSProperty('tagName', 'SELECT')
+  await expect(sel).toHaveValue('ask')
+  await expect(sel.locator('option')).toHaveText(['Ask for each edit (default)', 'Auto-approve in the task worktree (off by default)'])
+  await expect(page.getByText(/still ask\./)).toContainText('.env*, package.json, lockfiles, scripts/, Makefile')
+  await sel.selectOption('edits')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__puts.length)).toBe(1)
+  const body = await page.evaluate(() => (window as any).__puts[0])
+  expect(body.repos[0].permissionMode).toBe('edits')
 })

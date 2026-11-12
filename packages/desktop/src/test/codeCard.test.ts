@@ -164,3 +164,12 @@ test('parsePatch: headers dropped, hunks and +/- typed, counts and the line cap'
   assert.deepEqual(parsePatch(undefined), { lines: [], add: 0, del: 0, cut: false })
   assert.equal(parsePatch('+++ b/x\n@@ -0,0 +1 @@\n+++ not a header, a line starting with ++').lines.at(-1)!.kind, 'add') // inside a hunk, "+++" is code
 })
+
+test('cardModel: editsAuto adds one muted line in running, needs-you and ready only', () => {
+  const L = 'File edits auto-approved in this worktree'
+  assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true, editsAuto: true })).editsLine, L)
+  assert.equal(cardModel(card({ phase: 'needs_you', state: 'waiting', waiting: { title: 't' }, editsAuto: true })).editsLine, L)
+  assert.equal(cardModel(ready({ editsAuto: true })).editsLine, L)
+  for (const phase of ['no_changes', 'failed', 'stopped', 'done'] as const) assert.equal(cardModel(card({ phase, editsAuto: true })).editsLine, undefined, phase)
+  assert.equal(cardModel(card({ phase: 'running', state: 'running', live: true })).editsLine, undefined)
+})
