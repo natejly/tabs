@@ -23,8 +23,8 @@ test('input focus has no accent halo; global focus ring is neutral', () => {
 
 test('mode labels use theme tokens, no raw orange', () => {
   assert.doesNotMatch(css + wg, /#f08a24/i)
-  assert.match(css, /\.composer\.mode-plan \.mode-label \{ color: var\(--warn\)/)
-  assert.match(css, /\.composer\.mode-skip \.mode-label \{ color: var\(--bad\)/)
+  assert.match(css, /\.composer-meta\.mode-plan \.mode-label \{ color: var\(--warn\)/)
+  assert.match(css, /\.composer-meta\.mode-skip \.mode-label \{ color: var\(--bad\)/)
 })
 
 test('done widgets and kbd keep full opacity', () => {
