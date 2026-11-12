@@ -1,0 +1,141 @@
+/* OpenBot feel, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
+ *
+ * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
+ * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
+ * row-grammar lists and settings, decision cards, dot-matrix empty states, one strong ease, near-ink primary buttons.
+ * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
+ */
+
+:root, [data-theme] { --backdrop: rgba(0, 0, 0, 0.1); }
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
+
+/* ---------- three surfaces: frame, inset page panel, cards ---------- */
+.app { position: relative; background: var(--glass-rail-bg); }
+html.vibrant .app { background: transparent; }
+.app::before { content: ''; position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: var(--s-2); -webkit-app-region: drag; } /* drag strip above the inset panel */
+.rail { border-right: 0; background: transparent; }
+html.vibrant .rail { background: color-mix(in srgb, var(--glass-rail-bg) 78%, transparent); }
+.main {
+  margin: var(--s-2) var(--s-2) var(--s-2) 0; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg); overflow: hidden; box-shadow: 0 1px 2px rgba(20, 16, 40, 0.05);
+}
+html.vibrant .main { background: var(--bg); }
+.rail-tile.active, .rail-row.active { background: var(--accent-soft); box-shadow: none; }
+.rail-tile:hover:not(.active), .rail-row:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+
+/* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
+.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: 1px solid var(--border); border-radius: var(--radius-md); }
+:root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
+.card, .list, .digest { background: var(--surface); }
+
+/* Links are ink, underlined, not coloured. */
+a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+a:not([class]):hover { text-decoration-color: currentColor; }
+:focus-visible { outline-color: var(--info); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 28%, transparent), inset 0 1px 2px rgba(0, 0, 0, 0.14); border-color: var(--info); }
+.composer:focus-within { box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px color-mix(in srgb, var(--info) 22%, transparent); }
+
+/* ---------- buttons: ink primary, flat ---------- */
+.btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
+.btn.primary { background-color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); }
+
+/* ---------- page shell ---------- */
+.page { padding: var(--s-10) var(--s-8) var(--s-12); }
+.page > * { max-width: 768px; }
+.page > * + * { margin-top: var(--s-12); }
+.page > .page-head + * { margin-top: var(--s-6); }
+.page-title, h1 { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; letter-spacing: -0.02em; }
+.page-head { align-items: baseline; }
+.page-actions { align-self: center; }
+.page-desc { color: var(--text-3); font-size: var(--fs-1); margin-top: var(--s-1); }
+.section-title { font-size: var(--fs-1); font-weight: 600; color: var(--text); }
+
+/* ---------- row grammar: settings and lists ---------- */
+.settings-body { padding-top: var(--s-10); }
+.settings-page { max-width: 768px; }
+.settings-page > .sec > :not(.sec-title) { position: relative; padding: calc(var(--s-3) + 2px) var(--s-4); min-height: 56px; border-bottom-width: 0; background: var(--surface); border-radius: 0; }
+.settings-page > .sec > .sec-title + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-md); }
+.settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { content: ''; position: absolute; top: 0; left: var(--s-4); right: var(--s-4); height: 1px; background: var(--border); } /* hairline inset 16px from each edge */
+:root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.settings-page > .sec > .sec-title { font-size: var(--fs-3); font-weight: 600; color: var(--text); margin: 0 0 var(--s-3); }
+.set-row-label { font-size: 14px; font-weight: 500; }
+.set-row-desc { color: var(--text-3); font-size: var(--fs-1); }
+.set-row-control > .btn { border-radius: var(--radius-sm); }
+.list > li, .list-item { min-height: 56px; padding: calc(var(--s-3) + 2px) var(--s-4); position: relative; }
+.list > li + li, .list-item + .list-item { border-top: 0; }
+.list > li + li::before, .list-item + .list-item::before { content: ''; position: absolute; top: 0; left: var(--s-4); right: var(--s-4); height: 1px; background: var(--border); }
+:root:not([data-theme='light']) :is(.list > li + li, .list-item + .list-item)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
+
+/* ---------- chat: Bot prose is unbubbled, only the owner's message is a bubble ---------- */
+.transcript-col { max-width: var(--col-w); gap: var(--s-5); }
+.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--fs-2); line-height: 1.6; }
+.assistant { font-size: var(--fs-3); line-height: 1.6; }
+
+/* One-line tool rows between the prose: icon, label, detail at 70%. */
+.tool-row { margin: 0; }
+.tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-1); }
+.tool-head:hover, .tool-group-head:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-2); }
+.tool-label { font-weight: 400; color: var(--text-3); }
+.tool-preview { color: var(--text-3); opacity: 0.7; font-size: var(--fs-1); }
+.tool-row.open { background: none; border: 0; }
+.tool-row.status-running .tool-head { animation: tool-pulse 2.4s ease-in-out infinite; }
+.tool-row.status-pending_approval .tool-head, .tool-row.status-denied .tool-head { color: var(--bad); }
+.tool-row.status-error .tool-head { color: var(--warn); }
+.tool-row.status-pending_approval .tool-label, .tool-row.status-denied .tool-label { color: var(--bad); }
+.tool-row.status-error .tool-label { color: var(--warn); }
+@keyframes tool-pulse { 50% { opacity: 0.6; } }
+.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: 1px solid var(--border); font-size: 12px; max-height: 280px; overflow-y: auto; }
+.tool-group-head .chev.open, .tool-head .chev.open { transform: rotate(90deg); }
+.tool-body pre { background: color-mix(in srgb, var(--text) 4%, transparent); border: 0; }
+
+/* ---------- decision and approval cards ---------- */
+.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: 1px; border-radius: var(--radius-md); background: var(--surface); }
+.approval.pending { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); }
+:root:not([data-theme='light']) .approval.pending { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.approval.ok, .approval.bad, .approval.muted { border-left-color: var(--border); }
+.approval-title { font-size: 14px; font-weight: 500; }
+.approval-sub, .approval-hint { color: var(--text-3); font-size: var(--fs-0); }
+.approval-intent { font-size: var(--fs-1); }
+.approval.pending .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.approval-actions .btn { border-radius: var(--radius-sm); }
+.approval-actions .btn.primary { order: 3; }
+.approval-actions .btn:not(.primary):not(.ghost) { order: 2; }
+.approval-actions .btn.ghost { order: 1; }
+.approval-more { order: 0; margin-left: 0; margin-right: auto; }
+.approval-actions .kbd { font-family: var(--mono); font-size: 11px; }
+.approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }
+.approval-line { color: var(--text-3); font-size: var(--fs-1); }
+.approval.ok .approval-line { color: var(--text-2); }
+
+/* ---------- dot-matrix empty states: the only decorative texture ---------- */
+.empty-state { position: relative; isolation: isolate; overflow: hidden; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
+.empty-state::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--text-3); opacity: 0.35;
+  -webkit-mask-image: radial-gradient(120% 120% at 100% 0, #000 0, transparent 62%), url('./assets/dot-matrix.svg');
+  mask-image: radial-gradient(120% 120% at 100% 0, #000 0, transparent 62%), url('./assets/dot-matrix.svg');
+  -webkit-mask-composite: source-in; mask-composite: intersect; -webkit-mask-size: 100% 100%, 108px 108px; mask-size: 100% 100%, 108px 108px; -webkit-mask-repeat: no-repeat, repeat; mask-repeat: no-repeat, repeat;
+}
+.transcript-col > .empty-state { border: 0; }
+.empty-icon { width: 32px; height: 32px; font-size: 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
+.empty-title { font-size: 14px; font-weight: 500; }
+.empty-desc { font-size: var(--fs-1); color: var(--text-3); }
+
+/* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
+@keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
+.modal, .palette { animation: dialog-in 200ms var(--ease-out); }
+.modal-backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: fade 160ms var(--ease-out); }
+.transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
+.approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
+.btn:active:not(:disabled) { translate: 0 1px; scale: none; }
+
+/* Reduced motion keeps the fades and drops the movement. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade-only { from { opacity: 0; } }
+  .modal, .palette, .toast, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
+  .tool-row.status-running .tool-head { animation: none !important; }
+}
