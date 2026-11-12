@@ -669,14 +669,13 @@ test('steer: with only a worker card pending the message is not marked told (mai
   }
 })
 
-test('interrupt: stops running background workers, codex runs and isolated routine runs, and ends their parked cards', async () => {
+test('interrupt: stops running background workers and isolated routine runs, and ends their parked cards', async () => {
   const { claude, release } = slowClaude([[text('done')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const agent = ctx.agents.ensureMain()
     const other = ctx.agents.create({ name: 'Other' })
     const w = ctx.tasks.start(agent.id, 'subagent', 'work', undefined, { sessionId: agent.currentSessionId })
-    const cx = ctx.tasks.start(agent.id, 'cli', 'codex', undefined, { handle: 'codex:x' })
     const sh = ctx.tasks.start(agent.id, 'cli', 'shell', undefined, {})
     const ow = ctx.tasks.start(other.id, 'subagent', 'theirs', undefined, {})
     const worker: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: `sub:${w.task.id}` }
@@ -687,8 +686,6 @@ test('interrupt: stops running background workers, codex runs and isolated routi
     assert.equal(ctx.loop.interrupt(agent.id), true)
     release()
     assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
-    assert.equal(ctx.tasks.get(cx.task.id)!.status, 'cancelled')
-    assert.equal(cx.signal.aborted, true)
     assert.equal(ctx.tasks.get(sh.task.id)!.status, 'running') // shell jobs are not workers
     assert.equal(ctx.tasks.get(ow.task.id)!.status, 'running') // another Bot's worker
     assert.deepEqual(await pw, { ok: false, reason: 'Cancelled' })
@@ -699,17 +696,15 @@ test('interrupt: stops running background workers, codex runs and isolated routi
   }
 })
 
-test('deleting a Bot cancels its workers and codex runs', async () => {
+test('deleting a Bot cancels its workers', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     ctx.agents.ensureMain()
     const bot = ctx.agents.create({ name: 'Doomed' })
     const w = ctx.tasks.start(bot.id, 'subagent', 'work', undefined, {})
-    const cx = ctx.tasks.start(bot.id, 'cli', 'codex', undefined, { handle: 'codex:y' })
     const res = await createApp(ctx, 'tok').request(`/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
     assert.equal(res.status, 200)
     assert.equal(w.signal.aborted, true)
-    assert.equal(cx.signal.aborted, true)
     assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
   } finally {
     cleanup()

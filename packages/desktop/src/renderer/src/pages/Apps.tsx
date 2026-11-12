@@ -1,7 +1,6 @@
 import type { AppRow, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
-import { CodexStatus } from '../plugins/codex/CodexStatus'
 import { AddMcpDialog } from '../components/apps/AddMcpDialog'
 import { AddSkillDialog } from '../components/apps/AddSkillDialog'
 import { AppDetail } from '../components/apps/AppDetail'
@@ -39,7 +38,7 @@ function Group({ title, setting, children }: { title: string; setting: string; c
   return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
 }
 
-/** Settings > Connections > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
+/** Settings > Connections > Apps: apps (accounts, Claude Code, MCP servers), plugins (built in + packages) and skills as one card grid. */
 export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   const { devMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
@@ -63,10 +62,9 @@ export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   useEffect(() => () => onDetail?.(false), [onDetail])
   const back = () => { setOpen(null); load() }
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
-  // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
-  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor' || row.id === 'codex')
+  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:'))
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <CodexStatus setting="apps.codex-status" />}{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
   const g = groupPage(rows ?? [], q, devMode)

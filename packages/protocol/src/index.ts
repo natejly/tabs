@@ -2117,7 +2117,7 @@ export interface CodeConfig {
   cliPath?: string
   defaultAgentId?: string
   permissions?: CodePermissions
-  /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
+  /** Run Claude Code in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number

@@ -1,14 +1,9 @@
-import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
 import { repeatedErrors, wakeRuns } from '../../errors.js'
 import { providerOf } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
-import { resolveCodexBin } from '../codex/run.js'
 import { accounts, needsGrant, permsOf } from '../google/client.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
@@ -17,20 +12,12 @@ import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.j
 /** `parts`: what makes up this finding; a new part re-alerts just like a new id. */
 export interface Finding { id: string; title: string; summary: string; parts?: string[] }
 
-const which = (bin: string): boolean => {
-  const dirs = ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local/bin'), '/usr/bin']
-  if (dirs.some((d) => { try { fs.accessSync(path.join(d, bin), fs.constants.X_OK); return true } catch { return false } })) return true
-  try { return !!execFileSync('/usr/bin/which', [bin], { timeout: 2000, encoding: 'utf8' }).trim() } catch { return false }
-}
-
-export interface Bins { cursor: boolean; claude: boolean; /** Omitted = not probed, no finding. */ codex?: boolean }
+export interface Bins { claude: boolean }
 
 export const probeBins = (): Bins => {
   let claude = false
   try { claude = !!resolveClaudeCli() } catch { claude = false }
-  let codex = false
-  try { codex = !!resolveCodexBin() } catch { codex = false }
-  return { cursor: which('cursor-agent'), claude, codex }
+  return { claude }
 }
 
 export type DiskBand = 'ok' | 'low' | 'critical'
@@ -58,10 +45,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
       if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: 'Some scopes are not granted yet. Fix: grant access in Settings › Connections.' })
     }
   }
-  if (!bins.cursor) out.push({ id: 'cursor', title: 'Cursor CLI is missing', summary: 'Fix: install cursor-agent and put it on PATH.' })
   if (!bins.claude) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.' })
-  // Codex is optional: only a Bot that has the plugin turned on is told it is missing.
-  if (bins.codex === false && ctx.agents.list().some((a) => a.plugins?.includes('codex'))) out.push({ id: 'codex', title: 'Codex CLI is missing', summary: 'Fix: install Codex (brew install --cask codex, or the ChatGPT app), then run codex login.' })
   const model = ctx.settings.get().model
   const provider = providerOf(model || 'anthropic:claude')
   if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.` })

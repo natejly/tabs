@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
 const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
@@ -24,9 +25,9 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   const find = async () => ((await call('GET', `/api/files?agentId=${id}`)) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
   const before = await find()
   const full = await openFromFiles(page, 'notes.md')
-  const live = full.getByRole('button', { name: 'Live preview', exact: true })
-  const edit = full.getByRole('button', { name: 'Side by side', exact: true }) // markdown has no Edit button: a view switch (Live preview / Side by side) since #235
-  await expect(live).toHaveAttribute('aria-pressed', 'true')
+  const live = full.locator('.lp-scroll') // live preview is showing (the view switch is in the overflow menu, since viewer-minimal-chrome)
+  const edit = { click: () => viewerMenu(page, full, 'Side by side') }
+  await expect(live).toBeVisible()
   await edit.click()
   const editor = page.getByLabel('Edit notes.md')
   await expect(editor).toBeVisible()
@@ -34,21 +35,21 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   await editor.click()
   await page.keyboard.type('QA-MARKER')
   await page.keyboard.press('Meta+s')
-  await expect(page.locator('.file-editor').getByRole('status')).toContainText('Saved')
+  await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
   const after = await find()
   expect(after.version).toBeGreaterThan(before.version)
   expect((await call('GET', `/api/files/${after.id}`)).text).toContain('QA-MARKER')
 
   await page.keyboard.press('Escape')
   await expect(editor).toHaveCount(0)
-  await expect(live).toHaveAttribute('aria-pressed', 'true')
+  await expect(live).toBeVisible()
   await expect(full).toBeVisible()
 
   await edit.click()
   await expect(editor).toBeVisible()
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(editor).toHaveCount(0)
-  await expect(live).toHaveAttribute('aria-pressed', 'true')
+  await expect(live).toBeVisible()
 })
 
 test('fullscreen X goes to the Files page; Back returns to the picker', async ({ page }) => {
@@ -70,10 +71,10 @@ test('html file renders in a canvas:// frame; Edit source / Rendered toggle', as
   const full = await openFromFiles(page, 'files-computer-page.html')
   const frame = full.locator('iframe.viewer-frame')
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await full.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await viewerMenu(page, full, 'Edit source')
   await expect(page.getByLabel('Edit files-computer-page.html')).toContainText('<h1>Hello QA</h1>')
   await expect(frame).toHaveCount(0)
-  await page.getByRole('button', { name: 'Rendered', exact: true }).click()
+  await viewerMenu(page, full, 'Rendered')
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
 })
 
@@ -86,7 +87,7 @@ test('Bot panel Library: html Edit source toggles; Back to Files returns to the 
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByRole('button', { name: 'files-computer-side.html', exact: true }).click()
   await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await pane.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await viewerMenu(page, pane, 'Edit source')
   await expect(pane.getByLabel('Edit files-computer-side.html')).toContainText('<p>Side QA</p>')
   await pane.getByRole('button', { name: 'Back to Files', exact: true }).click()
   await expect(pane.getByRole('button', { name: 'files-computer-side.html', exact: true })).toBeVisible()

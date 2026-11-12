@@ -194,7 +194,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_start',
-    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for cursor-agent or codex; use cursor_run / codex_run. Then host_session_send and host_session_read; stop with host_session_stop.",
+    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for a coding CLI; use Claude Code. Then host_session_send and host_session_read; stop with host_session_stop.",
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',

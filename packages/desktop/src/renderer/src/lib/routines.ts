@@ -92,6 +92,20 @@ export function buildCron(freq: Frequency, time: string, dow = '1'): string {
   return freq === 'hourly' ? `${m} * * * *` : `${m} ${h} * * ${freq === 'daily' ? '*' : freq === 'weekdays' ? '1-5' : dow}`
 }
 
+/** Inverse of buildCron: the picker values for a cron the picker could have made, else null (the edit form then leaves the schedule alone). */
+export function parseCron(cron: string): { freq: Frequency; time: string; dow: string } | null {
+  const p = cron.trim().split(/\s+/)
+  if (p.length !== 5 || !/^\d+$/.test(p[0]!) || p[2] !== '*' || p[3] !== '*') return null
+  const [m, h, , , dow] = p as [string, string, string, string, string]
+  const two = (x: string) => x.padStart(2, '0')
+  if (h === '*') return dow === '*' ? { freq: 'hourly', time: `00:${two(m)}`, dow: '1' } : null
+  if (!/^\d+$/.test(h)) return null
+  const time = `${two(h)}:${two(m)}`
+  if (dow === '*') return { freq: 'daily', time, dow: '1' }
+  if (dow === '1-5') return { freq: 'weekdays', time, dow: '1' }
+  return /^[0-6]$/.test(dow) ? { freq: 'weekly', time, dow } : null
+}
+
 /** Plugin events the owner can pick: only plugins that declare triggers. */
 export function pluginEvents(plugins: PluginInfo[]): { value: string; label: string; keys: { value: string; label: string }[] }[] {
   return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [] })))

@@ -4,8 +4,6 @@ import { api, errText } from '../../api'
 import { requestPane } from '../../lib/bus'
 import { useApp } from '../../context'
 import { codeApi } from '../claude-code/api'
-import { codexApi } from '../codex/api'
-import { cursorApi } from '../cursor/api'
 import { terminalsApi } from './api'
 import { stateBadge, stateLabel } from '../claude-code/text'
 import { workerState } from '../../lib/tasks'
@@ -126,9 +124,9 @@ function useTermSize(live: boolean, frame: RefObject<HTMLElement | null>, send: 
   }, [live, frame, send])
 }
 
-/** One coding session. Claude Code, Cursor and Codex all take owner text on the live run. */
-export function CodeSessionPage({ id, kind, onClose }: { id: string; kind?: string; onClose?: () => void }) {
-  return kind === 'cursor' || kind === 'codex' ? <CursorSession id={id} api={kind === 'codex' ? codexApi : cursorApi} name={kind === 'codex' ? 'Codex' : 'Cursor'} onClose={onClose} /> : <ClaudeSession id={id} onClose={onClose} />
+/** One coding session. `kind` is still passed by older pane items and ignored. */
+export function CodeSessionPage({ id, onClose }: { id: string; kind?: string; onClose?: () => void }) {
+  return <ClaudeSession id={id} onClose={onClose} />
 }
 
 function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
@@ -179,54 +177,6 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
           </div>
           <footer className="code-steer">
             <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} />
-          </footer>
-        </>}
-    </div>
-  )
-}
-
-/** Cursor and Codex runs share one view: both expose run/input/term for a task id. */
-function CursorSession({ id, api: cliApi, name, onClose }: { id: string; api: Pick<typeof codexApi, 'run' | 'input' | 'term'>; name: string; onClose?: () => void }) {
-  usePanelOpen()
-  const { tasks, devMode } = useApp()
-  const task = tasks.find((t) => t.id === id)
-  const [view, setView] = useCodeView(id)
-  const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
-  useDetach(view === 'terminal', leave)
-  const [text, setText] = useState('')
-  const [actErr, setActErr] = useState<string | null>(null)
-  const frame = useRef<HTMLDivElement>(null)
-  const { data, err, reload } = usePoll(() => cliApi.run(id), 1500, id)
-  const live = !!data?.live
-  const sendSize = useCallback((cols: number, rows: number) => { void cliApi.input(id, { cols, rows }).catch(() => {}) }, [id])
-  useTermSize(view === 'summary' && live, frame, sendSize)
-  const loadTerm = useCallback((after: number) => cliApi.term(id, after), [id])
-  const send = () => {
-    const t = text.trim()
-    if (!t || !live) return
-    setText('')
-    setActErr(null)
-    void cliApi.input(id, { text: t }).then(() => reload()).catch((e) => { setText(t); setActErr(errText(e)) })
-  }
-  const entries: Entry[] = (data?.lines ?? []).map((line, i) => ({
-    seq: i, updatedSeq: i, entryId: `${name.toLowerCase()}:${id}:${i}`, agentId: task?.agentId ?? '', sessionId: id, createdAt: i,
-    body: { kind: 'user_message', text: line, initiator: 'user' },
-  }))
-  return (
-    <div className="code-page">
-      <SessionChrome title={task?.title || name} badge={live ? 'Running' : 'Not running'} badgeClass={live ? 'info' : ''} view={view} onView={setView} onClose={leave} />
-      {err && <Banner kind="error" onRetry={() => void reload()}>{err}</Banner>}
-      {actErr && <p className="error-text" role="alert">{actErr}</p>}
-      {view === 'terminal'
-        ? <SessionTerm id={id} agentId={task?.agentId ?? ''} live={live} load={loadTerm} />
-        : <>
-          <div ref={frame} className="code-activity-wrap">
-            {entries.length === 0
-              ? <div className="code-activity"><p className="hint">{live ? 'Waiting for the first message…' : 'Not running'}</p></div>
-              : <SummaryBubbles entries={entries} dev={devMode} live={live} />}
-          </div>
-          <footer className="code-steer">
-            <SessionInput origin="agent" live={live} value={text} onChange={setText} onSubmit={send} />
           </footer>
         </>}
     </div>

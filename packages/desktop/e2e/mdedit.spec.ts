@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { viewerMenu } from './viewerMenu'
 
 test('files: open a text file, edit and save, and the text survives a reload', async ({ page, env, boot }) => {
   const call = async (method: string, path: string, body?: unknown) => {
@@ -15,14 +16,14 @@ test('files: open a text file, edit and save, and the text survives a reload', a
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
   await expect(page.locator('.viewer-title').getByText('notes.txt')).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Source', exact: true }).click()
+  await viewerMenu(page, page.locator('.fullview'), 'Source')
   const editor = page.getByLabel('Edit notes.txt')
   await expect(editor).toBeVisible()
   await editor.click()
   await page.keyboard.type('ZEBRA-MARKER')
-  await expect(page.locator('.file-editor').getByRole('status')).toHaveText('Unsaved')
+  await expect(page.locator('.viewer-head').getByRole('status')).toHaveText('Unsaved')
   await page.keyboard.press('Meta+s')
-  await expect(page.locator('.file-editor').getByRole('status')).toContainText('Saved')
+  await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
 
   await boot()
   await page.getByRole('button', { name: 'Files', exact: true }).click()
@@ -51,7 +52,7 @@ test('files: a newer server version offers keep mine, take the bot\'s, and a dif
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await page.locator('.fullview').getByRole('button', { name: 'Source', exact: true }).click()
+  await viewerMenu(page, page.locator('.fullview'), 'Source')
   const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('Q')

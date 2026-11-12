@@ -1,15 +1,19 @@
 import type { Routine } from '@boathouse/protocol'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
-import { lastText, nextText, routineSubtitle } from '../../lib/routines'
-import { Switch } from '../../ui'
+import { buildCron, FREQUENCIES, lastText, nextText, parseCron, routineSubtitle, WEEKDAYS, type Frequency } from '../../lib/routines'
+import { Field, Switch, Tip } from '../../ui'
 import { Icon } from '../../components/icons'
 
 /** One routine as its own card: title + toggle, schedule, next/last, a 2-line prompt preview, a footer of actions. Shared by every routines list. */
-export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, children }: {
+export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEditDone, onOpen, onRun, onDelete, onToggle, onError, onContextMenu, onMore, children }: {
   routine: Routine
   now: number
   agentName?: string
+  /** Edit form open. The list owns it so the ⋯ menu (narrow lists) and the Edit button (Routines page) open the same form. */
+  editing: boolean
+  onEdit: () => void
+  onEditDone: () => void
   /** Clicking the card body; omit when there is nowhere to go. */
   onOpen?: () => void
   onRun: () => void
@@ -17,15 +21,30 @@ export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelet
   onToggle: () => void
   onError: (e: unknown) => void
   onContextMenu?: (e: React.MouseEvent) => void
+  /** Narrow lists (the details pane): Run and Delete fold into one ⋯ menu the caller opens at the button. */
+  onMore?: (at: { x: number; y: number }) => void
   children?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
   const [name, setName] = useState(r.name)
-  const [text, setText] = useState(r.reminder ?? '')
+  const [text, setText] = useState(r.reminder ?? r.prompt)
+  const sched = r.trigger.kind === 'cron' ? parseCron(r.trigger.cron) : null // null: not a shape the picker makes, so the schedule is left alone
+  const [freq, setFreq] = useState<Frequency>(sched?.freq ?? 'daily')
+  const [time, setTime] = useState(sched?.time ?? '09:00')
+  const [dow, setDow] = useState(sched?.dow ?? '1')
+  useEffect(() => { if (editing) { setName(r.name); setText(r.reminder ?? r.prompt); setFreq(sched?.freq ?? 'daily'); setTime(sched?.time ?? '09:00'); setDow(sched?.dow ?? '1') } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps
   const body = r.reminder ?? r.prompt
   const next = r.state === 'active' && !r.needs && r.nextRunAt ? nextText(r, now) : r.state === 'active' ? 'On event' : nextText(r, now)
-  const save = () => api.updateRoutine(r.id, { ...(name.trim() !== r.name ? { name: name.trim() } : {}), ...(text.trim() !== r.reminder ? { reminder: text.trim() } : {}) }).then(() => setEditing(false)).catch(onError)
+  const save = () => {
+    const base = r.reminder ?? r.prompt
+    const cron = sched ? buildCron(freq, time, dow) : undefined
+    const cronChanged = cron !== undefined && r.trigger.kind === 'cron' && cron !== r.trigger.cron
+    return api.updateRoutine(r.id, {
+      ...(name.trim() !== r.name ? { name: name.trim() } : {}),
+      ...(text.trim() !== base ? (r.reminder ? { reminder: text.trim() } : { prompt: text.trim() }) : {}),
+      ...(cronChanged ? { cron } : {}),
+    }).then(onEditDone).catch(onError)
+  }
   const stop = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
     <li
@@ -43,10 +62,19 @@ export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelet
       {editing ? (
         <form className="stack" onClick={stop} onSubmit={(e) => { e.preventDefault(); void save() }}>
           <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
+          {r.reminder
+            ? <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
+            : <textarea className="textarea" aria-label="Instructions" rows={6} value={text} maxLength={20000} required onChange={(e) => setText(e.target.value)} />}
+          {sched && (
+            <div className="row gap wrap">
+              <Field label="Repeat">{(id) => <select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select>}</Field>
+              {freq === 'weekly' && <Field label="Day">{(id) => <select id={id} value={dow} onChange={(e) => setDow(e.target.value)}>{WEEKDAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select>}</Field>}
+              <Field label={freq === 'hourly' ? 'Minute past the hour' : 'Time'}>{(id) => <input id={id} className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
+            </div>
+          )}
           <div className="row gap">
             <button type="submit" className="btn sm primary" disabled={!name.trim() || !text.trim()}>Save</button>
-            <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className="btn sm" onClick={onEditDone}>Cancel</button>
           </div>
         </form>
       ) : (
@@ -54,9 +82,15 @@ export function RoutineCard({ routine: r, now, agentName, onOpen, onRun, onDelet
       )}
       {children}
       <div className="routine-foot row" onClick={stop}>
-        {r.reminder && !editing && <button className="btn sm ghost" onClick={() => { setName(r.name); setText(r.reminder ?? ''); setEditing(true) }}>Edit</button>}
-        <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun}><Icon name="play" /></button>
-        <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete}><Icon name="trash" /></button>
+        {r.state !== 'done' && !editing && !onMore && <button className="btn sm ghost" aria-label={`Edit ${r.name}`} onClick={onEdit}>Edit</button>}
+        {onMore ? (
+          <Tip label="More"><button className="btn icon sm ghost" aria-label={`More for ${r.name}`} aria-haspopup="menu" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onMore({ x: b.left, y: b.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>
+        ) : (
+          <>
+            <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={onRun}><Icon name="play" /></button>
+            <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={onDelete}><Icon name="trash" /></button>
+          </>
+        )}
       </div>
     </li>
   )
