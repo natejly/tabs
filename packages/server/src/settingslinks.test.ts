@@ -22,3 +22,7 @@ test('slot errors do not end a sentence twice', async () => {
   const { SlotError } = await import('./slots.js')
   assert.doesNotMatch(new SlotError('transcriber', 'local', 'Download the model in Settings > Voice.').message, /\.\./)
 })
+
+test('server copy does not name the retired "Bots & Models" page', () => {
+  for (const f of ['plugins/chromectl/decisions-browser.ts', 'providers/openai.ts', 'providers/fireworks.ts', 'loop.ts', 'plugins/health/check.ts']) assert.doesNotMatch(fs.readFileSync(here(f), 'utf8'), /Bots (&|and) Models/, f)
+})

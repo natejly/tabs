@@ -8,7 +8,7 @@ import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
-export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
+export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Models'
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
 

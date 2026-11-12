@@ -60,7 +60,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## Voice
 
-Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription (and, in Talk mode, for the natural voices): add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription (and, in Talk mode, for the natural voices): add one in Settings > Models (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
 
 - **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Type your message and it goes to your Bot.
 - **Voice**: Settings > Voice has dropdowns for the engine and voice used in Talk mode (your Mac's built-in voices, or OpenAI voices when a key is set), with a Play sample button.

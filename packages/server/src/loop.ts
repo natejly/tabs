@@ -161,7 +161,7 @@ class Run {
 
 /** Where the owner can look for a worker result the Stop dropped. The Bot cannot fetch a finished job's result, so the notice does not promise that. */
 function droppedResultPlace(why = ''): string {
-  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Routines.'
+  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Bots.'
   return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
 }
 

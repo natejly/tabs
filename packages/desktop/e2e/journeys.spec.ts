@@ -287,8 +287,8 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.getByRole('tab', { name: 'Agent loop' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Bots & Models › Spending caps (Agent loop does not duplicate them)
-  await page.getByRole('tab', { name: 'Bots & Models' }).click()
+  // Daily caps live in Usage › Spending caps (Agent loop does not duplicate them)
+  await page.getByRole('tab', { name: 'Usage' }).click()
   const cap = page.getByLabel('All Bots (USD)')
   await cap.fill('5')
   await page.getByRole('button', { name: 'Save limits' }).click()
@@ -320,8 +320,8 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await page.getByRole('tab', { name: 'General' }).click()
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
-  await expect(page.getByRole('tab', { name: 'Bots & Models' })).toHaveCount(1) // visible without Dev mode since #284
-  await page.getByRole('tab', { name: 'General', exact: true }).click() // Voice lives on General
+  await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible() // hands-free is always on: no switch (88f98196)
@@ -342,9 +342,9 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('plugin-settings')
   await page.locator('.back', { hasText: 'Apps' }).click()
   await expect(plugins).toBeVisible()
-  // Dev mode on: the Voice engines page, the Bots & Models extras under More, and the catalog under Engines & plugins
+  // Dev mode on: the Voice engines page, the Models extras under More, and the catalog under Engines & plugins
   await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
-  await page.getByRole('tab', { name: 'Bots & Models' }).click()
+  await page.getByRole('tab', { name: 'Models', exact: true }).click()
   await page.locator('.settings-page .more-toggle').click()
   await expect(page.getByLabel('Reviewer model')).toBeVisible()
   await shot('models-voice')

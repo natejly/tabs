@@ -48,7 +48,7 @@ Settings → Voice → **Instant commands** (Mac only, off by default). Hold fn,
 
 ## Dictate anywhere (macOS, off by default)
 
-Settings > General > Voice. A global shortcut (default Control+Option+D, separate from push-to-talk) dictates into the app in front: press to start, press again to paste. It is not a server tool, so no Bot can request it, and no text passes through the renderer.
+Settings > Voice > Dictate anywhere. A global shortcut (default Control+Option+D, separate from push-to-talk) dictates into the app in front: press to start, press again to paste. It is not a server tool, so no Bot can request it, and no text passes through the renderer.
 
 - **Local:** the mic is opened by the on-device speech helper in the main process, with on-device recognition required (it never falls back to a hosted transcriber). The transcript is not saved or logged.
 - **Safety:** line breaks and control characters are removed, so a pasted line never runs by itself; press Return yourself. Password fields (secure input) are refused, with no override. If focus moved since you started, the text is copied instead of pasted. The text is inserted only after your own stop press: at the 2 minute limit it is copied, not pasted. Stop all, screen lock and sleep end a dictation and drop the text. The earlier clipboard is restored after the paste, and the paste is marked transient so clipboard managers skip it.
