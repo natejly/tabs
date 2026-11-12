@@ -5,23 +5,7 @@
       "general.dev-mode",
       "general.setup",
       "general.timezone",
-      "health.checklist",
-      "voice.commands",
-      "voice.commands-ax",
-      "voice.commands-fn",
-      "voice.commands-list",
-      "voice.commands-search",
-      "voice.commands-speech",
-      "voice.dictate",
-      "voice.dictate-ax",
-      "voice.dictate-shortcut",
-      "voice.dictation-key",
-      "voice.mic",
-      "voice.model",
-      "voice.on-device",
-      "voice.speed",
-      "voice.voice",
-      "voice.wake"
+      "health.checklist"
     ],
     "Appearance": [
       "appearance.accent",
@@ -39,8 +23,7 @@
       "voice.notch-fullscreen",
       "voice.notch-other"
     ],
-    "Bots & Models": [
-      "insight.jobs",
+    "Models": [
       "models.activity",
       "models.activity-model",
       "models.chatgpt-plan",
@@ -48,24 +31,37 @@
       "models.default",
       "models.effort",
       "models.fallback",
-      "models.per-bot",
       "models.plan-fallback",
       "models.plan-only",
       "models.providers",
       "models.quick-checks",
       "models.quick-model",
-      "models.reviewer",
+      "models.reviewer"
+    ],
+    "Bots": [
+      "insight.jobs",
+      "models.per-bot",
       "routines.add",
       "routines.list",
-      "routines.recovery",
-      "usage.by-bot",
-      "usage.cap-per-bot",
-      "usage.cap-total",
-      "usage.chart",
-      "usage.details",
-      "usage.hard-stop",
-      "usage.range",
-      "usage.today"
+      "routines.recovery"
+    ],
+    "Voice": [
+      "voice.commands",
+      "voice.commands-ax",
+      "voice.commands-fn",
+      "voice.commands-list",
+      "voice.commands-search",
+      "voice.commands-speech",
+      "voice.dictate",
+      "voice.dictate-ax",
+      "voice.dictate-shortcut",
+      "voice.dictation-key",
+      "voice.mic",
+      "voice.model",
+      "voice.on-device",
+      "voice.speed",
+      "voice.voice",
+      "voice.wake"
     ],
     "Memory": [
       "apps.memory-io",
@@ -119,6 +115,16 @@
       "health.local-exec",
       "health.webhooks"
     ],
+    "Usage": [
+      "usage.by-bot",
+      "usage.cap-per-bot",
+      "usage.cap-total",
+      "usage.chart",
+      "usage.details",
+      "usage.hard-stop",
+      "usage.range",
+      "usage.today"
+    ],
     "Connections (details)": [
       "apps.plugin-admin",
       "apps.tools",
@@ -136,23 +142,7 @@
       "general.dev-mode",
       "general.setup",
       "general.timezone",
-      "health.checklist",
-      "voice.commands",
-      "voice.commands-ax",
-      "voice.commands-fn",
-      "voice.commands-list",
-      "voice.commands-search",
-      "voice.commands-speech",
-      "voice.dictate",
-      "voice.dictate-ax",
-      "voice.dictate-shortcut",
-      "voice.dictation-key",
-      "voice.mic",
-      "voice.model",
-      "voice.on-device",
-      "voice.speed",
-      "voice.voice",
-      "voice.wake"
+      "health.checklist"
     ],
     "Appearance": [
       "appearance.accent",
@@ -170,8 +160,7 @@
       "voice.notch-fullscreen",
       "voice.notch-other"
     ],
-    "Bots & Models": [
-      "insight.jobs",
+    "Models": [
       "models.activity",
       "models.activity-model",
       "models.chatgpt-plan",
@@ -181,27 +170,37 @@
       "models.fallback",
       "models.local-backend",
       "models.model-details",
-      "models.per-bot",
       "models.plan-fallback",
       "models.plan-only",
       "models.providers",
       "models.quick-checks",
       "models.quick-model",
-      "models.reviewer",
+      "models.reviewer"
+    ],
+    "Bots": [
+      "insight.jobs",
+      "models.per-bot",
       "routines.add",
       "routines.list",
-      "routines.recovery",
-      "usage.by-bot",
-      "usage.by-source",
-      "usage.cap-feature",
-      "usage.cap-per-bot",
-      "usage.cap-provider",
-      "usage.cap-total",
-      "usage.chart",
-      "usage.details",
-      "usage.hard-stop",
-      "usage.range",
-      "usage.today"
+      "routines.recovery"
+    ],
+    "Voice": [
+      "voice.commands",
+      "voice.commands-ax",
+      "voice.commands-fn",
+      "voice.commands-list",
+      "voice.commands-search",
+      "voice.commands-speech",
+      "voice.dictate",
+      "voice.dictate-ax",
+      "voice.dictate-shortcut",
+      "voice.dictation-key",
+      "voice.mic",
+      "voice.model",
+      "voice.on-device",
+      "voice.speed",
+      "voice.voice",
+      "voice.wake"
     ],
     "Memory": [
       "apps.memory-io",
@@ -268,6 +267,19 @@
       "health.kill-switch",
       "health.local-exec",
       "health.webhooks"
+    ],
+    "Usage": [
+      "usage.by-bot",
+      "usage.by-source",
+      "usage.cap-feature",
+      "usage.cap-per-bot",
+      "usage.cap-provider",
+      "usage.cap-total",
+      "usage.chart",
+      "usage.details",
+      "usage.hard-stop",
+      "usage.range",
+      "usage.today"
     ],
     "Context": [
       "context.compaction",

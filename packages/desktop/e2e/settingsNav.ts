@@ -3,7 +3,7 @@ import { resolvePage, type SettingsPage } from '../src/renderer/src/lib/nav'
 
 /** Tab labels, mirroring CORE_PAGES in pages/Settings.tsx (src/test/settingsNavLabels.test.ts keeps the two equal). */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', appearance: 'Appearance', bots: 'Bots & Models', memory: 'Memory', connections: 'Connections', notifications: 'Notifications', privacy: 'Privacy & Approvals',
+  general: 'General', appearance: 'Appearance', models: 'Models', bots: 'Bots', voice: 'Voice', usage: 'Usage', memory: 'Memory', connections: 'Connections', notifications: 'Notifications', privacy: 'Privacy & Approvals',
   'advanced/context': 'Context', 'advanced/loop': 'Agent loop', 'advanced/computer': 'Computer', 'advanced/engines': 'Engines & plugins', 'advanced/voice': 'Voice engines', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
 }
 /** Old tab names that are not old page ids. */

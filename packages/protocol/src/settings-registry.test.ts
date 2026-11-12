@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SETTINGS_REGISTRY, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-const PAGES = ['general', 'appearance', 'bots', 'memory', 'connections', 'notifications', 'privacy', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
+const PAGES = ['general', 'appearance', 'models', 'bots', 'voice', 'memory', 'connections', 'notifications', 'privacy', 'usage', 'advanced/context', 'advanced/loop', 'advanced/computer', 'advanced/engines', 'advanced/voice', 'advanced/server', 'advanced/logs']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {
   const ids = SETTINGS_REGISTRY.map((x) => x.id)

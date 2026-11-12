@@ -13,7 +13,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "appearance", "bots", "memory", "connections", "notifications", "privacy"]
+    public static let desktopPages = ["general", "appearance", "models", "bots", "voice", "memory", "connections", "notifications", "privacy", "usage"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
     public static let devPages = ["advanced/context", "advanced/loop", "advanced/computer", "advanced/engines", "advanced/voice", "advanced/server", "advanced/logs"]
     /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Privacy & Approvals as Permissions).

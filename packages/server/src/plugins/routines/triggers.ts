@@ -353,7 +353,7 @@ export class Triggers {
     // The owner hears about a run that did not happen; a good run clears it.
     const paused = state === 'paused' && cur.state === 'active' ? ' Paused after repeated errors.' : ''
     if (over) flag(ctx, this.notifier, cur, 'budget', 'the spending cap was reached', 'The run was cut off when its Bot hit a spending limit.', { href: 'usage' })
-    else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', 'the model provider is not set up', `${errText}${paused}`, { href: 'usage' })
+    else if (failed && providerGone) flag(ctx, this.notifier, cur, 'provider', 'the model provider is not set up', `${errText}${paused}`, { href: 'settings:models' })
     else if (failed) flag(ctx, this.notifier, cur, 'failed', 'it failed', `${errText}${paused}`)
     else if (timedOut && !report) flag(ctx, this.notifier, cur, 'timeout', 'it ran past the 30 minute limit', 'The run was stopped.')
     if (skipped.length) flag(ctx, this.notifier, cur, 'approval', 'nobody answered an approval in time', `Skipped: ${skipped.join('; ').slice(0, 200)}`)
