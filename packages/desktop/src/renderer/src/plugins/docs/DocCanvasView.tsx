@@ -17,6 +17,7 @@ import { escClose, useSourceBot, ViewerHeader } from '../../components/viewer/Vi
 import { Outline } from '../../components/viewer/Outline'
 import { SelectionBar } from '../../components/viewer/SelectionBar'
 import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
+import { CanvasSurface } from './CanvasSurface'
 import { FileBody } from './FileBody'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
@@ -119,12 +120,13 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
   const editable = mode === 'view' && canEditFile
   // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
-  const menuItems: MenuItem[] = isFile
+  // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
+  const menuItems: MenuItem[] = isCanvas ? [] : isFile
     ? [...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
     : [
       { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
-      isCanvas ? { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, onSelect: () => { if (html !== undefined) save() } } : { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
+      { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
     ]
   const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
   const bot = useSourceBot(owner)
@@ -140,6 +142,12 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const content = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const onAsk = app.agents.length ? () => { app.navigate(`chat:${bot?.id ?? selectedId ?? app.agents[0]!.id}`); setTimeout(() => emit('prefill', `Draft ${title}: `), 300) } : undefined
   const paper = mdFile && mode === 'view' && !editing
+  const canvasTools = [
+    { label: 'Reload', icon: 'routines' as const, onClick: () => { setNonce((n) => n + 1); void load() } },
+    { label: 'Versions', icon: 'activity' as const, onClick: () => toggle('history') },
+    { label: 'View source', icon: 'code' as const, pressed: mode === 'source', onClick: () => toggle('source') },
+    { label: `Save .${canvas?.format === 'tsx' ? 'tsx' : 'html'}`, icon: 'file' as const, onClick: save },
+  ]
   return (
     <div className="viewer" onKeyDown={escClose(host)}>
       <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
@@ -153,7 +161,15 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
             : err && !loaded ? <ViewerError name={title} message={err} agentId={owner} onRetry={() => void load()} />
             : editing && editable && file ? (
               <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
-            ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
+            )
+            : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
+              <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} frame={frame} source={mode === 'source'} tools={canvasTools}>
+                {(zoom) => mode === 'source'
+                  ? <pre className="viewer-source">{canvas.html}</pre>
+                  : <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" style={zoom} title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />}
+              </CanvasSurface>
+            )
+            : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
               : mode === 'history' ? (
                 <>
                 <div className="row gap viewer-history-bar">

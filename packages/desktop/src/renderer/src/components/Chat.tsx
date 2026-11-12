@@ -25,6 +25,7 @@ import { Avatar, Banner, ChatIdentity, CrewAvatar, PageFallback, SkeletonList, T
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
+import { rowMood } from '../plugins/avatar/mood'
 
 import { EntryView } from './entries/EntryView'
 import { ErrorBoundary } from '../lib/reportError'
@@ -440,7 +441,6 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         <Avatar agent={agent} size="sm" />
         <h1 className="truncate">{agent.name}</h1>
         <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
-        {agent.skipPermissions && <span className="skip-tag">Skip permissions</span>}
       </div>
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
@@ -451,7 +451,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     <div className="chat-bar">
       <ChatIdentity agent={agent} />
       <ThreadTabs agent={agent} />
-      <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
+      <div className="chat-float">{toggle}</div>
     </div>
   ))
   const body = (
@@ -510,8 +510,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, false, activity[a.id])} />} />)}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
