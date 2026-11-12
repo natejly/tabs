@@ -1,6 +1,6 @@
 import type { CodeCardData, CodePhase } from '@boathouse/protocol'
 
-/** The one vocabulary for a coding task's state: the chat card chip and the Inbox row chip read this table and nothing else. */
+/** The one vocabulary for a coding task's state: the chat card chip reads this table and nothing else. */
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | undefined
 export const PHASE_VOCAB: Record<CodePhase, { label: string; tone: Tone }> = {
   running: { label: 'Running', tone: 'info' },

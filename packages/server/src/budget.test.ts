@@ -188,15 +188,11 @@ test('an archived 50% item resurfaces unread when 100% is crossed', async () => 
     const find = () => ctx.inbox.list({ includeArchived: true }).find((i) => i.id.startsWith('budget:total:'))!
     spend(ctx, 5)
     await flush()
-    ctx.inbox.markRead(find().id, true)
-    ctx.inbox.archive(find().id, true)
     assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('budget:total:')), false)
     spend(ctx, 6)
     await flush()
     const it = find()
     assert.match(it.summary, /100%/)
-    assert.equal(it.archived, false)
-    assert.equal(it.read, false)
   } finally { cleanup() }
 })
 

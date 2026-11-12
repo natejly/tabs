@@ -8,7 +8,7 @@ import { SchemaSettings } from '../SchemaSettings'
 
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
-/** Background check-ins that leave a note in the Inbox.  */
+/** Background check-ins that leave a note in chat.  */
 export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   const { devMode } = useApp()
   type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
@@ -27,7 +27,7 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow setting="routines.proactive" label="Check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
+      <SettingRow setting="routines.proactive" label="Check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in its chat when something needs you. It never sends or books anything.">
         <Switch checked={cfg.enabled} label="Check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
       <SettingRow setting="routines.proactive-every" label="Check every" desc="How often it looks.">

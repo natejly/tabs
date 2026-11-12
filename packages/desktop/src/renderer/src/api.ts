@@ -3,7 +3,7 @@ import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -11,7 +11,7 @@ import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/l
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
-import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
@@ -299,13 +299,6 @@ export const api = {
   resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
-  inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),
-  inboxReadAll: async () => { if (isMock()) mockInboxPatch(null, { read: true }); else await req<unknown>('POST', '/api/inbox/read-all') },
-  inboxRead: async (id: string, read: boolean) => { if (isMock()) mockInboxPatch(id, { read }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/read`, { read }) },
-  inboxArchive: async (id: string, archived: boolean) => { if (isMock()) mockInboxPatch(id, { archived }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/archive`, { archived }) },
-  inboxDelete: async (id: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('DELETE', `/api/inbox/${encodeURIComponent(id)}`) },
-  /** Server resolves the source thing and retracts the row over SSE. */
-  inboxAction: async (id: string, action: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/action`, { action }) },
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
   retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),

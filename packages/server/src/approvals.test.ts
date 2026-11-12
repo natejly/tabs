@@ -4,7 +4,6 @@ import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { Coll } from './db.js'
 import { autoReview, decide } from './approvals.js'
-import { coreInbox } from './plugins/core/inbox.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError, uid } from './util.js'
 import core from './plugins/core/index.js'
@@ -511,7 +510,6 @@ test('always approve in this chat: remembers the pattern for this chat only; for
   try {
     const first = await ask('git status')
     assert.equal(body().chatScope, 'box_shell: git status*')
-    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${first.id}`)?.actions?.at(-1)?.id, 'always-chat')
     ctx.approvals.resolve(first.id, 'always-chat')
     assert.equal((await first.p).ok, true)
     const n = s.approvalEntries().length
@@ -562,22 +560,6 @@ test('always-chat also approves identical parallel pending cards; deleting the B
     ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'deny'); await other
     await core.onAgentDelete!(ctx, agent.id)
     assert.equal(ctx.approvals.chatRulesFor(agent.id).length, 0)
-  } finally {
-    s.cleanup()
-  }
-})
-
-test('inbox action always-chat works on an inline-safe card', async () => {
-  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
-  const { ctx, agent } = s
-  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  try {
-    const p = ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: 'te', input: { command: 'ls' }, summary: 'ls', detail: 'ls', signal: new AbortController().signal, chatRule: true })
-    await waitFor(() => s.approvalEntries().length === 1)
-    const item = ctx.inbox.list().find((i) => i.kind === 'approval')!
-    await coreInbox.act!(ctx, item, { id: 'always-chat', label: '' })
-    assert.equal((await p).ok, true)
-    assert.equal(ctx.approvals.chatRulesFor(agent.id)[0]?.pattern, 'ls')
   } finally {
     s.cleanup()
   }

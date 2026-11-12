@@ -209,10 +209,8 @@ test('invalid_grant notifies once per account (inbox row), a repeat adds nothing
     const row = s.ctx.inbox.get(id)!
     assert.equal(row.pluginId, 'google')
     assert.match(row.summary, /me@example\.com/)
-    s.ctx.inbox.markRead(id, true)
     await assert.rejects(s.run('tasks_list', {}), /sign in again/i) // already invalid: no refresh, no second notice
     assert.equal(s.ctx.inbox.list().filter((i) => i.id === id).length, 1)
-    assert.equal(s.ctx.inbox.get(id)!.read, true)
     assert.equal(s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)).length, 1)
     const a = accounts(s.ctx).list()[0]!
     saveAccount(s.ctx, { sub: a.sub, email: a.email, refresh: 'new-refresh' })

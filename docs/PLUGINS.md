@@ -52,7 +52,7 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `context`, `ambient`, `contextOrder`, `contextInfo`, `contextSources`, `guide` | System-prompt blocks and context-panel metadata. `guide` is persona text added only when the turn has one of the plugin's tools. |
 | `index`, `library`, `search`, `viewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
 | `turnAgent`, `onRequest`, `viewMessages`, `serverCompaction`, `scrubToolResult`, `approvalNote`, `turnDone`, `turnEnd`, `onSteer`, `holdResume` | Per-turn and per-result hooks. Errors are logged, not fatal. |
-| `inbox` | `act` for inline buttons, `reconcile` run once per boot after `start`. |
+| `inbox` | Notices: `ctx.inbox.publish` posts a card in the Bot chat. `act` for its inline buttons, `reconcile` run once per boot after `start`. |
 | `connect`, `disconnect`, `connectVia`, `connectFirst`, `account`, `status`, `purge`, `purgeSource` | App connection lifecycle. `status` of `needs_connection` / `error` removes the plugin's tools. |
 | `provides`, `consumes` | Slot implementations offered / slots used (`slots.ts`). Unavailable while a consumed slot has no ready provider. |
 | `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |

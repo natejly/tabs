@@ -404,7 +404,7 @@ export class Triggers {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
         // Headline only: the report text stays in the app (E25).
-        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://inbox/${item.id}`, id: item.id })
+        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://chat/${agent.id}?entry=${entry.entryId}`, id: item.id })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'

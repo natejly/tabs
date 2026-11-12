@@ -8,7 +8,6 @@ import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
-import { pendingApprovals } from '../lib/inbox'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
@@ -457,8 +456,9 @@ function goto(target: string, app?: string) {
 
 /** Privacy & Approvals: how much the Bot does on its own, what it must ask about, the kill switch, your data, and the activity log. Power switches fold under More. */
 function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
-  const { settings, inbox } = useApp()
-  const waiting = pendingApprovals(inbox).length
+  const { settings, agents, select } = useApp()
+  const waitingBots = agents.filter((b) => b.status === 'waiting')
+  const waiting = waitingBots.length
   const shown = displayedAutonomy(settings)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   const link = (label: string, run: () => void) => <button type="button" className="btn sm" onClick={run}>{label}</button>
@@ -480,7 +480,7 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         </SettingRow>
       </Sec>
       <Sec title="Needs your OK">
-        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'request is' : 'requests are'} waiting in Inbox.`}>{link('Open Inbox', () => goto('inbox'))}</SettingRow>
+        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id))}</SettingRow>
       </Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>
       <Sec title="Exceptions">

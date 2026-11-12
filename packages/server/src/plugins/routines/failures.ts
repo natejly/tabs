@@ -34,7 +34,7 @@ export function flag(ctx: Ctx, notifier: Notifier, r: Stored, why: Why, reason: 
       id: key, pluginId: 'routines', agentId: r.agentId, kind: 'info', title, summary, href: o.href ?? `chat/${r.agentId}`, actionable: true,
       actions: [...(o.connect ? [{ id: 'connect', label: 'Reconnect', style: 'primary' as const, navigate: `connect:${o.connect}` }] : []), { id: 'run', label: 'Run now' }],
     })
-    if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://inbox/${key}`, id: key })).catch(() => {})
+    if (fresh) void Promise.resolve(notifier.push(ctx, r.agentId, { title, message: summary, click: `boathouse://chat/${r.agentId}`, id: key })).catch(() => {})
   } catch { /* a closing database must not fail the run's bookkeeping */ }
 }
 
@@ -55,5 +55,5 @@ export async function actOn(ctx: Ctx, item: InboxItem, actionId: string): Promis
 
 /** Boot: keep the items of routines that still exist; items of deleted routines are retracted by core. */
 export function liveItems(ctx: Ctx): InboxPublish[] {
-  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && ctx.scheduler.get(i.id.slice(PREFIX.length).split(':')[0]!)).map(({ read: _r, archived: _a, ...p }) => p)
+  return ctx.inbox.list({ includeArchived: true }).filter((i) => i.pluginId === 'routines' && i.id.startsWith(PREFIX) && ctx.scheduler.get(i.id.slice(PREFIX.length).split(':')[0]!))
 }

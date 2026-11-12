@@ -1,6 +1,6 @@
 import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
-export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
+export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
 /** Ten everyday sections, then the Dev-only Advanced pages (settings consolidation plan §4.3). */
@@ -53,9 +53,10 @@ export const settingsPage = (target: string): SettingsPage | null => {
   return resolvePage(p)
 }
 
-/** Retired top-level views now open a Settings page. */
+/** Retired top-level views now open a Settings page (or the chat). */
 export const viewTarget = (target: string): string =>
-  target === 'apps' ? 'settings:connections'
+  target === 'inbox' || target.startsWith('inbox/') ? 'chat' // the Inbox is gone: an old phone link opens the main Bot's chat
+  : target === 'apps' ? 'settings:connections'
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
 

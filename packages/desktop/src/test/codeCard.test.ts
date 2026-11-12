@@ -1,13 +1,10 @@
-import type { CodeCardData, CodePhase, InboxItem } from '@boathouse/protocol'
+import type { CodeCardData, CodePhase } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PopOutProvider } from '../renderer/src/context'
-import { applyInbox } from '../renderer/src/lib/inbox'
-import { rowMetaFrom } from '../renderer/src/lib/inboxRows'
 import { cardModel, discardNote, factsLine, PHASE_VOCAB, phaseOfCard, summaryExcerpt } from '../renderer/src/plugins/claude-code/cardModel'
-import { inboxRow } from '../renderer/src/plugins/claude-code/inboxRow'
 import { parsePatch } from '../renderer/src/plugins/claude-code/diffModel'
 import { renderers } from '../renderer/src/plugins/claude-code/widgets'
 
@@ -133,25 +130,6 @@ test('card render: each phase draws its own sections; markup in worker text stay
   const nc = html(card({ phase: 'no_changes', message: 'Looked, nothing to do.' }))
   assert.match(nc, /Looked, nothing to do\./)
   assert.doesNotMatch(nc, /<button/)
-})
-
-const item = (o: Partial<InboxItem>): InboxItem => ({ id: 'code:s1', pluginId: 'claude-code', agentId: 'a1', kind: 'result', title: 'Ready for review: Add greeting', summary: 's', createdAt: 1, actionable: true, href: 'chat/a1?entry=e1', revision: 'ready', read: false, archived: false, ...o })
-
-test('Inbox rows: coding items use the shared state words and the bare task title; other items are untouched', () => {
-  assert.deepEqual(inboxRow(item({})), { chip: { label: 'Ready for review', tone: 'ok' }, title: 'Add greeting' })
-  assert.deepEqual(inboxRow(item({ kind: 'question', revision: 'needs_you', title: 'Needs you: Add greeting' })), { chip: { label: 'Needs you', tone: 'warn' }, title: 'Add greeting' })
-  assert.deepEqual(inboxRow(item({ revision: 'failed', title: 'Failed: Add greeting' })), { chip: { label: 'Failed', tone: 'bad' }, title: 'Add greeting' })
-  assert.equal(inboxRow(item({ id: 'approval:x', pluginId: 'core' })), undefined)
-  assert.equal(inboxRow(item({ revision: 'nope' })), undefined)
-  assert.equal(rowMetaFrom([{ inboxRow }], item({}))?.chip?.label, 'Ready for review')
-  assert.equal(rowMetaFrom([], item({})), undefined)
-})
-
-test('Inbox list: a task that finished and merged is removed by the server\'s retract (SSE remove), and a phase change replaces the item in place', () => {
-  let l = applyInbox([], { type: 'upsert', item: item({}) })
-  l = applyInbox(l, { type: 'upsert', item: item({ kind: 'question', revision: 'needs_you', title: 'Needs you: Add greeting' }) })
-  assert.deepEqual(l.map((i) => [i.id, i.revision]), [['code:s1', 'needs_you']])
-  assert.deepEqual(applyInbox(l, { type: 'remove', id: 'code:s1' }), [])
 })
 
 test('parsePatch: headers dropped, hunks and +/- typed, counts and the line cap', () => {

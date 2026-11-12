@@ -2,7 +2,7 @@ import type { CodeSession, CodeSessionState } from '@boathouse/protocol'
 import { PHASE_VOCAB } from './cardModel'
 
 type S = Pick<CodeSession, 'state'>
-// Same words as the card and the Inbox (cardModel's table); `queued` and `idle` are process states that table has no phase for.
+// Same words as the card (cardModel's table); `queued` and `idle` are process states that table has no phase for.
 const STATE: Record<CodeSessionState, string> = { queued: 'Queued', running: PHASE_VOCAB.running.label, waiting: PHASE_VOCAB.needs_you.label, idle: 'Idle', stopped: PHASE_VOCAB.stopped.label, failed: PHASE_VOCAB.failed.label }
 export const stateLabel = (s: S): string => STATE[s.state] ?? s.state
 export const usd = (n: number): string => `$${n.toFixed(2)}`

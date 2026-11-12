@@ -100,11 +100,10 @@ test('Mod+1..9 open the Nth sidebar Bot; Mod+Alt+Up/Down step; Ctrl+Tab cycles r
   expect(ids.length).toBeGreaterThan(3)
 })
 
-test('Ctrl+1..4 jump to Chat / Inbox / Files / Settings (Mac), Backspace returns', async ({ page }) => {
+test('Ctrl+1..3 jump to Chat / Files / Settings (Mac), Backspace returns', async ({ page }) => {
   test.skip(!MAC, 'Mac-only')
-  await page.keyboard.press('Control+2'); await expect(page.getByRole('button', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page')
-  await page.keyboard.press('Control+3'); await expect(page.getByRole('button', { name: 'Files', exact: true }).first()).toHaveAttribute('aria-current', 'page')
-  await page.keyboard.press('Control+4'); await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
+  await page.keyboard.press('Control+2'); await expect(page.getByRole('button', { name: 'Files', exact: true }).first()).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Control+3'); await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
   await page.keyboard.press('Control+1'); await expect(composer(page)).toBeVisible()
 })
 
