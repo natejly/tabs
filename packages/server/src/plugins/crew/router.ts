@@ -1,6 +1,6 @@
 import type { Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { quickChecksActive, triage } from '../../decisions.js'
+import { triage } from '../../decisions.js'
 import { errMsg } from '../../util.js'
 
 /** Picks below this confidence are dropped. */
@@ -34,7 +34,7 @@ export async function pickSpeakers(ctx: Ctx, crew: Crew, o: { candidates: Candid
     'Recent messages (oldest first):',
     ...o.history.map((l) => `[${l.who}]: ${l.text.slice(0, 600)}`),
   ].join('\n')
-  if (quickChecksActive(ctx)) {
+  {
     const scored = await Promise.all(o.candidates.map(async (c) => ({
       id: c.id,
       p: await triage(ctx, `Should ${c.name}${c.role ? ` (${c.role})` : ''} speak next? Only if they have something new and useful to add. No if the latest message is finished, a thanks, or they would only agree.`, user, { source: 'crew-router' }),

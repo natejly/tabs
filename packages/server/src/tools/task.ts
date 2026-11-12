@@ -5,7 +5,7 @@ import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } 
 import { contextLine } from '../prompt.js'
 import { describeApiError } from '../claude.js'
 import { errMsg, regexTest } from '../util.js'
-import { checkOutput, JOB_TYPES, routeJob, tierModel, type Check, type JobType } from '../routing.js'
+import { checkOutput, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
@@ -135,7 +135,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   }
   // Routed job: attempts in order on fixed tiers; a validated one retries once on the next tier when the check fails.
   const routed = async (sig: AbortSignal, r: NonNullable<TaskInput['route']>): Promise<string> => {
-    const attempts = routeJob({ job: r.job, validated: !!r.check, botModel: ctx.settings.modelFor(persona) })
+    const attempts = routeJob({ job: r.job, validated: !!r.check, botModel: ctx.settings.modelFor(persona), low: ctx.settings.lowModel(persona) })
     let text = '', why: string | undefined
     for (const [n, a] of attempts.entries()) {
       ctx.audit.log('route', t.agent.id, { job: r.job, tier: a.tier, model: a.model, attempt: n + 1, retry: n > 0, validated: !!r.check })
@@ -148,8 +148,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
   }
-  // A plain worker (not ask_bot, which is another Bot) runs on the Bot provider's low tier: workers were 47% of spend. Same provider always; one without a low entry (claude-cli, local) keeps the Bot's model.
-  const dflt = asked || i.route ? undefined : tierModel('low', ctx.settings.modelFor(persona))
+  // A plain worker (not ask_bot, which is another Bot) runs on the Background model: workers were 47% of spend. A local Bot keeps its own model.
+  const dflt = asked || i.route ? undefined : ctx.settings.lowModel(persona)
   if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: asked ? 'high' : 'low', model: dflt ?? ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).

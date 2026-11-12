@@ -6,13 +6,13 @@ import { dayOf, isPriced, payerOf } from './usage.js'
 /** Raw ledger `source` -> the feature the Usage page shows. The ONE place this mapping lives. */
 export function featureGroup(source: string): UsageFeature {
   if (source === 'thread-title') return 'titles'
-  if (source === 'reviewer' || source === 'triage' || source === 'browser' || source === 'cc-approval') return 'checks'
+  if (source === 'reviewer' || source === 'triage' || source === 'browser' || source === 'cc-approval' || source === 'auto-mode' || source === 'steer_ack') return 'checks' // helper calls on the Background model
   if (source === 'voice' || source === 'voice-end' || source === 'stt' || source === 'tts' || source === 'realtime') return 'voice'
   if (source === 'routine' || source === 'task' || source === 'heartbeat' || source === 'proactive' || source === 'wake') return 'routines'
   if (source === 'agent' || source === 'worker' || source === 'crew-router' || source === 'main-router') return 'workers'
   if (source === 'claude-code' || source === 'codex' || source === 'cursor') return 'code'
   if (source.startsWith('memory') || source === 'optmem' || source === 'retrieval' || source === 'embeddings' || source === 'ctxtree' || source === 'compaction' || source === 'summary') return 'memory'
-  if (source === 'user' || source === 'steer_ack') return 'chat'
+  if (source === 'user') return 'chat'
   return 'other'
 }
 

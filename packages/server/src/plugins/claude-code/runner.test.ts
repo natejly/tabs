@@ -27,12 +27,15 @@ interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes
 /** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
 function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
   test(name, async () => {
-    // E2: the Approvals classifier (OpenAI) is stubbed to allow, so agent-decides cases stay about the runner.
-    const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY
+    // E2: the Approvals classifier is one auto-mode review on the Background model; stub it to allow. Quick checks stay unanswered and fail soft to the card.
+    const prevKey = process.env.OPENAI_API_KEY
     process.env.OPENAI_API_KEY = 'sk-test-classifier'
-    const pick = (n: string, c: string) => ({ type: 'choice', name: n, choice: c, confidence: 0.97, probabilities: [{ value: c, probability: 0.97 }] })
-    globalThis.fetch = ((u: unknown, init?: RequestInit) => String(u).includes('openai') ? Promise.resolve(new Response(JSON.stringify({ answers: [pick('verdict', 'allow'), pick('reason', 'read_only')] }))) : prevFetch(u as never, init)) as typeof fetch
     const claude = new FakeClaude([])
+    const review = claude.review.bind(claude)
+    claude.review = async (r) => {
+      if ((r.schema as { properties?: { answer?: unknown } }).properties?.answer) return {}
+      return r.source === 'auto-mode' ? { verdict: 'allow', reason: 'read_only', confidence: 0.97 } : review(r)
+    }
     const { ctx, root, cleanup } = makeCtx(claude)
     setup(ctx, root, cfg, key)
     const fake = installFake(typeof scripts === 'function' ? scripts(root) : scripts)
@@ -54,7 +57,6 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
       fake.restore()
       mem.level = origLevel
       clock.now = origNow
-      globalThis.fetch = prevFetch
       if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey
       cleanup()
     }

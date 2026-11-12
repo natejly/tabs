@@ -182,7 +182,7 @@ test('boot migration: removed OpenAI models -> gpt-6.1-sol, old cheap settings -
   const a = ctx.agents.create({ name: 'A', model: 'openai:gpt-4.1' })
   const b = ctx.agents.create({ name: 'B', model: 'openai:gpt-5-mini' })
   const c = ctx.agents.create({ name: 'C', model: 'fireworks:some-model' })
-  ctx.settings.put({ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-5-nano', activity: { enabled: true, model: 'openai:gpt-4.1-mini' } })
+  ctx.settings.put({ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-5-nano' })
   for (let i = 0; i < 2; i++) {
     ctx.agents.migrateModels()
     ctx.settings.migrateOpenAiModels()
@@ -190,7 +190,7 @@ test('boot migration: removed OpenAI models -> gpt-6.1-sol, old cheap settings -
     assert.equal(ctx.agents.get(b.id)!.model, 'openai:gpt-5-mini')
     assert.equal(ctx.agents.get(c.id)!.model, 'fireworks:some-model')
     const s = ctx.settings.get()
-    assert.deepEqual([s.model, s.reviewerModel, s.activity.model], ['openai:gpt-6.1-sol', 'openai:gpt-6-luna', 'openai:gpt-6-luna'])
+    assert.deepEqual([s.model, s.reviewerModel], ['openai:gpt-6.1-sol', 'openai:gpt-6-luna'])
   }
   cleanup()
 })

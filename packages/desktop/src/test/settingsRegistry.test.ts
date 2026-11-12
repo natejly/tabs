@@ -57,12 +57,12 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
     assert.equal(rowShown(x.id, false), x.tier !== 'dev', x.id)
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
-  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.tts-engine', 'voice.pause', 'routines.run-now', 'models.quick-model', 'models.activity-model', 'models.model-details']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
-  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'models.save-long-replies', 'general.timezone', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.notch', 'memory.corrections', 'models.reviewer', 'models.quick-checks', 'models.activity', 'autonomy.mode.host_shell', 'usage.by-source']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.tts-engine', 'voice.pause', 'routines.run-now', 'models.model-details']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
+  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'models.save-long-replies', 'general.timezone', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.notch', 'memory.corrections', 'models.reviewer', 'models.activity', 'autonomy.mode.host_shell', 'usage.by-source']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
   // power settings fold under each page's "More" group
   for (const id of ['models.effort', 'models.fallback', 'voice.model', 'voice.on-device', 'health.webhooks', 'autonomy.allow-rules', 'autonomy.block-rules', 'autonomy.skip-permissions', 'appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles']) assert.equal(settingsEntry(id)?.tier, 'more', id)
   // retired rows are gone: the duplicate quick-check model, the Morning note select, the per-Bot schedule table, the Raw health link, the Activity link
-  for (const id of ['autonomy.quick-model', 'routines.morning', 'routines.bot-schedules', 'health.raw-link', 'autonomy.activity-link', 'autonomy.corrections', 'autonomy.decide', 'autonomy.auto-review', 'autonomy.messages-link', 'autonomy.google-link', 'models.plan-only']) assert.equal(settingsEntry(id), undefined, id)
+  for (const id of ['models.quick-model', 'models.quick-checks', 'models.activity-model', 'autonomy.quick-model', 'routines.morning', 'routines.bot-schedules', 'health.raw-link', 'autonomy.activity-link', 'autonomy.corrections', 'autonomy.decide', 'autonomy.auto-review', 'autonomy.messages-link', 'autonomy.google-link', 'models.plan-only']) assert.equal(settingsEntry(id), undefined, id)
   assert.equal(rowShown('web-pages', true), false)
 })
 

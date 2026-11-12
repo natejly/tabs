@@ -57,7 +57,7 @@ test('steer ack: cheap-model text lands as a reply to the steering message; the 
   } finally { cleanup() }
 })
 
-test('steer ack: direct ack() posts only while the turn runs; timeout, throw, junk and no-model post nothing', async () => {
+test('steer ack: direct ack() posts only while the turn runs; timeout, throw and junk post nothing', async () => {
   const { ctx, claude, main, cleanup, release } = await steerRun(() => ({ ack: 'Noted.' }))
   try {
     release()
@@ -81,6 +81,7 @@ test('steer ack: direct ack() posts only while the turn runs; timeout, throw, ju
     const calls = claude.reviews.length
     ctx.agents.update(main.id, { model: 'local:x' })
     await ack(ctx, t)
-    assert.equal(claude.reviews.length, calls) // no cheap model: no call
+    assert.equal(claude.reviews.length, calls + 1) // a local Bot acks on its own model: the Background model resolves to it
+    assert.equal(claude.reviews.at(-1)!.model, 'local:x')
   } finally { cleanup() }
 })

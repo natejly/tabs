@@ -1,7 +1,7 @@
 import type { Entry } from '@boathouse/protocol'
 import { CtxWeakMap } from '../../rawctx.js'
 import type { PluginManifest } from '../types.js'
-import { cleanLine, Narrator, pickModel, SCHEMA, SYSTEM } from './narrator.js'
+import { cleanLine, Narrator, SCHEMA, SYSTEM } from './narrator.js'
 
 /** In-flight summary calls per ctx; halt() may get a scoped ctx, hence CtxWeakMap. */
 const inflight = new CtxWeakMap<Set<AbortController>>()
@@ -28,8 +28,8 @@ const activity: PluginManifest = {
         const s = ctx.settings.get()
         if (s.halted || !ctx.hub.activityViewers) return undefined // Stop all: no new paid call; else nobody watching (Dev mode, or no client)
         const agent = ctx.agents.get(agentId)
-        const model = agent && pickModel(s.activity, ctx.settings.modelFor(agent), s.reviewerModel)
-        if (!model) return undefined
+        if (!agent) return undefined
+        const model = ctx.settings.lowModel(agent) // the Background model
         const ac = new AbortController(), set = inflight.get(ctx) ?? new Set<AbortController>()
         inflight.set(ctx, set); set.add(ac)
         try {

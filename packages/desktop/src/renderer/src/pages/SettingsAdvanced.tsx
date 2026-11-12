@@ -1,4 +1,4 @@
-import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
@@ -10,7 +10,6 @@ import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, us
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
-import { QuickChecks } from './SettingsVoice'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -19,7 +18,7 @@ import { Sec, type Save } from './common'
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Main and Background model, then Quick checks. Every model choice comes from the server's provider list. */
+/** Main and Background model. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   const { list } = useProviders()
@@ -35,13 +34,10 @@ export function ModelDefaults({ save }: { save: Save }) {
       <SettingRow setting="models.default" label="Main model" desc="The model your Bots use to chat and do their work, unless a Bot has its own.">
         {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      {/* TODO(feat/one-background-model): that PR renames reviewerModel's label and may remove the quick-checks switch; re-check this block when it merges. */}
-      <SettingRow setting="models.reviewer" label="Background model" desc="Quietly does the small jobs: chat titles, memory, summaries and the second look at risky actions.">
-        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Used for quick behind-the-scenes jobs: titles, activity summaries, memory, quick checks, auto-approval, routing, background workers.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (the Bot's cheapest model)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <LocalFallbackHint feature="background" />
-      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
-      {rowShown('models.quick-model', devMode) && <QuickChecks save={save} part="model" setting="models.quick-model" />}
     </Sec>
   )
 }
@@ -84,22 +80,6 @@ export function ModelsMore({ save }: { save: Save }) {
         )}
       </SettingRow>
     </>
-  )
-}
-
-/** Dev: which model writes the activity line (blank = the Background model). */
-export function ActivityModelRow({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
-  const { list } = useProviders()
-  if (!settings.activity.enabled || !rowShown('models.activity-model', devMode)) return null
-  return (
-    <Sec title="Activity line">
-      <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes the status line. Automatic uses the Background model.">
-        {(id) => (list
-          ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
-          : <Skeleton lines={1} />)}
-      </SettingRow>
-    </Sec>
   )
 }
 
