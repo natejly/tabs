@@ -23,6 +23,7 @@ export const collectDesktop = (mods: PluginModule[]): DesktopPlugin[] =>
 
 // Eager: visibility checks are synchronous. import.meta.glob is vite-only, so node (tsx tests, server tsc) falls back to the pilot plugin.
 import computer from './computer'
+import files from './files'
 import google from './google'
 import memory from './memory'
 import voice from './voice'
@@ -35,7 +36,7 @@ import commands from './commands'
 import avatar from './avatar'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, google, memory, voice, meetings, notch, dictation, chromeimport, coding, commands, avatar] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, voice, meetings, notch, dictation, chromeimport, coding, commands, avatar] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())

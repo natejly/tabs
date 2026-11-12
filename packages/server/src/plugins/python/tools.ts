@@ -6,7 +6,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { COPY_FILE_MAX } from '../computer/docker.js'
 import { attachments, materialize } from '../files/attach.js'
 import { atomicWrite, diskFiles } from '../files/disk.js'
-import { adoptDelivered } from '../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered } from '../files/deliver.js'
 import { cleanSegment, filesDir, resolveIn } from '../files/paths.js'
 import { taint } from '../files/tools.js'
 import { noteJob, taintJob, taintReadable } from '../files/readable.js'
@@ -100,7 +100,7 @@ const run: ToolDef = {
     const rm = (rel: string) => fs.rmSync(path.join(outDir, rel), { force: true })
     if (r.killedFor === 'size') { changed.forEach(rm); throw failure('The script', r) } // a bomb's output is not kept
     // Whatever the run wrote is either added to the files now (with this turn's taint) or removed: nothing is left for the files scanner to adopt later as a clean file.
-    const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0]
+    const out: string[] = [], skipped: string[] = [], source = [...c.turn.sources][0], card: ReturnType<typeof deliveredFile>[] = []
     for (const rel of changed) {
       const size = fs.statSync(path.join(outDir, rel)).size
       if (out.length >= MAX_ADOPT) { skipped.push(`${rel}: more than ${MAX_ADOPT} output files`); rm(rel); continue }
@@ -108,11 +108,14 @@ const run: ToolDef = {
       try {
         const row = await adoptDelivered(c.ctx, botId, `${OUT}/${job}/${rel}`, { source })
         out.push(`${row.path} (id ${row.id}, ${kb(size)})`)
+        card.push(deliveredFile(row, size))
       } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`); rm(rel) }
     }
-    const wrote = out.length ? `Wrote (now in your files): ${out.join(', ')}` : 'Wrote no files.'
+    const failed = r.code !== 0 || r.killedFor
+    const wrote = out.length ? `Wrote (now in your files${failed ? '' : ', and shown to the owner as a card in chat; do not list them again'}): ${out.join(', ')}` : 'Wrote no files.'
     const notAdded = skipped.length ? `Not added to your files, and removed: ${skipped.join('; ')}` : ''
-    if (r.code !== 0 || r.killedFor) throw new Error([failure('The script', r).message, out.length ? wrote : '', notAdded].filter(Boolean).join('\n'))
+    if (failed) throw new Error([failure('The script', r).message, out.length ? wrote : '', notAdded].filter(Boolean).join('\n'))
+    postDelivered(c, card, { note: `${OUT}/${job}/` }) // only a successful run posts a card: the failure path above adopts but throws first
     return [
       `Ran ${SCRIPT} in ${OUT}/${job}/ (exit 0).`,
       staged.lines.length ? `Inputs: ${staged.lines.join(', ')}` : '',

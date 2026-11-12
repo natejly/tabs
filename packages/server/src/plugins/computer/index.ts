@@ -21,7 +21,8 @@ import { boxTools, shellWithoutComputer } from './tools.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { clearedOnReset, exposed, guarded } from './exposure.js'
 import { diskFiles } from '../files/disk.js'
-import { computerWidgets, plainName } from './widgets.js'
+import { computerWidgets } from './widgets.js'
+import { plainName } from '../files/widgets.js'
 
 const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { log.error('plugin', `[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
 

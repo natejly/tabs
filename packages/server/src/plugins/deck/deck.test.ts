@@ -32,7 +32,7 @@ function setup() {
   const main = m.ctx.agents.ensureMain()
   const t = targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId })
   const shown: { mediaType: string; dataBase64: string }[] = []
-  const c = { ctx: m.ctx, t, turn: { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' }, signal: new AbortController().signal, attach: (i: typeof shown) => shown.push(...i) } as unknown as ToolCtx
+  const c = { ctx: m.ctx, t, toolUseId: 'tu1', turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, signal: new AbortController().signal, attach: (i: typeof shown) => shown.push(...i) } as unknown as ToolCtx
   const tool = (n: string) => deckTools.find((d) => d.name === n)!
   const decks = path.join(m.root, 'bots', main.id, 'files', 'decks')
   return { ...m, main, c, shown, decks, run: (n: string, i: Record<string, unknown>) => tool(n).run(i, c) }
@@ -131,6 +131,10 @@ test('deck_build: runs the script, registers the pptx in the Bot files, validate
     const script = "import zipfile\nz=zipfile.ZipFile('deck.pptx','w')\nz.writestr('ppt/presentation.xml','<p/>')\nz.close()\nprint('saved')"
     const out = await s.run('deck_build', { script, lang: 'python', job: 'cpsc' })
     assert.match(out, /decks\/cpsc\/deck\.pptx \(id /)
+    const card = s.ctx.tx.page(s.main.id, undefined, 50, s.main.currentSessionId).filter((e) => e.body.kind === 'widget')
+    assert.equal(card.length, 1) // quiet-less ctx: the files.delivered card lists the pptx
+    assert.equal((card[0]!.body as { type: string }).type, 'files.delivered')
+    assert.deepEqual(((card[0]!.body as { data: { files: { name: string }[] } }).data.files).map((f) => f.name), ['deck.pptx'])
     const f = files(s.ctx).byPath({ id: s.main.id, shared: false }, 'decks/cpsc/deck.pptx')
     assert.ok(f, 'registered through the files index')
     assert.ok(fs.existsSync(path.join(s.decks, 'cpsc', 'build.py')))

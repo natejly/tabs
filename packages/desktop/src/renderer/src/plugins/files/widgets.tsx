@@ -1,0 +1,48 @@
+import type { FC } from 'react'
+import { useState } from 'react'
+import { errText } from '../../api'
+import { Icon } from '../../components/icons'
+import { useApp } from '../../context'
+import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
+import { displayName, fmtSize } from '../../lib/uploads'
+import { Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+
+interface DFile { id: string; name: string; size: number; kind: string; version: number }
+const ext = (n: string) => /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toUpperCase() ?? 'FILE'
+const SHOWN = 5
+
+/** Files a Bot delivered or a tool wrote: one row per file (click opens it in the side pane), Save as and Reveal on hover or focus. Names are text nodes only. */
+function Delivered({ data }: WidgetProps) {
+  const { openBeside } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
+  const files: DFile[] = Array.isArray(data?.files) ? data.files : []
+  const shown = all ? files : files.slice(0, SHOWN)
+  const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
+  return (
+    <Card label="Delivered">
+      <Row><strong className="wg-title">Delivered</strong><Meta>{files.length} file{files.length === 1 ? '' : 's'}{data?.zipped ? ' (zipped)' : ''}</Meta></Row>
+      {data?.note ? <Row><Meta>{String(data.note)}</Meta></Row> : null}
+      {shown.map((f) => (
+        <div key={f.id} className="wg-file wg-df">
+          <button type="button" className="wg-line wg-df-open" title={displayName(f.name, 200)} onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })}>
+            <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
+            <span className="truncate grow wg-name">{displayName(f.name, 60)}</span>
+            {f.version > 1 && <span className="wg-chip">v{f.version}</span>}
+            <span className="wg-chip">{ext(f.name)}</span>
+            <Meta>{fmtSize(f.size)}</Meta>
+          </button>
+          <span className="wg-df-sec">
+            <button type="button" className="btn sm ghost" aria-label={`Save ${displayName(f.name, 60)} as`} onClick={() => guard(saveAs(f.id))}>Save as…</button>
+            <button type="button" className="btn sm ghost" aria-label={`Reveal ${displayName(f.name, 60)}`} onClick={() => guard(reveal(f.id))}>Reveal</button>
+          </span>
+        </div>
+      ))}
+      {files.length > SHOWN && <Row><button type="button" className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `+${files.length - SHOWN} more`}</button></Row>}
+      {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
+    </Card>
+  )
+}
+
+// computer.delivered is the type older transcripts hold; the same card.
+export const renderers: Record<string, FC<WidgetProps>> = { 'files.delivered': Delivered, 'computer.delivered': Delivered }
