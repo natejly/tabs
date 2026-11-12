@@ -7,6 +7,7 @@ import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
+import { moment } from '../lib/moments'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
@@ -363,6 +364,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
   if (arrived !== arrive.current) arrive.current = arrived
 
+  const empty = loaded && !error && entries.length === 0
+  useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
@@ -461,7 +464,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {loaded && !error && entries.length === 0 && (
+          {empty && (
             <BotGreeting
               avatar={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={40} /> : <BotCrewmate agent={agent!} mood="idle" size={40} track />}
               name={name} role={crew ? undefined : agent?.role} starters={agent && !crew ? startersFor(agent) : undefined} onPick={(s) => emit('prefill', s)} />

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { prepaint } from './lib/appearance'
+import { trackInputMode } from './lib/inputMode'
 import { parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
@@ -25,6 +26,7 @@ const PopOut = lazy(() => import('./components/PopOut').then((m) => ({ default: 
 
 installErrorReporting()
 prepaint()
+trackInputMode()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 if (window.desktop?.environment.vibrancy) document.documentElement.classList.add('vibrant') // transparent page over native vibrancy (glass.css)
 
