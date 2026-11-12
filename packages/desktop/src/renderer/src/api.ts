@@ -444,7 +444,7 @@ export const api = {
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
   /** `agentId` is a crew id when ownerKind is 'crew'. */
-  uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind, folder),
+  uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string, onProgress?: (fraction: number) => void) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, onProgress, ownerKind, folder),
   fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
   moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
   /** Move a file onto another Bot or crew. `to` is the destination folder ('' = top). */

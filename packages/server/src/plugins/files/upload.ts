@@ -1,4 +1,4 @@
-import type { UploadKind } from '@boathouse/protocol'
+import { libraryUploadError, type UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
@@ -8,6 +8,7 @@ import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize } from './attach.js'
 import { diskFiles } from './disk.js'
+import { isBotReadable, storeLibraryUpload } from './libupload.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
@@ -58,7 +59,12 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
 
   app.post('/api/files/upload', async (c) => {
     const { agentId, ownerKind, folder, name, staged } = await form(c, true)
-    try { return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) }))) } finally { discardStaged(staged) }
+    try {
+      const big = libraryUploadError('x.txt', staged.size) // the size cap applies to every type
+      if (big) throw new HttpError(400, big)
+      if (!isBotReadable(name)) return c.json(fileMeta(await serial(() => storeLibraryUpload(ctx, agentId, name, staged, ownerKind, folder).catch((e) => { sweep(ctx); throw e }))))
+      return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) })))
+    } finally { discardStaged(staged) }
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
