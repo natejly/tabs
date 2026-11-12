@@ -2,8 +2,8 @@
 export const RAIL_MIN = 104
 /** Icon tile width (.rail-tile). The lights line up with its left edge. */
 export const RAIL_TILE = 48
-/** --s-12. Sidebar header row (.rail-drag) the lights sit in. */
-export const RAIL_HEADER = 48
+/** --s-2. Frame gap around the inset panel; the lights sit this far from the top-left corner (equal x/y). */
+export const FRAME_GAP = 8
 /** macOS standard window button since Big Sur. */
 export const TRAFFIC_BUTTON = 14
 
@@ -11,8 +11,10 @@ export const TRAFFIC_BUTTON = 14
 export const TRAFFIC_PITCH = 20
 /** Native cluster width: 3 buttons at native pitch. */
 export const TRAFFIC_CLUSTER = TRAFFIC_PITCH * 2 + TRAFFIC_BUTTON
-/** Left inset that centers the native cluster in the collapsed rail. */
-export const TRAFFIC_INSET = (RAIL_MIN - TRAFFIC_CLUSTER) / 2
+/** Lights inset from the window corner, same on both axes. */
+export const TRAFFIC_INSET = FRAME_GAP
+/** Sidebar header row (.rail-drag): gap + button + gap, so rail content starts right below the lights. */
+export const RAIL_HEADER = FRAME_GAP + TRAFFIC_BUTTON + FRAME_GAP
 
 /** Left inset of a centered tile in the collapsed rail. */
 export const railInset = () => (RAIL_MIN - RAIL_TILE) / 2
@@ -22,6 +24,6 @@ export function darwinFrame(platform: string) {
   if (platform !== 'darwin') return {}
   return {
     titleBarStyle: 'hiddenInset' as const,
-    trafficLightPosition: { x: TRAFFIC_INSET, y: (RAIL_HEADER - TRAFFIC_BUTTON) / 2 },
+    trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_INSET },
   }
 }

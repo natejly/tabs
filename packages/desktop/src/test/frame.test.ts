@@ -12,36 +12,25 @@ const token = (name: string) => {
   return Number(m[1])
 }
 
-test('traffic lights center in the sidebar header; default rail is a bit wider', () => {
+test('traffic lights sit in the top-left corner at the frame gap; default rail is a bit wider', () => {
   assert.ok(RAIL_MIN >= 72 + 20 && RAIL_MIN <= 72 + 40, `rail min ${RAIL_MIN} should be 20–40px over 72`)
   assert.equal(railInset(), (RAIL_MIN - RAIL_TILE) / 2)
-  const y = (RAIL_HEADER - TRAFFIC_BUTTON) / 2
-  assert.equal(y, Math.round(y))
   const frame = darwinFrame('darwin')
-  assert.deepEqual(frame, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: TRAFFIC_INSET, y } })
+  assert.deepEqual(frame, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: TRAFFIC_INSET, y: TRAFFIC_INSET } })
   assert.deepEqual(darwinFrame('linux'), {})
   assert.deepEqual(darwinFrame('win32'), {})
-  const { x } = frame.trafficLightPosition
-  assert.ok(x >= 16, 'left inset is comfortable')
-  // native 20px pitch, cluster centered horizontally in the rail
+  assert.equal(TRAFFIC_INSET, token('--s-2'), 'lights inset equals the .main frame gap')
   assert.equal(TRAFFIC_CLUSTER, 54)
-  assert.equal(x * 2 + TRAFFIC_CLUSTER, RAIL_MIN)
-  assert.ok(y >= 0 && y + TRAFFIC_BUTTON <= RAIL_HEADER)
-  // 14px buttons, 8px gaps: the cluster stays inside the collapsed rail.
-  assert.ok(RAIL_MIN - (x + TRAFFIC_CLUSTER) >= 12)
+  assert.equal(RAIL_HEADER, TRAFFIC_INSET * 2 + TRAFFIC_BUTTON)
+  assert.ok(TRAFFIC_INSET + TRAFFIC_CLUSTER <= RAIL_MIN)
 
   assert.equal(token('--rail-w'), RAIL_MIN)
-  assert.equal(token('--s-12'), RAIL_HEADER)
   const tile = /\.rail-tile \{([^}]*)\}/.exec(css)
   assert.ok(tile)
   assert.match(tile[1], new RegExp(`width:\\s*${RAIL_TILE}px`))
   const drag = /\.rail-drag \{([^}]*)\}/.exec(css)
   assert.ok(drag)
-  const height = /height:\s*var\((--s-\d+)\)/.exec(drag[1])
-  const pad = /padding-left:\s*var\((--s-\d+)\)/.exec(drag[1])
-  assert.ok(height && pad)
-  assert.equal(token(height[1]), RAIL_HEADER)
-  assert.equal(token(pad[1]), railInset())
+  assert.match(drag[1], new RegExp(`height:\\s*${RAIL_HEADER}px`))
 
   const side = read('../renderer/src/components/Sidebar.tsx')
   assert.match(side, /import \{ RAIL_MIN \} from '\.\.\/\.\.\/\.\.\/main\/frame'/)
