@@ -5,7 +5,6 @@
 .cmp-side { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); border-top: 2px solid var(--bot, var(--border)); }
 .cmp-side-head { display: flex; align-items: center; gap: var(--s-2); }
 .cmp-cost { color: var(--text-2); font-size: var(--fs-2, 13px); min-height: 1.4em; }
-.cmp-open { margin-right: auto; }
 .cmp-bar { display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: 2px var(--s-4); border-bottom: 1px solid var(--border); border-top: 2px solid var(--bot-strong-d, var(--border)); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 [data-theme='light'] .cmp-bar { border-top-color: var(--bot-strong-l, var(--border)); }
 .cmp-tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); border: 1px solid var(--border-strong); border-radius: 4px; padding: 1px 4px; }
