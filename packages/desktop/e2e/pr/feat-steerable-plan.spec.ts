@@ -100,6 +100,7 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
     await expect(card(page).locator('.sp-chip')).not.toContainText('Pausing')
     await expect(page.locator('.typing-row')).toHaveCount(0)
     await expect(row(page, 's2').locator('.crewmate')).toHaveCount(1)
+    await expect(row(page, 's2')).toContainText('Paused after this step')
     await shot(page, theme, 'plan-paused')
     // the owner's choices survived the Bot's own rewrite of its list
     await expect(row(page, 's3')).toHaveAttribute('data-status', 'skipped')
@@ -112,16 +113,18 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
   })
 })
 
-test('plan card: a step waiting on an approval says Needs you and can be approved inline', async ({ page, theme }) => {
+test('plan card: a step waiting on an approval says Needs you and links to the real card', async ({ page, theme }) => {
   await ask(page, 'steer need demo')
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   await expect(row(page, 's2')).toHaveAttribute('data-status', 'needs', { timeout: 20_000 })
   await expect(card(page).locator('.sp-chip')).toContainText('Needs you')
-  const need = card(page).getByRole('group', { name: 'Needs you' })
-  await expect(need).toBeVisible()
+  await expect(card(page).locator('.sp-need')).toHaveCount(0) // no second approval card inside the plan
+  await expect(row(page, 's2')).toContainText('Waiting for your approval')
   await shot(page, theme, 'plan-needs-you')
-  await need.getByRole('button', { name: 'Not now' }).click()
-  await expect(need).toHaveCount(0)
+  await row(page, 's2').getByRole('button', { name: 'Show' }).click() // scrolls to and flashes the real card
+  await expect(page.locator('.entry-flash')).toHaveCount(1)
+  await page.locator('.transcript').getByRole('button', { name: 'Not now' }).click()
+  await expect(card(page).locator('.sp-show')).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('plan card: stop during a pause ends the run', async ({ page }) => {

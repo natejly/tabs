@@ -1,5 +1,5 @@
 /* Steerable plan card (plugins/steerplan): sits above the transcript of a running thread. Tokens only, so it follows light and dark. */
-.steer-plan { flex: none; margin: var(--s-2) var(--s-4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; max-height: 42vh; display: flex; flex-direction: column; min-width: 0; align-self: center; width: calc(100% - 2 * var(--s-4)); max-width: var(--col-w); box-sizing: border-box; }
+.steer-plan { flex: none; margin: var(--s-2) var(--s-4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; max-height: 40%; display: flex; flex-direction: column; min-width: 0; align-self: center; width: calc(100% - 2 * var(--s-4)); max-width: var(--col-w); box-sizing: border-box; }
 .sp-head { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-3) 0 var(--s-2); border-bottom: 1px solid var(--border); flex: none; }
 .sp-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); padding: 6px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; }
 .sp-toggle:hover { background: var(--surface-hover); }
@@ -46,11 +46,6 @@
 .sp-restore { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .sp-restore:hover { background: var(--surface-hover); }
 .sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px; padding: 0 10px; outline: none; }
-.sp-need { margin: 2px var(--s-3) 10px 46px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius-md); background: var(--surface-2); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-.sp-need-k { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--warn); }
-.sp-need-t { font-size: 15px; font-weight: 600; }
-.sp-need-s { font-size: 13.5px; color: var(--text-3); line-height: 1.45; }
-.sp-need-b { display: flex; gap: 10px; }
 .steer-plan[data-paused] .sp-bar > i { opacity: 0.5; }
 @keyframes sp-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot { animation: none; } .sp-chev, .sp-bar > i { transition: none; } }
@@ -58,3 +53,4 @@
 .chat-bar ~ .steer-plan { margin-top: 72px; }
 .steer-plan { margin-bottom: var(--s-2); }
 .chat:has(.steer-plan) .transcript.transcript { padding-top: 16px; scroll-padding-top: 16px; }
+.sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
