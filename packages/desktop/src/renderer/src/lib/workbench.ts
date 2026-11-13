@@ -12,7 +12,7 @@ import { leaves, MAX_PANES, place, remove, replaceLeaf, sanitize, setRatio, type
 export interface WbTab {
   id: string
   kind: string
-  /** The owning Bot (colour, character, ⌘T target). */
+  /** The owning Bot (colour, character, ⌘T and ⌘N target). */
   botId: string
   /** What the tab shows, unique within its kind: a thread id, a canvas/file id, a URL. */
   ref: string
