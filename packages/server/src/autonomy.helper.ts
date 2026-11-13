@@ -20,14 +20,15 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
   if (o.plan) script.push([toolUse('p', 'todo_write', { todos: [{ content: 'step one', status: 'in_progress' }] })])
   for (const [i, [pn, pi]] of (o.pre ?? []).entries()) script.push([toolUse('pre' + i, pn, pi)])
   script.push([toolUse('x', name, input)])
-  const { ctx, cleanup } = makeCtx(new FakeClaude([...script, [text('done')], [text('done')]] as never), new FakeBox(), o.plugins)
-  // Auto's classifier talks to OpenAI: with `key` a mock answers (and counts), without it the key is gone so the check is unavailable.
+  const claude = new FakeClaude([...script, [text('done')], [text('done')]] as never)
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), o.plugins)
+  // Auto's classifier is one review on the Background model: with `key` the fake answers (and counts), without it the key is gone so the check is unavailable.
   const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY
   let classified = 0
   if (o.key) {
     process.env.OPENAI_API_KEY = 'sk-test-auto'
     const v = o.autoVerdict ?? 'allow'
-    globalThis.fetch = (async () => { classified++; return new Response(JSON.stringify({ answers: [{ type: 'choice', name: 'verdict', choice: v, confidence: 0.97, probabilities: [{ value: v, probability: 0.97 }] }, { type: 'choice', name: 'reason', choice: 'read_only', confidence: 0.9, probabilities: [{ value: 'read_only', probability: 0.9 }] }] })) }) as typeof fetch
+    claude.reviewer = (r) => (r.source === 'auto-mode' ? (classified++, { verdict: v, reason: 'read_only', confidence: 0.97 }) : {})
   } else delete process.env.OPENAI_API_KEY
   clearAutoCache()
   try {
