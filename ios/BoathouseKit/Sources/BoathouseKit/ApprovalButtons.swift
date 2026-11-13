@@ -98,3 +98,21 @@ public extension ApprovalRules {
         }
     }
 }
+
+/// Which approvals need Face ID on the phone before Approve. The protocol has no per-card flag for this
+/// (`strength: "touchid"` cards cannot be answered from the phone at all), so this mirrors the server's
+/// `alwaysHuman` floors (host_* surfaces and outbound) plus the send / pay / delete wording the Skip floors use.
+public enum ApprovalSensitivity {
+    private static let words = ["send", "email", "message", "post", "pay", "purchase", "buy", "transfer", "wire", "delete", "remove", "erase", "force push", "secret", "password"]
+
+    public static func isSensitive(surface: String, title: String, summary: String) -> Bool {
+        if surface.hasPrefix("host_") || surface == "outbound" { return true }
+        let text = (title + " " + summary).lowercased()
+        return words.contains { w in text.range(of: "\\b" + w, options: .regularExpression) != nil }
+    }
+
+    public static func isSensitive(_ a: ApprovalBody) -> Bool { isSensitive(surface: a.surface, title: a.presentation?.title ?? a.title, summary: a.summary) }
+
+    /// The pending list carries no surface; the server marks only low-risk cards `inline`, so a non-inline card is sensitive.
+    public static func isSensitive(_ p: PendingApproval) -> Bool { !p.inline || isSensitive(surface: "", title: p.title, summary: p.summary) }
+}
