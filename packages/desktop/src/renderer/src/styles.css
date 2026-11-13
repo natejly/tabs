@@ -2893,8 +2893,13 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .preview-refused { margin: auto; padding: 24px; max-width: 360px; text-align: center; }
 .preview-card { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; max-width: 360px; }
 .preview-card .grow { min-width: 0; display: flex; flex-direction: column; }
-.fr-bar > .grow { flex: 1 1 100%; min-width: 0; } /* the title takes its own line, the buttons wrap beneath: a narrow side pane */
 .fr-pending { flex: none; align-items: center; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); background: var(--warn-soft); font-size: var(--fs-1); }
 .editor-conflict > .row { flex-wrap: wrap; }
 .editor-conflict > .row > strong.grow { flex: 1 1 100%; min-width: 0; }
 .fr-ask .input { flex: 1 1 100%; }
+.fr-bar > .grow:first-child { flex: 1 1 100%; } /* the title block keeps its own line; Keep and Revert lead the row beneath it */
+.fr-sub { display: block; }
+.fr-bar > .grow:not(:first-child) { flex: 1 1 0; min-width: 0; }
+.fr-bar { gap: var(--s-1); }
+.fr-bar .btn.ghost { padding-inline: var(--s-1); }
+.fr-bar > .grow:not(:first-child) { flex: 0 0 0; } /* no spacer: Keep and Revert lead, the quiet actions follow on the same row when the pane is narrow */
