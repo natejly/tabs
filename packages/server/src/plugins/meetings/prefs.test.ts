@@ -9,7 +9,7 @@ import { meetingPrefs, setMeetingPrefs } from './prefs.js'
 
 const setup = () => makeCtx(new FakeClaude([]))
 const stored = (ctx: ReturnType<typeof setup>['ctx']) => ctx.settings.get().plugins?.meetings
-const OLD = { notesModel: 'gpt-x', summary: false, fastSilenceMs: 500, questionCheck: 'off' }
+const OLD = { summary: false, fastSilenceMs: 500, questionCheck: 'off' }
 
 test('no kv gives defaults; migrate with no kv writes nothing', async () => {
   const { ctx, cleanup } = setup()
