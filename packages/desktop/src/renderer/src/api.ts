@@ -505,13 +505,15 @@ export const api = {
     go('POST', `/api/files/${id}/commit`, {})
   }).catch(() => {}),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
-  /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
-  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
-  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
   /** What a thread's Bot cost so far (usage ledger rows of that session). */
   threadUsage: (sessionId: string) => req<import('./lib/workitem').ThreadUsage>('GET', `/api/usage/thread/${encodeURIComponent(sessionId)}`),
   /** Files a thread's Bot created or edited, each with its review state. */
   threadOutputs: (agentId: string, sessionId: string) => req<import('./lib/workitem').FileOutput[]>('GET', `/api/files/outputs${q({ agentId, sessionId })}`),
+  /** One version's text (the Changes view's "before"). */
+  fileVersion: (id: string, v: number) => req<{ version: number; text: string; name: string }>('GET', `/api/files/${id}/versions/${v}`),
+  /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
+  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
+  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
   revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
