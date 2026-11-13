@@ -10,6 +10,7 @@ export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = {
   newnote: { key: 'N', shift: true },
   composer: { key: 'L' },
   sidebar: { key: 'B' },
+  hidesidebar: { key: '\\' },
   find: { key: 'F' },
   thread: { key: 'T' },
 }
@@ -25,6 +26,9 @@ export function shortcutLabel(id: string): string | null {
 /** The Settings > Voice & shortcuts line for the thread keys. */
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} new thread · ${mac ? '⌘W' : 'Ctrl+W'} close it (kept in All threads, Undo in the toast)`
 
+/** The Settings > Voice & shortcuts line for hiding the sidebar. */
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘K Toggle sidebar, and the button beside the window controls)`
+
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
   return /^[1-9]$/.test(key) ? ids[Number(key) - 1] : undefined
@@ -39,7 +43,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Create and act', rows: [
     ['Mod N / Mod T', 'New thread'], ['Mod W', 'Close the thread (kept under All threads; Undo in the toast). First closes an open menu, dialog, Quick Look or expanded viewer; in split screen it closes the focused tile'], ['Mod Shift [ / ]', 'Previous / next thread'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
-  { group: 'Panels', rows: [['Mod B', 'Show or hide the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
+  { group: 'Panels', rows: [['Mod B', 'Widen or narrow the sidebar'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
