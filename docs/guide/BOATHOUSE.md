@@ -197,6 +197,7 @@ Use Cmd on Mac, Ctrl elsewhere.
 - Cmd+N or Cmd+T: new thread in the open Bot.
 - Cmd+W: close the open thread. Nothing is deleted: the thread moves to All threads > Archived, the most recently active thread opens, and the toast offers Undo (opening an archived thread also brings it back). If the thread is running or waiting for you, you are asked first; closing never stops the run, and a reply or approval from a closed thread brings its tab back. A Bot's only thread stays open and shows a hint. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the thread. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
+- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+K). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B still widens or narrows the sidebar.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
