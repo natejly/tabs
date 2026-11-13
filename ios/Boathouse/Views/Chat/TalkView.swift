@@ -43,6 +43,9 @@ struct TalkView: View {
             hands.onTranscript = { text, barge in turn = Task { await run(text, barge: barge) } }
         }
         .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-talk-state") { return } // design check: no mic prompt
+            #endif
             guard let api = state.api else { hands.setProblem(.offline); return }
             await api.voiceLive(agentId: agentId, on: true)
             hands.liveSource = (api.baseURL, api.token, agentId)
@@ -86,6 +89,13 @@ struct TalkView: View {
 
     private enum Look { case listening, thinking, speaking, muted, waiting, ending }
     private var look: Look {
+        #if DEBUG
+        // `-talk-state listening|thinking|speaking|muted` pins the call screen for design checks.
+        let a = ProcessInfo.processInfo.arguments
+        if let i = a.firstIndex(of: "-talk-state"), i + 1 < a.count {
+            switch a[i + 1] { case "thinking": return .thinking; case "speaking": return .speaking; case "muted": return .muted; default: return .listening }
+        }
+        #endif
         if hands.muted { return .muted }
         switch hands.machine.phase {
         case .listening: return .listening
@@ -105,9 +115,9 @@ struct TalkView: View {
     private var caption: String {
         switch look {
         case .listening: return hands.heardNow.isEmpty ? (hands.ptt ? "Hold to talk." : "Go ahead, I am here.") : hands.heardNow
-        case .thinking: return "\\(botName) is working on it."
+        case .thinking: return "\(botName) is working on it."
         case .speaking: return hands.lines.last { $0.who == .bot }?.text ?? ""
-        case .muted: return "\\(botName) cannot hear you. Tap the mic to talk again."
+        case .muted: return "\(botName) cannot hear you. Tap the mic to talk again."
         case .waiting: return "Waiting for your OK on screen."
         case .ending: return "Ending our call."
         }
@@ -120,7 +130,7 @@ struct TalkView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(botName).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text("Voice call · \\(TalkMachine.elapsed(ctx.date.timeIntervalSince(hands.started)))").font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
+                        Text("Voice call · \(TalkMachine.elapsed(ctx.date.timeIntervalSince(hands.started)))").font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
                     }
                 }
                 Spacer(minLength: 0)
@@ -135,7 +145,7 @@ struct TalkView: View {
                         CallRings(hands: hands, color: mate, mode: look == .listening ? .listening : look == .speaking ? .speaking : look == .thinking ? .thinking : .still)
                         BotCrewmate(agent: state.agent(agentId), size: 220, fixed: callMood)
                     }
-                    .frame(height: 292)
+                    .frame(height: 320)
                     .onTapGesture { if look == .speaking { hands.interrupt() } }
                     VStack(spacing: 6) {
                         Text(label).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
@@ -171,7 +181,7 @@ struct TalkView: View {
             if showThread { thread } else {
                 if shown.isEmpty { Text("Nothing said yet").font(.system(size: 13)).foregroundStyle(Theme.text3) }
                 ForEach(shown.suffix(2)) { l in
-                    (Text(l.who == .user ? "You " : "\\(botName) ").font(.system(size: 13, weight: .medium)).foregroundColor(l.who == .user ? Theme.text : Color(mateOf: state.agent(agentId)))
+                    (Text(l.who == .user ? "You " : "\(botName) ").font(.system(size: 13, weight: .medium)).foregroundColor(l.who == .user ? Theme.text : Color(mateOf: state.agent(agentId)))
                      + Text(l.text).font(.system(size: 13)).foregroundColor(Theme.text3))
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -185,7 +195,7 @@ struct TalkView: View {
     }
 
     private var controls: some View {
-        HStack(alignment: .top, spacing: 28) {
+        HStack(alignment: .center, spacing: 28) {
             control(hands.muted ? "mic.slash.fill" : "mic.fill", hands.muted ? "Unmute" : "Mute", on: hands.muted) { Haptics.nudge(); hands.muted.toggle() }
             VStack(spacing: 6) {
                 Button { end() } label: {
@@ -202,7 +212,7 @@ struct TalkView: View {
     private func control(_ icon: String, _ text: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         VStack(spacing: 6) {
             Button(action: action) {
-                Image(systemName: icon).font(.system(size: 24)).foregroundStyle(on ? Theme.onMate : Theme.text)
+                Image(systemName: icon).font(.system(size: 24)).foregroundStyle(on ? Theme.page : Theme.text)
                     .frame(width: 64, height: 64)
                     .background(on ? Theme.text : Theme.card, in: Circle())
                     .overlay(Circle().strokeBorder(on ? Theme.text : Theme.border, lineWidth: 1))
