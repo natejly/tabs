@@ -1,0 +1,14 @@
+{
+  "seq": 16,
+  "updatedSeq": 16,
+  "entryId": "e-crew_event",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "crew_event",
+    "type": "agreed",
+    "botId": "a-2",
+    "text": "Scout agreed"
+  },
+  "createdAt": 1760000000015
+}

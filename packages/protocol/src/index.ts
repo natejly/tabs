@@ -339,7 +339,7 @@ export function featureOf(source: string): BudgetFeature {
     case 'routine': return 'routines'
     case 'task': return 'tasks'
     case 'heartbeat': return 'heartbeat'
-    case 'agent': case 'crew-router': return 'agents'
+    case 'agent': case 'crew-floor': case 'crew-novelty': return 'agents'
     case 'claude-code': return 'claude-code'
     default: return 'background'
   }
@@ -522,7 +522,21 @@ export interface Crew {
   /** The crew thread's current session (transcript scope = the crew id). */
   threadSessionId: string
   createdAt: number
+  /** The lead Bot: answers when the floor manager is unsure and sums up discussions. Always a member (defaults to the first one). */
+  leadId: string
+  /** How the crew takes turns by default. */
+  style: CrewStyle
+  /** Rounds in Discuss style (1-4). */
+  discussRounds: number
+  /** Per-member participation. Absent = on. A muted Bot is never picked or asked; it still answers when tagged. */
+  participation: Record<string, CrewParticipation>
 }
+export type CrewStyle = 'one-voice' | 'discuss' | 'round-robin'
+export type CrewParticipation = 'on' | 'muted'
+export const CREW_STYLES: CrewStyle[] = ['one-voice', 'discuss', 'round-robin']
+export const MAX_DISCUSS_ROUNDS = 4
+/** What the owner can arm for the next message (the chips above the composer; POST /api/crews/:id/arm, a crew-plugin route). `just`: only that Bot answers and cannot tag crewmates. */
+export type FloorOverride = { mode: 'everyone' } | { mode: 'just'; botId: string } | { mode: 'discuss'; rounds: number }
 /** Rail order. `order` mixes ungrouped Bot ids and crew ids; `members` is each crew folder's own order (Bots whose home is that crew). */
 export interface CrewLayout {
   order: string[]
@@ -530,7 +544,41 @@ export interface CrewLayout {
   members: Record<string, string[]>
 }
 /** Live state of a crew thread. */
-export interface CrewFloor { crewId: string; running: boolean; /** Bot ids holding the floor right now. */ thinking: string[]; paused?: string }
+/** One speaker the floor manager (or a rule) chose, with the one-line job it was given and why. */
+export interface FloorPick { id: string; focus: string; reason: string; confidence: number }
+/** How the current speakers were chosen. */
+export type FloorHow = 'tagged' | 'reply' | 'solo' | 'only' | 'manager' | 'lead' | 'clarify' | 'everyone' | 'round-robin' | 'discuss' | 'wrap'
+export interface CrewFloor {
+  crewId: string
+  running: boolean
+  /** Bot ids holding the floor right now. */
+  thinking: string[]
+  paused?: string
+  lead?: string
+  how?: FloorHow
+  /** Speakers chosen and not yet posted (running or queued), in order. */
+  next?: FloorPick[]
+  /** Bots that were picked and passed in this floor. */
+  passed?: string[]
+  /** Discuss: the round now running. */
+  round?: { n: number; of: number }
+}
+/** POST /api/crews/:id/floor/test: who would the floor manager pick for this message? One Background-model call, no Bot runs. */
+export interface FloorTestRequest { message: string }
+export interface FloorTestRow { id: string; name: string; confidence: number; reason: string; focus: string; /** Counted in the pick (at or above the line, taking part). */ picked: boolean; takesPart: boolean }
+export interface FloorTestResponse {
+  plan: 'speak' | 'lead' | 'clarify' | 'none'
+  lead: string
+  rows: FloorTestRow[]
+  /** The confidence a Bot must reach to be picked. */
+  line: number
+  /** Why no model ran, when none did (one Bot, nobody taking part, a tag in the message). */
+  skipped?: string
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  usd: number
+}
 export type ExchangeStatus = 'delivered' | 'thinking' | 'replied' | 'passed' | 'failed' | 'muted' | 'blocked'
 /** One Bot-to-Bot message (message_bot) or question (ask_bot), kept so both sides, the crew Activity tab and the audit trail can show it. */
 export interface BotExchange {
@@ -981,7 +1029,9 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string }; /** Crew thread: the one-line job the floor manager gave this Bot for the reply, shown beside its name. */ focus?: string }
+  /** Crew thread: a Bot that was picked and passed, or one whose drafted reply only agreed and was held back (shown as a reaction). */
+  | { kind: 'crew_event'; type: 'passed' | 'agreed'; botId: string; /** Plain text for text surfaces ("Pebble passed"). */ text: string }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'
