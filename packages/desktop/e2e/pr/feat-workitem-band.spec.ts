@@ -2,7 +2,7 @@ import { expect, test, deleteBotsItCreates } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-// WORKITEM_SHOTS=<dir> also saves screenshots (dark + light, 1440 + 760).
+// WORKITEM_SHOTS=<dir> also saves screenshots of the ⌘I pane (dark + light, 1600 + 900).
 const SHOTS = process.env.WORKITEM_SHOTS
 const ENTRIES = {
   'wi-edit': { match: 'wi edit', tool: 'file_edit', input: { path: 'plan.md', baseVersion: 1, ops: [{ op: 'replace_all', text: '# Plan\n\ntwo\n' }] } },
@@ -38,26 +38,21 @@ async function approveIfAsked(page: Page) {
   await b.click({ timeout: 4000 }).catch(() => {})
 }
 
-test('work item band: goal edits and persists, a Bot file edit is a New chip, review, revert, undo revert, open, collapse', async ({ page, env }) => {
+test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env }) => {
   const bot = await call(env, 'POST', '/api/agents', { name: 'Band Bot' })
   const orig = '# Plan\n\none\n'
   const file = await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'plan.md', text: orig })
   await openBot(page, 'Band Bot')
-  const band = page.getByRole('region', { name: 'Thread work item' })
+  await page.keyboard.press('ControlOrMeta+i') // the thread's work item lives at the top of the details pane
+  await expect(page.getByRole('complementary', { name: 'Bot panel' })).toBeVisible()
+  const band = page.getByRole('region', { name: 'This thread' })
+  await expect(page.locator('.chat').getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
   await send(page, 'wi edit')
   await approveIfAsked(page)
   await expect(band).toBeVisible({ timeout: 20_000 })
 
-  // goal: defaults to the thread title; Enter saves; the server keeps it
-  await expect(band.getByRole('button', { name: /Thread goal: wi edit/ })).toBeVisible()
-  await band.getByRole('button', { name: /Thread goal/ }).click()
-  const goal = band.getByRole('textbox', { name: 'Thread goal' })
-  await goal.fill('Fix the plan')
-  await goal.press('Enter')
-  await expect(band.getByRole('button', { name: 'Thread goal: Fix the plan. Edit' })).toBeVisible()
-  await expect.poll(async () => ((await call(env, 'GET', `/api/agents/${bot.id}/threads`)) as { goal: string }[]).map((t) => t.goal)).toContain('Fix the plan')
-
-  // status settles to Ready; cost line shows the model, details open on click
+  // no goal field; status settles to Ready; cost line shows the model, details open on click
+  await expect(band.getByText('Goal', { exact: true })).toHaveCount(0)
   await expect(band.getByRole('status')).toHaveText(/Ready/, { timeout: 20_000 })
   await band.getByRole('button', { name: /Claude|claude|Sonnet|Haiku/ }).first().click()
   const pop = page.getByRole('dialog', { name: 'Thread usage' })
@@ -103,25 +98,17 @@ test('work item band: goal edits and persists, a Bot file edit is a New chip, re
   await expect(page.locator('.viewer, .viewer-doc, .doc-surface').first()).toBeVisible()
   await expect(page.getByText('hello').first()).toBeVisible()
 
-  // the file opened as a workbench tab: step back to the thread (its band lives in the chat)
+  // the file opened as a workbench tab: step back to the thread, the section is still in the pane
   await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+  if (!(await band.isVisible())) await page.keyboard.press('ControlOrMeta+i')
   await expect(band).toBeVisible()
-
-  // collapse is remembered for this thread
-  await band.getByRole('button', { name: 'Collapse work item' }).click()
-  await expect(band.locator('.wi-outs')).toHaveCount(0)
-  await page.reload(); await page.locator('.rail').waitFor()
-  await openBot(page, 'Band Bot')
-  await expect(page.getByRole('region', { name: 'Thread work item' })).toHaveClass(/collapsed/)
-  await page.getByRole('button', { name: 'Expand work item' }).click()
-  await expect(page.locator('.wi-outs')).toBeVisible()
 
   if (SHOTS) {
     mkdirSync(SHOTS, { recursive: true })
     const base = { ...(await call(env, 'GET', '/api/settings')) }
     for (const theme of ['dark', 'light'] as const) {
       await call(env, 'PUT', '/api/settings', { ...base, theme })
-      for (const w of [1440, 760]) {
+      for (const w of [1600, 900]) {
         await env.app.evaluate(({ BrowserWindow }, [cw]) => { const win = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; win.setContentSize(cw!, 900) }, [w])
         await page.waitForTimeout(700)
         await page.mouse.move(5, 5)
