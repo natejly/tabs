@@ -157,6 +157,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
    */
   turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
+  /**
+   * Per-chat policy: a plugin can hold one chat (a session id of a Bot) to read-only tools, and/or pin the model every turn of it runs on.
+   * Asked on every tool call, snapshot and model lookup, so it must be sync and cheap; a throw is treated as no policy. Any plugin may say readOnly (it only tightens); the first `model` wins.
+   * `readOnly` has the same effect as the Bot's `planMode` for that chat alone: only `readOnly` tools are offered and callable.
+   */
+  chatPolicy?(ctx: Ctx, t: { agentId: string; sessionId: string }): { readOnly?: boolean; model?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
   capabilities?: Capability[]
   /**
