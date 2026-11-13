@@ -484,8 +484,8 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
-            // Prose layout: the Bot's character beside the first message of each Bot turn (crews and other Bots' routed replies carry their own).
-            const turnAva = !!agent && !crew && !bubbles && starts[i] && (!it.entry.authorAgentId || it.entry.authorAgentId === it.entry.agentId)
+            // The Bot's character beside the first message of each Bot turn, in prose and in bubbles (crews and other Bots' routed replies carry their own).
+            const turnAva = !!agent && !crew && starts[i] && (!it.entry.authorAgentId || it.entry.authorAgentId === it.entry.agentId)
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
                 {turnAva && <span className="turn-ava" aria-hidden="true"><Avatar agent={{ ...agent!, status: i === lastStart ? hdrStatus : 'idle' }} size={24} /></span>}
