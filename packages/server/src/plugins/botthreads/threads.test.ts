@@ -141,3 +141,23 @@ test('a pending approval marks the thread until it settles', () => {
     assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.approval, false)
   } finally { m.cleanup() }
 })
+
+test('goal: defaults to the title, follows a rename until set, trims, caps, and an empty one goes back to the title', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha plan')
+    const goal = () => view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.goal ?? ''
+    assert.equal(goal(), 'alpha plan')
+    patch(m.ctx, m.agent.id, A, { title: 'Renamed' })
+    assert.equal(goal(), 'Renamed')
+    patch(m.ctx, m.agent.id, A, { goal: '  Ship the\n offsite budget  ' })
+    assert.equal(goal(), 'Ship the offsite budget')
+    patch(m.ctx, m.agent.id, A, { title: 'Again' })
+    assert.equal(goal(), 'Ship the offsite budget', 'an owner goal stands')
+    patch(m.ctx, m.agent.id, A, { goal: 'x'.repeat(500) })
+    assert.equal(goal().length, 200)
+    patch(m.ctx, m.agent.id, A, { goal: ' ' })
+    assert.equal(goal(), 'Again')
+  } finally { m.cleanup() }
+})
