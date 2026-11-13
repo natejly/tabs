@@ -63,13 +63,19 @@ function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApprov
  * only while "Take over" is on (the Bot's tool calls are held by the same switch). Mounted by the side panel (PanelItem `browser`) and the
  * workspace tab strip (kind `browser`). Page text and addresses are page data: drawn as text, never acted on.
  */
-export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
+export function BrowserTab({ agentId, openUrl }: { agentId: string; tabId?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string }) {
   const { agents, toast, navigate } = useApp()
   const bot: Agent | undefined = agents.find((a) => a.id === agentId)
   const name = bot?.name ?? 'the Bot'
   const [enabled, setEnabled] = useState<boolean | null>(null)
   useEffect(() => { let dead = false; api.plugins(agentId).then((l) => { if (!dead) setEnabled(l.find((p) => p.id === 'boathouse-browser')?.state === 'enabled') }).catch(() => { if (!dead) setEnabled(false) }); return () => { dead = true } }, [agentId])
   const { state, frame, live, send } = useBrowserFeed(agentId, enabled === true)
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!openUrl || enabled !== true || opened.current) return
+    opened.current = true
+    req('POST', `/api/boathouse-browser/${encodeURIComponent(agentId)}/open`, { url: openUrl }).catch((e) => toast(errText(e)))
+  }, [openUrl, enabled, agentId, toast])
   const appr = useBrowserApproval(agentId)
   const root = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false) // a side panel is slim: the drawer then overlays the page and starts closed

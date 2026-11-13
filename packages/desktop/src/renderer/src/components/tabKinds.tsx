@@ -44,9 +44,9 @@ function Preview(p: TabViewProps) {
   return <Suspense fallback={null}><PreviewTab {...p} /></Suspense>
 }
 
-/** `browser` tab: `tab.ref` is the Bot whose own browser it shows. Closing the tab drops its socket, which hands back any take-over it started (server side). */
+/** `browser` tab: `tab.botId` is the Bot whose own browser it shows; `tab.ref` is that Bot's id, or an http(s) address to open there (the omnibox).  Closing the tab drops its socket, which hands back any take-over it started (server side). */
 function BrowserKind({ tab }: TabViewProps) {
-  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.ref} /></Suspense></div>
+  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} /></Suspense></div>
 }
 
 /** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. A Bot's only thread just closes its tab. A busy thread asks first and keeps running. */
