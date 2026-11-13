@@ -1,7 +1,7 @@
 import type { PaneTab } from './commands'
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
-/** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
-export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting' | 'code' | 'ui'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
+/** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. A `preview` tab: `id` is the server URL (kind `url`) or the library file id (kind `file`). */
+export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting' | 'code' | 'ui' | 'preview'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
 export interface PanelState { tabs: PanelItem[]; active: string | null }
 export type PanelAction =
   | { t: 'open'; item: PanelItem }
