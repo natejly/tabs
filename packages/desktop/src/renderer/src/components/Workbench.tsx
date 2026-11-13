@@ -1,0 +1,326 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { api } from '../api'
+import { notifyError, useApp } from '../context'
+import { botStyleOf } from '../lib/botColor'
+import { on } from '../lib/bus'
+import { closeTarget } from '../lib/closeKey'
+import { withMotion } from '../lib/motion'
+import { tabIcon, tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
+import { threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
+import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, neighbor, place, ratioBounds, type DropZone, type Gutter, type Rect } from '../lib/tiles'
+import { isQuiet, lastTabOf, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
+import { ErrorBoundary } from '../lib/reportError'
+import { Avatar, askConfirm } from '../ui'
+import { draggedTab, newThread, TAB_MIME, WorkTabs } from './WorkTabs'
+import { Icon } from './icons'
+import { TileClose } from './TileClose'
+import './tabKinds'
+import './workbench.css'
+
+const BOT_MIME = 'application/x-boathouse-bot'
+const MAC = /Mac/.test(navigator.platform)
+const ARROWS: Record<string, 'left' | 'right' | 'top' | 'bottom'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
+
+function useSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [s, setS] = useState({ w: 0, h: 0 })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setS({ w: e.contentRect.width, h: e.contentRect.height }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, s] as const
+}
+
+/** The workbench: the tab strip over one pane, or a tree of panes. State and rules live in lib/workbench.ts; kinds plug in through lib/tabKinds.ts. */
+export function Workbench() {
+  const { agents, selectedId, select, toast } = useApp()
+  const wb = useWorkbench()
+  const tick = useThreadsTick()
+  const [stage, { w, h }] = useSize<HTMLDivElement>()
+  const [drop, setDrop] = useState<{ zone: DropZone; target: string; rect: Rect } | null>(null)
+  const railBot = useRef<string | null>(null)
+  const A = useRef(agents); A.current = agents
+  const W = useRef(wb); W.current = wb
+  const S = useRef({ toast, select }); S.current = { toast, select }
+  const narrow = w > 0 && w < NARROW
+  const tiled = !!wb.layout && !narrow
+  const ids = tiled ? leaves(wb.layout!) : wb.focus ? [wb.focus] : []
+  const rects = useMemo(() => (tiled && w > 0 && h > 0 ? leafRects(wb.layout!, w, h) : {}), [tiled, wb.layout, w, h])
+  const focusTab = wb.tabs.find((t) => t.id === wb.focus)
+
+  /** Focus a tab. A thread also becomes the Bot's open thread now (not after a render): the composer sends to the open one. */
+  const activate = useCallback((id: string) => {
+    wbDispatch({ t: 'focus', id })
+    const t = W.current.tabs.find((x) => x.id === id)
+    const bot = t && A.current.find((a) => a.id === t.botId)
+    if (t?.kind === 'thread' && bot && bot.currentSessionId !== t.ref && threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) api.openThread(bot.id, t.ref).catch(notifyError)
+  }, [])
+
+  const closeTab = useCallback(async (tab: WbTab) => {
+    const kind = tabKindOf(tab.kind)
+    const env = { toast: S.current.toast, agents: A.current }
+    const fresh = W.current.tabs.find((t) => t.id === tab.id) ?? tab
+    const ok = kind?.canClose ? await kind.canClose(fresh, env) : fresh.dirty ? await askConfirm({ title: `Close "${tabTitle(fresh)}"?`, body: 'It has unsaved changes.', confirmLabel: 'Discard changes', danger: true }) : true
+    if (!ok) return
+    wbDispatch({ t: 'close', id: tab.id })
+    try { await kind?.onClose?.(fresh, env) } catch (e) { notifyError(e) }
+  }, [])
+
+  // ---- housekeeping: forget tabs of deleted Bots and of threads that are archived or gone ----
+  const born = useRef(new Map<string, number>())
+  const firstRun = useRef(true)
+  useEffect(() => {
+    const bots = new Set(agents.map((a) => a.id))
+    if (!bots.size) return
+    const now = Date.now()
+    for (const t of wb.tabs) if (!born.current.has(t.id)) born.current.set(t.id, firstRun.current ? 0 : now) // tabs restored at launch are old
+    firstRun.current = false
+    for (const id of [...born.current.keys()]) if (!wb.tabs.some((t) => t.id === id)) born.current.delete(id) // a reopened tab (Undo) gets its grace again
+    for (const bot of new Set(wb.tabs.filter((t) => t.kind === 'thread' && bots.has(t.botId)).map((t) => t.botId))) {
+      if (!threadsLoaded(bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {})
+    }
+    wbDispatch({
+      t: 'keep', keep: (t) => {
+        if (!bots.has(t.botId)) return false
+        if (t.kind !== 'thread' || !threadsLoaded(t.botId)) return true
+        const th = threadsOf(t.botId).find((x) => x.id === t.ref)
+        return (!!th && !th.archived) || now - (born.current.get(t.id) ?? 0) < 4000
+      },
+    })
+  }, [agents, wb.tabs, tick])
+
+  // Thread titles live on the server; the tab copies them for the picker and a relaunch.
+  useEffect(() => {
+    for (const t of wb.tabs) if (t.kind === 'thread') { const th = threadsOf(t.botId).find((x) => x.id === t.ref); if (th && th.title !== t.title) wbDispatch({ t: 'patch', id: t.id, patch: { title: th.title } }) }
+  }, [wb.tabs, tick])
+
+  // ---- the rail and the workbench agree on one Bot ----
+  const prev = useRef<{ sel: string | null; bot: string | null } | null>(null)
+  const focusBot = focusTab?.botId ?? null
+  useEffect(() => {
+    const p = prev.current
+    prev.current = { sel: selectedId, bot: focusBot }
+    if (!selectedId || focusBot === selectedId) return
+    if (!p || p.sel !== selectedId) { // a rail click (or the first mount): that Bot's last tab, or its open thread
+      const last = lastTabOf(W.current, selectedId)
+      if (last) return activate(last.id)
+      const bot = A.current.find((a) => a.id === selectedId)
+      if (bot) openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === bot.currentSessionId)?.title ?? '' })
+    } else if (focusBot) S.current.select(focusBot) // a tab was focused: its Bot is the selected one
+  }, [selectedId, focusBot, activate])
+
+  // A thread tab in focus is its Bot's open thread; and a thread that becomes the open one with no tab (⌘T, a switch from elsewhere) gets one.
+  const asked = useRef('')
+  useEffect(() => {
+    const t = focusTab
+    const bot = t && agents.find((a) => a.id === t.botId)
+    if (!t || t.kind !== 'thread' || !bot || bot.currentSessionId === t.ref || !threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) return
+    const key = `${bot.id}:${t.ref}:${bot.currentSessionId}`
+    if (asked.current === key) return
+    asked.current = key
+    api.openThread(bot.id, t.ref).catch(notifyError)
+  }, [focusTab, agents])
+  const seen = useRef<Map<string, string> | null>(null)
+  useEffect(() => {
+    const was = seen.current
+    seen.current = new Map(agents.map((a) => [a.id, a.currentSessionId]))
+    if (!was) return
+    for (const a of agents) {
+      const before = was.get(a.id)
+      if (!before || before === a.currentSessionId || isQuiet(a.id)) continue
+      const mine = a.id === selectedId || W.current.tabs.some((t) => t.botId === a.id)
+      if (!mine || W.current.tabs.some((t) => t.id === threadTabId(a.currentSessionId))) continue
+      openTab({ kind: 'thread', ref: a.currentSessionId, botId: a.id, title: threadsOf(a.id).find((t) => t.id === a.currentSessionId)?.title ?? '' }, { focus: a.id === selectedId })
+    }
+  }, [agents, selectedId])
+
+  // ---- keys (Mod = ⌘ on Mac, Ctrl elsewhere) ----
+  const R = useRef({ rects, ids, tiled }); R.current = { rects, ids, tiled }
+  useEffect(() => {
+    const mod = (e: KeyboardEvent) => (MAC ? e.metaKey : e.ctrlKey)
+    const onKey = (e: KeyboardEvent) => {
+      const st = W.current
+      if (e.key === 'Escape') { // leave split (a dialog or menu that already handled Esc keeps it)
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !R.current.tiled) return
+        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette')) return
+        e.preventDefault(); withMotion(() => wbDispatch({ t: 'exitSplit' }))
+        return
+      }
+      if (!mod(e)) return
+      const n = /^Digit([1-9])$/.exec(e.code)
+      if (e.altKey) { // Mod+Alt: arrows move between panes, X closes the focused pane (Mod+Alt+W is "close all windows" on macOS)
+        if (e.shiftKey || !R.current.tiled) return
+        const dir = ARROWS[e.code]
+        const focus = st.focus ?? ''
+        if (dir) { const to = neighbor(R.current.rects, focus, dir); if (to) activate(to) }
+        else if (n) { const to = R.current.ids[Number(n[1]) - 1]; if (to) activate(to) }
+        else if (e.code === 'KeyX') withMotion(() => wbDispatch({ t: 'closePane', id: focus }))
+        else return
+        e.preventDefault()
+        return
+      }
+      if (n && !e.shiftKey) { // ⌘1-9: pane n when split, else tab n. Past the last one it falls through to the rail's ⌘1-9.
+        const list = R.current.tiled ? R.current.ids : st.tabs.map((t) => t.id)
+        const to = list[Number(n[1]) - 1]
+        if (!to) return
+        e.preventDefault(); e.stopImmediatePropagation()
+        activate(to)
+        return
+      }
+      if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
+        e.preventDefault()
+        const i = st.tabs.findIndex((t) => t.id === st.focus)
+        const to = st.tabs[(i + (e.code === 'BracketLeft' ? -1 : 1) + st.tabs.length) % st.tabs.length]
+        if (to && st.tabs.length > 1) activate(to.id)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    // ⌘W with nothing above: the focused pane when split, else the tab (lib/closeKey.ts)
+    const offClose = on('close-focus', () => {
+      const st = W.current
+      const t = st.tabs.find((x) => x.id === st.focus)
+      if (!t) return
+      if (closeTarget({ layer: false, tiled: !!st.layout }) === 'tile') withMotion(() => wbDispatch({ t: 'closePane', id: t.id }))
+      else void closeTab(t)
+    })
+    // ⌘T / ⌘N: a thread tab's chat starts the thread itself; any other tab starts one with its Bot
+    const offNew = on('new-conversation', () => {
+      const st = W.current
+      const t = st.tabs.find((x) => x.id === st.focus)
+      if (t && t.kind !== 'thread') void newThread(t.botId)
+    })
+    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offNew() }
+  }, [activate, closeTab])
+
+  // ---- drop targets: a tab from the strip, or a Bot from the rail ----
+  useEffect(() => {
+    const start = (e: globalThis.DragEvent) => { railBot.current = (e.target as Element | null)?.closest?.('[data-id]')?.getAttribute('data-id') ?? null; document.documentElement.classList.add('dnd') }
+    const end = () => { railBot.current = null; setDrop(null); document.documentElement.classList.remove('dnd') }
+    window.addEventListener('dragstart', start); window.addEventListener('dragend', end)
+    return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', end) }
+  }, [])
+  /** What is being dragged, as a tab id (a rail Bot becomes its last tab, or a thread tab for its open thread, made on drop). */
+  const carried = (e: DragEvent): { id?: string; bot?: string } | null => {
+    if (e.dataTransfer.types.includes(TAB_MIME)) { const id = draggedTab(); return id ? { id } : null }
+    const bot = railBot.current
+    return bot && e.dataTransfer.types.includes(BOT_MIME) && agents.some((a) => a.id === bot) ? { bot } : null
+  }
+  const plan = (e: DragEvent<HTMLDivElement>) => {
+    const c = carried(e)
+    if (!c || narrow || !wb.focus) return null
+    const id = c.id ?? lastTabOf(wb, c.bot!)?.id ?? threadTabId(agents.find((a) => a.id === c.bot)!.currentSessionId)
+    const pane = (e.target as Element).closest?.('.wb-pane') as HTMLElement | null
+    const target = pane?.dataset.tab ?? wb.focus
+    const box = (pane ?? e.currentTarget).getBoundingClientRect()
+    const r = { x: box.left, y: box.top, w: box.width, h: box.height }
+    const zone = dropZoneAt(e.clientX, e.clientY, r)
+    const base = wb.layout
+    if (place(base, target, id, zone, MAX_PANES) === base && !(zone === 'center' && !base && id !== target)) return null
+    return { c, id, target, zone, r }
+  }
+  const over = (e: DragEvent<HTMLDivElement>) => {
+    const p = plan(e)
+    if (!p) return setDrop(null)
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move'
+    const host = e.currentTarget.getBoundingClientRect()
+    const z = dropRect(p.zone, p.r)
+    const rect = { x: z.x - host.left, y: z.y - host.top, w: z.w, h: z.h }
+    setDrop((d) => (d && d.target === p.target && d.zone === p.zone && d.rect.x === rect.x && d.rect.y === rect.y && d.rect.w === rect.w && d.rect.h === rect.h ? d : { zone: p.zone, target: p.target, rect }))
+  }
+  const dropped = (e: DragEvent<HTMLDivElement>) => {
+    const p = plan(e)
+    setDrop(null)
+    if (!p) return
+    e.preventDefault()
+    const bot = p.c.bot && agents.find((a) => a.id === p.c.bot)
+    if (bot && !wb.tabs.some((t) => t.id === p.id)) openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: '' }, { focus: false })
+    withMotion(() => { wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }); activate(p.id) }) // one callback: the transition may run it a frame later
+  }
+
+  const empty = !focusTab
+  return (
+    <div className="chat-area workbench">
+      <WorkTabs wb={wb} agents={agents} closeTab={(t) => void closeTab(t)} activate={activate} />
+      <div className={`wb-stage${tiled ? ' tiles' : ''}`} ref={stage} data-panes={ids.length}
+        onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null) }} onDrop={dropped}>
+        {empty && (
+          <div className="wb-empty" role="status">
+            <h2>Nothing open</h2>
+            <p>Bots keep running when their tabs are closed. Pick a Bot on the left or open a new tab.</p>
+            <button type="button" className="btn primary" onClick={() => { const b = agents.find((a) => a.id === selectedId) ?? agents[0]; if (b) void newThread(b.id) }}>New tab</button>
+          </div>
+        )}
+        {ids.map((id) => {
+          const tab = wb.tabs.find((t) => t.id === id)
+          return tab ? <Pane key={id} tab={tab} solo={!tiled} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
+        })}
+        {tiled && w > 0 && gutters(wb.layout!, w, h).map((g) => <GutterBar key={g.path.join('') || 'root'} g={g} layout={wb} w={w} h={h} />)}
+        {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true" />}
+      </div>
+    </div>
+  )
+}
+
+const G = 8 // gap between panes
+
+const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, close }: {
+  tab: WbTab; solo: boolean; focused: boolean; target: boolean; rect?: Rect; activate(id: string): void; close(t: WbTab): Promise<void>
+}) {
+  const { agents } = useApp()
+  const bot = agents.find((a) => a.id === tab.botId)
+  const kind = tabKindOf(tab.kind)
+  const View = kind?.component
+  const props: TabViewProps = useMemo(() => ({
+    tab, focused, solo, close: () => void close(tab),
+    setTitle: (title) => wbDispatch({ t: 'patch', id: tab.id, patch: { title } }),
+    setDirty: (dirty) => wbDispatch({ t: 'patch', id: tab.id, patch: { dirty } }),
+  }), [tab, focused, solo, close])
+  const box = !solo && rect ? { left: rect.x + G / 2, top: rect.y + G / 2, width: Math.max(0, rect.w - G), height: Math.max(0, rect.h - G) } : undefined
+  const name = bot?.name ?? 'Bot'
+  return (
+    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
+      role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
+      onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
+      {!solo && tab.kind !== 'thread' && (
+        <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>
+          <div className="chat-title">
+            {bot && <Avatar agent={bot} size="sm" />}
+            <Icon name={tabIcon(tab)} size={14} />
+            <h1 className="truncate">{tabTitle(tab)}</h1>
+            {tab.dirty && <span className="wb-dirty" role="img" aria-label="Unsaved changes" />}
+          </div>
+          <span className="spacer" />
+          <TileClose label={tabTitle(tab)} onClose={() => wbDispatch({ t: 'closePane', id: tab.id })} />
+        </header>
+      )}
+      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This tab could not be shown.</p></div>}><View {...props} /></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of tab is not available.</p></div>}
+    </div>
+  )
+})
+
+/** A draggable split line. Drag or arrow keys (2% steps); both sides keep the pane minimum. */
+function GutterBar({ g, layout, w, h }: { g: Gutter; layout: WbState; w: number; h: number }) {
+  const row = g.dir === 'row'
+  const set = (ratio: number) => { const [lo, hi] = ratioBounds(layout.layout!, g.path, w, h); wbDispatch({ t: 'ratio', path: g.path, ratio: Math.min(hi, Math.max(lo, ratio)) }) }
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const start = row ? e.clientX : e.clientY, r0 = g.ratio
+    const move = (m: PointerEvent) => set(r0 + ((row ? m.clientX : m.clientY) - start) / g.span)
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+  }
+  const key = (e: React.KeyboardEvent) => {
+    const d = (row ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 })[e.key as 'ArrowLeft']
+    if (!d) return
+    e.preventDefault(); e.stopPropagation(); set(g.ratio + d * 0.02)
+  }
+  return (
+    <div className={`wb-gutter ${g.dir}`} role="separator" aria-orientation={row ? 'vertical' : 'horizontal'} aria-label="Resize panes" aria-valuenow={Math.round(g.ratio * 100)} tabIndex={0}
+      style={row ? { left: g.x - G / 2, top: g.y, width: G, height: g.h } : { left: g.x, top: g.y - G / 2, width: g.w, height: G }} onPointerDown={down} onKeyDown={key} />
+  )
+}
