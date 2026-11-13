@@ -75,13 +75,14 @@ export function ReviewChanges({ file, range, botName, busy, err, onKeep, onRever
       <div className="fr-bar row gap">
         <div className="grow">
           <strong>{who} changed this file</strong>
-          <span className="hint tnum"> · v{range.from} to v{range.to}{range.changes > 1 ? ` (${range.changes} changes)` : ''}{before !== null && ` · +${stats.added} −${stats.removed}`}</span>
+          <span className="hint tnum fr-sub">v{range.from} to v{range.to}{range.changes > 1 ? ` (${range.changes} changes)` : ''}{before !== null && ` · +${stats.added} −${stats.removed}`}</span>
         </div>
-        {wide && <Segmented label="Diff layout" value={layout} options={[{ value: 'unified', label: 'Unified' }, { value: 'side', label: 'Side by side' }]} onChange={setLayout} />}
-        <button type="button" className="btn sm ghost" aria-pressed={full} onClick={() => setFull((f) => !f)}>{full ? 'Changes only' : 'Whole file'}</button>
-        <button type="button" className="btn sm ghost" onClick={onShowFile}>Show file</button>
-        <button type="button" className="btn sm" disabled={busy} onClick={onRevert}>Revert</button>
         <button type="button" className="btn sm primary" disabled={busy} onClick={onKeep} title="Keep the Bot's version and mark it Reviewed">Keep</button>
+        <button type="button" className="btn sm" disabled={busy} onClick={onRevert} title={`Go back to v${range.from}`}>Revert</button>
+        <span className="grow" />
+        {wide && <Segmented label="Diff layout" value={layout} options={[{ value: 'unified', label: 'Unified' }, { value: 'side', label: 'Side by side' }]} onChange={setLayout} />}
+        <button type="button" className="btn sm ghost" aria-pressed={full} title={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)}>{full ? 'Changes' : 'All lines'}</button>
+        <button type="button" className="btn sm ghost" onClick={onShowFile} title="Leave the diff and read the file">File</button>
       </div>
       {(err || loadErr) && <p className="error-text pad" role="alert">{err ?? loadErr}</p>}
       {before === null && !loadErr ? <p className="hint pad">Loading changes…</p>
