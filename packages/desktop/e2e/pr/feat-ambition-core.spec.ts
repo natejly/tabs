@@ -25,7 +25,7 @@ test('Bot editor Ambition select defaults to High and persists', async ({ page, 
   expect(list.find((a) => a.name === 'Bot 13')!.ambition).toBe('normal')
 })
 
-test('ambition.plan card: one muted line with a verdict chip, click expands the details', async ({ page, env }) => {
+test('ambition.plan card is hidden in normal mode', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const entry = { seq: 1, updatedSeq: 1, entryId: 'amb1', agentId: env.throwaway, sessionId: agents.find((a) => a.id === env.throwaway)!.currentSessionId, createdAt: Date.now(), body: { kind: 'widget', pluginId: 'ambition', type: 'ambition.plan', data: DATA, fallback: 'Plan: x', state: 'done' } }
   await page.addInitScript(({ id, entry }) => {
@@ -39,13 +39,5 @@ test('ambition.plan card: one muted line with a verdict chip, click expands the 
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  const card = page.locator('.wg-card[aria-label="Plan"]')
-  const line = card.getByRole('button', { name: /Crash-free app/ })
-  await expect(line).toBeVisible()
-  await expect(line).toHaveAttribute('aria-expanded', 'false')
-  await expect(card.locator('.wg-chip')).toHaveText('not verified')
-  await expect(card.getByText('Run the tests')).toHaveCount(0)
-  await line.click()
-  await expect(line).toHaveAttribute('aria-expanded', 'true')
-  for (const t of ['Goal', 'Approach', 'Borrowed from', 'Check', 'Evidence', 'Checked by', 'Run the tests', 'looks right']) await expect(card.getByText(t, { exact: true })).toBeVisible()
+  await expect(page.locator('.wg-card[aria-label="Plan"]')).toHaveCount(0) // Dev mode only
 })

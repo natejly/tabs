@@ -284,7 +284,7 @@ function AppearanceMore({ save }: { save: Save }) {
       </SettingRow>
       <SettingRow setting="appearance.bubbles" label="Message bubbles">
         {(id) => (
-          <select id={id} value={settings.messageBubbles ?? 'off'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
+          <select id={id} value={settings.messageBubbles ?? 'on'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
             <option value="auto">Auto</option>
             <option value="on">On</option>
             <option value="off">Off</option>

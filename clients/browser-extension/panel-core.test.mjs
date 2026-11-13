@@ -102,7 +102,7 @@ test('pickerBots: main first, hidden and archived out unless open; eventsUrl enc
 
 test('pendingCounts and statusLabel: per-Bot badge counts, one-word presence', () => {
   assert.deepEqual(pendingCounts([{ botId: 'a' }, { agentId: 'a' }, { botId: 'b' }, {}]), { a: 2, b: 1 });
-  assert.deepEqual(['idle', 'thinking', 'working', 'waiting'].map((status) => statusLabel({ status })), ['', 'Thinking', 'Working', 'Needs your OK']);
+  assert.deepEqual(['idle', 'thinking', 'working', 'waiting'].map((status) => statusLabel({ status })), ['', 'Thinking', 'Working', 'Needs you']);
 });
 
 test('toRows: plain flag and approval tone reach the rows', () => {

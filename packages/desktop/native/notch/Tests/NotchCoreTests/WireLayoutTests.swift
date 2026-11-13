@@ -114,7 +114,7 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.error, .done]), voice: VoiceInfo(), meeting: MeetingInfo()), .finished(error: false))
     XCTAssertEqual(CrewLayout.rightIndicator(crew: [], voice: VoiceInfo(), meeting: MeetingInfo()), .none)
     XCTAssertEqual(EarLayout.words(.needs(2)), "Needs you")
-    XCTAssertEqual(EarLayout.words(.work(bots: 3)), "Drive 3")
+    XCTAssertEqual(EarLayout.words(.work(bots: 3)), "Working 3")
   }
 
   func testNothingToShowMeansHidden() {

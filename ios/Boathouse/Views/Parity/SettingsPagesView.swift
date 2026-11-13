@@ -308,7 +308,7 @@ struct AutonomySettingsView: View {
                     }
                 }
                 if !waiting.isEmpty { Button("Deny all", role: .destructive) { act { try await state.api?.denyAllApprovals() } } }
-            } header: { Text("Needs your OK") } footer: { Text("Requests the Bots are waiting on.") }
+            } header: { Text("Needs you") } footer: { Text("Requests the Bots are waiting on.") }
 
             Section {
                 let rows = state.agents.flatMap { a in (a.allowTools ?? []).map { (a, $0) } }
