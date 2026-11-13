@@ -1,6 +1,6 @@
 /* Bot editor per App-BotEditor. Scoped by the form id so nothing else changes. --ed is the chosen Crewmate color (set inline on the form and the Save button); the surfaces (opaque modal, scrim) are untouched. */
 .modal:has(#bot-editor) { width: min(1000px, 100%); max-height: min(92vh, 760px); }
-.modal:has(#bot-editor) .modal-head { padding: 32px 36px 0; }
+.modal:has(#bot-editor) .modal-head { padding: 32px 36px 16px; }
 .modal:has(#bot-editor) .modal-head > h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-family: 'Space Grotesk', var(--font); font-weight: 700; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; }
 .ed-sub { font-family: var(--font); font-weight: 400; font-size: 14px; letter-spacing: 0; color: var(--text-3); }
 .modal:has(#bot-editor) .modal-body { padding: 22px 36px 20px; }
@@ -48,3 +48,7 @@
 .ed-more-body { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
 
 @media (max-width: 760px) { .ed-grid { grid-template-columns: 1fr; } .ed-card { position: static; min-height: 0; } }
+
+/* A short window scrolls the body (More sits below the fold). A sticky fade at the bottom says there is more; it eases out over the last 48px of scroll. */
+@keyframes ed-fade-out { from { opacity: 1 } to { opacity: 0 } }
+.modal:has(#bot-editor) .modal-body::after { content: ''; flex: none; position: sticky; bottom: 0; height: 40px; margin: -56px -36px 0; background: linear-gradient(transparent, var(--overlay-bg)); pointer-events: none; opacity: 0; animation: ed-fade-out linear both; animation-timeline: scroll(nearest block); animation-range: 0 calc(100% - 48px); }
