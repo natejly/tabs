@@ -45,7 +45,7 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
   return entries.filter((e, i) => i === 0 || !same(e.body, entries[i - 1]!.body))
 }
 
-export const PLAIN_ERROR = 'Something went wrong. Try again.'
+export const PLAIN_ERROR = 'Something went wrong.'
 /** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
 export const OFFLINE_ERROR = "Boathouse can't reach its server. Your message is kept; send it again when it reconnects."
 /** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */

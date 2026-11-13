@@ -2244,8 +2244,6 @@ button.reaction-pill { cursor: pointer; }
 .routine-prompt { all: unset; box-sizing: border-box; cursor: pointer; color: var(--text-2); font-size: var(--fs-1); line-height: var(--lh-1); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--s-1); }
 .routine-prompt.open { display: block; -webkit-line-clamp: unset; }
 .routine-foot { justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
-.routine-item .switch[aria-checked='true'] { background: var(--ok); border-color: var(--ok); }
-.routine-item .switch[aria-checked='true']::after { background: #fff; }
 .file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
 .file-thumb { position: relative; }
 .file-thumb-wait { display: block; width: 100%; height: 100%; border-radius: 0; }
@@ -2320,6 +2318,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 }
 /* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
 .entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.entry-row:has(> .crew-agreed) { content-visibility: visible; } /* the chip's -4px margin hangs above its row; paint containment cut its top edge flat */
 .entry-row:hover, .entry-row:focus-within { content-visibility: visible; } /* paint containment clipped the hover toolbar that hangs outside the bubble, so older rows could not be reacted to */
 .version-menu { position: relative; }
 .version-menu > summary { list-style: none; cursor: pointer; }

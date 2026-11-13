@@ -221,7 +221,7 @@ Screens (left sidebar + main + optional right pane):
   tool cards — shell shows `$ command` + output tail, read/write/list show path; web search/fetch; approval card
   with **Approve / Deny / Always allow**, showing decidedBy for auto decisions; routine/task/document/notice/error
   cards). Composer: textarea (Enter sends, Shift+Enter newline), image paste/drop, Stop button for the whole time a reply is generating (it stays while the box has text),
-  "New conversation" action. A failed send's Retry resends that prompt once (same message id) and leaves whatever is typed in the box. Send failures and a chat that will not load show "Something went wrong. Try again."; Dev mode shows the raw error. Header shows Bot name/emoji and status.
+  "New conversation" action. A failed send's Retry resends that prompt once (same message id) and leaves whatever is typed in the box. Send failures and a chat that will not load show "Something went wrong."; Dev mode shows the raw error. Header shows Bot name/emoji and status.
   External http(s) links in markdown can show a 14px site icon. Known apps use a bundled SVG
   (`renderer/src/lib/linkicons/known.ts`; source and license per icon in `LICENSES.md` beside it). Anything else
   is `GET /api/favicon?domain=` (the renderer fetches it with the owner token and uses a blob URL, so img-src
