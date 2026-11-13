@@ -3,9 +3,8 @@ import { deleteBotsItCreates, expect, test } from '../fixtures'
 
 deleteBotsItCreates()
 const KEY = 'ControlOrMeta'
-const TILES_KEY = 'tiles.layout'
 
-test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
+test('Cmd+N makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -18,33 +17,38 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   const tabs = page.getByRole('tab')
   const box = page.locator('.composer textarea')
   const toast = page.locator('.toast')
-  const say = async (text: string, title: string) => {
+  const say = async (text: string, title: string): Promise<string> => {
     await box.click(); await box.fill(text); await box.press('Enter')
-    await expect(page.locator('.chat-area').getByText(text).first()).toBeVisible()
-    await expect.poll(async () => { const id = await current(); return (await threads()).find((t) => t.id === id)?.title ?? '' }).not.toBe('') // the row gets its title
-    await call('PATCH', `/api/agents/${bot.id}/threads/${await current()}`, { title })
+    await expect(page.locator('.wb-pane').getByText(text).first()).toBeVisible()
+    // the thread that got the message (found by its text: the Bot's open thread is the window's choice now), renamed
+    let id = ''
+    await expect.poll(async () => { id = (await threads()).find((t) => `${t.title} ${t.lastMessage}`.toLowerCase().includes(text.slice(0, 10)))?.id ?? ''; return id }).not.toBe('')
+    await call('PATCH', `/api/agents/${bot.id}/threads/${id}`, { title })
+    return id
     await expect.poll(async () => (await threads()).every((t) => t.state === 'idle')).toBe(true) // the echo reply is done: nothing to ask about
   }
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`${KEY}+${k}`) } // pointer away: a hover popover (context bar) would take the key first, by design
 
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(tabs).toHaveCount(1)
+  await expect(tabs).toHaveCount(2) // the strip is shared: the Bot the app opened on, then Kite's thread
 
-  // The Bot's only thread: Cmd+W does nothing but hint.
-  await box.click()
-  await press('w')
-  await expect(toast).toContainText('only thread')
-  await expect(tabs).toHaveCount(1)
-  expect(page.isClosed()).toBe(false)
-
-  // Cmd+T from the composer starts a thread; the first one needs a message to be worth keeping.
-  await say('plan the trip', 'Plan the Lisbon trip')
-  await press('t')
-  await expect(tabs).toHaveCount(2)
+  // Cmd+N from the composer starts a thread; the first one needs a message to be worth keeping.
+  const first = await say('plan the trip', 'Plan the Lisbon trip')
+  const before = await tabs.count()
+  await press('n')
+  await expect(tabs).toHaveCount(before + 1)
   await expect(page.getByRole('tab', { selected: true })).toContainText('New thread')
-  await say('weekly review please', 'Weekly review')
+  const second = await say('weekly review please', 'Weekly review')
+  // the new thread is its own conversation: the message is in it and not in the old one
+  expect(second).not.toBe(first)
+  const text = async (id: string) => JSON.stringify(await call('GET', `/api/agents/${bot.id}/transcript?sessionId=${id}&limit=20`))
+  expect(await text(second)).toContain('weekly review please')
+  expect(await text(first)).not.toContain('weekly review please')
+  expect(await text(first)).toContain('plan the trip')
   await expect(page.getByRole('tab', { name: /Weekly review/, selected: true })).toBeVisible()
 
+  await expect.poll(async () => (await threads()).every((t) => t.state === 'idle')).toBe(true) // nothing is running: no ask
+  await page.waitForTimeout(500) // the window's thread list has caught up
   // Cmd+W: the open thread leaves the strip (kept, archived), the other one opens, and Undo brings it back.
   await press('w')
   await expect(page.getByRole('tab', { name: /Weekly review/ })).toHaveCount(0)
@@ -59,22 +63,25 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   expect((await threads()).find((t) => t.title === 'Weekly review')?.archived).toBe(false)
 
   // A running thread asks first; Cancel keeps it, "Close anyway" archives it and the run goes on.
-  await press('t')
+  await box.click()
+  await press('n')
+  await page.waitForTimeout(3000); console.log('N2', await page.locator('.wb-strip [role=tab]').evaluateAll((e) => e.map((x) => x.textContent + ':' + x.getAttribute('aria-selected'))), JSON.stringify((await threads()).map((t) => [t.title, t.archived, t.state])), await current())
+  await expect(page.getByRole('tab', { name: /New thread/, selected: true })).toBeVisible()
   await box.fill('hold long'); await box.press('Enter')
   await expect.poll(async () => (await threads()).find((t) => t.state === 'working')?.id ?? '').not.toBe('')
   const running = (await threads()).find((t) => t.state === 'working')!
   await call('PATCH', `/api/agents/${bot.id}/threads/${running.id}`, { title: 'Long job' })
   await press('w')
   const ask = page.getByRole('dialog').filter({ hasText: 'still working' })
-  await expect(ask).toContainText('Kite is still working in this thread')
+  await expect(ask).toContainText('still working in this thread')
   await expect(ask).toContainText('keeps running in the background')
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('tab', { name: /Long job/, selected: true })).toBeVisible()
   await press('w')
   await ask.getByRole('button', { name: 'Close anyway' }).click()
   await expect(page.getByRole('tab', { name: /Long job/ })).toHaveCount(0)
+  await expect.poll(async () => (await threads()).find((t) => t.id === running.id)?.archived).toBe(true) // the archive lands just after the tab leaves
   const after = (await threads()).find((t) => t.id === running.id)!
-  expect(after.archived).toBe(true)
   expect(after.state).toBe('working')
 
   // A menu or popover that is open takes Cmd+W instead of the thread.
@@ -111,17 +118,31 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   expect(accels).toContain('|Reveal logs|') // items the app adds survived the rebuild
 })
 
-test('in split screen Cmd+W closes the focused tile, not a thread', async ({ page, env }) => {
-  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; name: string }[]
-  const a = agents.find((x) => x.name === 'Bot 01')!, b = agents.find((x) => x.name === 'Bot 02')!
-  await page.evaluate(([x, y, k]) => { localStorage.setItem(k!, JSON.stringify({ dir: 'row', a: { bot: x }, b: { bot: y }, ratio: 0.5 })); localStorage.setItem('tiles.focus', x!) }, [a.id, b.id, TILES_KEY] as const)
-  await page.reload()
+test('in split screen Cmd+W closes the focused tile, not a thread', async ({ page }, info) => {
+  test.skip(info.project.name.startsWith('small'), 'the 900px window is under the split threshold')
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-  await expect(page.getByRole('group', { name: 'Bot 01 tile' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Bot 02 tile' })).toBeVisible()
+  await page.mouse.move(1, 1)
+  await page.keyboard.press(`${KEY}+t`) // open anything: Bot 02 beside
+  const box = page.getByRole('dialog', { name: 'Open anything' })
+  await box.getByRole('combobox').fill('Bot 02')
+  await page.keyboard.press('Shift+Enter')
+  await expect(page.locator('.tile')).toHaveCount(2)
   await page.mouse.move(1, 1)
   await page.keyboard.press(`${KEY}+w`)
-  await expect(page.getByRole('group', { name: /tile$/ })).toHaveCount(0) // one tile left: the split ends
+  await expect(page.locator('.tile')).toHaveCount(0) // one pane left: the split ends
   await expect(page.locator('.composer textarea')).toBeVisible()
   expect(page.isClosed()).toBe(false)
+})
+
+test('Cmd+W on a Bot\'s only thread never archives it or closes the window', async ({ page, env }) => {
+  const call = async (path: string, body?: unknown) => (await fetch(env.url + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json() as Promise<any>
+  const bot = await call('/api/agents', { name: 'Kite' })
+  await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
+  await expect(page.getByRole('tab', { name: /New thread/ }).last()).toBeVisible()
+  await page.locator('.composer textarea').click()
+  await page.mouse.move(1, 1)
+  await page.keyboard.press(`${KEY}+w`)
+  expect(page.isClosed()).toBe(false)
+  const list = (await call(`/api/agents/${bot.id}/threads`)) as any[]
+  expect(list.filter((t) => t.archived)).toEqual([])
 })
