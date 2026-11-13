@@ -181,18 +181,18 @@ test('featureOf source map', async () => {
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
 })
 
-test('an archived 50% item resurfaces unread when 100% is crossed', async () => {
+test('crossing 100% replaces the 50% notice card with one 100% card', async () => {
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000, ntfy: false } })
-    const find = () => ctx.inbox.list({ includeArchived: true }).find((i) => i.id.startsWith('budget:total:'))!
+    const mine = () => ctx.inbox.list().filter((i) => i.id.startsWith('budget:total:'))
     spend(ctx, 5)
     await flush()
-    assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('budget:total:')), false)
+    assert.match(mine()[0]!.summary, /50%/)
     spend(ctx, 6)
     await flush()
-    const it = find()
-    assert.match(it.summary, /100%/)
+    assert.equal(mine().length, 1)
+    assert.match(mine()[0]!.summary, /100%/)
   } finally { cleanup() }
 })
 

@@ -108,7 +108,7 @@ export async function gather(ctx: Ctx, self: Routine, now: number): Promise<stri
   const steps = bots.flatMap((a) => openSteps(loadCheckpoint(ctx.db, a.id), a.currentSessionId).map((s) => `${who(a.id)}${clean(s.content, 100)}${s.status === 'in_progress' ? ' (in progress)' : ''}`))
   const overnight = ctx.tasks.list().filter((t) => t.status !== 'running' && (t.endedAt ?? 0) >= now - 14 * HOUR && (t.endedAt ?? 0) <= now)
   add('To do', [
-    ...ctx.approvals.pending().map((p) => `Waiting on you, ${who(p.botId)}${clean(p.title, 100)} (approval)`),
+    ...ctx.pendingApprovals().map((p) => `Waiting on you, ${who(p.botId)}${clean(p.title, 100)} (approval)`),
     ...ctx.inbox.list().filter((i) => i.actionable && i.pluginId !== 'proactive').slice(0, 6).map((i) => `Waiting on you, ${who(i.agentId)}${clean(i.title, 100)} (${i.kind === 'approval' ? 'approval' : i.kind})`),
     ...more(steps, 5),
     ...ctx.tasks.list().filter((t) => t.status === 'running' && t.kind !== 'shell').slice(0, 4).map((t) => `${who(t.agentId)}${clean(t.title, 80)} (${t.stalledAt ? 'stalled' : 'running'})`),

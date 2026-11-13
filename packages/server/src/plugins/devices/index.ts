@@ -11,22 +11,12 @@ import { HttpError, uid } from '../../util.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
+import { type DeviceRow, expiryOf, hasPhone, mintLocalDevice, REFRESH_GRACE_MS, rows, sha, TOKEN_TTL_MS, TOUCH_MS } from './rows.js'
+export { hasPhone, mintLocalDevice, REFRESH_GRACE_MS, TOKEN_TTL_MS }
 import { phoneClick, pingReason } from './rules.js'
 import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
-interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
-  /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
-  expiresAt?: number
-  /** The token before the last refresh keeps working until `prevValidUntil`, so in-flight requests and open streams survive the swap. */
-  prevTokenHash?: string; prevValidUntil?: number }
-
-const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
-const TOUCH_MS = 60_000
-export const TOKEN_TTL_MS = 30 * 86_400_000
-export const REFRESH_GRACE_MS = 60_000
-const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
 const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
-const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
 // One pairing state per server; keyed by ctx so tests with several contexts stay apart.
 const pairings = new CtxWeakMap<Pairing>()
 const pairing = (ctx: Ctx) => pairings.get(ctx) ?? (pairings.set(ctx, new Pairing()), pairings.get(ctx)!)
@@ -67,19 +57,6 @@ function phoneTopic(ctx: Ctx): string {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const PINGS_PER_HOUR = 20
-/**
- * A device row minted by a trusted local caller (the Chrome extension's loopback + Origin-checked pairing, no code).
- * One fixed id per kind, so re-pairing swaps the token hash in place: the old token stops working and no rows pile up.
- */
-export function mintLocalDevice(ctx: Ctx, id: string, label: string, platform: Platform, refuseIfRevoked = false): { deviceId: string; deviceToken: string; expiresAt: number } | undefined {
-  const old = rows(ctx).get(id)
-  if (refuseIfRevoked && old?.revokedAt) return undefined // a revoke must stick against silent re-pairing
-  const deviceToken = crypto.randomBytes(32).toString('hex')
-  const now = Date.now()
-  rows(ctx).put({ id, label, platform, tokenHash: sha(deviceToken), createdAt: old && !old.revokedAt ? old.createdAt : now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
-  return { deviceId: id, deviceToken, expiresAt: now + TOKEN_TTL_MS }
-}
-export const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
 
 /**
  * Wake the phone for what needs the owner. The push carries no names or text: the app opens the chat and reads it over the tunnel.

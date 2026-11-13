@@ -27,11 +27,12 @@ const IMPORTS: Record<string, string[]> = {
   'claude.ts': ['./plugins/chatgpt/pay.js'],
   'context.ts': ['./plugins/core/ctxindex.js'],
   'ctx.ts': ['./plugins/routines/triggers.js'],
-  'decisions.ts': ['./plugins/chatgpt/pay.js', './plugins/chatgpt/session.js', './plugins/local/index.js', './plugins/local/runtime.js', './plugins/local/runtime.js'],
   'main.ts': ['./plugins/chatgpt/session.js', './plugins/local/index.js'],
   'providers/keys.ts': ['../plugins/local/index.js'],
   'providers/openai.ts': ['../plugins/chatgpt/pay.js', '../plugins/chatgpt/pay.js'],
   'providers/router.ts': ['../plugins/chatgpt/pay.js'],
+  // needs: the Inbox kept notices and widget actions in plugins/core (the kernel's own plugin); move notice.ts and widgets.ts next to inbox.ts when the Inbox cut finishes. Added by #db14d300 without updating this list.
+  'inbox.ts': ['./plugins/core/notice.js', './plugins/core/widgets.js'],
   // needs: scheduler.ts and hooks.ts are routines feature code (the Scheduler, webhook routes): move them into plugins/routines (owned by another worker this round).
   'hooks.ts': ['./plugins/routines/triggers.js'],
   'scheduler.ts': ['./plugins/routines/triggers.js'],
@@ -50,7 +51,6 @@ const IDS: Record<string, Record<string, number>> = {
   'approvals.ts': { 'canvas': 1, 'files': 1, 'mac': 1 },
   'claude.ts': { 'activity': 1 },
   'context.ts': { 'files': 1, 'memory': 2 },
-  'decisions.ts': { 'local': 1 },
   'feel.ts': { 'computer': 1 },
   'http.ts': { 'activity': 1 },
   'loop.ts': { 'computer': 1, 'mac': 1 },

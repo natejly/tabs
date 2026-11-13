@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { extensionPaired, pairExtensionToken, rateAllow } from '../capture/index.js'
-import { mintLocalDevice } from '../devices/index.js'
+import { mintLocalDevice } from '../devices/rows.js'
 
 /** The Boathouse extension's ID, fixed by the public `key` in clients/browser-extension/manifest.json. */
 export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']

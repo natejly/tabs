@@ -673,18 +673,18 @@ t('a zeroed result (cost 0, turns 0) marks idle but leaves cost, turns and usage
   assert.equal((x.ctx.db.prepare("SELECT SUM(input) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 1000)
 })
 
-t('stop while waiting denies the pending approval and retracts its inbox item', [[init()]], async (x) => {
+t('stop while waiting denies the pending approval and settles it', [[init()]], async (x) => {
   const id = await x.start()
   await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
   const can = x.fakes[0]!.options.canUseTool!
   const p = can('Bash', { command: 'git push --force' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run ls', displayName: 'Bash' } as never)
   await waitFor(() => !!x.get(id).waiting)
   const approvalId = x.get(id).waiting!.approvalId
-  assert.ok(x.ctx.inbox.get(`approval:${approvalId}`))
+  assert.equal(x.ctx.gate.isPending(approvalId), true) // a message-less assert.ok that fails hangs Node's source parser under tsx
   await stop(x.ctx, id)
   const card = x.ctx.tx.page(x.agentId, undefined, 100).find((e) => e.body.kind === 'approval') as unknown as { body: { status: string } }
   assert.equal(card.body.status, 'denied')
-  assert.equal(x.ctx.inbox.get(`approval:${approvalId}`), undefined)
+  assert.equal(x.ctx.gate.isPending(approvalId), false)
   assert.equal(x.get(id).waiting, undefined)
   assert.equal(((await p) as { behavior: string }).behavior, 'deny')
 })

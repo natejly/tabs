@@ -48,6 +48,8 @@ export interface Ctx {
   approvals: Approvals
   /** Narrow gate slice for plugins declaring the 'gate' capability (gatectx.ts); `approvals` itself is kernel-only. */
   gate: Gate
+  /** Read-only list of the cards waiting on the owner (any plugin may read it; it cannot settle anything). */
+  pendingApprovals: () => ReturnType<Approvals['pending']>
   tasks: Tasks
   scheduler: Scheduler
   /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
@@ -134,6 +136,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
   ctx.gate = makeGate(ctx)
+  ctx.pendingApprovals = () => ctx.approvals.pending()
   ctx.tasks = new Tasks(ctx)
   ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)
