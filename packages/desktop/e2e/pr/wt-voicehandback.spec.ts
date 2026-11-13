@@ -23,7 +23,16 @@ test('the voice thread log is in the call panel', async ({ page }) => {
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
-  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice' })
-  await panel.getByRole('button', { name: 'Voice thread' }).click()
+  // The call screen keeps the thread in its Transcript drawer.
+  const call = page.getByRole('dialog', { name: /^Voice call with/ })
+  await call.getByRole('button', { name: 'Show transcript' }).click()
+  await expect(call.getByRole('complementary', { name: 'Transcript' }).getByRole('log')).toBeVisible()
+  // Switch to text: the compact panel in the chat holds the same log behind its Voice thread button.
+  await call.getByRole('button', { name: 'Switch to text' }).click()
+  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice', exact: true })
+  const thread = panel.getByRole('button', { name: 'Voice thread' })
+  await expect(thread).toHaveAttribute('aria-pressed', 'true') // the open transcript carries over
   await expect(panel.getByRole('log')).toBeVisible()
+  await thread.click()
+  await expect(panel.getByRole('log')).toHaveCount(0)
 })

@@ -23,10 +23,11 @@ test('hands-free panel sits in the chat and its settings are the live voice', as
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
-  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice' })
+  await page.getByRole('dialog', { name: /^Voice call with/ }).getByRole('button', { name: 'Switch to text' }).click() // the compact in-chat panel; the call screen is the default
+  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice', exact: true })
   await expect(panel).toBeVisible()
   await panel.getByRole('button', { name: 'Settings' }).click()
-  await expect(panel.locator('[aria-label="Voice settings"]')).toBeVisible()
+  await expect(panel.getByRole('form', { name: 'Voice settings' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'General' })).toHaveCount(0)
   const speed = panel.getByLabel('Voice speed')
   await expect(speed).toHaveValue('190') // default is 190 wpm since 918c421f

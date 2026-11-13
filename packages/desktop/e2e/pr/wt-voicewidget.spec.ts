@@ -23,7 +23,8 @@ test('voice widget has no always-on label and icon clicks land on the icon', asy
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
-  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice' })
+  await page.getByRole('dialog', { name: /^Voice call with/ }).getByRole('button', { name: 'Switch to text' }).click() // the compact in-chat panel; the call screen is the default
+  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice', exact: true })
   await expect(panel).toBeVisible()
   await expect(panel.getByText('Always listening')).toHaveCount(0)
   for (const name of ['Settings', 'Voice thread']) {
