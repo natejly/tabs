@@ -271,21 +271,21 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0) // Model lives on Models and per Bot
   await expect(page.getByRole('combobox', { name: 'Autonomy', exact: true })).toHaveCount(0) // the level lives on the Autonomy page now (its nav tab also carries the label)
   await shot('general')
-  // Agent loop (the old Limits page) only exists in Dev mode
-  await expect(page.getByRole('tab', { name: 'Agent loop' })).toHaveCount(0)
+  // Agent tuning (the old Limits page) only exists in Dev mode
+  await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles live on Appearance, under More
+  await page.getByRole('tab', { name: 'General', exact: true }).click() // Message bubbles live on General, under More
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
   await shot('bubbles-off')
   await bubbles.selectOption('auto')
-  await page.getByRole('tab', { name: 'Agent loop' }).click()
+  await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
   // Daily caps live in Usage › Daily limits (Agent loop does not duplicate them)
@@ -307,9 +307,9 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
-  // Backups live under Privacy & Approvals (the Backup app card points there)
+  // Backups live under Approvals & privacy (the Backup app card points there)
   await page.locator('.back', { hasText: 'Apps' }).click()
-  await page.getByRole('tab', { name: 'Privacy & Approvals', exact: true }).click()
+  await page.getByRole('tab', { name: 'Approvals & privacy', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
 })

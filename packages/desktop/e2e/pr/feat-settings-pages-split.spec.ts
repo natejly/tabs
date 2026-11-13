@@ -1,15 +1,16 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { PAGE_LABELS, openSettingsPage } from '../settingsNav'
 
-const PLAIN = ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']
+// Appearance and Notifications were folded into General and Connections.
+const PLAIN = Object.values(PAGE_LABELS).slice(0, 8)
 const open = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const nav = (env: { app: { evaluate: (...a: never[]) => Promise<unknown> } }, target: string) =>
   (env.app as unknown as { evaluate: (f: unknown, t: string) => Promise<void> }).evaluate(({ BrowserWindow }: { BrowserWindow: { getAllWindows(): { webContents: { getURL(): string; send(c: string, t: string): void } }[] } }, t: string) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', t)
   }, target)
 
-test('plain mode lists the ten pages in order', async ({ page }) => {
+test('plain mode lists the eight pages in order', async ({ page }) => {
   await open(page)
   await expect(page.locator('.set-nav [role=tab]')).toHaveText(PLAIN)
 })
@@ -25,23 +26,23 @@ test('General has no voice rows; Voice has the Voice select and Wake word', asyn
   await expect(s.getByRole('switch', { name: 'Wake word' })).toBeVisible()
 })
 
-test('Models: Connect before Default model; no Routines or Usage. Bots: Routines. Usage: Daily limits', async ({ page }) => {
+test('Models: Connect before Models; no Routines or Usage. Bots: Routines. Usage: Daily limits', async ({ page }) => {
   await openSettingsPage(page, 'Models')
   const s = page.locator('.settings-page')
-  await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toBeVisible()
+  await expect(s.getByRole('combobox', { name: 'Main model', exact: true })).toBeVisible()
   const heads = await s.locator('h2.sec-title').allTextContents()
   expect(heads.findIndex((h) => h.startsWith('Connect')), heads.join(' | ')).toBeGreaterThanOrEqual(0)
-  expect(heads.findIndex((h) => h.startsWith('Connect'))).toBeLessThan(heads.findIndex((h) => h.startsWith('Default model')))
+  expect(heads.findIndex((h) => h.startsWith('Connect'))).toBeLessThan(heads.findIndex((h) => h === 'Models'))
   await expect(s.getByRole('heading', { name: /Routines/ })).toHaveCount(0)
   await expect(s.getByRole('heading', { name: 'Daily limits' })).toHaveCount(0)
   await openSettingsPage(page, 'Bots')
   await expect(s.getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
-  await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toHaveCount(0)
+  await expect(s.getByRole('combobox', { name: 'Main model', exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Usage')
   await expect(s.getByRole('heading', { name: 'Daily limits' })).toBeVisible()
 })
 
-for (const [target, label] of [['settings:voice', 'Voice'], ['settings:usage', 'Usage'], ['settings:providers', 'Models'], ['settings:routines', 'Bots'], ['settings:models', 'Models']] as const) {
+for (const [target, label] of [['settings:voice', 'Voice & shortcuts'], ['settings:usage', 'Usage'], ['settings:providers', 'Models & accounts'], ['settings:routines', 'Bots'], ['settings:models', 'Models & accounts']] as const) {
   test(`navigate ${target} opens ${label}`, async ({ page, env }) => {
     await open(page)
     await nav(env as never, target)
