@@ -2,11 +2,13 @@ import type { CompareView } from '@boathouse/protocol'
 import { useSyncExternalStore } from 'react'
 import { api } from '../../api'
 
-/** The ask-two dialog: closed, or open for the Bot whose composer started it. */
-let setup: string | null = null
+/** The Debate dialog: closed, or open for the Bot whose composer started it, with the prompt typed after /debate. */
+export type Setup = { agentId: string; prompt: string }
+let setup: Setup | null = null
 const subs = new Set<() => void>()
-export const openSetup = (agentId: string | null): void => { setup = agentId; subs.forEach((f) => f()) }
-export const useSetup = (): string | null => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => setup)
+export const openSetup = (agentId: string | null, prompt = ''): void => { setup = agentId ? { agentId, prompt } : null; subs.forEach((f) => f()) }
+export const getSetup = (): Setup | null => setup
+export const useSetup = (): Setup | null => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, getSetup)
 
 export const PHASE_WORD = { thinking: 'Thinking', working: 'Working', ready: 'Ready', needs: 'Needs you' } as const
 /** Same model on both sides (an empty pick means each Bot's own model, so two empty picks on one Bot are the same). */
