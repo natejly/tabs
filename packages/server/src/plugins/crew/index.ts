@@ -1,14 +1,16 @@
-import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
+import { CREW_COLORS, CREW_STYLES, MAX_CREW_INSTRUCTIONS, type Crew, type FloorTestRequest } from '@boathouse/protocol'
 import { z } from 'zod'
 import { HttpError, uid } from '../../util.js'
+import type { WidgetType } from '../types.js'
 import { diskFiles } from '../files/disk.js'
 import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
 import { conciergeBlock } from './concierge.js'
-import { crewThreads, floorOf } from './driver.js'
+import { armFloor, crewThreads, floorOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
-import { backfillActivity, migrateCrews } from './migrate.js'
+import { backfillActivity, backfillFloor, migrateCrews } from './migrate.js'
+import { leadOf, testFloor } from './manager.js'
 import { routeNote } from './route.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
@@ -20,6 +22,40 @@ const fields = {
   instructions: z.string().max(MAX_CREW_INSTRUCTIONS),
 }
 const ids = z.array(z.string().max(64)).max(500)
+const floorFields = {
+  leadId: z.string().max(64),
+  style: z.enum(CREW_STYLES as [string, ...string[]]),
+  discussRounds: z.number().int().min(1).max(4),
+  participation: z.record(z.enum(['on', 'muted'])),
+}
+const arm = z.union([z.null(), z.object({ mode: z.literal('everyone') }), z.object({ mode: z.literal('just'), botId: z.string().max(64) }), z.object({ mode: z.literal('discuss'), rounds: z.number().int().min(1).max(4) })])
+
+interface Clarify { title: string; body: string; options: { id: string; label: string; sub: string }[] }
+/** The lead's "who should take this?" card. A tap acts like an @mention (queue: true: a button never counts as a typed reply that closes cards). */
+const clarifyCard: WidgetType = {
+  parse(v) {
+    const d = v as Clarify
+    if (!d || typeof d.title !== 'string' || !Array.isArray(d.options)) throw new Error('bad clarify card')
+    return d
+  },
+  actions: {
+    pick: {
+      input: { option: { type: 'string', max: 100 } },
+      async run(ctx, w, input) {
+        const d = w.body.data as Clarify
+        const o = d.options.find((x) => x.id === input.option) // stored options win over client input
+        if (!o) throw new HttpError(400, 'Not one of the choices')
+        if (o.id === 'never') return { state: 'done', note: 'Dropped. Nobody was asked' }
+        const everyone = o.id === 'everyone'
+        await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: everyone ? '@everyone' : `@${o.label}`, ...(everyone ? {} : { mentions: [{ type: 'mention' as const, id: o.id, name: o.label }] }), initiator: 'user', queue: true })
+        return { state: 'done', note: everyone ? 'You picked Everyone' : `You picked ${o.label}` }
+      },
+    },
+  },
+}
+
+/** After membership changes: the lead stays a member (else the first one), and participation keeps only members. */
+const fixFloor = (c: Crew): Crew => ({ ...c, leadId: c.memberIds.includes(c.leadId) ? c.leadId : (c.memberIds[0] ?? ''), participation: Object.fromEntries(Object.entries(c.participation ?? {}).filter(([k]) => c.memberIds.includes(k))) })
 
 const plugin: PluginManifest = {
   id: 'crew',
@@ -50,11 +86,12 @@ const plugin: PluginManifest = {
     return door || blocks.length ? [...blocks, ...(door ? [door] : [])] : undefined
   },
   notes: async (ctx, agent, m) => routeNote(ctx, agent, m),
-  migrate: (ctx) => { migrateCrews(ctx); backfillActivity(ctx) },
+  migrate: (ctx) => { migrateCrews(ctx); backfillFloor(ctx); backfillActivity(ctx) },
+  widgets: { 'crew.clarify': clarifyCard },
   threads: crewThreads,
   turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
-    for (const c of crewsOf(ctx, id)) crews(ctx).put({ ...c, memberIds: c.memberIds.filter((m) => m !== id) })
+    for (const c of crewsOf(ctx, id)) crews(ctx).put(fixFloor({ ...c, memberIds: c.memberIds.filter((m) => m !== id) }))
     announce(ctx)
   },
   routes: (app, ctx) => {
@@ -99,7 +136,25 @@ const plugin: PluginManifest = {
       return c.json(announce(ctx))
     })
 
-    app.get('/api/crews/:id/floor', (c) => c.json(floorOf(ctx, crew(c.req.param('id')).id)?.state() ?? { crewId: c.req.param('id'), running: false, thinking: [] }))
+    app.get('/api/crews/:id/floor', (c) => {
+      const s = crew(c.req.param('id'))
+      return c.json(floorOf(ctx, s.id)?.state() ?? { crewId: s.id, running: false, thinking: [], lead: leadOf(s, s.memberIds.flatMap((m) => (ctx.agents.get(m) ? [{ id: m }] : []))) })
+    })
+    // The owner's chip for the next message (Ask everyone / Just <Bot> / Let them discuss); null clears it.
+    app.put('/api/crews/:id/arm', async (c) => {
+      const s = crew(c.req.param('id'))
+      const o = arm.parse(await c.req.json())
+      if (o?.mode === 'just' && !s.memberIds.includes(o.botId)) throw new HttpError(400, 'Not a member')
+      armFloor(ctx, s.id, o)
+      return c.json({ ok: true })
+    })
+    // "Test the floor": who would the picker choose for this message? One Background-model call; nothing is posted and no Bot runs.
+    app.post('/api/crews/:id/floor/test', async (c) => {
+      const s = crew(c.req.param('id'))
+      const b = z.object({ message: z.string().trim().min(1).max(2000) }).parse(await c.req.json()) satisfies FloorTestRequest
+      const history = ctx.tx.page(s.id, undefined, 12, s.threadSessionId).flatMap((e) => (e.body.kind === 'user_message' ? [{ who: e.body.from ? e.body.from.name : 'Owner', text: e.body.text }] : e.body.kind === 'assistant_text' && !e.body.streaming ? [{ who: ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot', text: e.body.text }] : []))
+      return c.json(await testFloor(ctx, s, b.message, history))
+    })
     app.post('/api/crews/:id/stop', (c) => c.json({ hadActiveRun: ctx.loop.interrupt(crew(c.req.param('id')).id) }))
 
     // A fresh conversation: a new thread session (the old transcript stays visible, like a Bot's).
@@ -115,10 +170,11 @@ const plugin: PluginManifest = {
 
     app.patch('/api/crews/:id', async (c) => {
       const s = crew(c.req.param('id'))
-      const b = z.object({ ...fields, memberIds: ids }).partial().parse(await c.req.json())
+      const b = z.object({ ...fields, ...floorFields, memberIds: ids }).partial().parse(await c.req.json())
       if (b.memberIds) checkBots(b.memberIds)
       const memberIds = b.memberIds ? [...new Set(b.memberIds)] : s.memberIds
-      const next: Crew = { ...s, ...b, memberIds }
+      if (b.leadId !== undefined && !memberIds.includes(b.leadId)) throw new HttpError(400, 'The lead must be a member')
+      const next: Crew = fixFloor({ ...s, ...b, memberIds } as Crew)
       crews(ctx).put(next)
       // A Bot that leaves the crew leaves its folder too.
       for (const m of s.memberIds) if (!memberIds.includes(m) && ctx.agents.get(m)?.homeCrewId === s.id) ctx.agents.update(m, { homeCrewId: null })

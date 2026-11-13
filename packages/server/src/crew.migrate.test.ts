@@ -69,7 +69,7 @@ test('migration is idempotent, and a run that died half-way is finished by the n
     // crash between "crew written" and "old row removed"
     const s = seed()
     try {
-      s.ctx.store<Crew>('crews').put({ id: s.room.id, name: 'Standup', color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: s.room.currentSessionId, createdAt: 1 })
+      s.ctx.store<Crew>('crews').put({ id: s.room.id, name: 'Standup', color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: s.room.currentSessionId, createdAt: 1, leadId: '', style: 'one-voice', discussRounds: 2, participation: {} })
       migrateCrews(s.ctx)
       assert.equal(s.ctx.agents.get(s.room.id), undefined)
       assert.deepEqual(s.ctx.store<Crew>('crews').get(s.room.id)!.memberIds, []) // the crew written before the crash is kept as is

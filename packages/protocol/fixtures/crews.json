@@ -11,7 +11,11 @@
       ],
       "instructions": "Plan the trip together.",
       "threadSessionId": "sess-crew",
-      "createdAt": 1759000000000
+      "createdAt": 1759000000000,
+      "leadId": "a-1",
+      "style": "one-voice",
+      "discussRounds": 2,
+      "participation": {}
     }
   ],
   "layout": {
