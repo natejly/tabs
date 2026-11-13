@@ -2434,11 +2434,13 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
 .doc-card.gone .doc-card-title { text-decoration: line-through; }
 .doc-card-type { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-0); }
-.doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
+.doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
 /* Overlay on the thumbnail so the card keeps its height; the bar itself passes clicks through to the open button, only its controls catch them. */
 .doc-card-actions > * { pointer-events: auto; }
 .doc-card-actions .version-list { right: auto; left: 0; max-width: calc(100vw - 2 * var(--s-4)); } /* open rightward: the card sits at the left of the chat, so right-anchored popovers ran off the left edge or under the rail in a narrow window */
-.doc-card-actions .hint { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-card-actions > * { flex: none; }
+.doc-card-actions > .spacer { flex: 1 1 0; min-width: 0; }
+.doc-card-actions .hint { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-card:hover .doc-card-actions, .doc-card:focus-within .doc-card-actions, .doc-card:has([aria-expanded="true"]) .doc-card-actions { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .doc-card-actions { position: static; opacity: 1; background: none; border-bottom: 0; padding: 0 var(--s-2) var(--s-2); } }
 
@@ -2908,3 +2910,9 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .fr-bar { gap: var(--s-1); }
 .fr-bar .btn.ghost { padding-inline: var(--s-1); }
 .fr-bar > .grow:not(:first-child) { flex: 0 0 0; } /* no spacer: Keep and Revert lead, the quiet actions follow on the same row when the pane is narrow */
+
+/* Chat card text excerpt: the file's first lines on the themed surface (no server picture for text and code). */
+.doc-card .file-thumb.doc-excerpt { display: block; background: var(--surface-2); }
+.doc-excerpt code { display: block; padding: 36px var(--s-3) var(--s-2); font-family: var(--mono); font-size: 11px; line-height: 1.45; color: var(--text-2); white-space: pre; overflow: hidden; height: 100%; box-sizing: border-box; }
+.doc-excerpt code.prose { font-family: var(--font); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc-card-actions .btn.sm { padding-inline: var(--s-1); font-size: var(--fs-0); } /* keeps version + Changes + menu on one line at 180px */
