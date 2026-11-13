@@ -7,6 +7,7 @@ import { KeyNav } from './components/KeyNav'
 import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
+import { Omnibox } from './components/Omnibox'
 import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
 import { desktopPlugins } from './lib/pluginHost'
@@ -90,6 +91,7 @@ function Shell() {
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Switcher />
+      <Omnibox />
       <PluginPanels slot="overlay" />
       <ShortcutHints />
       <KeyNav />
