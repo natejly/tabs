@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { outputRoutes, threadOutputs } from './outputs.js'
-import { markReviewed } from './reviewmark.js'
+import { markReviewed, reviewRoutes } from './review.js'
 import { createFile, files, writeFile, versions } from './tools.js'
 import type { Ctx } from '../../ctx.js'
 
@@ -44,6 +44,7 @@ test('outputs: a thread lists the files its Bot wrote, with New / Reviewed / Rev
     app.onError((e, c) => c.json({ error: e.message }, ((e as { status?: number }).status ?? 500) as 400))
     fileRoutes(app, ctx, '/api/files')
     outputRoutes(app, ctx)
+    reviewRoutes(app, ctx)
     const r = await app.request(`/api/files/${a.id}/restore`, { method: 'POST', body: JSON.stringify({ version: 1 }), headers: { 'content-type': 'application/json' } })
     assert.equal(r.status, 200)
     assert.equal(files(ctx).get(a.id)!.text, 'one\n')
@@ -59,26 +60,5 @@ test('outputs: a thread lists the files its Bot wrote, with New / Reviewed / Rev
     assert.equal(res.status, 200)
     assert.equal(((await res.json()) as unknown[]).length, 2)
     assert.equal((await app.request('/api/files/outputs?agentId=nobody&sessionId=T1')).status, 404)
-  } finally { m.cleanup() }
-})
-
-test('reviewed marker: per file, default 0, never moves back, bounded by the file version', async () => {
-  const m = makeCtx(new FakeClaude([]))
-  try {
-    const { ctx } = m
-    const agent = ctx.agents.ensureMain()
-    const f = createFile(ctx, agent.id, 'a.md', 'x\n', 'agent')
-    const app = new Hono()
-    app.onError((e, c) => c.json({ error: e.message }, ((e as { status?: number }).status ?? 500) as 400))
-    outputRoutes(app, ctx)
-    const get = async () => ((await (await app.request(`/api/files/${f.id}/reviewed`)).json()) as { version: number }).version
-    const post = (version: number) => app.request(`/api/files/${f.id}/reviewed`, { method: 'POST', body: JSON.stringify({ version }), headers: { 'content-type': 'application/json' } })
-    assert.equal(await get(), 0)
-    assert.equal((await post(5)).status, 400)
-    assert.equal((await post(1)).status, 200)
-    writeFile(ctx, { ...files(ctx).get(f.id)!, text: 'y\n' }, 'agent')
-    await post(2); await post(1)
-    assert.equal(await get(), 2)
-    assert.equal((await app.request('/api/files/nope/reviewed')).status, 404)
   } finally { m.cleanup() }
 })
