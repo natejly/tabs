@@ -7,11 +7,11 @@ import { planClose } from '../renderer/src/lib/threads'
 const th = (id: string, o: Partial<ThreadInfo> = {}): ThreadInfo => ({ id, agentId: 'a', title: id, createdAt: 1, lastActivityAt: 1, archived: false, unread: false, state: 'idle', approval: false, lastMessage: '', pinned: false, order: 0, ...o })
 const key = (o: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>) => ({ key: 'w', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
 
-test('closeTarget: layer beats tile beats thread', () => {
+test('closeTarget: layer beats tile beats tab', () => {
   assert.equal(closeTarget({ layer: true, tiled: true }), 'layer')
   assert.equal(closeTarget({ layer: true, tiled: false }), 'layer')
   assert.equal(closeTarget({ layer: false, tiled: true }), 'tile')
-  assert.equal(closeTarget({ layer: false, tiled: false }), 'thread')
+  assert.equal(closeTarget({ layer: false, tiled: false }), 'tab')
 })
 
 test('isCloseKey: plain Cmd/Ctrl+W only', () => {
