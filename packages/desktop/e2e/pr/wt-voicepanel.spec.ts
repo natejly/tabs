@@ -17,7 +17,7 @@ test('hands-free panel sits in the chat and its settings are the live voice', as
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })

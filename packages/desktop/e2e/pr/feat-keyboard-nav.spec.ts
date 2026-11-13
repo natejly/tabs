@@ -18,13 +18,13 @@ test('? opens the shortcuts sheet, Esc closes it', async ({ page }) => {
   await expect(sheet).toHaveCount(0)
 })
 
-test('mod+F opens the switcher like mod+K', async ({ page }) => {
-  const sw = page.getByRole('dialog', { name: 'Switch Bot or go to' })
+test('mod+F opens the ⌘N box like mod+N', async ({ page }) => {
+  const sw = page.getByRole('dialog', { name: 'Open anything' })
   await page.keyboard.press(`${MOD}+f`)
   await expect(sw).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(sw).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+k`)
+  await page.keyboard.press(`${MOD}+n`)
   await expect(sw).toBeVisible()
   await page.keyboard.press('Escape')
 })

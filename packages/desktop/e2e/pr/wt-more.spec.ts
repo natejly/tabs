@@ -4,8 +4,9 @@ import { expect, test } from '../fixtures'
 test('More menu ends with New bot, New routine (New crew is Dev mode only); installed plugins are found by typing', async ({ page }) => {
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('option', { name: 'Meetings', exact: true })).toHaveCount(0)
+  await page.locator('.palette input').fill('>') // commands only
   const labels = (await page.locator('.palette-list [role=option] .truncate').allTextContents()).map((s) => s.trim())
-  expect(labels.filter((l) => ['New bot', 'New crew', 'Routines', 'New routine'].includes(l))).toEqual(['New bot', 'Routines', 'New routine']) // app rows (Memory, enabled plugins) are listed after the actions and vary with earlier specs
+  expect(labels.filter((l) => ['New bot', 'New crew', 'Routines', 'New routine'].includes(l)).sort()).toEqual(['New bot', 'New crew', 'New routine', 'Routines']) // New crew is in ⌘N for everyone now
   await page.locator('.palette input').fill('Meetings')
   await expect(page.getByRole('option', { name: 'Google Workspace', exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: 'Meetings', exact: true }).click()

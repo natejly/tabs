@@ -35,7 +35,7 @@ test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const bot = () => `Bot ${String(nextBot++ % 24 + 1).padStart(2, '0')}`
 async function ask(page: Page, text: string) {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot()); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot()); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')

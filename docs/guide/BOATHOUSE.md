@@ -15,10 +15,10 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 
 ## Bot identity
 
-Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
+Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘N.
 
 - **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's character. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
-- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘K, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse. ⌘K also finds Bots by role words (names rank first).
+- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘N, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse.
 - **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot has none.
 - **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
 - Dev mode does not change any of this.
@@ -148,7 +148,7 @@ Plugin authors: give a tool an optional `present(ctx, input, { agent })` that re
 
 ## Routines and heartbeat
 
-- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
+- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from Cmd+N (type >).
 - **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
 - **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
 
@@ -193,11 +193,11 @@ The agent box is the device where Bots run their tools. By default it is the hom
 
 Use Cmd on Mac, Ctrl elsewhere.
 
-- Cmd+K: switcher (jump to a Bot).
-- Cmd+N or Cmd+T: new thread in the open Bot.
+- Cmd+N: open anything (a Bot, thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
+- Cmd+T: new thread in the open Bot.
 - Cmd+W: close the open thread. Nothing is deleted: the thread moves to All threads > Archived, the most recently active thread opens, and the toast offers Undo (opening an archived thread also brings it back). If the thread is running or waiting for you, you are asked first; closing never stops the run, and a reply or approval from a closed thread brings its tab back. A Bot's only thread stays open and shows a hint. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the thread. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
-- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+K). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B still widens or narrows the sidebar.
+- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B still widens or narrows the sidebar.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
@@ -509,13 +509,13 @@ The Boathouse agent answers you itself or routes to the Bot or crew that fits be
 
 ## The rail: Pinned, Crews, Recent, Bench
 
-The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+K results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
+The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+N results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
 
 ## Rail tips
 
-- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in the switcher (Cmd+K); open it and its menu says Show in sidebar.
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in Cmd+N when you type its name; open it and its menu says Show in sidebar.
 
-The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+N for a new chat, or Edit in Cmd+K.
+The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+T for a new chat, or the Edit command in Cmd+N (type >).
 
 ## Editing a file with the Bot
 

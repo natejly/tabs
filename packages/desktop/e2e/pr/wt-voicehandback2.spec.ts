@@ -4,7 +4,7 @@ test('the side panel shows Context without Dev mode, and no Activity tab', async
   await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): void } }).desktop.setDevMode(false))
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Show side panel' }).click()

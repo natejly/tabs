@@ -24,7 +24,7 @@ test('crews: hidden in plain mode, members still listed; Dev mode shows them', a
   const rail = page.locator('.rail')
   await expect(rail.locator('.rail-folder, .rail-row-crew')).toHaveCount(0)
   await expect(rail.locator(`[data-id="${member}"]`).first()).toBeAttached() // a crew member must not vanish
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -35,7 +35,7 @@ test('crews: hidden in plain mode, members still listed; Dev mode shows them', a
 
   await devOn(page)
   await expect(rail.locator('.rail-folder, .rail-row-crew').first()).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 })

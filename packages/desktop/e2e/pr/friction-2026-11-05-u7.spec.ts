@@ -8,7 +8,7 @@ const DAYS = Array.from({ length: 6 }, (_, i) => `Day ${i + 1}`).join('\n')
 const TALL = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
 
 async function say(page: Page, text: string, bot?: string) {
-  if (bot) { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
+  if (bot) { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
