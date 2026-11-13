@@ -100,7 +100,7 @@ export function rowBadge(res: Pick<FloorTestResponse, 'plan' | 'lead' | 'rows'>,
   const rank = res.rows.filter((r) => r.picked).findIndex((r) => r.id === row.id)
   return rank === 0 ? 'first pick' : rank === 1 ? 'second pick' : 'pick'
 }
-export const rowStatus = (row: FloorTestRow): string => (row.takesPart ? 'answers' : 'not taking part')
+export const rowStatus = (row: FloorTestRow): string => (row.takesPart ? '' : 'not taking part')
 
 const tokens = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`)
 /** Two lines for the cost block. Estimate: the real call runs on the Background model. */
