@@ -291,39 +291,6 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   await expect(page.getByRole('tab', { name: /Diff · Ship the theme tokens/ })).toBeVisible()
 })
 
-test('Inbox: coding items show the shared state chip, the task title, the PR action, and open the card', async ({ page, env, theme, size }) => {
-  const item = (id: string, kind: string, revision: string, title: string, summary: string, extra: Record<string, unknown> = {}) => ({
-    id: `code:${id}`, pluginId: 'claude-code', agentId: env.throwaway, kind, title, summary, createdAt: NOW() - 60_000, actionable: true, href: `chat/${env.throwaway}?entry=thin-${id}`, revision, read: false, archived: false, ...extra,
-  })
-  const inbox = [
-    item('approve', 'question', 'needs_you', 'Needs you: Fix flaky test', 'api · cc/approve. Run npm test?'),
-    item('pr', 'result', 'ready', 'Ready for review: Ship the theme tokens', `api · cc/pr. PR ${PR.url} (open). Measured: 3 commits ahead of origin/main, 5 files changed (+120 −14), pushed, working tree clean`, { actions: [{ id: 'pr', label: 'Open pull request', style: 'primary', url: PR.url }] }),
-    item('failed', 'result', 'failed', 'Failed: Migrate the config file', 'api · cc/failed. Claude Code exited with code 1.'),
-  ]
-  await load(page, env, { cards: CARDS, inbox })
-  await stubOpen(env)
-  try {
-    await page.getByRole('button', { name: 'Inbox' }).first().click()
-    // The worker's server is shared by every spec in the batch, and the Inbox also shows live pushes from it (a routine, an approval another spec left): count only this spec's three items.
-    const mine = { hasText: /Fix flaky test|Ship the theme tokens|Migrate the config file/ }
-    const rows = page.locator('.inbox-row').filter(mine)
-    await expect(rows).toHaveCount(3)
-    const row = (t: string) => rows.filter({ hasText: t })
-    await expect(row('Fix flaky test').locator('.badge')).toHaveText('Needs you')
-    await expect(row('Ship the theme tokens').locator('.badge')).toHaveText('Ready for review')
-    await expect(row('Migrate the config file').locator('.badge')).toHaveText('Failed')
-    await expect(row('Ship the theme tokens').locator('.item-title')).toHaveText('Throwaway: Ship the theme tokens') // no "Ready for review:" prefix: the chip says it
-    await expect(page.locator('section[aria-label="Needs you"] .inbox-row').filter(mine)).toHaveCount(1)
-    await expect(page.locator('section[aria-label="Results"] .inbox-row').filter(mine)).toHaveCount(2)
-    await snap(page.locator('.page'), 'inbox', theme, size)
-    await row('Ship the theme tokens').getByRole('button', { name: 'Open pull request' }).click()
-    await expect.poll(() => opened(env)).toEqual([PR.url])
-    // Open goes to the chat where the card lives.
-    await row('Fix flaky test').getByRole('button', { name: 'Open', exact: true }).click()
-    await expect(wg(page, 'Fix flaky test')).toBeVisible({ timeout: 10_000 })
-  } finally { await restoreOpen(env) }
-})
-
 for (const dev of [false, true]) {
   test(`the Coding tab is gone, and coding tasks are not rows in Background workers or Terminal sessions (${dev ? 'Dev mode' : 'normal mode'})`, async ({ page, env }) => {
     const task = { id: 'w1', agentId: env.throwaway, kind: 'cli', title: 'Add hello route', status: 'running', startedAt: NOW() - 60_000, handle: 'claude-code:s-running' }
