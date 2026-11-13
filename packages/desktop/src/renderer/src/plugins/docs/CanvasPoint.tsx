@@ -94,7 +94,10 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
 
   const r = pin ? rectToSurface(pin.rect, z) : null
   const a = { w: area.current?.clientWidth ?? 800, h: area.current?.clientHeight ?? 600 } // ponytail: read at render; a pure resize re-places on the next frame message
-  const pos = r ? placePopover(r, a, POP) : null
+  // 8px of air on every side, and narrower than the surface when the pane is: at 340px it ran edge to edge
+  const popW = Math.min(POP.w, a.w - 16)
+  const p0 = r ? placePopover({ ...r, x: r.x - 8, y: r.y - 8 }, { w: a.w - 16, h: a.h - 16 }, { w: popW, h: POP.h }) : null
+  const pos = p0 ? { ...p0, left: p0.left + 8, top: p0.top + 8 } : null
   const who = describePoint(pin ?? { kind: 'part', name: '', tag: '' })
   const layer = live ? (
     <div ref={area} className="canvas-point-layer">
@@ -102,7 +105,7 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
         <>
           <div className="canvas-point-box" aria-hidden="true" style={{ left: r.x, top: r.y, width: r.w, height: r.h, borderColor: color }} />
           <div className="canvas-point-tag" aria-hidden="true" style={{ left: r.x, top: Math.max(0, r.y - 22), background: color }}>{pin.kind}{pin.name ? ` · ${pin.name}` : ''}</div>
-          <form className="canvas-point-pop" aria-label={`Ask ${bot?.name ?? 'the Bot'} to change ${who}`} style={{ left: pos.left, top: pos.top, width: POP.w, borderColor: color }} onSubmit={(e) => { e.preventDefault(); void send() }}>
+          <form className="canvas-point-pop" aria-label={`Ask ${bot?.name ?? 'the Bot'} to change ${who}`} style={{ left: pos.left, top: pos.top, width: popW, borderColor: color }} onSubmit={(e) => { e.preventDefault(); void send() }}>
             <div className="row gap">
               <BotCrewmate agent={bot ?? { id: agentId, name: 'Bot' }} mood="idle" size={20} />
               <input ref={input} className="input grow" aria-label={`Ask ${bot?.name ?? 'the Bot'} to change this`} placeholder={`Ask ${bot?.name ?? 'the Bot'} to change this…`} value={draft} maxLength={1000} onChange={(e) => setDraft(e.target.value)} />
