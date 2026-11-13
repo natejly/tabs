@@ -11,7 +11,7 @@ const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 async function openAutonomy(page: import('@playwright/test').Page) {
   await page.keyboard.press(`${mod}+,`)
-  await openSettingsPage(page, 'Privacy & Approvals')
+  await openSettingsPage(page, 'Approvals & privacy')
 }
 
 test('U1: Activity is part of Settings > Privacy & Approvals with Dev mode off (no page of its own, no link to leave for)', async ({ page }) => {
@@ -23,8 +23,8 @@ test('U1: Activity is part of Settings > Privacy & Approvals with Dev mode off (
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'false')
 })
 
-// The Autonomy page's own Waiting list and its 3s poll were removed in 149416b9 (approvals live in Inbox now), so the "recovered poll clears the error" check went with it; the double-click guard moved to the Inbox row.
-test('U5: Inbox Approve double-click sends one resolve', async ({ page, env }) => {
+// The Autonomy page's own Waiting list and its 3s poll were removed in 149416b9, so the "recovered poll clears the error" check went with it; the double-click guard lives on the approval card in the Bot's chat (the Inbox is gone).
+test('U5: approval card Approve double-click sends one resolve', async ({ page, env }) => {
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const call = (method: string, path: string, body?: unknown) =>
     fetch(env.url + path, { method, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -44,17 +44,16 @@ test('U5: Inbox Approve double-click sends one resolve', async ({ page, env }) =
     await box.fill('u5 write')
     await box.press('Enter')
     await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: /^Inbox/ }).click()
     // Count resolves in-page and hold each one so a second click would land while the first is in flight.
     await page.evaluate(() => {
       const w = window as unknown as { __posts: number }; w.__posts = 0
       const orig = window.fetch.bind(window)
       window.fetch = async (i, init) => {
-        if (/\/api\/inbox\/.*\/action$/.test(String(i instanceof Request ? i.url : i))) { w.__posts++; await new Promise((r) => setTimeout(r, 600)) }
+        if (/\/api\/approvals\/.*\/resolve$/.test(String(i instanceof Request ? i.url : i))) { w.__posts++; await new Promise((r) => setTimeout(r, 600)) }
         return orig(i, init)
       }
     })
-    const approve = page.locator('.inbox-row').getByRole('button', { name: 'Approve', exact: true })
+    const approve = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first()
     await expect(approve).toBeVisible()
     await approve.dblclick()
     await expect(approve).toBeDisabled()
