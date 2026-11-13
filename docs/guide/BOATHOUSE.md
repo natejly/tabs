@@ -33,7 +33,7 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 - If the Bot is waiting on an approval card, a question card (confirm or choice), or a vault request, replying skips it. The card shows "Skipped. You replied in chat" and the Bot is told you did not approve and what you said instead. Typing "yes" never approves anything; to approve, use the card, or ask the Bot to propose the action again and approve the new card. Touch ID and vault approvals are skipped the same way and are never approved by chat.
 - Routines, heartbeats and other background work never steer a turn; they wait their turn as before. Your message still takes priority over a running routine.
 - Use the Stop button to cancel a turn. It stays on screen the whole time a reply is generating, including while you type. Steering only adds your message.
-- If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong. Try again." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
+- If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
 
 ## Slash commands
 
