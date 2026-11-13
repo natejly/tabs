@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildRows, classifyUrl, parseQuery, rowLabel, statusWord, textScore, type OBot, type Source } from '../renderer/src/lib/omnibox'
+import { buildRows, classifyUrl, commandScore, parseQuery, rowLabel, statusWord, textScore, type OBot, type OCommand, type Source } from '../renderer/src/lib/omnibox'
 
 const NOW = 1_000_000_000_000, DAY = 86_400_000
 const bots: OBot[] = [{ id: 'k', name: 'Kite', status: 'idle' }, { id: 'h', name: 'Hex', status: 'working' }, { id: 'n', name: 'Notes', status: 'idle' }]
@@ -111,4 +111,66 @@ test('kind filter narrows the rows', () => {
 
 test('status words are plain', () => {
   assert.deepEqual((['idle', 'thinking', 'working', 'waiting'] as const).map(statusWord), ['Ready', 'Thinking', 'Working', 'Needs you'])
+})
+
+const cmd = (label: string, o: Partial<OCommand> = {}): OCommand => ({ id: label, label, run: label, ...o })
+const commands: OCommand[] = [
+  cmd('New bot', { create: true, keywords: 'create bot' }), cmd('New crew', { create: true }), cmd('New routine', { create: true }),
+  cmd('Toggle sidebar', { shortcut: '⌘\\', keywords: 'hide show rail' }), cmd('Bots settings'), cmd('Start a task', { always: true }), cmd('Stop all', { strict: true }),
+]
+const withCmds: Source = { ...src, commands }
+const labels = (q: string, f?: Parameters<typeof buildRows>[2]) => buildRows(q, withCmds, f).map((r) => rowLabel(r, bots))
+
+test('`>` shows only commands, all of them when blank, ranked when typed', () => {
+  assert.deepEqual(parseQuery('>side'), { mode: 'cmd', text: 'side' })
+  const all = buildRows('>', withCmds)
+  assert.ok(all.every((r) => r.k === 'cmd' || r.k === 'new'))
+  assert.equal(all.filter((r) => r.k === 'cmd').length, commands.length)
+  assert.deepEqual(labels('>sidebar'), ['Toggle sidebar'])
+  assert.equal(labels('> hide')[0], 'Toggle sidebar') // keyword alias
+  assert.ok(!kinds('>notes').some((k) => k === 'bot' || k === 'thread' || k === 'item' || k === 'ask'))
+})
+
+test('typing new lists every create command ahead of threads, plus New thread for the focused Bot', () => {
+  const l = labels('new')
+  for (const x of ['New bot', 'New crew', 'New routine', 'New thread with Kite']) assert.ok(l.includes(x), x)
+  assert.ok(l.slice(0, 4).every((x) => x.startsWith('New')))
+})
+
+test('commands rank with the same matcher in All, and have their own filter', () => {
+  assert.ok(commandScore('toggle', commands[3]!) >= 80)
+  assert.ok(commandScore('tgl', commands[3]!) > 0 && commandScore('tgl', commands[3]!) < 40) // fuzzy is the weak tail
+  assert.equal(commandScore('zzz', commands[3]!), 0)
+  assert.equal(labels('bots settings', 'command')[0], 'Bots settings')
+  assert.ok(!kinds('bots settings', 'thread').includes('cmd'))
+  // a Bot name still beats a command that merely contains it
+  assert.equal(buildRows('bots', withCmds)[0]!.k, 'cmd') // no Bot called "bots" in this fixture, so the command leads
+  assert.equal(buildRows('kite', withCmds)[0]!.k, 'bot')
+})
+
+test('Stop all needs a deliberate 3+ letter prefix; Start a task shows for any phrase', () => {
+  for (const q of ['st', 'sal', 'opal']) assert.ok(!labels(q).includes('Stop all'), q)
+  assert.ok(labels('sto').includes('Stop all'))
+  assert.ok(labels('plan my week').includes('Start a task'))
+  assert.ok(!labels('plan').includes('Start a task'))
+})
+
+test('empty state keeps recents and adds a short Create group', () => {
+  const r = buildRows('', withCmds)
+  assert.equal(r[0]!.k, 'new')
+  const create = r.filter((x) => x.k === 'cmd').map((x) => rowLabel(x, bots))
+  assert.deepEqual(create, ['New bot', 'New crew', 'New routine'])
+  assert.deepEqual(r.slice(-3).map((x) => x.k), ['cmd', 'cmd', 'cmd'])
+  assert.deepEqual(kinds(''), buildRows('', src).map((x) => x.k)) // no commands supplied: unchanged
+})
+
+test('search hits sit after ranked rows and before Ask, under All and Search', () => {
+  const hit = { kind: 'chat' as const, id: 'h1', title: 'Vendor call', agentId: 'k' }
+  const s: Source = { ...withCmds, hits: [hit] }
+  const k = buildRows('vendor', s).map((r) => r.k)
+  assert.equal(k.at(-1), 'ask')
+  assert.equal(k.at(-2), 'hit')
+  assert.deepEqual(buildRows('vendor', s, 'search').map((r) => r.k), ['hit', 'ask'])
+  assert.ok(!buildRows('vendor', s, 'thread').some((r) => r.k === 'hit'))
+  assert.ok(!buildRows('>vendor', s).some((r) => r.k === 'hit'))
 })

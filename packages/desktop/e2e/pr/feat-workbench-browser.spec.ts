@@ -36,9 +36,9 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
   const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
   // Off by default: the tab says how to turn it on.
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.getByText('Browser is off')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${size}-off-${theme}.png` })
 
@@ -118,9 +118,9 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
 })
 
 async function openTab(page: Page) {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.locator('.palette')).toHaveCount(0)
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
 }
 /** A point on the shown page as a fraction of the picture (the frame fills the stage, contained). */

@@ -31,7 +31,7 @@ const freshBot = async (env: Env, name: string) => {
   return bot
 }
 const open = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
 }
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
@@ -51,7 +51,7 @@ const replied = (env: Env, id: string, text: string) => expect.poll(async () => 
 }, { timeout: 30_000 }).toBe(true)
 const cases = (env: Env) => { const d = join(env.root, 'data', 'insight', 'cases'); return existsSync(d) ? readdirSync(d) : [] }
 // Chat hits that contain the words rank above Actions, so pick the row by its label instead of pressing Enter.
-const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(q); await page.locator('.palette [role="option"]').filter({ hasText: label }).first().click() }
+const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(q); await page.locator('.palette [role="option"]').filter({ hasText: label }).first().click() }
 
 test('mark a reply wrong from the card and with /wrong, add a note, undo; the case file follows', async ({ page, env, theme, size }) => {
   const bot = await freshBot(env, 'IX mark')

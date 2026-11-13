@@ -1,19 +1,7 @@
 import type { SearchHit } from '@boathouse/protocol'
-import { fuzzyMatch } from './groupEntries'
 import { panelItemOf } from './library'
 import type { PanelItem } from './panel'
 import { ADVANCED_PAGES, SETTINGS_PAGES, type SettingsPage } from './nav'
-
-/** Typed-search groups in display order. */
-export const HIT_GROUPS: { kind: SearchHit['kind']; label: string }[] = [
-  { kind: 'chat', label: 'Chats' },
-  { kind: 'file', label: 'Files' },
-  { kind: 'library', label: 'Library' },
-  { kind: 'memory', label: 'Memory' },
-  { kind: 'task', label: 'Tasks' },
-  { kind: 'routine', label: 'Routines' },
-]
-export const SECTIONS = ['Bots', ...HIT_GROUPS.map((g) => g.label), 'Actions', 'Apps', 'Settings'] as const
 
 export type HitTarget =
   | { to: 'chat'; agentId: string; entryId?: string; pane?: string; focus?: string }
@@ -35,33 +23,12 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
   return { to: 'nav', page: 'settings:routines', reveal: `${h.kind}-${h.id}` }
 }
 
-/** Flat keyboard order with a header flag on the first row of each non-empty section. */
-export function layout<T>(sections: { label: string; items: T[] }[]): { label: string; first: boolean; item: T }[] {
-  return sections.flatMap((s) => s.items.map((item, i) => ({ label: s.label, first: i === 0, item })))
-}
-
-/** Hands-free voice, templates, edit, resume setup and the like: typed search only. The empty palette stays bots, New bot/crew and Memory. */
-export function paletteCmds<T extends { label: string; run: string; keywords?: string }>(all: T[], query: string, voiceOn: boolean): T[] {
-  const q = query.trim()
-  if (!q) return []
-  // keywords match as a substring, not fuzzy, so an alias word adds no noise to unrelated queries
-  return all.filter((c) => (voiceOn || c.run !== 'talk') && (c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0 || !!c.keywords?.includes(q.toLowerCase())))
-}
-
-/** Stop all / Resume only on a deliberate prefix of its label (3+ chars), never a fuzzy hit: Enter on a stray query must not halt everything. */
-export function killCommand<T extends { label: string }>(query: string, halted: boolean, stop: T, resume: T): T | null {
-  const q = query.trim().toLowerCase()
-  const c = halted ? resume : stop
-  return q.length >= 3 && c.label.toLowerCase().startsWith(q) ? c : null
-}
-
 const LABELS: Record<SettingsPage, string> = {
   general: 'General', models: 'Models & accounts', bots: 'Bots', voice: 'Voice & shortcuts', memory: 'Memory & files', connections: 'Connections', privacy: 'Approvals & privacy', usage: 'Usage',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/computer': 'Computers', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
 }
 
-/** Settings pages matching a typed query; Dev-only pages need Dev mode. */
-export function settingsEntries(query: string, dev: boolean): { id: SettingsPage; label: string }[] {
-  if (!query.trim()) return []
-  return SETTINGS_PAGES.filter((p) => (dev || !ADVANCED_PAGES.includes(p)) && fuzzyMatch(query, `${LABELS[p]} settings`) >= 0).map((id) => ({ id, label: `${LABELS[id]} settings` }))
+/** Every Settings page as a ⌘N command; Dev-only pages need Dev mode. */
+export function settingsEntries(dev: boolean): { id: SettingsPage; label: string }[] {
+  return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${LABELS[id]} settings` }))
 }

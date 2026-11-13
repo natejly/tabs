@@ -13,7 +13,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
   })
 
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
@@ -34,8 +34,8 @@ test.beforeEach(async ({ page, size }) => {
   expect(got, 'window content size').toEqual(size)
 })
 
-test('palette: no Settings, Activity, or Usage; has New crew and New bot', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+k')
+test('⌘N empty state: no Settings, Activity, or Usage; offers New crew and New bot', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
   const labels = (await page.locator('.palette-list li[role=option] .truncate').allTextContents()).map((s) => s.trim())
   const banned = labels.filter((l) => l === 'Settings' || l === 'Activity' || l === 'Usage' || l.startsWith('Settings:'))

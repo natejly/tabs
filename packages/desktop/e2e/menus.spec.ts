@@ -9,7 +9,7 @@ async function go(page: Page, label: string) {
     if (label !== 'Settings') await openSettingsPage(page, label)
     return
   }
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(label)
   await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)

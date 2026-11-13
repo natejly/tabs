@@ -47,7 +47,7 @@ test.describe('playful motion', () => {
     expect(await menu.evaluate((el) => el.getAnimations().length)).toBe(0)
     await page.keyboard.press('Escape')
     // the palette is keyboard-only here: no entrance
-    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.press('ControlOrMeta+n')
     const pal = page.locator('.palette')
     await expect(pal).toBeVisible()
     expect(await pal.evaluate((el) => el.getAnimations().length)).toBe(0)

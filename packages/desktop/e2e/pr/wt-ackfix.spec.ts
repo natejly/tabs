@@ -35,7 +35,7 @@ test('normal chat shows the status line until the reply and no stock status line
     await page.evaluate(() => window.desktop.setDevMode(false))
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.press('ControlOrMeta+n')
     await page.locator('.palette input').fill('Ackfix Bot')
     await page.keyboard.press('Enter')
     await expect(page.locator('.composer textarea')).toBeVisible()
