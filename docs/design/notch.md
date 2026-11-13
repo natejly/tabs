@@ -3,7 +3,7 @@
 The notch answers, at a glance, who is working, who needs the owner and who just finished, and lets the owner jump to that chat, stop a run, and see and drive voice. Each active Bot is its Crewmate (a shape with eyes, see the Crewmate engine in `renderer/components/crewmate`), drawn in the outline variant on the black notch. It is a desktop plugin (`src/main/notchPlugin.ts`, `src/renderer/src/plugins/notch`) around a Swift helper (`native/notch`). Off by default: Settings > Appearance > "Show Bots in the notch".
 
 ![Needs you](notch/collapsed-crew.png)
-![Drive](notch/collapsed-drive.png)
+![Working](notch/collapsed-drive.png)
 ![Done](notch/collapsed-done.png)
 ![Expanded](notch/expanded-crew.png)
 ![Finished](notch/expanded-finished.png)
@@ -46,7 +46,7 @@ The `activity` line costs a summary call on the server, so main asks for it only
 
 ## Collapsed and expanded
 
-Left ear: up to three 16 pt Crewmates overlapping like a crew, "+N" past that, each in its mood (the first, by priority, sits on top). Right ear: one indicator by priority: "Needs you" in butter with the approval count (an approval waiting beats everything but a flash or status), voice bars, meeting clock, then "Drive" with the number of Bots working, then "Done" (or "Error") while a finished card is on show. Idle collapses the notch to its hardware size.
+Left ear: up to three 16 pt Crewmates overlapping like a crew, "+N" past that, each in its mood (the first, by priority, sits on top). Right ear: one indicator by priority: "Needs you" in butter with the approval count (an approval waiting beats everything but a flash or status), voice bars, meeting clock, then "Working" with the number of Bots working, then "Done" (or "Error") while a finished card is on show. Idle collapses the notch to its hardware size.
 
 Motion is cheap and calm: closed-form in time (no simulation state), drawn with a `TimelineView` at 15 fps in the ears and 30 fps in rows, which exists only while the notch is on screen. Every character breathes and blinks. Working does a small stroke rhythm (squash, rise, lean every 0.6 s). Done hops once when the mood begins, then rests with happy crescent eyes. Waiting wiggles and error shakes in a short burst on entering and then every 7 s and 10 s (error at half strength after the first) for as long as the card is on show, which ends when the owner opens that Bot. Only those two moods nudge. Reduce Motion: still poses and moods (eyes and the red "!" carry the meaning), no loops, no spring, rows appear instantly.
 

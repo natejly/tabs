@@ -427,7 +427,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const entryAt = lastActivityAt(entries, sessionId, undefined)
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
   const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
-  // The header character mood: this thread's state in rowing calls, plus what the Bot is doing now.
+  // The header character mood: this thread's state in plain words, plus what the Bot is doing now.
   const hdrStatus: AgentStatus = waiting ? 'waiting' : working ? (agent?.status === 'thinking' ? 'thinking' : 'working') : 'idle'
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 

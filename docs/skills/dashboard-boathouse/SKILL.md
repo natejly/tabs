@@ -42,7 +42,7 @@ const t = {
 - Panels: one level only (surface on bg). Inside a panel use rows separated by 1px `--bd`, not nested boxes. Collapsible detail uses the kit Section.
 - Status: small dot (8px) plus the word, in ok/warn/bad. Chips: height 26, radius 999, 1px border, 13px text, only for filters or tags that exist in the data.
 - Table for records, BarChart for category comparison, LineChart for time series, one accent series with the rest in `--tx3`. Axis labels with units, direct labels, no 3D, no pie over 4 slices.
-- Match app tone: terse, plain sentences, no ceremony; use the app's rowing vocabulary only where the app already uses it for that concept.
+- Match app tone: terse, plain sentences, no ceremony.
 
 ## Content
 - Real data only. Never invent metrics, trends, percentages, or sample rows. Missing data: a plain "No data yet" in `--tx3` at the spot where it would appear.
