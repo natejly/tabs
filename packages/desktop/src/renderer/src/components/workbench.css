@@ -2,13 +2,14 @@
 .workbench { flex-direction: column; }
 .wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--bg); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
 .wb-strip > *, .wb-strip button, .wb-strip input, .wb-strip select { -webkit-app-region: no-drag; }
-.wb-tabs { display: flex; align-items: stretch; align-self: stretch; min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.wb-tab { position: relative; flex: 0 1 168px; min-width: 56px; max-width: 200px; display: flex; align-items: stretch; border-bottom: 2px solid color-mix(in srgb, var(--bot-strong) 35%, transparent); box-sizing: border-box; }
+.wb-tabs { display: flex; align-items: stretch; align-self: stretch; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* narrow windows scroll the strip; the focused tab is brought into view */
+.wb-tabs::-webkit-scrollbar { display: none; }
+.wb-tab { position: relative; flex: 0 1 168px; min-width: 112px; max-width: 200px; display: flex; align-items: stretch; border-bottom: 2px solid color-mix(in srgb, var(--bot-strong) 35%, transparent); box-sizing: border-box; }
 .wb-tab.gap { margin-left: var(--s-3); }
 .wb-tab.on { background: color-mix(in srgb, var(--bot) 8%, transparent); border-bottom-color: var(--bot-strong); }
 .wb-tab.tiled:not(.on) { background: color-mix(in srgb, var(--bot) 4%, transparent); }
 .wb-tab.dragging { opacity: .45; }
-.wb-tab-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 22px 0 10px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.wb-tab-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 24px 0 8px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .wb-tab:hover .wb-tab-btn, .wb-tab.on .wb-tab-btn { color: var(--text); }
 .wb-tab.on .wb-tab-btn { font-weight: 600; }
 .wb-tab-btn:focus-visible { outline: 2px solid var(--bot-ring); outline-offset: -2px; border-radius: 4px; }
@@ -51,3 +52,7 @@
 .wb-gutter:focus-visible { outline: none; }
 .tile-drop-preview[data-zone='center'] { border-style: solid; }
 @media (prefers-reduced-motion: reduce) { .wb-live { animation: none; } }
+
+/* ⌘\ hid the rail: the strip is the leftmost thing and clears the traffic lights; the chat bar below it no longer needs to. */
+html[data-rail-hidden] .wb-strip { padding-left: calc(var(--rail-btn-x) + 27px); }
+html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }

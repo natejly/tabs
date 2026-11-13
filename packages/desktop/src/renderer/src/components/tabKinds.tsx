@@ -1,10 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { notifyError, ScopedBot, useApp } from '../context'
 import { planClose, threadsOf, threadTitle } from '../lib/threads'
 import { TileCtx } from '../lib/tileContext'
 import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
-import { quietFor, wbDispatch, wbGet } from '../lib/workbench'
+import { openTab, quietFor, wbDispatch, wbGet } from '../lib/workbench'
 import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
@@ -21,8 +21,15 @@ function ThreadView({ tab, focused, solo }: TabViewProps) {
 }
 
 /** Canvas and file: the existing viewer, full width. Its X closes the tab. */
-function ItemView({ tab, close }: TabViewProps) {
+function ItemView({ tab, close, setDirty }: TabViewProps) {
   const [expanded, setExpanded] = useState(false)
+  const fileId = tab.item?.type === 'file' ? tab.item.id : undefined
+  useEffect(() => {
+    if (!fileId) return
+    const on = (e: Event) => { const d = (e as CustomEvent<{ fileId: string; dirty: boolean }>).detail; if (d.fileId === fileId) setDirty(d.dirty) }
+    window.addEventListener('wb:dirty', on)
+    return () => window.removeEventListener('wb:dirty', on)
+  }, [fileId, setDirty])
   if (!tab.item) return null
   return <div className="wb-item"><ExpandableViewer item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
 }
@@ -49,12 +56,12 @@ async function closeThreadTab(tab: { botId: string; ref: string }, env: TabClose
     }
     if (empty) return void env.toast(`Closed "${name}"`)
     await api.patchThread(tab.botId, cur.id, { archived: true })
-    env.toast(`Closed "${name}"`, { ms: 6000, undo: { label: 'Undo', run: () => void api.openThread(tab.botId, cur.id).catch(notifyError) } }) // opening an archived thread brings it back
+    env.toast(`Closed "${name}"`, { ms: 6000, undo: { label: 'Undo', run: () => { void api.openThread(tab.botId, cur.id).catch(notifyError); openTab({ kind: 'thread', ref: cur.id, botId: tab.botId, title: cur.title }) } } }) // opening an archived thread brings it back
   } catch (e) { notifyError(e) }
 }
 
 registerTabKind({
-  kind: 'thread', icon: 'chat', component: ThreadView,
+  kind: 'thread', icon: 'chat', component: ThreadView, title: (t) => t.title || 'New thread',
   async canClose(tab) {
     const plan = planClose(threadsOf(tab.botId), tab.ref)
     return plan.kind !== 'close' || !plan.busy || askConfirm({ title: `Close "${threadTitle(plan.cur)}"?`, body: 'It is still working in this thread and keeps running in the background.', confirmLabel: 'Close anyway' })
