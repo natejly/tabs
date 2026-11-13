@@ -1,10 +1,18 @@
-/** Split-screen layout of bot chats: a binary tree whose leaves are bots. 'row' = side by side, 'col' = stacked. */
+/** Split-screen layout: a binary tree whose leaves are ids (workbench tab ids; the field is still called `bot` from when only Bot chats tiled). 'row' = side by side, 'col' = stacked. */
 export type TileNode = { bot: string } | { dir: 'row' | 'col'; a: TileNode; b: TileNode; ratio: number }
 export type Zone = 'left' | 'right' | 'top' | 'bottom'
+/** The five-way drop target: an edge splits the pane, the middle swaps its tab. */
+export type DropZone = Zone | 'center'
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Path = ('a' | 'b')[]
 
 export const MIN_RATIO = 0.15
+/** Most panes on screen at once. */
+export const MAX_PANES = 4
+/** A pane never gets smaller than this (gutters stop there); windows narrower than NARROW show one pane. */
+export const PANE_MIN_W = 320
+export const PANE_MIN_H = 240
+export const NARROW = 900
 /** Preferred cell size. Below this the grid compacts, then scrolls once it hits the compact floor. */
 export const MIN_W = 280
 export const MIN_H = 200
@@ -54,6 +62,64 @@ export function insert(layout: TileNode | null, target: string, newBot: string, 
     ? (n.bot === target ? { dir, ratio: 0.5, a: first ? { bot: newBot } : n, b: first ? n : { bot: newBot } } : n)
     : { ...n, a: put(n.a), b: put(n.b) }
   return put(rest)
+}
+
+/** The drop target under (x, y): the middle third (both axes) is 'center', else the nearest edge. */
+export function dropZoneAt(x: number, y: number, r: Rect): DropZone {
+  const fx = (x - r.x) / (r.w || 1), fy = (y - r.y) / (r.h || 1)
+  return fx > 1 / 3 && fx < 2 / 3 && fy > 1 / 3 && fy < 2 / 3 ? 'center' : zoneAt(x, y, r)
+}
+
+/** Preview rect for a drop: the whole pane for 'center', else the half the new pane would take. */
+export const dropRect = (z: DropZone, r: Rect): Rect => (z === 'center' ? r : zoneRect(z, r))
+
+/** Swaps leaf `from` for `to` in place. */
+export function replaceLeaf(n: TileNode, from: string, to: string): TileNode {
+  return isLeaf(n) ? (n.bot === from ? { bot: to } : n) : { ...n, a: replaceLeaf(n.a, from, to), b: replaceLeaf(n.b, from, to) }
+}
+
+/**
+ * Drops `tab` on the pane showing `target`. A null layout is one pane showing `target`.
+ * 'center' swaps the target's tab for `tab` (a tab already tiled elsewhere moves, its old pane closes); an edge splits.
+ * Returns the same layout (or null) when refused: onto itself, an unknown target, or a new pane past `cap`.
+ */
+export function place(layout: TileNode | null, target: string, tab: string, zone: DropZone, cap = MAX_PANES): TileNode | null {
+  const shown = layout ? leaves(layout) : [target]
+  if (tab === target || !shown.includes(target)) return layout
+  if (!shown.includes(tab) && zone !== 'center' && shown.length >= cap) return layout
+  if (zone !== 'center') return insert(layout, target, tab, zone)
+  const rest = layout ? strip(layout, tab) : null // the moved tab's old pane closes; the target pane takes its place
+  return rest ? replaceLeaf(rest, target, tab) : { bot: tab }
+}
+
+/** A draggable split line: where it sits, its direction, and the span (px) the ratio is measured over. */
+export interface Gutter { path: Path; dir: 'row' | 'col'; x: number; y: number; w: number; h: number; span: number; ratio: number }
+/** Every split line of `n` in a w x h box. */
+export function gutters(n: TileNode, w: number, h: number, x = 0, y = 0, path: Path = []): Gutter[] {
+  if (isLeaf(n)) return []
+  const row = n.dir === 'row'
+  const aw = row ? w * n.ratio : w, ah = row ? h : h * n.ratio
+  return [
+    { path, dir: n.dir, x: row ? x + aw : x, y: row ? y : y + ah, w: row ? 0 : w, h: row ? h : 0, span: row ? w : h, ratio: n.ratio },
+    ...gutters(n.a, aw, ah, x, y, [...path, 'a']),
+    ...gutters(n.b, row ? w - aw : w, row ? h : h - ah, row ? x + aw : x, row ? y : y + ah, [...path, 'b']),
+  ]
+}
+
+/** Ratio limits for the split at `path` in a w x h box, so both sides keep the pane minimum (a side holding several panes needs room for them all). */
+export function ratioBounds(n: TileNode, path: Path, w: number, h: number): [number, number] {
+  let node = n, bw = w, bh = h
+  for (const step of path) {
+    if (isLeaf(node)) break
+    const f = step === 'a' ? node.ratio : 1 - node.ratio
+    if (node.dir === 'row') bw *= f; else bh *= f
+    node = step === 'a' ? node.a : node.b
+  }
+  if (isLeaf(node)) return [MIN_RATIO, 1 - MIN_RATIO]
+  const dir = node.dir, span = dir === 'row' ? bw : bh, min = dir === 'row' ? PANE_MIN_W : PANE_MIN_H
+  const need = (t: TileNode): number => (isLeaf(t) ? min : t.dir === dir ? need(t.a) + need(t.b) : Math.max(need(t.a), need(t.b)))
+  const lo = Math.max(MIN_RATIO, need(node.a) / span), hi = Math.min(1 - MIN_RATIO, 1 - need(node.b) / span)
+  return lo <= hi ? [lo, hi] : [0.5, 0.5]
 }
 
 export function setRatio(n: TileNode, path: Path, ratio: number): TileNode {

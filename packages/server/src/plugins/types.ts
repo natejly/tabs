@@ -157,6 +157,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
    */
   turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
+  /**
+   * Per-chat policy: a plugin can hold one chat (a session id of a Bot) to read-only tools, and/or pin the model every turn of it runs on.
+   * Asked on every tool call, snapshot and model lookup, so it must be sync and cheap; a throw is treated as no policy. Any plugin may say readOnly (it only tightens); the first `model` wins.
+   * `readOnly` has the same effect as the Bot's `planMode` for that chat alone: only `readOnly` tools are offered and callable.
+   */
+  chatPolicy?(ctx: Ctx, t: { agentId: string; sessionId: string }): { readOnly?: boolean; model?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
   capabilities?: Capability[]
   /**
@@ -192,7 +198,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Validates and returns the plugin's own fields of an incoming `viewing` ref (http parses only kind/id/version/url/title itself; `raw` carries the rest, untrusted). Throw `HttpError(400)` on bad input; return undefined for a ref that is not yours. Merged into the ref the loop sees. */
   parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
-  notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
+  notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The chat is held read-only (`chatPolicy`). A hook that creates or schedules work (routines, messages, memory, saves, invites, handing the request to another Bot) must return early when this is set. */ readOnly?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
@@ -225,7 +231,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
-  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
+  turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** The chat is held read-only (`chatPolicy`). A hook that creates or schedules work (routines, messages, memory, saves, invites) must return early when this is set. */ readOnly?: boolean; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
   /**
    * A step boundary: a tool round of an owner-visible turn just finished (never mid-tool-call) and its results are about to go back to the model.
    * The plugin may wait here (hold the run; end the wait when `signal` aborts, which is how Stop works) and may return `notes`: text that rides in the same
@@ -274,6 +280,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
 
 export interface TurnDone {
   agentId: string
+  /** The chat is held read-only (`chatPolicy`). A hook that creates or schedules work (routines, messages, memory, saves, invites) must return early when this is set. */
+  readOnly?: boolean
   source: Initiator
   text: string
   /** The message that started the turn. */

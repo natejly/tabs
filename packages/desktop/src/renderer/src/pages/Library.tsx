@@ -102,7 +102,7 @@ function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; o
 
 /** The Library: a rail of Bots, category chips with counts, and a masonry grid of everything the Bots hold. A click is Quick Look (←/→ through the grid, Esc closes); double-click or Enter opens the file beside its Bot's chat. */
 export function Library() {
-  const { agents, subscribeCanvas, openBeside, select } = useApp()
+  const { agents, subscribeCanvas, openTab, select } = useApp()
   const [page, setPage] = useState<LibraryPage | null>(null)
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
@@ -145,7 +145,7 @@ export function Library() {
   }, [ql]) // eslint-disable-line react-hooks/exhaustive-deps
   const beside = (i: LibraryItem) => {
     const p = panelItemOf(i)
-    if (p) { setQl(null); openBeside(p, i.agentId) } // opens the Bot's chat with the file in its side pane
+    if (p) { setQl(null); openTab(p, i.agentId, { beside: true }) } // the Bot's chat with the file in a pane to its right
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: key(i), at: from }); else beside(i) }
