@@ -3,7 +3,7 @@ import { openSettingsPage } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Notifications')
+  await openSettingsPage(page, 'Bots') // Check-ins sit with the Bots' routines
 }
 
 test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page }) => {
@@ -34,15 +34,18 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await page.getByRole('combobox', { name: 'Check every' }).selectOption('3')
 })
 
-test('an Inbox url action opens outside the app instead of calling the action', async ({ page, env }) => {
+test('a notice card url action opens outside the app instead of calling the action', async ({ page, env }) => {
+  // The Inbox is gone: a proactive nudge is a core.notice card in the Bot's chat.
   const url = 'https://mail.google.com/mail/?authuser=me%40x.co#inbox/t1'
-  const item = {
-    id: 'nudge:gmail:a:t1', pluginId: 'proactive', agentId: env.throwaway, kind: 'info', title: 'Sam is waiting on you: References', summary: 'Sam asked · next: Reply',
-    createdAt: Date.now(), actionable: true, href: `chat/${env.throwaway}`, read: false, archived: false,
+  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; currentSessionId: string }[]
+  const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  const data = {
+    id: 'nudge:gmail:a:t1', pluginId: 'proactive', kind: 'info', title: 'Sam is waiting on you: References', summary: 'Sam asked · next: Reply', createdAt: Date.now(), actionable: true, read: false, archived: false,
     actions: [{ id: 'remind', label: 'Remind me' }, { id: 'open', label: 'Open mail', url }, { id: 'done', label: 'Done' }],
   }
+  const entries = [{ seq: 1, updatedSeq: 1, entryId: 'nudge1', agentId: env.throwaway, sessionId, createdAt: Date.now(), body: { kind: 'widget', pluginId: 'core', type: 'core.notice', state: 'active', fallback: 'Sam is waiting on you', data } }]
   // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page.
-  await page.addInitScript((it) => {
+  await page.addInitScript(({ id, entries }) => {
     const real = window.fetch.bind(window)
     const w = window as unknown as { __acted: number }
     w.__acted = 0
@@ -51,11 +54,11 @@ test('an Inbox url action opens outside the app instead of calling the action', 
       if (!localStorage.getItem('pw-proactivity')) return real(input, init)
       const u = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const json = (b: unknown) => Promise.resolve(new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } }))
-      if (/\/api\/inbox\?/.test(u)) return json({ items: [it], unread: 1 })
-      if (/\/api\/inbox\/[^/]+\/action$/.test(u)) { w.__acted++; return json({ ok: true }) }
+      if (u.includes(`/api/agents/${id}/transcript`)) return json({ entries })
+      if (/\/api\/widgets\/nudge1\/action$/.test(u)) { w.__acted++; return json({ entry: { ...entries[0], body: { ...entries[0]!.body, state: 'done' } } }) }
       return real(input, init)
     }
-  }, item)
+  }, { id: env.throwaway, entries })
   const acted = () => page.evaluate(() => (window as unknown as { __acted: number }).__acted)
   await page.evaluate(() => localStorage.setItem('pw-proactivity', '1'))
   await env.app.evaluate(({ shell }) => {
@@ -65,7 +68,7 @@ test('an Inbox url action opens outside the app instead of calling the action', 
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.getByRole('button', { name: 'Inbox' }).first().click()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await expect(page.getByText('Sam is waiting on you: References')).toBeVisible()
   await page.getByRole('button', { name: 'Open mail' }).click()
   await expect.poll(() => env.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened)).toEqual([url])

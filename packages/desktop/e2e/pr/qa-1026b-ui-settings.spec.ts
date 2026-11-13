@@ -1,14 +1,12 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage, PAGE_LABELS } from '../settingsNav'
 const S = '/Users/natejly/.claude/jobs/76d3286d/tmp/shots'
 const composer = (page: import('@playwright/test').Page) => page.getByRole('textbox', { name: 'Message' })
 const settings = async (page: import('@playwright/test').Page, name?: string) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   if (name) await goto(page, name)
 }
-export const goto = async (page: import('@playwright/test').Page, name: string) => {
-  const tab = page.getByRole('tab', { name, exact: true })
-  if (await tab.isVisible()) await tab.click(); else await page.getByLabel('Settings page').selectOption({ label: name })
-}
+export const goto = (page: import('@playwright/test').Page, name: string) => openSettingsPage(page, name)
 
 test('chat reply then Usage Details shows payer labels; Models and Usage reachable without Dev mode', async ({ page }) => {
   await page.locator('.rail-bot, .rail-row[data-id]').first().click()
@@ -17,7 +15,7 @@ test('chat reply then Usage Details shows payer labels; Models and Usage reachab
   await expect(page.locator('.transcript')).toContainText('hello qa usage')
   await page.waitForTimeout(2500)
   await settings(page)
-  await expect(page.getByLabel('Settings page').locator('option', { hasText: /^Models$/ })).toHaveCount(1)
+  await expect(page.getByLabel('Settings page', { exact: true }).locator('option', { hasText: /^Models & accounts$/ })).toHaveCount(1)
   await goto(page, 'Models')
   await expect(page.locator('.settings-page')).toContainText(/model/i)
   await page.screenshot({ path: `${S}/models.png` })
@@ -34,14 +32,14 @@ test('chat reply then Usage Details shows payer labels; Models and Usage reachab
 })
 
 test('Privacy & Approvals shows derived default (High) and a change persists', async ({ page, env }) => {
-  await settings(page, 'Privacy & Approvals')
+  await settings(page, 'Approvals & privacy')
   const sel = page.getByLabel('Autonomy level')
   await expect(sel).toHaveValue('high')
   await expect(page.getByText('Set these myself')).toHaveCount(0) // hidden without Dev mode / override
   await sel.selectOption('careful')
   await expect.poll(async () => (await (await fetch(env.url + '/api/settings', { headers: { authorization: `Bearer ${env.token}` } })).json()).autonomy).toBe('careful')
   await page.reload(); await page.locator('.rail').waitFor()
-  await settings(page, 'Privacy & Approvals')
+  await settings(page, 'Approvals & privacy')
   await expect(page.getByLabel('Autonomy level')).toHaveValue('careful')
   await page.getByLabel('Autonomy level').selectOption('high')
   await expect.poll(async () => (await (await fetch(env.url + '/api/settings', { headers: { authorization: `Bearer ${env.token}` } })).json()).autonomy).toBe('high')
@@ -61,7 +59,7 @@ test('Apps cards carry brand icons (svg/img, not just letters)', async ({ page }
 
 test('every Settings page opens without console errors', async ({ page }) => {
   await settings(page)
-  for (const n of ['General', 'Appearance', 'Models', 'Bots', 'Voice', 'Memory', 'Connections', 'Notifications', 'Privacy & Approvals', 'Usage']) {
+  for (const n of Object.values(PAGE_LABELS).filter((l) => !['Agent tuning', 'Engines & plugins', 'Computers', 'Server', 'Logs'].includes(l))) { // the plain pages; Dev pages need Dev mode
     await goto(page, n)
     await page.waitForTimeout(400)
     await expect(page.locator('.settings-page')).not.toContainText(/Something went wrong|undefined|\[object Object\]/)
