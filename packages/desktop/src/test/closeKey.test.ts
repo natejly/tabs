@@ -4,7 +4,7 @@ import type { ThreadInfo } from '@boathouse/protocol'
 import { closeTarget, isCloseKey } from '../renderer/src/lib/closeKey'
 import { planClose } from '../renderer/src/lib/threads'
 
-const th = (id: string, o: Partial<ThreadInfo> = {}): ThreadInfo => ({ id, agentId: 'a', title: id, createdAt: 1, lastActivityAt: 1, archived: false, unread: false, state: 'idle', ...o })
+const th = (id: string, o: Partial<ThreadInfo> = {}): ThreadInfo => ({ id, agentId: 'a', title: id, createdAt: 1, lastActivityAt: 1, archived: false, unread: false, state: 'idle', approval: false, lastMessage: '', pinned: false, order: 0, ...o })
 const key = (o: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>) => ({ key: 'w', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
 
 test('closeTarget: layer beats tile beats thread', () => {

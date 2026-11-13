@@ -14,27 +14,60 @@ export const TAB_SLOT = 136
 export const tabBudget = (avail: number): number => Math.max(TAB_MIN, Math.min(TAB_MAX, Math.floor(avail / TAB_SLOT)))
 
 /** Needs the owner's eyes: running, queued behind another run, or a reply/approval card waiting. */
-export const needsAttention = (t: ThreadInfo): boolean => t.state !== 'idle' || t.unread
+export const needsAttention = (t: ThreadInfo): boolean => t.state !== 'idle' || t.unread || t.approval
+
+/** What a status dot shows: running (Bot-color pulse), needs you (amber: queued, unread reply, or an approval waiting), or nothing. */
+export type ThreadStatus = 'working' | 'needs'
+export const threadStatus = (t: ThreadInfo): ThreadStatus | undefined => (t.state === 'working' ? 'working' : t.state === 'queued' || t.unread || t.approval ? 'needs' : undefined)
+export const STATUS_LABEL: Record<ThreadStatus, string> = { working: 'Running', needs: 'Needs you' }
+
+/** Pinned first, then the owner's order (unplaced threads trail, by creation). */
+export const byTabOrder = (a: ThreadInfo, b: ThreadInfo): number => Number(b.pinned) - Number(a.pinned) || a.order - b.order || a.createdAt - b.createdAt
 
 /**
- * Tabs: the open thread, then threads that are running or want the owner, then the most recently active, up to `budget`.
- * Shown in creation order so tabs hold their places while you click. Everything else (and archived) is only in the More menu.
+ * Tabs: pinned threads (always), the open thread, then threads that are running or want the owner, then the most recently active, up to `budget`.
+ * Shown pinned-first in the owner's order so tabs hold their places while you click. Everything else (and archived) is only under All threads.
  * `all` is every live thread in that same stable order (what Mod Shift [ / ] cycles through).
  */
 export function splitThreads(threads: ThreadInfo[], currentId: string, budget = TAB_MAX): { strip: ThreadInfo[]; more: ThreadInfo[]; archived: ThreadInfo[]; all: ThreadInfo[] } {
   const byActivity = (a: ThreadInfo, b: ThreadInfo) => b.lastActivityAt - a.lastActivityAt
-  const byCreated = (a: ThreadInfo, b: ThreadInfo) => a.createdAt - b.createdAt
   const live = threads.filter((t) => !t.archived)
   const sorted = [...live].sort(byActivity)
-  const ranked = [...live.filter((t) => t.id === currentId), ...sorted.filter((t) => t.id !== currentId && needsAttention(t)), ...sorted.filter((t) => t.id !== currentId && !needsAttention(t))]
-  const keep = new Set(ranked.slice(0, Math.max(1, budget)).map((t) => t.id))
+  const rest = sorted.filter((t) => t.id !== currentId && !t.pinned)
+  const ranked = [...live.filter((t) => t.id === currentId), ...rest.filter(needsAttention), ...rest.filter((t) => !needsAttention(t))]
+  const keep = new Set([...live.filter((t) => t.pinned).map((t) => t.id), ...ranked.slice(0, Math.max(1, budget)).map((t) => t.id)])
   return {
-    strip: live.filter((t) => keep.has(t.id)).sort(byCreated),
+    strip: live.filter((t) => keep.has(t.id)).sort(byTabOrder),
     more: live.filter((t) => !keep.has(t.id)).sort(byActivity),
     archived: threads.filter((t) => t.archived).sort(byActivity),
-    all: [...live].sort(byCreated),
+    all: [...live].sort(byTabOrder),
   }
 }
+
+/** `ids` with `id` moved to sit where `before` is (before it when dragged left, after it when dragged right: the dropped tab takes the target's place). */
+export function moveBefore(ids: string[], id: string, before: string): string[] {
+  const from = ids.indexOf(id), to = ids.indexOf(before)
+  if (from < 0 || to < 0 || from === to) return ids
+  const out = ids.filter((x) => x !== id)
+  out.splice(out.indexOf(before) + (from < to ? 1 : 0), 0, id)
+  return out
+}
+
+export type PanelGroup = { label: 'Pinned' | 'Today' | 'Yesterday' | 'Earlier'; rows: ThreadInfo[] }
+const dayStart = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
+/** Panel groups for live threads: Pinned, then by last activity day (newest first). Empty groups are left out. */
+export function groupThreads(live: ThreadInfo[], now: number): PanelGroup[] {
+  const today = dayStart(now), yesterday = dayStart(today - 1)
+  const g: PanelGroup[] = (['Pinned', 'Today', 'Yesterday', 'Earlier'] as const).map((label) => ({ label, rows: [] }))
+  for (const t of [...live].sort((a, b) => b.lastActivityAt - a.lastActivityAt)) {
+    const at = dayStart(t.lastActivityAt)
+    g[t.pinned ? 0 : at >= today ? 1 : at >= yesterday ? 2 : 3]!.rows.push(t)
+  }
+  return g.filter((x) => x.rows.length)
+}
+
+export type ThreadFilter = 'all' | 'running' | 'needs'
+export const matchesFilter = (t: ThreadInfo, f: ThreadFilter): boolean => f === 'all' || threadStatus(t) === (f === 'running' ? 'working' : 'needs')
 
 /** The thread after/before `id` in `strip`, wrapping; undefined when there is nowhere to go. */
 export function stepThread(strip: ThreadInfo[], id: string, dir: 1 | -1): ThreadInfo | undefined {
