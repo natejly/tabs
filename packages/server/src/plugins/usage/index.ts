@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { rangeReport } from './range.js'
+import { threadUsage } from './thread.js'
 
 /** Usage page report for a period. Accounting itself (ctx.usage, the ledger) stays core storage; this reporting route is the feature. */
 export const usageRangeReport = (ctx: Ctx, range: UsageRange): UsageRangeResponse =>
@@ -24,6 +25,7 @@ const usage: PluginManifest = {
   // Mounted whether or not the plugin is on for any Bot, like health's routes.
   routes: (app, ctx) => {
     app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
+    app.get('/api/usage/thread/:sid', (c) => c.json(threadUsage(ctx.db, c.req.param('sid'))))
     app.get('/api/usage/range', (c) => c.json(usageRangeReport(ctx, z.enum(USAGE_RANGES).catch('7d').parse(c.req.query('range')))))
   },
 }
