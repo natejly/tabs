@@ -145,3 +145,24 @@ test('control:offer / unoffer: panel only, integer tab id; a web page or another
     assert.ok(chk({ type, tabId: 7 }, undefined));
   }
 });
+
+test('control:takeover and send agentId: panel only, Bot id shaped', () => {
+  assert.equal(chk({ type: 'control:takeover', agentId: 'bot-1', on: true }, panel), null);
+  for (const bad of [{}, { agentId: 'a', on: 'yes' }, { agentId: '', on: true }, { agentId: 'a/b', on: true }, { agentId: 'x'.repeat(65), on: false }, { agentId: 5, on: true }]) assert.ok(chk({ type: 'control:takeover', ...bad }, panel), JSON.stringify(bad));
+  assert.ok(chk({ type: 'control:takeover', agentId: 'a', on: true }, web)); // a web page cannot take the wheel
+  assert.equal(chk({ type: 'send', mode: 'page', agentId: 'bot-1' }, panel), null);
+  assert.ok(chk({ type: 'send', mode: 'page', agentId: '../x' }, panel));
+  assert.ok(chk({ type: 'send', mode: 'page', agentId: 5 }, panel));
+});
+
+test('bhCleanBrowsing bounds what a frame can put in storage', () => {
+  const clean = vm.runInContext('bhCleanBrowsing', ctx);
+  const o = clean({ b1: { held: 1, at: 'x', steps: Array.from({ length: 20 }, (_, i) => ({ id: i, text: ' a  b\n'.repeat(80), state: i % 2 ? 'error' : 'weird' })) }, '': {}, 'a b': {} });
+  assert.deepEqual([...Object.keys(o)], ['b1']);
+  assert.equal(o.b1.held, false); // only literal true
+  assert.equal(o.b1.at, 0);
+  assert.equal(o.b1.steps.length, 8);
+  assert.ok(o.b1.steps.every((s) => s.text.length <= 120 && !/\n/.test(s.text) && ['done', 'error', 'current'].includes(s.state)));
+  assert.deepEqual(Object.keys(clean(null)), []);
+  assert.deepEqual(Object.keys(clean([1])), []);
+});
