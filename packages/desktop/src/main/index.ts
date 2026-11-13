@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol, shell, type MenuItemConstructorOptions } from 'electron'
-import { moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { appendToMenu, moveCloseAccelerator, type MenuTpl } from './menuLogic'
 import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell, withRtcStub } from './canvas'
 import { stopAll } from './control'
 import { installCrashReporting } from './crashes'
@@ -220,12 +220,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     createTray(showMain, quit)
     // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
     const menu = Menu.getApplicationMenu()
-    const view = menu?.items.find((i) => i.role === 'viewMenu')?.submenu
-    if (menu && view) {
-      view.append(new MenuItem({ type: 'separator' }))
-      view.append(new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))
-      Menu.setApplicationMenu(menu)
-    }
+    if (menu && appendToMenu(menu.items, 'viewMenu', () => new MenuItem({ type: 'separator' }), () => new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))) Menu.setApplicationMenu(menu)
     // Help > Reveal logs: where server.log and the desktop log live, for bug reports.
     const help = menu?.items.find((i) => i.role === 'help')?.submenu
     if (menu && help) {
