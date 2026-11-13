@@ -336,7 +336,7 @@ export function Sidebar() {
       ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
       : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) }
     const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
-    const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
+    const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'bell', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...copyId]
@@ -344,7 +344,7 @@ export function Sidebar() {
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
     const remove: MenuItem = m.del
       ? { label: `Delete ${a.name}? Click to confirm`, icon: 'check', danger: true, onSelect: () => { api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) } }
-      : { label: 'Delete', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
+      : { label: 'Delete', icon: 'trash', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
     return [
       details,
       edit,
@@ -361,7 +361,7 @@ export function Sidebar() {
       ...copyId,
       'sep',
       { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(notifyError) } },
-      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'x' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
+      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'folder' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
       { label: 'Replace…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
       remove,
@@ -383,7 +383,7 @@ export function Sidebar() {
     }
     const remove: MenuItem = m.confirm === 'delete'
       ? { danger: true, label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
-      : { label: 'Delete crew', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
+      : { label: 'Delete crew', icon: 'trash', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
     return [
       { label: 'Details', icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
