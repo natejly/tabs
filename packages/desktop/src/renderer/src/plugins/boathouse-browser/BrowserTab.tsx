@@ -66,13 +66,24 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
   useEffect(() => { let dead = false; api.plugins(agentId).then((l) => { if (!dead) setEnabled(l.find((p) => p.id === 'boathouse-browser')?.state === 'enabled') }).catch(() => { if (!dead) setEnabled(false) }); return () => { dead = true } }, [agentId])
   const { state, frame, live, send } = useBrowserFeed(agentId, enabled === true)
   const appr = useBrowserApproval(agentId)
-  const [drawer, setDrawer] = useState(true)
+  const root = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false) // a side panel is slim: the drawer then overlays the page and starts closed
+  const [drawerPref, setDrawerPref] = useState<boolean | null>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setNarrow(e!.contentRect.width < 760))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [enabled])
   const [q, setQ] = useState('')
   const [asked, setAsked] = useState<string | null>(null)
   const [addr, setAddr] = useState<string | null>(null)
   const img = useRef<HTMLImageElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const held = !!state?.held
+  const drawer = drawerPref ?? (!narrow || !!appr.pend)
+  const setDrawer = (f: (d: boolean) => boolean) => setDrawerPref(f(drawer))
   const word = statusWord(bot?.status, state, !!appr.pend)
 
   const sizeRef = useRef(frame)
@@ -117,7 +128,7 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
   }
 
   if (enabled === false) return (
-    <div className="bt bt-empty" role="status">
+    <div ref={root} className="bt bt-empty" role="status">
       <strong>Browser is off</strong>
       <p>The Boathouse browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.</p>
       <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>Open Apps</button>
@@ -127,7 +138,7 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
   const chip = state ? allowChip(state) : null
   const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you to finish a step here. Take over, then hand back.` : `${name} is driving. Your clicks on the page are paused.`
   return (
-    <div className="bt">
+    <div ref={root} className={`bt${narrow ? ' narrow' : ''}`}>
       <div className="bt-toolbar" role="toolbar" aria-label="Browser">
         <Tip label={held ? 'Back' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Back" disabled={!held || !state?.canBack} onClick={() => send({ t: 'nav', op: 'back' })}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
         <Tip label={held ? 'Forward' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Forward" disabled={!held || !state?.canForward} onClick={() => send({ t: 'nav', op: 'forward' })}><Icon name="chevron" size={14} /></button></Tip>
@@ -140,6 +151,7 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
           {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
           <span className="bt-chip">{name}&apos;s browser</span>
         </form>
+        {narrow && !drawer && <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? 'Hand back' : 'Take over'}</button>}
         <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
       </div>
       <div className="bt-body">

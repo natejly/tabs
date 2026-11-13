@@ -40,6 +40,7 @@ class Feed {
   private lastState = ''
   private last?: BrowserServerMsg
   private inflight?: Promise<void>
+  private lastFrameAt = 0
   constructor(private ctx: Ctx, private id: string) {}
 
   add(ws: WebSocket): void {
@@ -70,6 +71,7 @@ class Feed {
     this.stopCast()
     const sid = await B.sidOf(s, targetId)
     this.target = { targetId, sid }
+    this.lastFrameAt = 0
     if (this.offFor !== s) { this.off?.(); this.offFor = s; this.off = s.l.onEvent?.((e) => this.frame(s, e)) }
     await s.cdp.send('Page.enable', {}, sid).catch(() => undefined)
     await s.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1600, maxHeight: 1200, everyNthFrame: 1 }, sid)
@@ -78,8 +80,20 @@ class Feed {
     if (e.method !== 'Page.screencastFrame' || !this.target || e.sessionId !== this.target.sid) return
     const p = e.params as { data?: string; sessionId?: number; metadata?: { deviceWidth?: number; deviceHeight?: number } } | undefined
     if (!p?.data) return
+    this.lastFrameAt = Date.now()
     void s.cdp.send('Page.screencastFrameAck', { sessionId: p.sessionId }, this.target.sid).catch(() => undefined)
     this.send({ t: 'frame', data: p.data, w: p.metadata?.deviceWidth ?? 0, h: p.metadata?.deviceHeight ?? 0 }, true)
+  }
+  /** A still page never repaints, so the screencast sends nothing: a screenshot fills the gap (and the first frame after a tab switch). */
+  private async still(s: B.Session): Promise<void> {
+    const sid = this.target!.sid
+    const [shot, m] = await Promise.all([
+      s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 }, sid) as Promise<{ data: string }>,
+      s.cdp.send('Page.getLayoutMetrics', {}, sid) as Promise<{ cssVisualViewport?: { clientWidth: number; clientHeight: number } }>,
+    ])
+    if (!shot.data) return
+    this.lastFrameAt = Date.now()
+    this.send({ t: 'frame', data: shot.data, w: m.cssVisualViewport?.clientWidth ?? 0, h: m.cssVisualViewport?.clientHeight ?? 0 }, true)
   }
   /** The tab the Bot (or owner) is on, its address and history. Never mutates the Bot's session. */
   tick(): Promise<void> {
@@ -98,6 +112,7 @@ class Feed {
           if (t) {
             if (t.targetId !== this.target?.targetId || this.offFor !== s) await this.cast(s, t.targetId)
             const h = await s.cdp.send('Page.getNavigationHistory', {}, this.target!.sid) as { currentIndex: number; entries: unknown[] }
+            if (Date.now() - this.lastFrameAt > 2000) await this.still(s).catch(() => undefined)
             page = { url: t.url, title: t.title, canBack: h.currentIndex > 0, canForward: h.currentIndex < h.entries.length - 1 }
           }
         } catch { /* mid-navigation or closing: next tick */ }
