@@ -80,8 +80,12 @@ export function pruneExchanges(ctx: Ctx): void {
   if (all.length > BOT_MSG.keep) for (const x of all.slice(0, all.length - BOT_MSG.keep)) exchanges(ctx).del(x.id)
 }
 
-/** The chat session an id names: a Bot's current one, or a crew thread's. */
-const sessionOf = (ctx: Ctx, chat: string): string | undefined => ctx.agents.get(chat)?.currentSessionId ?? ctx.store<Crew>('crews').get(chat)?.threadSessionId
+/** The session a reply goes to: the thread the sender asked from while it still exists, else the Bot's open one (a crew's thread session for a crew). */
+const sessionOf = (ctx: Ctx, chat: string, asked?: string): string | undefined => {
+  const bot = ctx.agents.get(chat)
+  if (!bot) return ctx.store<Crew>('crews').get(chat)?.threadSessionId
+  return asked && (asked === bot.currentSessionId || ctx.tx.page(chat, undefined, 1, asked).length) ? asked : bot.currentSessionId // deleting a thread deletes its entries: an empty one is gone, fall back
+}
 
 /**
  * The replier's final text is in: close the exchange, and hand the reply back to the sender's chat when asked. 'me' arrives as a message
@@ -96,18 +100,19 @@ export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string;
   if (!from.replyTo || !clean || ctx.settings.get().halted) return // the kill switch also stops replies in flight
   const chat = x.fromChat
   if (from.replyTo === 'chat' || !wakeRuns(ctx, chat)) { // a sender that cannot be woken gets the reply as a bubble too
-    const sid = sessionOf(ctx, chat)
+    const sid = sessionOf(ctx, chat, x.fromSession)
     if (sid) for (const p of parts ?? [{ id: replier.id, name: replier.name, text: clean }]) ctx.tx.add(chat, sid, { kind: 'assistant_text', text: p.text, streaming: false }, p.id)
     // A reply written after reading untrusted content is shown to the owner but not fed to the sender as a notice (notices carry no taint).
     ctx.suggestions.addNotice(x.from, sources.length || x.taint ? `${replier.name} answered your message in this chat (the owner can read it above).` : `${replier.name} answered your message in this chat: ${clean.slice(0, 1500)}`)
     return
   }
+  const sid = sessionOf(ctx, chat, x.fromSession)
   const crew = ctx.store<Crew>('crews').get(chat)
   const sender = ctx.agents.get(x.from)
   // In a crew thread the reply tags the sender, so the floor gives it the turn.
   const body = crew && sender ? `@${sender.name} ${clean}` : clean
   void ctx.loop.sendPrompt({
-    agentId: chat, messageId: uid(), text: body, initiator: 'agent',
+    agentId: chat, messageId: uid(), text: body, initiator: 'agent', ...(sid && !crew ? { sessionId: sid } : {}),
     from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id },
     ...(x.taint || sources.length ? { inheritSources: [...new Set([...(x.taint ? ['bot-message'] : []), ...sources])] } : {}), // the replier's taint reaches the sender
   }).catch((e) => ctx.audit.log('bot_message_reply_failed', replier.id, { exchangeId: x.id, error: String(e) }))
