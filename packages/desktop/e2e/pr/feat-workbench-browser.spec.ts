@@ -28,9 +28,10 @@ test.beforeEach(async ({ env }) => {
 })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
-test('Browser tab: take over, type, hand back, and the always-asks card', async ({ page, env, theme }) => {
+test('Browser tab: take over, type, hand back, and the always-asks card', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
+  const size = vp.width > 1000 ? 'large' : 'small'
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
   const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
@@ -39,7 +40,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.getByText('Browser is off')).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/off-${theme}.png` })
+  await page.screenshot({ path: `${SHOTS}/${size}-off-${theme}.png` })
 
   // Turn it on (hidden window: headless) for this Bot, start it on the local page.
   await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
@@ -50,7 +51,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await page.reload(); await page.locator('.rail').waitFor()
   await openTab(page)
   await expect(page.getByText('browser is not open')).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/closed-${theme}.png` })
+  await page.screenshot({ path: `${SHOTS}/${size}-closed-${theme}.png` })
   await page.getByRole('button', { name: 'Start browser' }).click()
   await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
   const img = page.locator('.bt-frame')
@@ -63,7 +64,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await page.keyboard.type('nope')
   await new Promise((r) => setTimeout(r, 600))
   expect(typed).toBe('')
-  await page.screenshot({ path: `${SHOTS}/driving-${theme}.png` })
+  await page.screenshot({ path: `${SHOTS}/${size}-driving-${theme}.png` })
 
   // Take over -> type -> hand back.
   await page.getByRole('button', { name: 'Take over' }).click()
@@ -72,7 +73,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await clickAt(page, 0.3, 0.15)
   await page.keyboard.type('Alex Rivera', { delay: 40 })
   await expect.poll(() => typed, { timeout: 15_000 }).toBe('Alex Rivera')
-  await page.screenshot({ path: `${SHOTS}/you-driving-${theme}.png` })
+  await page.screenshot({ path: `${SHOTS}/${size}-you-driving-${theme}.png` })
   await page.getByRole('button', { name: /^Hand back/ }).click()
   await expect(page.locator('.bt-bar.you')).toHaveCount(0)
   await page.keyboard.press('Tab'); await page.keyboard.type('zzz')
@@ -84,19 +85,19 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   // The Bot presses Enter in a form: always asks, inline in the drawer.
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('browser press enter'); await box.press('Enter')
-  const card = page.locator('.bt-approval')
+  const card = page.locator('.bt-chatcard')
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card).toContainText('NEEDS YOU')
+  await expect(card).toContainText(/needs you/i)
   await expect(card).toContainText(/always ask/i)
   await expect(page.locator('.bt-sub')).toHaveText('Needs you')
-  await page.screenshot({ path: `${SHOTS}/approval-${theme}.png` })
-  await card.getByRole('button', { name: 'Approve' }).click()
+  await page.screenshot({ path: `${SHOTS}/${size}-approval-${theme}.png` })
+  await card.getByRole('button', { name: /Approve/ }).click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
   await expect(page.locator('.bt-drawer')).toHaveCount(0) // slim panel: the drawer closes again on its own
   await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
   await expect(page.locator('.bt-drawer')).toBeVisible()
   await expect(page.locator('.bt-steps')).toContainText('Pressed a key')
-  await page.screenshot({ path: `${SHOTS}/steps-${theme}.png` })
+  await page.screenshot({ path: `${SHOTS}/${size}-steps-${theme}.png` })
   await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
   await expect(page.locator('.bt-drawer')).toHaveCount(0)
   await call('POST', `/api/boathouse-browser/${id}/stop`)
