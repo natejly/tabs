@@ -59,7 +59,7 @@ async function connect() {
     sock.onopen = () => {
       if (ws !== sock) return sock.close();
       backoff = 1000;
-      send(sock, { type: 'hello', token, granted });
+      send(sock, { type: 'hello', token, granted, browsing: true }); // browsing: push me what each Bot is doing (older servers ignore it)
       send(sock, { type: 'state', stopped });
       ping = setInterval(() => send(sock, { type: 'ping' }), 20000); // keeps the service worker alive
       chrome.storage.local.remove('lastClose');
@@ -106,6 +106,7 @@ function ask(type, extra) {
 
 async function onServer(sock, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return;
+  if (m.type === 'browsing' && !m.cmd) { setBrowsing(m.bots); return; }
   if (!m.cmd) { // a reply to one of our requests
     const w = waiting.get(m.id);
     if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(bhRedact(m.error))); }
@@ -122,6 +123,13 @@ async function onServer(sock, m) {
   } catch (e) {
     send(sock, { id: m.id, ok: false, error: bhRedact(e.message) });
   }
+}
+
+// ---- what each Bot is doing in Chrome (server frame -> session storage -> the side panel) ----
+let browsing = {};
+function setBrowsing(bots) {
+  browsing = bhCleanBrowsing(bots); // text is data: bounded, closed set of states
+  chrome.storage.session?.set({ browsing }).catch(() => {}); // the panel listens to storage.onChanged; web pages cannot write session storage
 }
 
 // ---- stop / resume ----
@@ -746,7 +754,7 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
       await restoreCurrent();
       const { lastClose = null } = await store('lastClose');
-      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, browsing, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
     if (msg.type === 'control:pair') { repaired = false; return pair(); }
     if (msg.type === 'control:pair-panel') return pair(true);
@@ -761,6 +769,12 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
     }
     if (msg.type === 'control:unoffer') { offers.delete(msg.tabId); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
+    if (msg.type === 'control:takeover') { // you take the wheel (or hand it back): the server holds that Bot's Chrome calls meanwhile
+      const r = await ask('takeover:set', { agentId: msg.agentId, on: msg.on });
+      browsing = bhCleanBrowsing({ ...browsing, [msg.agentId]: { ...browsing[msg.agentId], held: r.held === true } });
+      chrome.storage.session?.set({ browsing }).catch(() => {});
+      return r;
+    }
     throw new Error('unknown control message');
   })();
 }
