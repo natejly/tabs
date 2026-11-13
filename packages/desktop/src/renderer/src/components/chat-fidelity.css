@@ -52,6 +52,7 @@
 /* Bot turns are prose (messageBubbles off): the 24px character beside the first message, content column from 38px */
 .chat:not(.crew-view) .transcript:not(.bubbles) .bot-item { position: relative; padding-left: 38px; }
 .chat .turn-ava { position: absolute; left: 0; top: 1px; width: 24px; height: 24px; display: grid; place-items: center; }
+.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside: text starts at the 38px column and the first line meets the character */
 .chat .assistant { font-size: 15px; line-height: 1.6; }
 
 /* owner messages: neutral raised bubble, right aligned, capped at 480 */
