@@ -23,10 +23,13 @@ export interface Thread {
   pinned?: boolean
   /** Position the owner gave it in the tab order; unset sorts after every placed thread, by creation. */
   order?: number
+  /** The owner's one-line goal for the thread; unset = shown as the title. */
+  goal?: string
 }
 
 export const COLL = 'bot_threads'
 export const MAX_TITLE = 40
+export const MAX_GOAL = 200
 const store = (ctx: Ctx) => ctx.store<Thread>(COLL)
 const plain = (sid: string) => !sid.includes('~') // side turns use `<sid>~p..`
 
@@ -58,7 +61,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   const asking = new Set(waiting.get(ctx)?.values())
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
-    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt,
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt, goal: t.goal || t.title,
     unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
@@ -179,13 +182,14 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
   return info(ctx, a, tid)
 }
 
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean }): ThreadInfo {
+export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; goal?: string }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
   const next = { ...t }
   if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
   if (p.archived !== undefined) next.archived = p.archived || undefined
   if (p.pinned !== undefined) next.pinned = p.pinned || undefined
+  if (p.goal !== undefined) next.goal = p.goal.replace(/\s+/g, ' ').trim().slice(0, MAX_GOAL) || undefined // '' goes back to the title
   store(ctx).put(next)
   // Archiving the open thread leaves nothing open: move to a fresh one.
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
