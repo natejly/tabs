@@ -13,6 +13,8 @@ final class HandsFree {
     private(set) var holding = false
     private(set) var micLevel = 0.0
     private(set) var started = Date()
+    /// Loudspeaker (true) or the earpiece/headset route. Starts from the current route; a headset plug-in or unplug resets it.
+    private(set) var speaker = true
     var muted = false { didSet { muted ? stopListening() : resumeListening() } }
     var ptt = VoiceStore.pushToTalk { didSet { VoiceStore.pushToTalk = ptt; stopListening(); resumeListening() } }
     var spoken: String?
@@ -81,6 +83,7 @@ final class HandsFree {
         guard appleOK || cloud?.up == true else { problem = .speech; return }
         done.finished = { [weak self] in Task { @MainActor in self?.endDevice() } }
         observe()
+        speaker = TalkAudio.useSpeaker(privateRoute: TalkAudio.privateRoute(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)))
         applyRoute()
         live = true
         Haptics.nudge()
@@ -520,13 +523,15 @@ final class HandsFree {
         heardNow = ""
     }
 
+    func toggleSpeaker() { speaker.toggle(); applyRoute() }
+
     private func applyRoute() {
         let session = AVAudioSession.sharedInstance()
-        let priv = TalkAudio.privateRoute(session.currentRoute.outputs.map(\.portType.rawValue))
         var options: AVAudioSession.CategoryOptions = [.allowBluetoothHFP]
-        if TalkAudio.useSpeaker(privateRoute: priv) { options.insert(.defaultToSpeaker) }
+        if speaker { options.insert(.defaultToSpeaker) }
         try? session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         try? session.setActive(true)
+        try? session.overrideOutputAudioPort(speaker ? .speaker : .none)
     }
 
     private func observe() {
@@ -535,7 +540,12 @@ final class HandsFree {
             nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
                 let why = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
                 guard why == .newDeviceAvailable || why == .oldDeviceUnavailable else { return }
-                Task { @MainActor in self?.applyRoute() }
+                Task { @MainActor in
+                    // A headset in = earpiece-side route; out = back to the loudspeaker (what the call did before the toggle existed).
+                    let priv = TalkAudio.privateRoute(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue))
+                    self?.speaker = TalkAudio.useSpeaker(privateRoute: priv)
+                    self?.applyRoute()
+                }
             },
             nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
                 let kind = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
