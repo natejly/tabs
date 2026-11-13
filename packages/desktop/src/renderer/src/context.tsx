@@ -322,7 +322,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘K switcher, ⌘T new thread, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
@@ -341,13 +341,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
-      // ⌘W / ⌘T work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
+      // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
       const k = appKey(e, mac)
-      if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && e.key.toLowerCase() === 't')) return
+      if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tn]$/i.test(e.key))) return
       if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
-      else if (e.key.toLowerCase() === 't') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘T: open anything (components/Omnibox.tsx)
-      else if (k === 'n') { // ⌘N: a new thread in the open Bot
+      else if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
+      else if (e.key.toLowerCase() === 't') { // ⌘T: a new thread in the open Bot
         e.preventDefault()
         if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
