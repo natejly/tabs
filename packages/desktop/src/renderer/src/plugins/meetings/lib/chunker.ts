@@ -26,13 +26,15 @@ export interface ChunkerDeps {
   fast?: () => boolean
   /** Pause length that cuts a fast chunk (default FAST_SILENCE_MS); read on every sample so a setting applies at once. */
   silenceMs?: () => number
+  /** First sequence number (default 0): a chunker restarted after a pause continues the track's numbering, since a repeated seq replaces the earlier chunk. */
+  seq0?: number
 }
 
 export function createChunker(d: ChunkerDeps) {
   const chunkMs = d.chunkMs ?? CHUNK_MS
   let rec: Rec | null = null
   let cancel: (() => void) | null = null
-  let winStart = 0, peak = 0, spoke = false, quietSince: number | null = null, seq = 0, busy: Promise<void> = Promise.resolve(), stopped = false
+  let winStart = 0, peak = 0, spoke = false, quietSince: number | null = null, seq = d.seq0 ?? 0, busy: Promise<void> = Promise.resolve(), stopped = false
 
   const begin = () => { winStart = d.now(); peak = 0; spoke = false; quietSince = null }
   /** Ends the current window; restarts a recorder unless final. A throwing start leaves `rec` set so stop() still releases it. */
@@ -62,6 +64,8 @@ export function createChunker(d: ChunkerDeps) {
         if (t - winStart >= chunkMs || pause) void run(false, !!pause)
       }, SAMPLE_MS)
     },
+    /** The next sequence number: read after stop() to resume the track. */
+    get seq() { return seq },
     /** Flushes the final partial chunk; afterwards no recorder is left running, even if a restart threw. */
     async stop() {
       stopped = true

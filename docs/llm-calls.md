@@ -205,6 +205,8 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
 - **Abort:** a newer call for the same meeting aborts the old one.
 - **Ledger:** `source:'meetings'` (was `user`).
 
+**Live meeting screen** (`plugins/meetings/live.ts`, `POST /api/meetings/:id/live`): one `review` call on `lowModel(agent)` returns typed suggestion cards (`answer` / `ask` / `remind`, each with a source line drawn from the retrieval hits, the owner's notes or the calendar) and the running notes bullets. At most one call per meeting every 20 s (`liveEnv.minGapMs`), none while no transcript line or rough note changed, and cards already shown are sent back so they are not repeated. The end-of-meeting notes now carry `## Summary` and `## Open questions` sections, which the notes screen reads (`notesView.ts`). Audio is never sent; only transcript text, as for assist.
+
 ### 9–19. Background `review` calls
 
 These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, so routing, billing and the ledger apply.
