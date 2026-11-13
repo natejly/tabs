@@ -47,9 +47,9 @@ test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page
   await expect.poll(() => item.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none')
   await page.keyboard.press('j')
   await expect(page.locator('.rail [data-nav-item]:focus')).toHaveCount(1)
-  // K walks back up to the Files row; Enter opens it.
+  // J walks down to the Files row (it sits under the Bots, above Settings); Enter opens it.
   const inbox = page.getByRole('button', { name: 'Files', exact: true })
-  for (let i = 0; i < 80 && !(await inbox.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('k')
+  for (let i = 0; i < 200 && !(await inbox.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('j')
   await expect(inbox).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(inbox).toHaveAttribute('aria-current', 'page')

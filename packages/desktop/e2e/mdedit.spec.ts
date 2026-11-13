@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { openLibraryFile } from './library'
 
 test('files: open a text file, edit and save, and the text survives a reload', async ({ page, env, boot }) => {
   const call = async (method: string, path: string, body?: unknown) => {
@@ -10,12 +11,8 @@ test('files: open a text file, edit and save, and the text survives a reload', a
   const bot = agents.find((a) => a.name === 'Bot 01')
   if (!bot) throw new Error('Bot 01 missing')
 
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.txt')
-  await page.locator('.fullview').getByRole('radio', { name: 'Edit' }).click()
+  const pane = await openLibraryFile(page, 'Bot 01', 'notes.txt')
+  await pane.getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit notes.txt')
   await expect(editor).toBeVisible()
   await editor.click()
@@ -25,10 +22,7 @@ test('files: open a text file, edit and save, and the text survives a reload', a
   await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
 
   await boot()
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const again = page.getByRole('navigation', { name: 'All files' })
-  await again.getByRole('button', { name: 'Bot 01' }).click()
-  await again.getByRole('button', { name: 'notes.txt', exact: true }).click()
+  await openLibraryFile(page, 'Bot 01', 'notes.txt')
   await expect(page.getByText('ZEBRA-MARKER')).toBeVisible()
 
   const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string }[]).find((f) => f.name === 'notes.txt')
@@ -47,11 +41,8 @@ test('files: a newer server version offers keep mine, take the bot\'s, and a dif
   const bot = agents.find((a) => a.name === 'Bot 01')!
   const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.txt')!
 
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await page.locator('.fullview').getByRole('radio', { name: 'Edit' }).click()
+  const pane = await openLibraryFile(page, 'Bot 01', 'notes.txt')
+  await pane.getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('Q')
