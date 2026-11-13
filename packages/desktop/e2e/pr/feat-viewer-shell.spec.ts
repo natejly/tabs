@@ -1,7 +1,7 @@
 import { deflateSync } from 'node:zlib'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { viewerMenu } from '../viewerMenu'
+import { openLibraryFileFull } from '../library'
 
 const OUT = process.env.VIEWER_SHOTS ?? ''
 const crc = (b: Buffer) => { let c, t: number[] = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 } let r = -1; for (const x of b) r = t[(r ^ x) & 255]! ^ (r >>> 8); return (r ^ -1) >>> 0 }
@@ -93,22 +93,15 @@ test.describe('viewer shell', () => {
     ids = { bot: bot.id, md: md.id, md2: md2.id, empty: empty.id, code: code.id, img: img.id, pdf: pdfFile.id }
   })
   const shot = async (page: import('@playwright/test').Page, theme: string, n: string) => { if (!OUT) return; await page.waitForTimeout(600); await page.screenshot({ path: `${OUT}/${theme}-${n}.png` }) }
-  const openLib = async (page: import('@playwright/test').Page, name: string) => {
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    await page.getByRole('button', { name, exact: true }).first().click()
-    await page.locator('.fullview').waitFor()
-  }
+  const openLib = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 02', name) // double-click its Library card, then Expand: the same viewer, filling the window
 
   test('one header: glyph, name, Bot, version chip only past v1, share/expand-less/pop out/close; no stacked bars', async ({ page, theme }) => {
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    await page.getByRole('button', { name: 'offsite-plan.md', exact: true }).first().click()
-    const full = page.locator('.fullview')
-    await full.waitFor()
+    const full = await openLib(page, 'offsite-plan.md')
     await expect(full.locator('.viewer-head')).toHaveCount(1)
     await expect(full.getByRole('textbox', { name: 'File name' })).toHaveValue('offsite-plan.md')
-    await expect(full.locator('.vh-from')).toContainText('from Bot 02')
+    await expect(full.locator('.vh-from')).toHaveCount(0) // the owner created this file through the API: "from <Bot>" names only the Bot that made a file (FileViewer: author !== 'owner')
     await expect(full.getByRole('button', { name: /^Version history/ })).toContainText('v3')
-    for (const n of [/^Share/, 'Pop out', 'Close']) await expect(full.getByRole('button', { name: n })).toHaveCount(1)
+    for (const n of [/^Share/, 'Restore', 'Pop out', 'Close']) await expect(full.getByRole('button', { name: n })).toHaveCount(1)
     await expect(full.getByRole('button', { name: /Viewer options|^More for/ })).toHaveCount(0)
     await expect(full.getByRole('radio', { name: 'View' })).toBeVisible()
     await shot(page, theme, 'md-view-expanded')
@@ -127,8 +120,7 @@ test.describe('viewer shell', () => {
   })
 
   test('markdown view and edit are the same page; Edit shows the selection toolbar and the Ask chip', async ({ page, theme }) => {
-    await openLib(page, 'offsite-plan.md')
-    const full = page.locator('.fullview')
+    const full = await openLib(page, 'offsite-plan.md')
     await expect(full.locator('.lp')).toHaveCount(0)
     await expect(full.locator('.viewer-doc .md')).toBeVisible()
     const view = await full.locator('.viewer-doc').boundingBox()
@@ -150,27 +142,24 @@ test.describe('viewer shell', () => {
     await expect(page.getByRole('button', { name: 'Ask Bot 02 about this' })).toBeVisible()
     await shot(page, theme, 'md-edit-selection')
     await page.getByRole('button', { name: 'Bold' }).click()
+    await expect(full.locator('.lp-block.editing .cm-line', { hasText: '**' })).toBeVisible() // selecting in a block opens it for editing, so Bold wraps the source
+    await page.keyboard.press('Escape') // leaving the block renders it
     await expect(full.locator('.lp-block strong').first()).toBeVisible()
     await expect(full.getByRole('status')).toContainText(/Saving|Saved|Unsaved/)
     await shot(page, theme, 'md-edit-saving')
   })
 
   test('Ask chip quotes the passage into the Bot composer', async ({ page }) => {
-    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
-    await expect(page.locator('.composer textarea')).toBeVisible()
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    await page.getByRole('button', { name: 'offsite-plan.md', exact: true }).first().click()
-    const full = page.locator('.fullview')
+    const full = await openLib(page, 'offsite-plan.md')
     await full.locator('.viewer-doc').getByText('Lakehouse').first().dblclick()
     await page.getByRole('button', { name: /^Ask Bot 02 about this/ }).click()
-    await expect(page.getByRole('button', { name: 'Added to chat' })).toBeVisible()
+    await expect(page.locator('.composer textarea')).toHaveValue(/> Lakehouse/) // the chat is beside the viewer now: the quote lands at once (and takes the selection, so the chip's 'Added to chat' flash is too brief to wait for)
     await full.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.locator('.composer textarea')).toHaveValue(/> Lakehouse/)
   })
 
   test('code, image, pdf, empty, loading and error states wear the same header', async ({ page, env, theme }) => {
-    await openLib(page, 'retry.ts')
-    const full = page.locator('.fullview')
+    let full = await openLib(page, 'retry.ts')
     await expect(full.getByRole('radio', { name: 'Edit' })).toBeVisible()
     await shot(page, theme, 'code')
     await full.getByRole('radio', { name: 'Edit' }).click()

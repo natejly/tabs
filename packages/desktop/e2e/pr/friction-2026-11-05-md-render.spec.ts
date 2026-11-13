@@ -1,7 +1,11 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
+import { bubblesOn } from '../bubbles'
 import { boxOf, expect, inside, test, viewport } from '../fixtures'
+
+let undo: (() => Promise<void>) | undefined
+test.afterEach(async () => { await undo?.(); undo = undefined }) // bubbles back to the seeded setting for the next spec
 
 const RICH = String.raw`# Big heading
 
@@ -45,6 +49,7 @@ async function openBot(page: Page, name: string) {
 }
 
 test('rich markdown reply fills the column, renders maths, code and GFM; short replies stay chips', async ({ page, env }, testInfo) => {
+  undo = await bubblesOn(env, page) // measures the bubble: it fills the column (prose has an avatar gutter)
   const raw = readFileSync(env.fakeScript, 'utf8')
   const script = JSON.parse(raw) as Record<string, unknown>
   script['md-rich'] = { match: 'md-rich-sample', tool: 'none', input: {}, reply: RICH.replace(/^~~~js/m, '```js').replace(/^~~~$/m, '```') }
@@ -118,6 +123,7 @@ const LONG = Array.from({ length: 90 }, (_, i) => `word${i + 1}`).join(' ')
 const WIDE = `| ${Array.from({ length: 14 }, (_, i) => `column number ${i + 1} header`).join(' | ')} |\n|${' --- |'.repeat(14)}\n| ${Array.from({ length: 14 }, (_, i) => `cell value ${i + 1} text`).join(' | ')} |`
 
 test('long prose fills the column, streams without a caret for non-Dev users, and its reaction bar stays on screen', async ({ page, env }) => {
+  undo = await bubblesOn(env, page)
   await openBot(page, 'Bot 11')
   await page.evaluate(() => {
     const w = window as unknown as { __md: { streaming: number; caret: number } }
