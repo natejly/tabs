@@ -61,6 +61,8 @@ const fields = z.object({
   text: z.string().max(TEXT_MAX).optional(),
   note: z.string().max(5000).optional(),
   source: z.string().regex(/^[a-z0-9._-]{1,40}$/i).default('other'),
+  /** The side panel's selected Bot: used when it exists and is a Bot, else the default target (never an error). */
+  agentId: z.string().max(200).optional(),
 })
 const parse = (raw: unknown) => {
   const r = fields.safeParse(raw)
@@ -75,7 +77,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (!allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     const given = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1]
     if (!verifyCaptureToken(ctx, given)) return c.json({ error: 'Unauthorized' }, 401)
-    const agent = target(ctx)
+    let agent = target(ctx)
     if (!agent) throw new HttpError(400, 'No Bot to receive captures')
 
     const type = c.req.header('content-type') ?? ''
@@ -97,6 +99,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
       if (!b.url && !b.text) throw new HttpError(400, 'Nothing to capture: send a url or text')
     }
 
+    const picked = b.agentId ? ctx.agents.get(b.agentId) : undefined
+    if (picked?.kind === 'bot') agent = picked
     const source = `capture:${b.source}`
     const title = oneLine(b.title ?? '') || b.url || 'Capture'
     let file

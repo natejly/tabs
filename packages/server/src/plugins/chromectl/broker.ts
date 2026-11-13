@@ -7,6 +7,7 @@ import { verifyCaptureToken } from '../capture/index.js'
 import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
 import { clearGrants, getSites } from './policy.js'
+import { browsingFor } from './browsing.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { log } from '../../log.js'
 
@@ -57,7 +58,17 @@ export class Broker {
   private probing = false
   private waiters = new Set<() => void>()
   private settleProbe?: (alive: boolean) => void
-  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT, private probeMs = PROBE_MS) {}
+  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT, private probeMs = PROBE_MS) { browsingFor(ctx).onChange = () => this.pushBrowsing() }
+  private pushTimer?: NodeJS.Timeout
+  /** Frames go only to an extension that asked: `hello.browsing === true`, or any `browsing:get`. An older one would read a frame without `cmd` as a stray reply. */
+  private wantsBrowsing = false
+  /** Tell the extension what each Bot is doing in Chrome: at most ~4 frames a second, trailing edge. */
+  private pushBrowsing(): void {
+    if (!this.sock || !this.wantsBrowsing || this.pushTimer) return
+    this.pushTimer = setTimeout(() => { this.pushTimer = undefined; this.sendBrowsing() }, 250)
+    this.pushTimer.unref()
+  }
+  private sendBrowsing(): void { if (!this.wantsBrowsing) return; try { this.sock?.send(JSON.stringify({ type: 'browsing', bots: browsingFor(this.ctx).snapshot() })) } catch { /* socket gone */ } }
   /** Why a command can't go out: install steps only while the extension was never paired or seen. */
   notConnected(): string { return this.seen || extensionPaired(this.ctx) ? NOT_CONNECTED_PAIRED : NOT_CONNECTED }
   private failPending(ws: Sock): void {
@@ -101,12 +112,14 @@ export class Broker {
       const adopt = () => {
         ready = true
         this.sock = ws
+        this.wantsBrowsing = m.browsing === true
         this.seen = true
         this.stopped = false
         this.granted = typeof m.granted === 'boolean' ? m.granted : null
         this.lastSeenAt = Date.now()
         for (const w of [...this.waiters]) w()
         log.info('chromectl', 'chrome extension connected')
+        this.sendBrowsing()
         try { this.ctx.inbox.retract(DISCONNECT_NOTICE) } catch { /* inbox down */ }
         if (ws.ping) {
           beat = setInterval(() => {
@@ -175,6 +188,13 @@ export class Broker {
     if (m.type === 'sites:set') { ws.send(JSON.stringify({ id: m.id, ok: false, error: 'Change allowed sites in the Boathouse app (Apps > Your Chrome)' })); return }
     if (m.type === 'sites:get') {
       try { ws.send(JSON.stringify({ id: m.id, ok: true, result: getSites(this.ctx) })) } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: errMsg(e) })) }
+      return
+    }
+    if (m.type === 'browsing:get') { this.wantsBrowsing = true; ws.send(JSON.stringify({ id: m.id, ok: true, result: browsingFor(this.ctx).snapshot() })); return }
+    if (m.type === 'takeover:set') {
+      const bad = typeof m.agentId !== 'string' || m.agentId.length > 64 || typeof m.on !== 'boolean' ? 'Bad request' : this.ctx.agents.get(m.agentId)?.kind !== 'bot' ? 'No such Bot' : ''
+      if (bad) ws.send(JSON.stringify({ id: m.id, ok: false, error: bad }))
+      else { browsingFor(this.ctx).setHeld(m.agentId, m.on); ws.send(JSON.stringify({ id: m.id, ok: true, result: { held: m.on } })) }
       return
     }
     const p = typeof m.id === 'string' ? this.pending.get(m.id) : undefined
