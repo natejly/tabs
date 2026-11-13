@@ -157,7 +157,7 @@ html.vibrant .main:has(.tiles) { background: transparent; }
 .pane-close { top: calc(var(--s-4) + 1px); }
 
 /* ---------- app chrome is not selectable (a stray selection painted grey boxes behind pane tabs); content stays selectable ---------- */
-button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .thread-bar, .pane-tabs, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
+button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .pane-tabs, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
 
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }

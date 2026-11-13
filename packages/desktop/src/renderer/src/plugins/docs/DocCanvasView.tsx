@@ -24,6 +24,9 @@ import { FileBody } from './FileBody'
 import { CsvView } from './CsvView'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
+import { CodeEditor, CodeView } from './CodeSurface'
+import { useEditorItems } from './EditorLinks'
+import { ReviewChanges, useFileReview } from './ReviewChanges'
 
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
@@ -31,7 +34,7 @@ const VIEW_KEY = 'boathouse.docView'
 const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY); if (v === 'live' || v === 'split') return v; if (v === 'source') localStorage.setItem(VIEW_KEY, 'live') } catch { /* storage blocked */ } return 'live' }
 
 /** Canvas frame, doc or text file under the shell header: versions, View | Edit, share. Markdown view and edit are the same white page. */
-export function DocCanvasView({ item, ...host }: ViewerProps) {
+export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -45,6 +48,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [mode, setMode] = useState<'view' | 'source' | 'history'>('view')
+  const [showChanges, setShowChanges] = useState(true)
   const [versions, setVersions] = useState<Versions | null>(null)
   const [nonce, setNonce] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -111,6 +115,10 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
     if (!await askConfirm({ title: `Revert the change in v${v}?`, body: 'Only that change is undone; later edits stay.', confirmLabel: 'Revert', danger: true })) return
     try { setErr(null); await api.revertDoc(isFile ? 'file' : 'canvas', item.id, v); await load() } catch (e) { setErr(errText(e)) }
   }
+  // What a Bot changed since the owner last looked: the Changes view opens first, Keep / Revert settle it.
+  const review = useFileReview(isFile ? file : null, () => void load())
+  useEffect(() => setShowChanges(true), [item.id, review.range?.to])
+  const fileBot = useSourceBot(isFile ? file?.agentId : undefined)
   const steps = agentSteps(versions ?? [])
   const step = (dir: -1 | 1) => setOpenRev((c) => stepFrom(steps, c, dir))
   const stepKey = (e: React.KeyboardEvent) => { if (!diffs || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return; e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) }
@@ -132,6 +140,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
       { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
     ]
+  const editorItems = useEditorItems(isFile && canEditFile ? item.id : undefined, file?.name)
   const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
   const bot = useSourceBot(owner)
   const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId, pinned: canvas?.pinned }
@@ -159,14 +168,22 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
         version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
         slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
       {isCanvas && canvas && slot && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
+      {isFile && review.range && !showChanges && !editing && mode === 'view' && (
+        <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><button type="button" className="btn sm" onClick={() => setShowChanges(true)}>Review changes</button></div>
+      )}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
         {mdFile && mode === 'view' && content !== undefined && <Outline md={content} scroller={body} />}
         <div className="viewer-body" ref={body}>
           {gone ? <ViewerGone kind={isCanvas ? 'canvas' : isFile ? 'file' : 'document'} agentId={owner} />
             : err && !loaded ? <ViewerError name={title} message={err} agentId={owner} onRetry={() => void load()} />
+            : isFile && file && review.range && showChanges && mode === 'view' && !editing ? (
+              <ReviewChanges file={file} range={review.range} botName={fileBot?.name} busy={review.busy} err={review.err} onKeep={() => void review.keep()} onRevert={() => void review.revert()} onShowFile={() => setShowChanges(false)} />
+            )
             : editing && editable && file ? (
-              <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
+              mdFile
+                ? <FileEditor key={file.id} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
+                : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} onSaved={setFile} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
               <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} routine={routine} frame={frame} source={mode === 'source'} tools={canvasTools} version={canvas.version} title={title}>
@@ -218,6 +235,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
               : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} />
                   : mdFile && !file.text.trim() ? <ViewerEmpty name={title} agentId={owner} botName={bot?.name} onAsk={onAsk} />
                   : /\.(csv|tsv)$/i.test(file.name) && file.text && !isBigFile(file.text) ? <CsvView text={file.text} delim={/\.tsv$/i.test(file.name) ? '\t' : ','} />
+                  : !markdownNotes(file.kind, file.name) && file.text && !isBigFile(file.text) ? <CodeView file={file} agentId={askAgent ?? owner} />
                   : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : <ViewerLoading name={title} agentId={owner} />)
               : doc ? (doc.format === 'html'
                 ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
