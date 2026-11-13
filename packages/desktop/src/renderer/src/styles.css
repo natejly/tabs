@@ -217,7 +217,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .hint { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
 .pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tnum { font-variant-numeric: tabular-nums; }
-.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0 0 0 0); white-space: nowrap; border: 0 !important; } /* !important: row rules like .settings-page > .sec > :not(.sec-title) otherwise win and draw it */
 
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .page.files-page { overflow: hidden; display: flex; flex-direction: column; padding: 0; }
@@ -2494,7 +2494,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-zoom { bottom: var(--s-3); right: var(--s-3); }
 .canvas-zoom-pct { min-width: 3.4em; text-align: center; font-size: var(--fs-1); color: var(--text-2); }
 .canvas-chip { top: var(--s-3); right: var(--s-3); padding: var(--s-1) var(--s-2) var(--s-1) var(--s-1); max-width: 60%; font-size: var(--fs-1); color: var(--text-2); }
-@container (max-width: 520px) { .canvas-tools { left: var(--s-3); translate: none; } }
+@container (max-width: 520px) { .canvas-tools { left: var(--s-3); translate: none; } .canvas-zoom { bottom: calc(var(--s-3) * 2 + 36px); } } /* the two bars no longer fit side by side: zoom sits above the tools */
 /* point-and-ask: the outline follows the pick without animation; the composer fades in within --dur-hover */
 .canvas-point-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 .canvas-point-box { position: absolute; box-sizing: border-box; border: 2px solid; border-radius: 4px; }
