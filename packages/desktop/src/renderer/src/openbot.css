@@ -158,3 +158,14 @@ html.vibrant .main:has(.tiles) { background: transparent; }
 
 /* ---------- app chrome is not selectable (a stray selection painted grey boxes behind pane tabs); content stays selectable ---------- */
 button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .thread-bar, .pane-tabs, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
+
+/* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
+html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
+html[data-rail-anim] .rail { transition: width var(--dur-hover) var(--ease-out); }
+html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover) var(--ease-out), visibility 0s var(--dur-hover); }
+html { --rail-btn-x: calc(var(--s-2) + var(--s-2)); }
+html[data-mac] { --rail-btn-x: calc(var(--s-2) + 54px + var(--s-2)); } /* past the 54px traffic-light cluster */
+.rail-reveal { position: absolute; z-index: 6; top: calc(var(--s-2) + (var(--s-12) - 28px) / 2); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
+.rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn, #E8A33D); box-shadow: 0 0 0 2px var(--bg); }
+/* Headers clear the button (and the lights) instead of sitting under them. */
+html[data-rail-hidden] :is(.chat-bar, .crew-head) { padding-left: calc(var(--rail-btn-x) + 27px); }
