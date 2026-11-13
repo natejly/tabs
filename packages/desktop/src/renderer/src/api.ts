@@ -366,6 +366,8 @@ export const api = {
   onboardingProgress: (p: { step?: OnboardingStep; skipped?: OnboardingStep[] }) => req<OnboardingStatus>('POST', '/api/onboarding/progress', p),
   resetOnboarding: () => req<OnboardingStatus>('POST', '/api/onboarding/reset'),
   onboardingTemplate: (id: string) => req<Agent>('POST', '/api/onboarding/template', { id }),
+  /** Several starters at once; each Bot reports ok or its own error. */
+  onboardingTemplates: (ids: string[]) => req<{ results: { id: string; ok: boolean; agent?: Agent; error?: string }[] }>('POST', '/api/onboarding/templates', { ids }),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
   bind: () => req<BindStatus>('GET', '/api/bind'),

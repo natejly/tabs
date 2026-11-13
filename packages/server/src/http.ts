@@ -6,8 +6,8 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES, USAGE_RANGES } from '@boathouse/protocol'
-import type { Agent, AmbitionLevel, CredentialResponse, Entry, Machine, Mode, Surface } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
+import type { Agent, ViewingRef, AmbitionLevel, CredentialResponse, Entry, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -78,6 +78,9 @@ const agentPatch = z.object({
     digestTime: hhmm.nullable(),
   }),
 })
+/** The ref http knows (kind/id/version/url/title) plus whatever each plugin's `parseViewing` validates; other keys are dropped. */
+const viewingOf = (ctx: Ctx, { kind, id, version, url, title, ...raw }: ViewingRef & Record<string, unknown>): ViewingRef =>
+  ctx.plugins.list().reduce<ViewingRef>((ref, p) => ({ ...ref, ...p.parseViewing?.(raw) }), { kind, id, ...(version !== undefined ? { version } : {}), ...(url !== undefined ? { url } : {}), ...(title !== undefined ? { title } : {}) })
 const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
 const installBody = z.object({ path: z.string().min(1).max(4096).transform(home), replace: z.boolean().optional() })
 const importBody = z.object({ names: z.array(z.string().max(64)).max(200).optional(), replace: z.boolean().optional() })
@@ -86,7 +89,7 @@ const sendPrompt = z.object({
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
-  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional(), point: z.object({ sel: z.string().max(300), tag: z.string().max(32), kind: z.string().max(24), name: z.string().max(100).optional(), role: z.string().max(40).optional(), text: z.string().max(200).optional() }).optional() }).optional(),
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
@@ -250,7 +253,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- runs ----
   app.post('/api/sendPrompt', async (c) => {
-    const body = sendPrompt.parse(await c.req.json())
+    const { viewing: rawViewing, ...rest } = sendPrompt.parse(await c.req.json())
+    const body = { ...rest, ...(rawViewing ? { viewing: viewingOf(ctx, rawViewing) } : {}) }
     if (ctx.settings.get().halted) throw new HttpError(409, HALTED_MESSAGE) // H7
     return c.json(await ctx.loop.sendPrompt(body))
   })
@@ -290,8 +294,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     void Promise.resolve(loop.prewarm?.(id)).catch(() => {}) // debounced inside the loop; never blocks the UI
     return c.json({ ok: true })
   })
-  app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
-  app.get('/api/usage/range', (c) => c.json(ctx.usage.rangeReport(z.enum(USAGE_RANGES).catch('7d').parse(c.req.query('range')))))
   app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)).map((l) => redact(l)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
   app.post('/api/errors', async (c) => {
