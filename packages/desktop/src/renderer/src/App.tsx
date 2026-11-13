@@ -1,4 +1,3 @@
-import { UploadTray } from './components/UploadTray'
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { Dock } from './components/Dock'
@@ -73,7 +72,7 @@ function Shell() {
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Switcher />
-      <UploadTray />
+      <PluginPanels slot="overlay" />
       <ShortcutHints />
       <KeyNav />
       <Suspense fallback={null}><Onboarding /></Suspense>
