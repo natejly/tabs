@@ -87,7 +87,7 @@ public enum Visibility {
 
     /// Send failures and a chat that will not load: one plain sentence, except a stopped turn (`surfaceError`).
     public static func surfaceError(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong."
     }
 
     private static let technicalPattern = #"\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b"#
@@ -97,7 +97,7 @@ public enum Visibility {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
         let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong. Try again." }
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong." }
         return Redact.redact(clean)
     }
 }

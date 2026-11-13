@@ -48,7 +48,7 @@ final class VisibilityTests: XCTestCase {
         XCTAssertTrue(Visibility.isShown(entry(text("On it, then I will email Sam."))))
         XCTAssertNil(Visibility.presenceLine("Working on it"))
         XCTAssertEqual(Visibility.presenceLine(" Running tests "), "Running tests")
-        XCTAssertEqual(Visibility.surfaceError("HTTP 500 boom"), "Something went wrong. Try again.")
+        XCTAssertEqual(Visibility.surfaceError("HTTP 500 boom"), "Something went wrong.")
         XCTAssertEqual(Visibility.surfaceError("Stopped by you"), "Stopped by you")
     }
 
@@ -62,9 +62,9 @@ final class VisibilityTests: XCTestCase {
 
     func testErrorText() {
         XCTAssertEqual(Visibility.errorText("Out of credit"), "Out of credit")
-        XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong. Try again.")
-        XCTAssertEqual(Visibility.errorText("request failed: HTTP 500"), "Something went wrong. Try again.")
-        let plain = "Something went wrong. Try again."
+        XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong.")
+        XCTAssertEqual(Visibility.errorText("request failed: HTTP 500"), "Something went wrong.")
+        let plain = "Something went wrong."
         for raw in [
             "Model error (400): messages.0.content: invalid_request_error", "Anthropic error: Connection error. (api_error)", "openai error: bad gateway",
             "overloaded_error", "TypeError: Cannot read properties of undefined (reading 'x')", "Error: boom", "SyntaxError: Unexpected token < in JSON",
@@ -81,10 +81,10 @@ final class VisibilityTests: XCTestCase {
     }
 
     func testAPIErrorSanitizes() {
-        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").errorDescription, "Something went wrong.")
         XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").detail, "Model error (500): boom")
         XCTAssertEqual(APIError.transport("The Internet connection appears to be offline.").errorDescription, "The Internet connection appears to be offline.")
-        XCTAssertEqual(APIError.notFound("ENOENT x").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.notFound("ENOENT x").errorDescription, "Something went wrong.")
         XCTAssertEqual(APIError.unauthorized.errorDescription, "This phone was unpaired.")
     }
 
