@@ -9,20 +9,10 @@ import { quietFor, openTab } from '../../lib/workbench'
 import { Avatar, Modal } from '../../ui'
 import { openSetup, putView, sameSide, useSetup } from './store'
 
-/** Composer button: opens the ask-two dialog for this Bot. */
-export function CompareButton({ agentId }: { agentId?: string }) {
-  if (!agentId) return null
-  return (
-    <button type="button" className="mode-label cmp-open" aria-label="Send to two" title="Send one prompt to two Bots, or one Bot on two models, and compare the answers" onClick={() => openSetup(agentId)}>
-      Send to two
-    </button>
-  )
-}
-
 /** The dialog, mounted once in the shell. */
 export function CompareHost() {
-  const agentId = useSetup()
-  return agentId ? <Setup agentId={agentId} /> : null
+  const s = useSetup()
+  return s ? <Setup agentId={s.agentId} initial={s.prompt} /> : null
 }
 
 const bots = (agents: Agent[]) => agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)
@@ -46,11 +36,11 @@ function SidePick({ label, agents, bot, model, list, onBot, onModel }: {
   )
 }
 
-function Setup({ agentId }: { agentId: string }) {
+function Setup({ agentId, initial }: { agentId: string; initial: string }) {
   const { agents, select } = useApp()
   const pick = useMemo(() => bots(agents), [agents])
   const { list } = useProviders()
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useState(initial)
   const [left, setLeft] = useState({ agentId, model: '' })
   const [right, setRight] = useState({ agentId: pick.find((a) => a.id !== agentId)?.id ?? agentId, model: '' })
   const [est, setEst] = useState<CompareEstimate | null>(null)
@@ -80,16 +70,16 @@ function Setup({ agentId }: { agentId: string }) {
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <Modal title="Send to two" size="lg" onClose={close} footer={
+    <Modal title="Debate" size="lg" onClose={close} footer={
       <>
         <span className="spacer" />
         <button className="btn" onClick={close}>Cancel</button>
-        <button className="btn primary" disabled={busy || same || !prompt.trim()} aria-busy={busy} onClick={() => void go().catch(notifyError)}>Send to two</button>
+        <button className="btn primary" autoFocus={!!initial} disabled={busy || same || !prompt.trim()} aria-busy={busy} onClick={() => void go().catch(notifyError)}>Send to two</button>
       </>
     }>
       <div className="cmp-setup">
         <p className="hint">Write one prompt. Both answers open side by side in their own chats, then keep one. Both chats are read-only until you keep one: nothing is changed, run or sent.</p>
-        <textarea className="cmp-prompt" aria-label="Prompt for both" rows={4} autoFocus value={prompt} placeholder="What do you want to ask?" onChange={(e) => setPrompt(e.target.value)} />
+        <textarea className="cmp-prompt" aria-label="Prompt for both" rows={4} autoFocus={!initial} value={prompt} placeholder="What do you want to ask?" onChange={(e) => setPrompt(e.target.value)} />
         <div className="cmp-sides">
           <SidePick label="A" agents={pick} bot={left.agentId} model={left.model} list={list} onBot={(v) => setLeft({ ...left, agentId: v })} onModel={(v) => setLeft({ ...left, model: v })} />
           <SidePick label="B" agents={pick} bot={right.agentId} model={right.model} list={list} onBot={(v) => setRight({ ...right, agentId: v })} onModel={(v) => setRight({ ...right, model: v })} />

@@ -18,16 +18,18 @@ async function shot(page: Page, env: { url: string; token: string }, name: strin
   await put(start)
 }
 
-test('Send to two: two thread tabs tiled side by side, bar with cost and time, Keep closes and archives the other, Undo reopens it', async ({ page, env }) => {
+test('/debate: two thread tabs tiled side by side, bar with cost and time, Keep closes and archives the other, Undo reopens it', async ({ page, env }) => {
   const h = { authorization: `Bearer ${env.token}` }
   const bots = await (await fetch(env.url + '/api/agents', { headers: h })).json() as { id: string; name: string }[]
   const id = (n: string) => bots.find((b) => b.name === n)!.id
   const threads = async (bot: string) => await (await fetch(`${env.url}/api/agents/${id(bot)}/threads`, { headers: h })).json() as { id: string; archived: boolean; compare?: { id: string } }[]
 
   await rail(page, 'Bot 01').click()
-  await page.getByRole('button', { name: 'Send to two' }).click()
-  const dlg = page.getByRole('dialog').filter({ hasText: 'Send to two' })
-  await dlg.getByLabel('Prompt for both').fill('compare-e2e: say hello in one line')
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await composer.fill('/debate compare-e2e: say hello in one line')
+  await composer.press('Enter')
+  const dlg = page.getByRole('dialog').filter({ hasText: 'Debate' })
+  await expect(dlg.getByLabel('Prompt for both')).toHaveValue('compare-e2e: say hello in one line')
   await dlg.getByLabel('B: Bot').selectOption({ label: 'Bot 02' })
   await expect(dlg.getByText(/Costs double/)).toBeVisible()
   await shot(page, env, '1-setup')
