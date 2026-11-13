@@ -6,12 +6,15 @@ import type { WidgetEntry } from '../types.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
+import { mem } from './memory.js'
 import { allowKeys, approveSkipped, ask, callKey, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
 import { haltSessions, recoverSessions, setState } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
+
+mem.level = () => 80 // resume() refuses below 20% free: the host's real memory must not decide these tests
 
 interface X {
   ctx: Ctx; claude: FakeClaude; rec: Rec; agentId: string; root: string; pushes: { title?: string; message: string; click?: string }[]

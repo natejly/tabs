@@ -160,6 +160,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [panels, dispatchPanels] = useReducer(panelsReducer, {})
   const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
+  const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
@@ -428,12 +429,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       requestDoc(id, { ...item, version: undefined })
       select(id)
     },
-    subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
+    subscribeCanvas,
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

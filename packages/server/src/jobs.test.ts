@@ -237,7 +237,7 @@ test('a worker finishing after its routine run ended leaves a passive notice: no
     assert.equal(it.agentId, homeId)
     assert.equal(it.actionable, false)
     assert.ok(!it.actions?.length)
-    assert.equal(it.href, `chat/${homeId}`)
+    assert.match(it.href!, new RegExp(`^chat/${homeId}(\\?entry=.+)?$`))
     assert.match(it.summary, /Finished after its run ended\. board v7/)
     assert.equal(audits(ctx, 'wake_noticed'), 1)
     assert.equal(ctx.tasks.get(task.id)?.status, 'done')

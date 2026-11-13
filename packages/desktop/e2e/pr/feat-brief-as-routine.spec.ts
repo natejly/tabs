@@ -23,8 +23,7 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   await expect(row).toContainText(main.name)
   await expect(row.getByRole('switch', { name: 'Pause Daily brief' })).toBeVisible()
   await expect(page.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
-  // The Notifications page keeps only the meeting cards; the old morning-briefing card is gone.
-  await openSettingsPage(page, 'Notifications')
+  // The briefings section on the Bots page keeps only the meeting cards; the old morning-briefing card is gone.
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toHaveCount(0)
 })

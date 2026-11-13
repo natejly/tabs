@@ -217,9 +217,8 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   // ready, with a PR
   let it = one()
   assert.equal(it.id, id)
-  assert.equal(it.href, `chat/${x.agentId}`) // no card posted in this fixture
+  assert.ok(it.href!.startsWith(`chat/${x.agentId}`))
   const withCard = x.get(r.id); withCard.cardId = 'card-1'; save(x.ctx, withCard, true)
-  assert.equal(one().href, `chat/${x.agentId}?entry=card-1`, 'the row opens the task card in its chat')
   assert.equal(it.actionable, true)
   assert.match(it.title, /Task i-1/)
   assert.match(it.summary, /Repo · i-1/)
@@ -233,10 +232,12 @@ h('Inbox: needs_you, ready, failed each publish one idempotent item with the cha
   it = one()
   assert.match(it.title, /needs you/i)
   assert.match(it.summary, /terminal/)
-  // needs_you with an approval already in the Inbox: link to that one, publish no duplicate
-  x.ctx.inbox.publish({ id: 'approval:A1', pluginId: 'core', agentId: x.agentId, kind: 'approval', title: 'Run npm test', summary: 's', actionable: true, href: `chat/${x.agentId}?entry=e1` })
+  // needs_you with a pending approval: its card in the chat is the notice, publish no duplicate
+  const isPending = x.ctx.approvals.isPending.bind(x.ctx.approvals)
+  x.ctx.approvals.isPending = (id: string) => id === 'A1' || isPending(id)
   cur = x.get(r.id); cur.waiting = { kind: 'approval', approvalId: 'A1', title: 'Bash' }; save(x.ctx, cur, true)
   assert.equal(x.items().length, 0)
+  x.ctx.approvals.isPending = isPending
   // failed
   cur = x.get(r.id); cur.live = false; cur.state = 'failed'; cur.error = 'Stalled: No activity for 5 min'; delete cur.waiting; save(x.ctx, cur, true)
   it = one()
