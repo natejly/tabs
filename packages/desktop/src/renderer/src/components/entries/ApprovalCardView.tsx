@@ -254,16 +254,6 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </div>
         {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
       </div>
-      {hasDetails && (
-        <details className="approval-details">
-          <summary>Details</summary>
-          {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
-          {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
-          {approval.note && <div className="approval-hint">{approval.note}</div>}
-          {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
-          {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
-        </details>
-      )}
       {Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
@@ -276,6 +266,17 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </>
       )}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
+      {/* Below what the card shows, so a closed disclosure is not read as the header of the fields above it. */}
+      {hasDetails && (
+        <details className="approval-details">
+          <summary>Details</summary>
+          {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
+          {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
+          {approval.note && <div className="approval-hint">{approval.note}</div>}
+          {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
+          {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
+        </details>
+      )}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
