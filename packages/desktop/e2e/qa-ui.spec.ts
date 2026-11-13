@@ -81,7 +81,7 @@ test('a Claude Code task is one card in the chat, with no Coding tab', async ({ 
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card.getByText('Add greeting').first()).toBeVisible()
     await page.getByRole('button', { name: 'Show side panel' }).click()
-    await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('tab', { name: 'Coding' })).toHaveCount(0) // scoped: the chat's own thread tab is named after the prompt
     expect(a.id).toBeTruthy()
   } finally { restore() }
 })
@@ -139,13 +139,13 @@ test('replies have no thumbs bar', async ({ page }) => {
 })
 
 // The danger list lives on the Autonomy page, which is in the plain Settings nav since the autonomy work (it replaced Dev-only "Approvals & review").
-test('The Autonomy page shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
+test('Approvals & privacy shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
   await openSettingsPage(page, 'Autonomy')
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
-  await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toHaveValue('high') // the default level; "Let the Bot decide" is part of the level now
   const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()
   await expect(payment).toBeChecked()
@@ -211,5 +211,5 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
   await pane.getByRole('tab', { name: 'Library' }).click()
   await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Upload' })).toHaveCount(1) // Upload to the Bot's library was added to the panel (b41c3c58)
 })
