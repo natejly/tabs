@@ -1,6 +1,5 @@
 /** ⌘ shortcut registry: the single source for badge labels. Elements opt in with data-shortcut="<id>"; ⌘1-9 are `agent:1`..`agent:9`. */
 export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = {
-  switcher: { key: 'K' },
   new: { key: 'N' },
   settings: { key: ',' },
   stop: { key: '.' },
@@ -27,7 +26,7 @@ export function shortcutLabel(id: string): string | null {
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} new thread · ${mac ? '⌘W' : 'Ctrl+W'} close it (kept in All threads, Undo in the toast)`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
-export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘K Toggle sidebar, and the button beside the window controls)`
+export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
 
 /** The agent ⌘<digit> opens, in sidebar order. */
 export function agentForDigit(key: string, ids: string[]): string | undefined {
@@ -37,11 +36,11 @@ export function agentForDigit(key: string, ids: string[]): string | undefined {
 /** Cheat sheet (the `?` modal): "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
 export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Go to', rows: [
-    ['Mod 1-9', 'Focus tab (pane when split) n; past the last tab, open the Nth Bot in the sidebar'], ['Mod K / Mod F', 'Search and switch'], ['Ctrl 1-3 (Mac)', 'Chat, Files, Settings'],
+    ['Mod 1-9', 'Focus tab (pane when split) n; past the last tab, open the Nth Bot in the sidebar'], ['Mod F', 'Open anything (same as Mod N)'], ['Ctrl 1-3 (Mac)', 'Chat, Files, Settings'],
     ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [
-    ['Mod T', 'New thread'], ['Mod N', 'Open anything as a tab: a Bot, thread, file, canvas or local page. Prefixes: @Bot, ? ask, / file, # thread. Shift Enter splits right, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the tab (a thread is kept under All threads; Undo in the toast; a file with unsaved changes asks). First closes an open menu, dialog, Quick Look or expanded viewer; in split screen it closes the focused tile'], ['Mod Shift [ / ]', 'Previous / next tab'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod T', 'New thread'], ['Mod N', 'Open anything as a tab: a Bot, thread, file, canvas or local page. Also creates things (type new) and runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # thread, > commands. Shift Enter splits right, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the tab (a thread is kept under All threads; Undo in the toast; a file with unsaved changes asks). First closes an open menu, dialog, Quick Look or expanded viewer; in split screen it closes the focused tile'], ['Mod Shift [ / ]', 'Previous / next tab'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
   { group: 'Panels', rows: [['Mod B', 'Widen or narrow the sidebar'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [

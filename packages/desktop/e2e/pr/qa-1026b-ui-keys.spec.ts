@@ -17,10 +17,10 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('Mod+K opens the switcher, toggles closed, Esc closes', async ({ page }) => {
-  const sw = page.getByRole('dialog', { name: 'Switch Bot or go to' })
-  await page.keyboard.press(`${MOD}+k`); await expect(sw).toBeVisible()
-  await page.keyboard.press(`${MOD}+k`); await expect(sw).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+k`); await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
+  const sw = page.getByRole('dialog', { name: 'Open anything' })
+  await page.keyboard.press(`${MOD}+n`); await expect(sw).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0) // ⌘N does not toggle off while the box is open
+  await page.keyboard.press(`${MOD}+n`); await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
 })
 
 test('Mod+, opens Settings', async ({ page }) => {

@@ -8,7 +8,7 @@ const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const LONG = Array.from({ length: 40 }, (_, i) => `- [Link number ${i} about September in Bangkok](https://example.com/${i}) with some trailing words`).join('\n')
 
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(composer(page)).toBeVisible()

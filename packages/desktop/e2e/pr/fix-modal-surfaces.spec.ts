@@ -20,7 +20,7 @@ async function surface(page: Page, name: string, sel: string, theme: string) {
 test('modal-like surfaces are opaque and share one scrim', async ({ page, theme }) => {
   const esc = () => page.keyboard.press('Escape')
   // palette
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await surface(page, 'palette', '.palette', theme)
   // New Bot editor (blocking dialog) + scrim
   await page.locator('.palette input').fill('New bot')

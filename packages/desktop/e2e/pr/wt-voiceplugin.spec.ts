@@ -51,7 +51,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
@@ -76,7 +76,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0, { timeout: 10_000 })
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toHaveCount(0)
