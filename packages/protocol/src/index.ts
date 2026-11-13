@@ -1780,6 +1780,8 @@ export interface DesktopApi {
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
+  openInEditor(file: string): Promise<'vscode' | 'default' | false>
   /** Show the Boathouse browser extension's folder in Finder (a stable copy when packaged). Returns its path. Desktop only. */
   showExtensionFolder(): Promise<string>
   /** Open a file with the operating system's default app. Desktop only. */
