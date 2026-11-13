@@ -79,8 +79,13 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   const askText = p.mode === 'bot' ? p.message || raw.trim() : p.mode === 'empty' ? '' : p.mode === 'ask' || p.mode === 'auto' ? p.text : raw.trim()
   const ask: Row[] = fb && askText ? [{ k: 'ask', botId: fb.id, text: askText }] : []
   if (p.mode === 'empty') {
-    const recent = [...src.threads].sort((a, b) => b.lastActivityAt - a.lastActivityAt).slice(0, 5).map((t): Row => ({ k: 'thread', t }))
-    return [...(fb ? [{ k: 'new', botId: fb.id } as Row] : []), ...(filter === 'all' || filter === 'thread' ? recent : [])]
+    // Recent real things across kinds; a thread still called "New thread" is noise.
+    const pool: { r: Row; at: number }[] = [
+      ...src.threads.filter((t) => t.title && t.title !== 'New thread').map((t) => ({ r: { k: 'thread', t } as Row, at: t.lastActivityAt })),
+      ...src.items.map((i) => ({ r: { k: 'item', i } as Row, at: i.updatedAt })),
+    ].filter((x) => filter === 'all' || filter === groupOf(x.r))
+    const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
+    return [...(fb ? [{ k: 'new', botId: fb.id } as Row] : []), ...recent]
   }
   if (p.mode === 'ask') return p.text ? ask : []
   const text = p.mode === 'bot' ? p.name : p.text

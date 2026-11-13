@@ -79,12 +79,13 @@ test('a Bot name also surfaces its threads and canvases', () => {
   assert.ok(r.includes('thread') && r.includes('item'))
 })
 
-test('empty query: New thread with the focused Bot, then recent threads; no Ask row', () => {
-  const r = buildRows('', src)
+test('empty query: New thread with the focused Bot, then up to 6 recent real items across kinds; no Ask row', () => {
+  const r = buildRows('', { ...src, threads: [...src.threads, { id: 't9', botId: 'k', title: 'New thread', lastActivityAt: NOW }] })
   assert.equal(r[0]!.k, 'new')
   assert.equal(rowLabel(r[0]!, bots), 'New thread with Kite')
-  assert.deepEqual(r.slice(1).map((x) => (x as { t: { id: string } }).t.id), ['t1', 't3', 't2'])
+  assert.deepEqual(r.slice(1).map((x) => rowLabel(x, bots)), ['notes.md', 'Plan the Lisbon trip', 'Offsite venue shortlist', 'Venue shortlist', 'Notes from the vendor call', 'plan.md'])
   assert.ok(!r.some((x) => x.k === 'ask'))
+  assert.equal(r.length, 7)
 })
 
 test('Ask is always last and carries the typed text; no match leaves only Ask', () => {
