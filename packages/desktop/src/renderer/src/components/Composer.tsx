@@ -5,6 +5,7 @@ import { notifyError, useActivePanelItem, useApp } from '../context'
 import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { pageChipText, pageContextBlock, setPageContext, usePageContext } from '../lib/pageContext'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
@@ -66,6 +67,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
   const viewing = useActivePanelItem(agentId)
+  const pageCtx = usePageContext(agentId)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
@@ -308,8 +310,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
-    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
+    const payload = { text: pageCtx ? pageContextBlock(pageCtx) + t : t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
     setReply(null)
+    setPageContext(agentId, null)
     setText('')
     setChips([])
     setImages([])
@@ -364,6 +367,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
+        {pageCtx && (
+          <div className="reply-chip page-chip" role="status">
+            <Icon name="globe" size={12} />
+            <span className="truncate" title={pageCtx.url}>{pageChipText(pageCtx)}{pageCtx.selection ? ' (selection)' : ''}</span>
+            <button type="button" aria-label="Remove page context" onClick={() => setPageContext(agentId, null)}><Icon name="x" size={10} /></button>
+          </div>
+        )}
         {reply && (
           <div className="reply-chip" role="status">
             <span className="hint">Replying to</span>

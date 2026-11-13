@@ -1517,9 +1517,9 @@ export interface ChromeOrigin { site: string; cookies: number; /** ms since epoc
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
 /** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
-export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' }
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' | 'web-tab' }
 /** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
-export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
+export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
@@ -1797,6 +1797,16 @@ export interface DesktopApi {
   setRemoteServer(s: ServerConnection | null): Promise<void>
   testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
   openExternal(url: string): Promise<void>
+  /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
+  web?: {
+    onOpen(cb: (e: { guestId: number; url: string }) => void): () => void
+    onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
+    onKey(cb: (k: { key: string; code: string; shift: boolean; meta: boolean; control: boolean }) => void): () => void
+    /** Hand this page's site login (the site and its subdomains only) to a Bot's browser. */
+    share(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }>
+    /** Copy the Bot browser's cookies for the shared site back into the tab session. Returns how many. */
+    take(agentId: string, url: string): Promise<number>
+  }
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
@@ -2493,7 +2503,7 @@ export interface SearchHit {
   external?: LibraryItem['external']
 }
 
-export { isPublicSuffix, registrableDomain } from './psl.js'
+export { hostMatches, isPublicSuffix, registrableDomain } from './psl.js'
 export { isSensitiveSite } from './sensitive.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
