@@ -66,20 +66,21 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await expect(strip.getByRole('tab', { selected: true })).toHaveCount(1)
   await expect(page.locator('.chat-bar .thread-tabs')).toHaveCount(0) // the per-Bot header thread tabs are gone
 
-  // "+" opens file, canvas and preview tabs for a chosen Bot
+  // "+" opens a blank tab; picking a file, canvas or local page turns it into that tab, in place
   const plus = strip.getByRole('button', { name: 'New tab' })
+  const choices = page.getByRole('listbox', { name: 'New tab choices' })
   await plus.click()
-  await expect(page.getByRole('dialog', { name: 'New tab' }).getByLabel('For Bot')).toHaveValue(kite.id)
-  await page.getByRole('button', { name: 'Open file' }).click()
-  await page.getByRole('option', { name: 'plan.md' }).click()
+  await expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBeVisible()
+  await choices.getByRole('option', { name: /plan\.md/ }).click()
+  await expect(strip.getByRole('tab', { name: 'New tab' })).toHaveCount(0) // replaced, not a second tab
   await expect(tab(page, 'plan.md')).toHaveAttribute('aria-selected', 'true')
-  await plus.click(); await page.getByRole('button', { name: 'Open canvas' }).click()
-  await page.getByRole('option', { name: /Venue shortlist/ }).click()
+  await plus.click()
+  await choices.getByRole('option', { name: /Venue shortlist/ }).click()
   await expect(tab(page, /Venue shortlist/)).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.wb-pane iframe').first()).toBeVisible({ timeout: 15_000 })
-  await plus.click(); await page.getByRole('button', { name: 'Open preview' }).click()
-  await page.getByRole('textbox', { name: 'Local address' }).fill(`localhost:${port}`)
-  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await plus.click()
+  await page.getByRole('combobox', { name: 'Search' }).fill(`localhost:${port}`)
+  await page.keyboard.press('Enter')
   await expect(tab(page, new RegExp(`localhost:${port}`))).toHaveAttribute('aria-selected', 'true')
   await expect(strip.getByRole('tab')).toHaveCount(5)
   // opening the same file again focuses its tab
@@ -89,8 +90,7 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
 
   // a new thread for another Bot adds a group with a gap and its own colour
   await plus.click()
-  await page.getByLabel('For Bot').selectOption(pebble.id)
-  await page.getByRole('dialog', { name: 'New tab' }).getByRole('button', { name: /^New thread/ }).click()
+  await choices.getByRole('option', { name: /^Pebble/ }).click()
   await expect(strip.getByRole('tab')).toHaveCount(6)
   await expect.poll(async () => (await page.locator('.wb-tab.gap').count())).toBeGreaterThan(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'Pebble', exact: true })).toHaveAttribute('aria-current', 'page')

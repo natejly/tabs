@@ -224,7 +224,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     snapSide()
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const offNew = on('new-conversation', () => { if (active.current) startFresh() })
+    const offNew = on('new-conversation', () => { if (active.current && crew) startFresh() }) // a Bot's ⌘T is the workbench's blank tab (Workbench.tsx)
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {

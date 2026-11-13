@@ -4,6 +4,7 @@ import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { on } from '../lib/bus'
 import { closeTarget } from '../lib/closeKey'
+import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
@@ -11,7 +12,7 @@ import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, ne
 import { isQuiet, lastTabOf, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
-import { draggedTab, newThread, TAB_MIME, WorkTabs } from './WorkTabs'
+import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
 import { Icon } from './icons'
 import { TileClose } from './TileClose'
 import './tabKinds'
@@ -45,6 +46,7 @@ export function Workbench() {
   const A = useRef(agents); A.current = agents
   const W = useRef(wb); W.current = wb
   const S = useRef({ toast, select }); S.current = { toast, select }
+  const SEL = useRef(selectedId); SEL.current = selectedId
   const narrow = w > 0 && w < NARROW
   const tiled = !!wb.layout && !narrow
   const ids = tiled ? leaves(wb.layout!) : wb.focus ? [wb.focus] : []
@@ -152,7 +154,7 @@ export function Workbench() {
       const st = W.current
       if (e.key === 'Escape') { // leave split (a dialog or menu that already handled Esc keeps it)
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !R.current.tiled) return
-        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette')) return
+        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette, .wb-newtab')) return
         e.preventDefault(); withMotion(() => wbDispatch({ t: 'exitSplit' }))
         return
       }
@@ -193,11 +195,11 @@ export function Workbench() {
       if (closeTarget({ layer: false, tiled: !!st.layout }) === 'tile') withMotion(() => wbDispatch({ t: 'closePane', id: t.id }))
       else void closeTab(t)
     })
-    // ⌘T: a thread tab's chat starts the thread itself; any other tab starts one with its Bot
+    // ⌘T: a blank tab for the focused tab's Bot (what it becomes is picked on the page)
     const offNew = on('new-conversation', () => {
       const st = W.current
-      const t = st.tabs.find((x) => x.id === st.focus)
-      if (t && t.kind !== 'thread') void newThread(t.botId)
+      const bot = st.tabs.find((x) => x.id === st.focus)?.botId ?? SEL.current ?? A.current[0]?.id
+      if (bot) openNewTab(bot)
     })
     return () => { window.removeEventListener('keydown', onKey, true); offClose(); offNew() }
   }, [activate, closeTab])
@@ -257,7 +259,7 @@ export function Workbench() {
           <div className="wb-empty" role="status">
             <h2>Nothing open</h2>
             <p>Bots keep running when their tabs are closed. Pick a Bot on the left or open a new tab.</p>
-            <button type="button" className="btn primary" onClick={() => { const b = agents.find((a) => a.id === selectedId) ?? agents[0]; if (b) void newThread(b.id) }}>New tab</button>
+            <button type="button" className="btn primary" onClick={() => { const b = agents.find((a) => a.id === selectedId) ?? agents[0]; if (b) openNewTab(b.id) }}>New tab</button>
           </div>
         )}
         {ids.map((id) => {
