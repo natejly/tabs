@@ -10,15 +10,11 @@ import { Icon } from './icons'
 import { modelName, useProviders } from './ModelSelect'
 import './workitem.css'
 
-const keyOf = (sid: string) => `boathouse.workitem.collapsed:${sid}`
-const readCollapsed = (sid: string): boolean => { try { return localStorage.getItem(keyOf(sid)) === '1' } catch { return false } }
-const writeCollapsed = (sid: string, v: boolean): void => { try { v ? localStorage.setItem(keyOf(sid), '1') : localStorage.removeItem(keyOf(sid)) } catch { /* private window: it just does not stick */ } }
-
 /**
- * The thread as a work item: its goal, status and cost in one slim band under the tab strip, and the files the Bot made or changed
+ * "This thread" at the top of the ⌘I details pane: the thread's status and cost, and the files the Bot made or changed
  * in it as chips with a review state. `tick` changes whenever the transcript does, so the numbers follow the work.
  */
-export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Agent; sessionId: string; turnStart?: number; tick: number }) {
+export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Agent; sessionId: string; turnStart?: number; tick: number }) {
   const { openBeside } = useApp()
   const threads = useThreads(agent.id, sessionId)
   const thread = threads?.find((t) => t.id === sessionId)
@@ -26,9 +22,6 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
   const busy = thread?.state === 'working'
   const now = useNow(5000, busy)
   const providers = useProviders()
-  const [collapsed, setCollapsed] = useState(() => readCollapsed(sessionId))
-  useEffect(() => setCollapsed(readCollapsed(sessionId)), [sessionId])
-  const toggle = () => { writeCollapsed(sessionId, !collapsed); setCollapsed(!collapsed) }
 
   // ---- data: refetched when the thread changes, its state flips, or the transcript moves ----
   const [usage, setUsage] = useState<ThreadUsage>()
@@ -42,21 +35,6 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
   }, [agent.id, sessionId])
   useEffect(() => { setUsage(undefined); setOuts([]) }, [agent.id, sessionId])
   useEffect(() => { const t = setTimeout(load, 350); return () => clearTimeout(t) }, [load, tick, thread?.state])
-
-  // ---- goal ----
-  const goal = thread?.goal || thread?.title || ''
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  const skip = useRef(false) // Escape: the blur that follows must not save
-  const startEdit = () => { setDraft(goal); setEditing(true) }
-  useEffect(() => { if (editing) input.current?.select() }, [editing])
-  const save = () => {
-    if (skip.current) { skip.current = false; return }
-    setEditing(false)
-    const next = draft.replace(/\s+/g, ' ').trim()
-    if (next !== goal) api.patchThread(agent.id, sessionId, { goal: next }).catch(notifyError)
-  }
 
   // ---- cost popover ----
   const [pop, setPop] = useState(false)
@@ -80,23 +58,10 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
 
   if (!thread) return null
   const pill = <span className={`wi-pill ${status.kind}`} role="status"><span className="wi-dot" aria-hidden="true" />{status.label}{busy && turnStart !== undefined && elapsedText(now - turnStart) ? ` · ${elapsedText(now - turnStart)}` : ''}</span>
-  if (collapsed) return (
-    <div className="wi-band collapsed" role="region" aria-label="Thread work item">
-      <button className="wi-chev" aria-label="Expand work item" aria-expanded={false} onClick={toggle}><Icon name="chevron" size={14} /></button>
-      <span className="wi-goal-text truncate">{goal || 'No goal yet'}</span>
-      {pill}
-    </div>
-  )
   return (
-    <div className="wi-band" role="region" aria-label="Thread work item">
+    <section className="pane-section wi-sec" aria-label="This thread">
+      <h3 className="pane-title">This thread</h3>
       <div className="wi-head">
-        <div className="wi-goal">
-          <span className="wi-cap">Goal</span>
-          {editing
-            ? <input ref={input} className="wi-goal-input" aria-label="Thread goal" value={draft} maxLength={200} onChange={(e) => setDraft(e.target.value)} onBlur={save}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); input.current?.blur() } else if (e.key === 'Escape') { skip.current = true; setEditing(false) } }} />
-            : <button className="wi-goal-btn" aria-label={`Thread goal: ${goal || 'none'}. Edit`} onClick={startEdit}><span className="truncate">{goal || 'Set a goal'}</span><Icon name="edit" size={12} /></button>}
-        </div>
         {pill}
         <div className="wi-cost-wrap" ref={popRef}>
           <button className="wi-cost" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{costLine(model, usage)}</span><span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
@@ -113,7 +78,6 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
             </div>
           )}
         </div>
-        <Tip label="Collapse"><button className="wi-chev" aria-label="Collapse work item" aria-expanded onClick={toggle}><span className="wi-flip"><Icon name="chevron" size={14} /></span></button></Tip>
       </div>
       {outs.length > 0 && (
         <div className="wi-outs" role="group" aria-label="Outputs">
@@ -142,6 +106,6 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
           </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }

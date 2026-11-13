@@ -1,4 +1,5 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
+import { runWord } from './bean'
 
 export type StepStatus = 'done' | 'running' | 'needs' | 'next' | 'skipped' | 'failed'
 export type PendingApproval = { /** The approval card's chat entry (the card scrolls to it). */ entryId: string; approvalId: string }
@@ -60,12 +61,13 @@ export function stepRows(todos: PlanItem[], approval?: PendingApproval, paused =
 export type PlanHead = { label: string; tone: 'work' | 'needs' | 'paused'; pausing: boolean }
 
 /** The card's status chip and the Pause button's meaning. */
-export function planHead(rows: StepRow[], pause: 'next' | 'held' | undefined): PlanHead {
+export function planHead(rows: StepRow[], pause: 'next' | 'held' | undefined, agentStatus = 'working'): PlanHead {
   if (pause === 'held') return { label: 'Paused', tone: 'paused', pausing: false }
   if (pause === 'next') return { label: 'Pausing after this step', tone: 'work', pausing: true }
-  if (rows.some((r) => r.status === 'needs')) return { label: 'Needs you', tone: 'needs', pausing: false }
+  if (rows.some((r) => r.status === 'needs')) return { label: runWord(true, agentStatus), tone: 'needs', pausing: false }
   const cur = rows.find((r) => r.status === 'running')
-  return { label: cur ? `Working · step ${cur.n}` : 'Working', tone: 'work', pausing: false }
+  const word = runWord(false, agentStatus)
+  return { label: cur ? `${word} · step ${cur.n}` : word, tone: 'work', pausing: false }
 }
 
 export const progress = (rows: StepRow[]): { done: number; total: number } => {

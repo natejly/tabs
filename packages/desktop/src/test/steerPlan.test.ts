@@ -64,3 +64,14 @@ test('latestPlan and pendingApproval read the newest entries', () => {
   assert.equal(pendingApproval(entries)?.entryId, 'a1')
   assert.equal(pendingApproval(entries.slice(0, 3)), undefined)
 })
+
+test('the band pill and the plan chip use the same status word for each state', async () => {
+  const { bandStatus } = await import('../renderer/src/lib/workitem')
+  const word = (l: string) => l.split(' · ')[0]
+  for (const st of ['thinking', 'working', 'idle']) {
+    const band = bandStatus({ state: 'working', approval: false }, st).label
+    assert.equal(word(planHead(stepRows(todos), undefined, st).label), band)
+    assert.equal(planHead(stepRows(todos), undefined, st).label, `${band} · step 2`)
+  }
+  assert.equal(planHead(stepRows(todos, appr), undefined, 'thinking').label, bandStatus({ state: 'working', approval: true }, 'thinking').label)
+})
