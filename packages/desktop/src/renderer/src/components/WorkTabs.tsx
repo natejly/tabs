@@ -182,7 +182,7 @@ function Plus({ agents, defaultBot, open, onToggle }: { agents: Agent[]; default
           </label>
           {step === 'menu' && (
             <div className="wb-items">
-              <button type="button" className="wb-item-btn" onClick={() => { onToggle(false); void newThread(bot) }}><Icon name="newchat" size={14} />New thread<span className="kbd">⌘N</span></button>
+              <button type="button" className="wb-item-btn" onClick={() => { onToggle(false); void newThread(bot) }}><Icon name="newchat" size={14} />New thread<span className="kbd">⌘T</span></button>
               <button type="button" className="wb-item-btn" onClick={() => setStep('file')}><Icon name="file" size={14} />Open file</button>
               <button type="button" className="wb-item-btn" onClick={() => setStep('canvas')}><Icon name="panel" size={14} />Open canvas</button>
               <button type="button" className="wb-item-btn" onClick={() => setStep('preview')}><Icon name="globe" size={14} />Open preview</button>
