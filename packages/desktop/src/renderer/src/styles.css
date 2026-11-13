@@ -228,7 +228,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-row { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); cursor: pointer; color: var(--text); }
 .lib-row:hover, .lib-row-wrap:hover { background: var(--surface-hover); }
 .lib-row[aria-current] { background: var(--surface-2); }
-.lib-row:focus-visible, .lib-chip:focus-visible, .lib-card-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-row:focus-visible, .lib-chip:focus-visible, .lib-card-main:focus-visible { outline: 2px solid var(--text-2); outline-offset: -2px; }
 .lib-add { color: var(--text-3); }
 .lib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lib-chips { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); }
@@ -2211,7 +2211,7 @@ button.reaction-pill { cursor: pointer; }
 .call-btn { height: 52px; padding: 0 20px; border-radius: 26px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .call-btn:hover:not(:disabled) { background: var(--surface-hover); }
 .call-btn:disabled { opacity: 0.4; cursor: default; }
-.call-btn:focus-visible { outline: 2px solid var(--bot-strong-d, var(--accent)); outline-offset: 2px; }
+.call-btn:focus-visible { outline: 2px solid var(--bot-strong-d, var(--text-2)); outline-offset: 2px; }
 .call-btn[data-on='true'][aria-pressed] { border-color: var(--bot, var(--accent)); background: var(--bot-tint, var(--accent-soft)); }
 .call-btn.small { height: 36px; padding: 0 16px; border-radius: 12px; font-size: 13px; font-weight: 500; }
 .call-controls .call-btn[aria-pressed='true']:first-child { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 20%, transparent); }

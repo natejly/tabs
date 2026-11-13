@@ -6,7 +6,7 @@ const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url),
 const decls = css.split(/[;{}]/).map((d) => d.trim())
 
 test('gradients only in the functional allow-list', () => {
-  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg|mask-image: linear-gradient\(to right)/ // select chevron, skeleton, shimmer text, scroll-edge fade
+  const allowed = /^(background-image: linear-gradient\(45deg|background: linear-gradient\(90deg|mask-image: linear-gradient\(to right|background: radial-gradient\(circle, var\(--bot\) 0%)/ // select chevron, skeleton, shimmer text, scroll-edge fade, onboarding halo
   for (const d of decls.filter((d) => /(linear|radial)-gradient/.test(d))) assert.match(d, allowed, d)
 })
 
@@ -19,14 +19,14 @@ test('padding, margin and gap px values sit on the 4px grid', () => {
 })
 
 test('literal durations are <=120ms except progress and ambient animations', () => {
-  const ambient = /infinite|entry-flash|flash |pb-squish|pb-read|bhm-dip|bhm-wake-dip/
+  const ambient = /infinite|entry-flash|flash |pb-squish|pb-read|bhm-dip|bhm-wake-dip|ob-|opacity 0\.6s/ // ob-: the one-time onboarding scenes (#749); the halo fade is ambient too
   for (const d of decls.filter((d) => /^(transition|animation)(-duration)?\s*:/.test(d) && !ambient.test(d)))
     for (const [, n, u] of d.matchAll(/(?<![\w-])(\d*\.?\d+)(ms|s)\b/g)) assert.ok(Number(n) * (u === 's' ? 1000 : 1) <= 120, d)
 })
 
-test('radius tokens are 4px and 8px', () => {
-  assert.match(css, /--radius-sm:\s*4px/)
-  assert.match(css, /--radius-lg:\s*8px/)
+test('radius tokens are 8px and 16px (#737)', () => {
+  assert.match(css, /--radius-sm:\s*8px/)
+  assert.match(css, /--radius-lg:\s*16px/)
 })
 
 test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
