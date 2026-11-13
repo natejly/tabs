@@ -189,6 +189,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   search?(ctx: Ctx, q: string): SearchHit[] | Promise<SearchHit[]>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
+  /** Validates and returns the plugin's own fields of an incoming `viewing` ref (http parses only kind/id/version/url/title itself; `raw` carries the rest, untrusted). Throw `HttpError(400)` on bad input; return undefined for a ref that is not yours. Merged into the ref the loop sees. */
+  parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
   notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
