@@ -12,7 +12,7 @@ export const INVITE = { owner: 3, bot: 1, history: 20 }
 /** One tag in a 1:1 chat invites that Bot to chime in once; it reads the recent context, replies in this thread with its own avatar and does not stay. */
 export function inviteFromTurn(ctx: Ctx, e: TurnDone): void {
   // Only a turn the owner started: a routine or another Bot's message is not a conversation the owner is in.
-  if (e.source !== 'user') return
+  if (e.source !== 'user' || e.readOnly) return
   const host = ctx.agents.get(e.agentId)
   if (!host) return
   const others = ctx.agents.list().filter((a) => a.id !== host.id && !a.archived).map((a) => ({ id: a.id, name: a.name })) // a benched Bot is not woken by a tag
