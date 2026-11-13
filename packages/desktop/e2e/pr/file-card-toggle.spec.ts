@@ -1,11 +1,10 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 import { openViewerMenu } from '../viewerMenu'
 
 test('fullscreen file: one header with a View | Edit toggle, a Share menu, version chip, no collapse', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
+  const pane = await openLibraryFile(page, 'Bot 01', 'notes.md')
+  await pane.getByRole('button', { name: 'Expand', exact: true }).click() // beside the chat the viewer has Expand; expanded it fills the window
   const fullview = page.locator('.fullview')
   await fullview.waitFor()
   // View | Edit is a segmented toggle, not a menu or a button
@@ -17,8 +16,9 @@ test('fullscreen file: one header with a View | Edit toggle, a Share menu, versi
   for (const m of ['Side by side', 'Rename', 'Move to…']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
   for (const m of ['Live preview', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  // The overlay is already expanded: no Expand button, and the title is a rename field, not a collapse toggle
+  // The overlay is already expanded: Restore instead of Expand, and the title is a rename field, not a collapse toggle
   await expect(fullview.getByRole('button', { name: 'Expand', exact: true })).toHaveCount(0)
+  await expect(fullview.getByRole('button', { name: 'Restore', exact: true })).toBeVisible()
   const body = page.locator('.viewer-body')
   await expect(body).toBeVisible()
   await fullview.getByRole('textbox', { name: 'File name' }).click()

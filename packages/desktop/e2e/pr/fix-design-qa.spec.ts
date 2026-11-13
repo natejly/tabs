@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string }
@@ -55,37 +56,36 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
   const composer = page.locator('.composer').first()
   const border = () => composer.evaluate((e) => getComputedStyle(e).borderTopColor)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  const idle = await border()
   await box.click()
-  expect(await border()).toBe(idle) // focused
+  await expect.poll(border).not.toBe(await composer.evaluate((e) => getComputedStyle(e).getPropertyValue('--control-border'))) // focus takes the Bot's colour (composer-fidelity.css); settle the 120ms transition
+  await page.waitForTimeout(400)
+  const idle = await border() // the focused border; no mode may change it
   await box.press(CHORD)
   await expect(page.locator('.composer-meta .mode-label')).toHaveText('Plan')
-  expect(await border()).toBe(idle) // plan
+  await expect.poll(border).toBe(idle) // plan (polled: a dialog returning focus re-runs the 120ms transition)
   await box.press(CHORD)
   await confirmSkip(page)
   await expect(page.locator('.composer-meta .mode-label')).toHaveText('Skip permissions')
-  expect(await border()).toBe(idle) // skip
+  await expect.poll(border).toBe(idle) // skip (polled: a dialog returning focus re-runs the 120ms transition)
   await box.press(CHORD)
   await expect(page.locator('.composer-meta .mode-label')).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
 })
 
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {
-  // A Bot's own chat has no .chat-head: the floating .chat-id title sits over the transcript.
+  // A Bot's own chat has no .chat-head: the opaque .chat-bar (holding the .chat-id title) sits over the transcript.
   const box = page.locator('.composer textarea')
   const long = 'scroll filler '.repeat(40)
   for (let i = 0; i < 8; i++) { await box.fill(`${i} ${long}`); await box.press('Enter') }
   const tr = page.locator('.transcript').first()
   await expect.poll(() => tr.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(300)
   await tr.evaluate((e) => { e.scrollTop = e.scrollHeight / 2 })
-  const id = page.locator('.chat-id')
+  const id = page.locator('.chat-bar')
   const bg = await id.evaluate((e) => getComputedStyle(e).backgroundColor)
   expect(bg).not.toBe('rgba(0, 0, 0, 0)')
   const r = (await id.boundingBox())!
-  // pointer-events:none hides the title from hit tests: enable it to see what paints on top at each point.
-  await id.evaluate((e) => { (e as HTMLElement).style.pointerEvents = 'auto' })
   for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]]) {
-    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.chat-id'), [r.x + r.width * fx!, r.y + r.height * fy!])
+    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.chat-bar'), [r.x + r.width * fx!, r.y + r.height * fy!])
     expect(onTop, `title paints on top at ${fx},${fy}`).toBe(true)
   }
 })
@@ -143,22 +143,14 @@ test('canvas frames get the app theme: --bh-bg set, background not white in dark
   await call('POST', '/api/files', { agentId: bot, name: 'thhost.md', text: '![[th.html]]' })
   const before = await call('GET', '/api/settings')
   try {
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    const tree = page.getByRole('navigation', { name: 'All files' })
-    const f = tree.getByRole('button', { name: 'thhost.md', exact: true })
-    if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-    await f.click()
+    await openLibraryFile(page, 'Bot 01', 'thhost.md')
     const fr = page.frameLocator('.resizable-embed iframe').first()
     const bh = () => fr.locator('html').evaluate((e) => getComputedStyle(e).getPropertyValue('--bh-bg').trim())
     const setTheme = async (name: RegExp) => {
-      await page.keyboard.press('ControlOrMeta+,') // the open doc covers the Settings button
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await openSettingsPage(page, 'Appearance')
       await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name }).click()
-      await page.keyboard.press('ControlOrMeta+Shift+e')
-      if (!(await page.locator('.resizable-embed iframe').first().isVisible())) {
-        if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-        await f.click()
-      }
+      await openLibraryFile(page, 'Bot 01', 'thhost.md')
     }
     await setTheme(/^Dark/)
     await expect.poll(bh).not.toBe('')

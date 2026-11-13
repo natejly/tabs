@@ -403,7 +403,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     if (!r) return
     setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
   }, [x, y, openSub, vw])
-  useEffect(() => { ref.current?.querySelector<HTMLElement>('button')?.focus() }, [])
+  useEffect(() => { const m = ref.current; if (m && !m.contains(document.activeElement)) (m.querySelector<HTMLElement>('button:not(:disabled)') ?? m).focus() }, [items]) // focus the first live item; again when async items replace the focused one (version history loads after it opens) or the first is disabled: without focus inside, Esc never reaches the menu
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     window.addEventListener('mousedown', down)
@@ -413,13 +413,13 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     if (e.key === 'Escape') { e.preventDefault(); return onClose() }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const b = Array.from(ref.current?.querySelectorAll<HTMLElement>('button') ?? [])
+    const b = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])
     if (!b.length) return
     const i = b.indexOf(document.activeElement as HTMLElement)
     b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
   }
   return createPortal(
-    <div ref={ref} className="ctx-menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={key}
+    <div ref={ref} className="ctx-menu" role="menu" tabIndex={-1} style={{ left: pos.x, top: pos.y }} onKeyDown={key}
       onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) onClose() }} onContextMenu={(e) => e.preventDefault()}>
       {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : 'sub' in it ? (
         <div key={it.label}>

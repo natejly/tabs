@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
 import type { Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -86,11 +87,8 @@ test('live preview: html embed stays a frame, local image keeps its grip, remote
   const bot = (await api('GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
   await api('POST', '/api/files', { agentId: bot.id, name: 'some.html', text: '<!doctype html><p>hi</p>' })
   await api('POST', '/api/files', { agentId: bot.id, name: 'm5.md', text: `# M5\n\n![[some.html]]\n\n![local](m5-local.png)\n\n![remote](https://x.test/r.png)\n` })
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'm5.md', exact: true }).click()
-  const doc = page.locator('.fullview')
+  const doc = await openLibraryFileFull(page, 'Bot 01', 'm5.md')
+  await doc.getByRole('radio', { name: 'Edit' }).click() // the live preview (grips, drag resize) is Edit; View is read-only
   await expect(doc.locator('.md-embed iframe')).toBeVisible({ timeout: 30_000 })
   await expect(doc.locator('.md-img img[alt="local"] + .md-img-grip')).toHaveCount(1)
   await expect.poll(() => doc.locator('.md-img img[alt="local"]').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
