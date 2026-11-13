@@ -20,7 +20,7 @@ struct ApprovalCardView: View {
                     .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
             } else {
             VStack(alignment: .leading, spacing: 12) {
-                // Tinted in the Bot's color: its waiting Crewmate, the rowing call over the question, the badge on the right.
+                // Tinted in the Bot's color: its waiting Crewmate, the status word over the question, the badge on the right.
                 HStack(spacing: 12) {
                     BotCrewmate(agent: state.agent(agentId), size: 40, fixed: ui.status == .pending ? .waiting : nil)
                     VStack(alignment: .leading, spacing: 2) {

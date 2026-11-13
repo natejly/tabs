@@ -39,7 +39,7 @@ struct CrewEar: View {
   }
 }
 
-/// Right ear: one compact indicator, by priority. Words first: "Needs you" (butter), "Drive 2", "Done".
+/// Right ear: one compact indicator, by priority. Words first: "Needs you" (butter), "Working 2", "Done".
 struct StatusEar: View {
   @ObservedObject var model: NotchModel
 

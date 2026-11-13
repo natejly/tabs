@@ -135,7 +135,7 @@ The views in `lib/nav.ts` `VIEWS`, each using the routes the desktop page alread
   - Bot-to-Bot tool cards without `via`.
   - `thinking`, `tool_call`, `plan`, `routine_event` and `task_event` are decoded and not rendered.
   - Any unknown `kind` decodes to `.unknown(kind)` and renders "Open on your Mac to see this." The app must never fail to decode a transcript because the server grew a kind.
-- Header shows the Bot's status with the rowing call (Easy oar, Coming forward, Drive, Hold water) and the `activity` line under it ("Running `uname -a` on Bot's computer").
+- Header shows the Bot's status with a plain status word (Ready, Thinking, Working, Needs you) and the `activity` line under it ("Running `uname -a` on Bot's computer").
 
 ### Steering and stopping a running task
 
@@ -255,7 +255,7 @@ Each is a reviewable branch. Server work is Sonnet-sized tasks on plugin hooks; 
 
 ### M5: Files tab and polish
 
-- Files: `Views/Files`, viewer edit mode (`PUT /api/files/:id` with `baseVersion`, 409 handling), Pebble status animation per rowing call, haptics on approval, Dynamic Type pass, VoiceOver labels on every card button.
+- Files: `Views/Files`, viewer edit mode (`PUT /api/files/:id` with `baseVersion`, 409 handling), Pebble status animation per status, haptics on approval, Dynamic Type pass, VoiceOver labels on every card button.
 - Tests: file edit stale-base path; accessibility audit via `/ios-qa` (gstack skill present in this environment).
 
 ## v2

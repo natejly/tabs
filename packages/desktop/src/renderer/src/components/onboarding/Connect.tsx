@@ -61,7 +61,7 @@ export function Connect() {
   const keyBad = route === 'key' && !keyOk(key)
   const found = claudeFound(claude)
   const headline = phase === 'connected' ? 'We are in.' : phase === 'failed' ? 'Hm, that one did not take.' : phase === 'connecting' ? 'Checking...' : 'How should I think?'
-  const line = phase === 'connected' ? 'I can reach a model now. On to the next bit.' : phase === 'failed' ? fail : phase === 'connecting' ? 'Hold water. One moment.' : 'Boathouse needs a model to run on. Pick a route.'
+  const line = phase === 'connected' ? 'I can reach a model now. On to the next bit.' : phase === 'failed' ? fail : phase === 'connecting' ? 'One moment.' : 'Boathouse needs a model to run on. Pick a route.'
   const connectedKeys = providers.filter((p) => p.id !== 'local' && p.connected)
   return (
     <>

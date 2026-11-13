@@ -442,13 +442,13 @@ public enum AgentStatus: String, Codable, Equatable, Hashable, Sendable {
         let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? "idle"
         self = AgentStatus(rawValue: raw) ?? .idle
     }
-    /// The rowing call shown in the header (lib/bean.ts `CALLS`).
+    /// The status word shown in the header (lib/bean.ts `CALLS`).
     public var call: String {
         switch self {
-        case .idle: return "Easy oar"
-        case .thinking: return "Coming forward"
-        case .working: return "Drive"
-        case .waiting: return "Hold water"
+        case .idle: return "Ready"
+        case .thinking: return "Thinking"
+        case .working: return "Working"
+        case .waiting: return "Needs you"
         }
     }
 }

@@ -110,7 +110,7 @@ struct TalkView: View {
     }
     private var botName: String { state.agent(agentId)?.name ?? "Bot" }
     private var label: String {
-        switch look { case .listening: "Listening"; case .thinking: "Coming forward"; case .speaking: "Speaking"; case .muted: "Muted"; case .waiting: "Hold water"; case .ending: "Easy oar" }
+        switch look { case .listening: "Listening"; case .thinking: "Thinking"; case .speaking: "Speaking"; case .muted: "Muted"; case .waiting: "Needs you"; case .ending: "Ready" }
     }
     private var caption: String {
         switch look {
