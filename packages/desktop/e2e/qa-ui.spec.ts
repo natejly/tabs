@@ -165,7 +165,7 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
     await send(page, 'please run the dangerous push')
     const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).toContainText('Hold water')
+    await expect(card).toContainText('Needs you')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)

@@ -103,7 +103,7 @@ function drawList() {
       li.dataset.done = '1';
       li.className = a.id === S.botId ? 'cur' : '';
       btn.querySelector('.n').textContent = a.name;
-      btn.querySelector('.r').textContent = n ? 'Needs your OK' : a.role || statusLabel(a);
+      btn.querySelector('.r').textContent = n ? 'Needs you' : a.role || statusLabel(a);
       btn.querySelector('.badge')?.remove();
       if (n) btn.append(h('span', { className: 'badge', role: 'img', ariaLabel: `${n} permission request${n > 1 ? 's' : ''} waiting`, textContent: String(n) }));
       btn.setAttribute('aria-current', a.id === S.botId ? 'true' : 'false');

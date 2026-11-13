@@ -165,4 +165,4 @@ export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(qu
 }
 
 export const agentStatusLabel = (status: AgentStatus): string =>
-  ({ idle: 'Idle', thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' })[status] ?? 'Idle'
+  ({ idle: 'Idle', thinking: 'Thinking', working: 'Working', waiting: 'Needs you' })[status] ?? 'Idle'
