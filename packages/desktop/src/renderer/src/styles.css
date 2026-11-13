@@ -2711,6 +2711,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .ob-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--border-strong); transition: width var(--dur-2) var(--ease); }
 .ob-dots i.on { width: 22px; background: var(--bot); }
 .ob-head { display: flex; align-items: center; gap: var(--s-5); min-height: 120px; max-width: 760px; }
+.ob-head:has(+ .ob-list) { width: min(640px, 100%); } /* the mascot sits at the card column's left edge on every step, not wherever the headline width centres it */
 .ob-say { display: flex; flex-direction: column; gap: var(--s-1); }
 .ob-say h2, .ob-copy h2 { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 28px; letter-spacing: -0.01em; }
 .ob-say p { margin: 0; font-size: var(--fs-3); line-height: 1.5; color: var(--text-3); }
