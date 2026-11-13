@@ -44,7 +44,8 @@ test('Send to two: two thread tabs tiled side by side, bar with cost and time, K
   await expect(panes).toHaveCount(n)
   for (const p of await panes.all()) {
     const bar = p.locator('.cmp-bar')
-    await expect(bar.locator('.cmp-phase')).toHaveText('Ready', { timeout: 30_000 })
+    await expect(bar.getByRole('button', { name: 'Keep this one' })).toBeEnabled({ timeout: 30_000 }) // enabled once the thread is ready
+    await expect(bar).not.toContainText('spent') // status and cost are the work-item band's
     await expect(bar).toContainText(/\d+ words/)
     await expect(bar).toContainText(/\d+(\.\d)? s|ms|m \d+s/)
     await expect(p.getByText('Mock reply').first()).toBeVisible() // a normal chat bubble
@@ -63,5 +64,5 @@ test('Send to two: two thread tabs tiled side by side, bar with cost and time, K
   await expect(vs).toHaveCount(2)
   await expect(page.locator('.wb-pane')).toHaveCount(n)
   await expect.poll(async () => (await threads(loser)).some((t) => t.compare && t.archived)).toBe(false)
-  await expect(page.locator('.cmp-bar .cmp-phase').first()).toHaveText('Ready')
+  await expect(page.locator('.cmp-bar').getByRole('button', { name: 'Keep this one' }).first()).toBeVisible()
 })
