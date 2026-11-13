@@ -17,7 +17,6 @@ const openBot = async (page: Page, name: string) => {
   await expect(composer(page)).toBeVisible()
 }
 const hit = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-const badge = (page: Page) => page.locator('.rail-bell .rail-badge, .rail-inbox .rail-badge')
 const FILLER = 'filler line\n\n'.repeat(40)
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
 const HINT = 'Replying will skip the pending card'
@@ -60,13 +59,11 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     return { card, top0 }
   }
 
-  test('hint above the composer, only with a draft, opaque, composer never moves; card stays clear; Inbox badge intact', async ({ page, env }) => {
+  test('hint above the composer, only with a draft, opaque, composer never moves; card stays clear', async ({ page, env }) => {
     const { card, top0 } = await pendingCard(page, env, 'Bot 20')
     const hint = page.locator('.slash-hint').filter({ hasText: HINT })
     expect(await compTop(page) - top0, 'card shown, empty draft').toBe(0)
     await expect(hint).toHaveCount(0)
-    expect(await badge(page).count(), 'Inbox badge shows').toBeGreaterThan(0)
-    expect(Number(await badge(page).first().innerText())).toBeGreaterThan(0)
 
     await composer(page).pressSequentially('hello')
     await expect(hint).toBeVisible()

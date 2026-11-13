@@ -26,7 +26,7 @@ test('meetings page renders, and idle bot panel hides activity tabs', async ({ p
   await tabs.getByRole('tab', { name: 'Library' }).click()
   const body = page.locator('.pane-body')
   await expect(body.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await expect(body.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await expect(body.getByRole('button', { name: 'Upload' })).toHaveCount(1) // Upload to the Bot's library was added to the panel (b41c3c58)
   await expect(body.getByRole('button', { name: 'Reveal in Finder' })).toHaveCount(0)
   await expect(body.getByRole('button', { name: /^Trash/ })).toHaveCount(0)
 })

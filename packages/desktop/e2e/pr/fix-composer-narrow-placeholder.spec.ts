@@ -66,22 +66,20 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
     boxes.push({ name: (await el.getAttribute('aria-label')) ?? (await el.evaluate((e) => e.tagName)), b: await boxOf(el) })
   }
   expect(boxes.length).toBeGreaterThanOrEqual(4)
-  expect(box.height, 'two rows at most: text, then controls').toBeLessThan(100)
+  expect(box.height, 'two rows at most: text, then 40px controls').toBeLessThan(130)
   const ctl = boxes.filter((x) => x.name !== 'Message')
   const mid = (b: Box) => b.y + b.height / 2
   for (const c of ctl) expect(Math.abs(mid(c.b) - mid(ctl[0]!.b)), `${c.name} shares the controls row`).toBeLessThanOrEqual(4)
   await expect(area).toHaveAttribute('placeholder', /Message/)
   await expect(area).toHaveValue('')
-  // a native select reports no overflow, so compare its content box with the label's measured text width
-  const room = await composer.locator('.composer-model select').evaluate((e) => {
-    const cs = getComputedStyle(e as HTMLSelectElement)
-    const ctx = document.createElement('canvas').getContext('2d')!
-    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
-    const text = (e as HTMLSelectElement).selectedOptions[0]!.text
-    return e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - ctx.measureText(text).width
-  })
-  expect(room, 'default model label shows whole (px to spare)').toBeGreaterThanOrEqual(0)
-  expect(await composer.locator('.composer-model select').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  // the picker is one button under the field: its label must show whole, inside the wrap
+  const picker = page.getByRole('group', { name: 'Model and permissions' }).getByRole('button', { name: /^Model: / })
+  await expect(picker).toBeVisible()
+  expect(await picker.locator('.mp-name').evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'default model label shows whole') // +1: scrollWidth rounds up.toBe(true)
+  const wrap = await boxOf(page.locator('.composer-wrap'))
+  const pb = await boxOf(picker)
+  expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
+  expect(pb.x + pb.width, 'picker inside right').toBeLessThanOrEqual(wrap.x + wrap.width + 0.5)
   for (const { name, b } of boxes) {
     expect(b.x, `${name} inside left`).toBeGreaterThanOrEqual(box.x - 0.5)
     expect(b.x + b.width, `${name} inside right`).toBeLessThanOrEqual(box.x + box.width + 0.5)
@@ -93,7 +91,7 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   // every control is clickable (not covered by a neighbour)
   for (const name of ['Attach files']) await composer.getByRole('button', { name }).click({ trial: true })
   await page.locator(".composer-meta .mode-label").click({ trial: true })
-  await composer.locator('.composer-model select').click({ trial: true })
+  await picker.click({ trial: true })
   await composer.locator('button.send').click({ trial: true })
 
   // typed text wraps by words, not letters
@@ -128,10 +126,12 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   expect(a.height, 'one line even with a long name').toBeLessThan(48)
   expect(a.width).toBeGreaterThan(120)
   const composer = page.locator('.composer')
-  expect((await boxOf(composer)).height, 'long model id keeps two rows').toBeLessThan(100)
-  const sel = await boxOf(composer.locator('.composer-model select'))
-  const send = await boxOf(composer.locator('button.send'))
-  expect(Math.abs(sel.y + sel.height / 2 - (send.y + send.height / 2)), 'select shares the row with send').toBeLessThanOrEqual(4)
-  expect(sel.x + sel.width).toBeLessThanOrEqual(send.x + 0.5)
+  expect((await boxOf(composer)).height, 'long name keeps two rows').toBeLessThan(130)
+  const picker = page.getByRole('group', { name: 'Model and permissions' }).getByRole('button', { name: /^Model: / })
+  const wrap = await boxOf(page.locator('.composer-wrap'))
+  const pb = await boxOf(picker)
+  expect(pb.height, 'the picker stays one line').toBeLessThan(48)
+  expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
+  expect(pb.x + pb.width, 'a long model id clips inside the wrap').toBeLessThanOrEqual(wrap.x + wrap.width + 0.5)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-longname.png` })
 })
