@@ -152,3 +152,20 @@ test('fast mode cuts at the configured pause and reports the speech end', async 
   assert.equal(chunks.length, 1)
   assert.deepEqual([chunks[0]!.fast, chunks[0]!.end], [true, quietAt])
 })
+
+test('seq0 continues the numbering after a pause, and seq reports the next number after stop', async () => {
+  const r = rig()
+  r.c.start()
+  await r.advance(12_000)
+  await r.c.stop()
+  assert.equal(r.chunks[0]!.seq, 0)
+  assert.equal(r.c.seq, 1)
+  const chunks: Chunk[] = []
+  let tick: (() => void) | null = null
+  const c = createChunker({ track: 'me', startedAt: 0, now: () => 0, rms: () => 0.2, seq0: 1, newRecorder: (): Rec => ({ start() {}, stop: async () => new Blob(['x']) }), onChunk: (x) => chunks.push(x), every: (fn) => { tick = fn; return () => { tick = null } } })
+  c.start()
+  ;(tick as (() => void) | null)?.() // one sample: the window is not silent
+  await c.stop()
+  assert.equal(c.seq, 2)
+  assert.equal(chunks[0]!.seq, 1)
+})
