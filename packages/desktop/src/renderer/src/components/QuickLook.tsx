@@ -95,8 +95,9 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
   const isFile = o.type === 'file'
   const ref = { type: o.type, id: o.id, name: i.title }
   return (
-    <div className="ql" onClick={(e) => {
-      if (e.detail >= 2 && at && performance.now() - born.current < 600) return onBeside(i) // the second click of a double-click landed on the overlay
+    <div className="ql" onClickCapture={(e) => {
+      if (e.detail >= 2 && at && performance.now() - born.current < 600) { e.stopPropagation(); onBeside(i) } // the second click of a double-click landed on the overlay or a button in the panel (a short preview puts Download under the pointer): it opens beside chat, nothing else fires
+    }} onClick={(e) => {
       if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('ql-scrim')) onClose()
     }}>
       <div className="ql-scrim" aria-hidden="true" />
