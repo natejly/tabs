@@ -402,6 +402,38 @@ test('stop: a write queued behind a lock never starts after Stop, and its card s
   }, [plugin as never])
 })
 
+test('stop: a thread\'s Stop denies only its parked approval; Stop all denies the rest; the tools never run and no stored card can resume', async () => {
+  const events: string[] = []
+  const plugin = writer(events)
+  const claude = new Routed({ a: (_r, n) => (n === 0 ? [toolUse('ta', 'wr_write', { path: '/a' })] : [text('done')]), b: (_r, n) => (n === 0 ? [toolUse('tb', 'wr_write', { path: '/b' })] : [text('done')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:wr'], approvalModes: { writes: 'needs-approval' } })
+    const old = main.currentSessionId
+    await send(ctx, main.id, 'a', 'write a')
+    await waitFor(() => ctx.approvals.pending().length === 1)
+    const fresh = ctx.agents.fresh(main.id)
+    await send(ctx, main.id, 'b', 'write b')
+    await waitFor(() => ctx.approvals.pending().length === 2)
+    const status = (sid: string) => { const e = ctx.tx.page(main.id, undefined, 200, sid).find((x: Entry) => x.body.kind === 'approval'); return e?.body.kind === 'approval' ? e.body.status : undefined }
+    const rows = () => (ctx.db.prepare("SELECT session, state FROM approval_resume").all() as { session: string; state: string }[])
+    assert.equal(ctx.loop.interrupt(main.id, undefined, old), true)
+    assert.equal(status(old), 'stopped')
+    assert.equal(status(fresh.currentSessionId), 'pending', 'the other thread\'s card is untouched')
+    assert.equal(ctx.approvals.pending().length, 1)
+    assert.equal(rows().find((r) => r.session === old)?.state, 'closed')
+    assert.equal(rows().find((r) => r.session === fresh.currentSessionId)?.state, 'pending')
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    assert.equal(status(fresh.currentSessionId), 'stopped')
+    assert.deepEqual(ctx.approvals.pending(), [])
+    assert.ok(rows().every((r) => r.state === 'closed'), 'nothing left to resume after a restart')
+    const tools = [old, fresh.currentSessionId].flatMap((sid) => ctx.tx.page(main.id, undefined, 200, sid).filter((e: Entry) => e.body.kind === 'tool_call'))
+    assert.ok(tools.every((e) => e.body.kind === 'tool_call' && e.body.status === 'cancelled'))
+    await new Promise((r) => setTimeout(r, 80))
+    assert.deepEqual(events, [], 'neither write ever started')
+  }, [plugin as never])
+})
+
 test('new chat: its message runs at once beside the old chat\'s turn, with no notice anywhere; an old-chat queue still waits for the old turn', async () => {
   const g = gate()
   const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), q: () => [text('Q done')], b: () => [text('B done')], z: () => [text('Z done')] })
