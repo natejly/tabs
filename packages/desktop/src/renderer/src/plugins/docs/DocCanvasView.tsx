@@ -38,7 +38,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   const [editing, setEditing] = useState(false)
   const [docView, setDocView] = useState(readView)
   const app = useApp()
-  const { panelDispatch, selectedId, subscribeCanvas, settings } = app
+  const { panelDispatch, selectedId, subscribeCanvas, settings, openInLibrary } = app
   const diffs = settings.docDiffs !== false
   const [openRev, setOpenRev] = useState<number | null>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -126,7 +126,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
   // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
   const menuItems: MenuItem[] = isCanvas ? [] : isFile
-    ? [...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
+    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
     : [
       { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
