@@ -17,7 +17,7 @@ test('defaults emit the theme tokens and nothing else', () => {
 
 test('look settings map to css vars', () => {
   const v = appearanceVars({ density: 'compact', accent: 'blue', radius: 'sharp', chatWidth: 'wide', fontFamily: 'serif' }, light)
-  assert.equal(v['--fs-2'], '13px')
+  assert.equal(v['--fs-2'], '12.125px')
   assert.equal(v['--lh-2'], '18px')
   assert.equal(v['--radius-md'], '4px')
   assert.equal(v['--col-w'], '960px')

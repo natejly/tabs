@@ -1,6 +1,6 @@
 import { useState, type FC } from 'react'
 import { emit } from '../../lib/bus'
-import { useApp } from '../../context'
+import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
@@ -160,9 +160,9 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
 
 /** What a plugin posts with `ctx.inbox.publish`: a message in the Bot's chat, with its inline actions while it still waits on the owner. */
 const Notice: FC<WidgetProps> = ({ data, state, act }) => {
-  const { navigate } = useApp()
+  const navigate = useAppOptional()?.navigate // the widget gallery and tests render it without an app
   const actions: { id: string; label: string; style?: string; ownerOnly?: boolean; url?: string; navigate?: string }[] = Array.isArray(data?.actions) ? data.actions : []
-  const run = (a: (typeof actions)[number]) => (a.url ? void window.desktop.openExternal(a.url) : a.navigate ? navigate(a.navigate) : void act(a.ownerOnly ? 'act-owner' : 'act', { action: a.id }))
+  const run = (a: (typeof actions)[number]) => (a.url ? void window.desktop.openExternal(a.url) : a.navigate ? navigate?.(a.navigate) : void act(a.ownerOnly ? 'act-owner' : 'act', { action: a.id }))
   return (
     <Card>
       <Head d={data} />

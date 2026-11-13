@@ -37,6 +37,7 @@ const fixtures: Record<string, unknown[]> = {
   'core.plan': [{ title: 'P', summary: 's', steps: ['a', 'b'] }, { title: long, summary: long, steps: Array.from({ length: 30 }, () => long), files: [evil], risks: [rtl], assumptions: [], path: 'plans/x.md' }, {}],
   'core.questions': [{ title: 'Q', questions: [{ id: 'q1', header: 'H', question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], multi: false }] }, { title: evil, questions: [{ id: 'q', question: long, options: [], multi: true }] }, {}],
   'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
+  'core.notice': [{ title: 'Heads up', summary: 'Something happened', actions: [{ id: 'a', label: 'Open', style: 'primary' }] }, { title: evil + rtl, summary: long, actions: Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, label: i ? long : evil })) }],
   'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
   'google.thread': [{ threadId: 't', subject: 'S', count: 3, messages: [{ id: 'm', from: { email: 'a@b.c' }, date: 1, snippet: 'hey' }] }, { threadId: 't', subject: evil, count: 0, messages: [] }],
   'google.draft': [{ draftId: 'd', to: ['a@b.c'], subject: 'S', body: 'hello' }, { draftId: 'd', to: [long], subject: evil, body: long }],
