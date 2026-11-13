@@ -7,6 +7,8 @@ import { findBrowser } from './binary.js'
 import { controlFor, handBack } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
+import { checkUrl } from './net.js'
+import { pokeAll, viewUpgrades } from './view.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -42,6 +44,7 @@ const boathouseBrowser: PluginManifest = {
       else throw new HttpError(400, 'Unknown action')
     },
   },
+  upgrades: viewUpgrades,
   routes(app, ctx) {
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
@@ -54,7 +57,17 @@ const boathouseBrowser: PluginManifest = {
       const s = live(id)
       if (on) { controlFor(ctx).start(id); await B.bringToFront(s, (await B.tabOf(s)).targetId) } else handBack(ctx, id, note)
       ctx.audit.log('browser_control', id, { agentId: id, on })
+      pokeAll(ctx)
       return c.json({ held: controlFor(ctx).active(id) })
+    })
+    // The Browser tab's "Start browser": opens the Bot's browser (optionally on a public page the owner typed; the guard proxy still applies).
+    app.post('/api/boathouse-browser/:id/open', async (c) => {
+      const id = bot(c.req.param('id')).id
+      const { url } = z.object({ url: z.string().max(2048).optional() }).parse(await c.req.json().catch(() => ({})))
+      const s = await B.browsersOf(ctx).get(ctx, id)
+      if (url) { const u = await checkUrl(url).catch((e: Error) => { throw new HttpError(400, e.message) }); const t = await B.tabOf(s); s.snap = undefined; void B.go(s, t.targetId, u.href).catch(() => undefined) } // not awaited: a slow or unreachable site must not hold the request
+      pokeAll(ctx)
+      return c.json({ ok: true })
     })
     app.post('/api/boathouse-browser/:id/show', async (c) => { const s = live(bot(c.req.param('id')).id); await B.bringToFront(s, (await B.tabOf(s)).targetId); return c.json({ ok: true }) })
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))

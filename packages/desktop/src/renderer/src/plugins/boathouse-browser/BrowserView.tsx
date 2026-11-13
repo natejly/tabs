@@ -2,6 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { req } from '../../api'
 import { useApp } from '../../context'
+import { openTab } from '../../lib/workbench'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { SchemaSettings } from '../SchemaSettings'
 
@@ -9,7 +10,7 @@ interface Running { agentId: string; name: string; held: boolean; url: string }
 
 /** Apps > Boathouse browser: its settings, and the Bots whose browser is open right now (show the window, take control, hand back, close). */
 export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
-  const { patchSettings } = useApp()
+  const { patchSettings, select } = useApp()
   const [list, setList] = useState<Running[]>([])
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => { req<{ browsers: Running[] }>('GET', '/api/boathouse-browser/status').then((r) => setList(r.browsers)).catch(setErr) }, [])
@@ -26,6 +27,7 @@ export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
         {list.map((b) => (
           <div key={b.agentId} className="card row gap wrap">
             <div className="grow"><strong>{b.name || 'Bot'}</strong><div className="hint">{b.held ? 'You have control. The Bot is waiting.' : b.url || 'Blank page'}</div></div>
+            <button className="btn sm" onClick={() => { openTab({ kind: 'browser', ref: b.agentId, botId: b.agentId, title: 'Browser' }); select(b.agentId) }}>Open in a tab</button>
             <button className="btn sm" onClick={() => post(b.agentId, 'show')}>Show window</button>
             {b.held ? <button className="btn sm primary" onClick={() => post(b.agentId, 'control', { on: false })}>Hand back</button> : <button className="btn sm" onClick={() => post(b.agentId, 'control', { on: true })}>Take control</button>}
             <button className="btn sm danger" onClick={() => post(b.agentId, 'stop')}>Close</button>
