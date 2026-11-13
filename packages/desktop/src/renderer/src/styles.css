@@ -963,7 +963,7 @@ button.sysline:hover { color: var(--text-2); }
 .viewer-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-3); padding: var(--s-2) var(--s-3) var(--s-1); }
 .pane-bleed .viewer-head { padding: calc(var(--s-4) + var(--s-1)) var(--s-4) var(--s-1); }
 .fullview > .viewer > .viewer-head { padding: 40px var(--s-4) var(--s-1); -webkit-app-region: drag; } /* clears the window controls; the empty strip drags the window */
-.vh-id { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 14rem; min-width: 0; }
+.vh-id { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 8rem; min-width: 0; }
 .vh-act { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; } /* shrinks: a canvas's Updated status plus Share, Expand, Pop out and Close pushed Pop out and Close off a 470px pane */
 .vh-act > * { flex: none; }
 .vh-slot { flex: 0 1 auto; min-width: 0; overflow: hidden; }
@@ -992,6 +992,12 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .viewer-head .input:focus, .viewer-head .input:not(:placeholder-shown) { width: 140px; flex-basis: 140px; }
 .viewer-head .btn[aria-pressed='true'] { background: var(--surface-hover); color: var(--text); }
 .viewer-head .seg > button { height: 24px; padding: 0 var(--s-2); }
+/* Narrow pane: Share keeps its icon only and the PDF zoom select shrinks, so pager + zoom + find + actions stay on one row beside the name. */
+.viewer-head { container-type: inline-size; container-name: vh; }
+@container vh (max-width: 560px) {
+  .vh-share-label { display: none; }
+  .vh-slot select.select { width: 56px; padding-inline: var(--s-2) 18px; background-position: right 4px center; }
+}
 .viewer-err { padding: var(--s-2) var(--s-3); }
 .viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .viewer-body:has(> .chunk-scroll), .editor-prev:has(> .chunk-scroll) { overflow: hidden; }

@@ -69,7 +69,7 @@ function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: 
 }
 
 /** Pages render to <canvas> as they scroll into view. `text` is the server's extraction, used for find (no scripts or links from the PDF run). */
-/** `bar`: the viewer header's kind slot, which holds the page pager; zoom and find stay in the page area. Without it the pager joins them above the pages. */
+/** `bar`: the viewer header's kind slot, which holds the pager, zoom and find so the header stays one band. Without it they sit in a bar above the pages. */
 export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuffer>; text: string; bar?: HTMLElement | null }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -140,8 +140,8 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   </>
   return (
     <div className="pdf-view">
-      {bar && createPortal(pager, bar)}
-      <div className="pdf-bar">{!bar && pager}{tools}</div>
+      {bar && createPortal(<>{pager}{tools}</>, bar)}
+      {!bar && <div className="pdf-bar">{pager}{tools}</div>}
       <div ref={root} className="pdf-pages">
         {Array.from({ length: doc.numPages }, (_, i) => <Page key={i} doc={doc} n={i + 1} scale={scale} est={est} root={root} onSeen={onSeen} />)}
       </div>
