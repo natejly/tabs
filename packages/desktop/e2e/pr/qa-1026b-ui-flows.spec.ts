@@ -33,17 +33,16 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
   await expect(page.locator('.transcript')).toContainText('okapi chat message')
   await page.waitForTimeout(1500)
   await page.locator('body').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press(`${MOD}+k`)
+  await page.keyboard.press(`${MOD}+n`)
   const pal = page.locator('.palette')
   await pal.locator('input').fill('okapi')
-  const labels = pal.locator('.palette-label')
-  await expect(labels.filter({ hasText: 'Files' })).toBeVisible()
-  await expect(labels.filter({ hasText: 'Memory' })).toBeVisible()
-  await expect(labels.filter({ hasText: 'Chats' })).toBeVisible()
-  console.log('PALETTE', JSON.stringify(await labels.allInnerTexts()))
+  // search hits show under All (3) and the Search chip; the old section headers are gone
+  await expect(pal.getByRole('option', { name: /okapi/i }).first()).toBeVisible()
+  await pal.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(pal.getByRole('option', { name: /okapi/i }).first()).toBeVisible()
   // keyboard: arrows move selection, Enter on a chat hit closes palette
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp')
-  await pal.locator('input').fill('zzzqqqxxxnothing')
+  await pal.locator('input').fill('>zzzqqqxxxnothing')
   await expect(pal.getByRole('option')).toHaveCount(0)
   await page.keyboard.press('Escape'); await expect(pal).toHaveCount(0)
 })
@@ -55,7 +54,7 @@ test('Mod+F inside a file editor does not hijack into the switcher', async ({ pa
   await main.getByLabel('Edit notes.md').click()
   await page.keyboard.press(`${MOD}+f`)
   await page.waitForTimeout(400)
-  await expect(page.getByRole('dialog', { name: 'Switch Bot or go to' })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Open anything' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 })
 
@@ -100,7 +99,7 @@ test('modal stack: a confirm over the cheat sheet closes top-first with Esc', as
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Shift+?')
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
-  await page.keyboard.press(`${MOD}+k`) // adversarial: global shortcut while a modal is open
+  await page.keyboard.press(`${MOD}+n`) // adversarial: global shortcut while a modal is open
   const n = await page.getByRole('dialog').count()
   console.log('DIALOGS after Mod+K over modal', n)
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
@@ -108,7 +107,7 @@ test('modal stack: a confirm over the cheat sheet closes top-first with Esc', as
 })
 
 test('create a Bot from the UI', async ({ page, env }) => {
-  await page.keyboard.press(`${MOD}+k`)
+  await page.keyboard.press(`${MOD}+n`)
   await page.locator('.palette input').fill('new bot')
   await page.screenshot({ path: '/Users/natejly/.claude/jobs/76d3286d/tmp/shots/newbot-palette.png' })
   const opt = page.locator('.palette').getByRole('option', { name: /new (bot|chat)/i }).first()

@@ -21,7 +21,7 @@ const allGranted = (s: PermsStatus | null): boolean => !s || (s.mic === 'granted
 
 /** First-run wizard for everyone (also reopened from Settings > General and Cmd-K). The server keeps the position; closing pauses, Skip setup (Welcome only) ends it. */
 export function Onboarding() {
-  const { agents, refreshAgents, navigate, setSwitcherOpen } = useApp()
+  const { agents, refreshAgents, navigate } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
   const [mode, setMode] = useState<'closed' | 'open' | 'away'>('closed')
   const [step, setStep] = useState<Step>('welcome')
@@ -136,7 +136,7 @@ export function Onboarding() {
   const connect = (id: string, go: boolean) => { openAppNext(id, go); setMode('away'); navigate(id === 'google' && go ? 'connect:google' : 'apps') }
   const show = (id: string) => {
     setMode('away')
-    if (id === 'palette') setSwitcherOpen(true)
+    if (id === 'omnibox') emit('omnibox')
     else navigate(id === 'files' ? 'library' : 'approvals')
   }
 

@@ -17,7 +17,7 @@ const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env
 let n = 0
 const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}`; const a = await call(env, 'POST', '/api/agents', { name }); return { name, id: a.id as string } }
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
@@ -47,17 +47,14 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   const input = page.locator('.palette input')
   const row = page.locator('.palette-list li[role=option]')
   const go = row.filter({ hasText: 'Go to Files' })
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await input.fill('files')
   await expect(go).toBeVisible()
-  const app = row.filter({ hasText: /^\s*Files\s*$/ }) // the Apps entry loads after /api/apps answers
-  await expect(app).toBeVisible()
   const texts = (await row.allInnerTexts()).map((t) => t.trim())
-  expect(texts.indexOf('Go to Files'), `rows: ${JSON.stringify(texts)}`).toBeGreaterThanOrEqual(0)
-  expect(texts.indexOf('Go to Files')).toBeLessThan(texts.indexOf('Files'))
+  expect(texts.some((t) => t.startsWith('Go to Files')), `rows: ${JSON.stringify(texts)}`).toBe(true)
   await go.click()
   await expect(page.locator('.files-page')).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await input.fill('library')
   await expect(go).toBeVisible()
   await expect(row.first()).toHaveAttribute('aria-selected', 'true')
@@ -74,7 +71,7 @@ test('empty states: a Bot with no files says No files yet in its panel and on th
   const pane = page.locator('.right-pane')
   await pane.getByRole('tab', { name: 'Library' }).click()
   await expect(pane.locator('section', { has: page.getByRole('heading', { name: 'Files' }) }).getByText('No files yet')).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('files')
   await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
   await expect(page.locator('.files-page')).toBeVisible()

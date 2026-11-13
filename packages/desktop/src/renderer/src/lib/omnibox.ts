@@ -1,16 +1,19 @@
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus, SearchHit } from '@boathouse/protocol'
+import { fuzzyMatch } from './groupEntries'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import type { PanelItem } from './panel'
 
 /**
  * The ⌘N box: what typed text means and how candidates rank. Pure (the UI is components/Omnibox.tsx).
- * Prefixes force a meaning: `@name` Bot, `?` ask, `/` or `~` file path, `#` thread. Otherwise the first match wins: a URL, then a Bot name, then fuzzy text.
+ * Prefixes force a meaning: `@name` Bot, `?` ask, `/` or `~` file path, `#` thread, `>` commands (the old ⌘K palette). Otherwise the first match wins: a URL, then a Bot name, then fuzzy text.
  */
-export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot'
-export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }]
+export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 'search'
+export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
 
 export interface OBot { id: string; name: string; status: AgentStatus; role?: string; currentSessionId?: string }
 export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string }
+/** A command (⌘K's old Actions, Apps, Settings jumps, Crews, plugin actions, creating things). `run` is what the box does; `create` ones rank high on "new". */
+export interface OCommand { id: string; label: string; run: string; detail?: string; shortcut?: string; keywords?: string; create?: boolean; strict?: boolean; always?: boolean }
 export interface OItem { kind: 'file' | 'canvas'; item: PanelItem; botId: string; updatedAt: number }
 
 export type Row =
@@ -22,8 +25,10 @@ export type Row =
   | { k: 'browser'; url: string; botId: string }
   | { k: 'external'; url: string }
   | { k: 'ask'; botId: string; text: string }
-export type Group = 'new' | 'bot' | 'thread' | 'file' | 'canvas' | 'link' | 'ask'
-export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k)
+  | { k: 'cmd'; c: OCommand }
+  | { k: 'hit'; h: SearchHit }
+export type Group = 'command' | 'bot' | 'thread' | 'file' | 'canvas' | 'link' | 'ask' | 'search'
+export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'new' || r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
 
 export type Parsed =
   | { mode: 'empty' }
@@ -31,6 +36,7 @@ export type Parsed =
   | { mode: 'bot'; name: string; message: string }
   | { mode: 'path'; text: string }
   | { mode: 'thread'; text: string }
+  | { mode: 'cmd'; text: string }
   | { mode: 'auto'; text: string }
 
 export function parseQuery(raw: string): Parsed {
@@ -39,6 +45,7 @@ export function parseQuery(raw: string): Parsed {
   if (s[0] === '?') return { mode: 'ask', text: s.slice(1).trim() }
   if (s[0] === '@') { const m = /^@(\S*)\s*([\s\S]*)$/.exec(s)!; return { mode: 'bot', name: m[1]!, message: m[2]!.trim() } }
   if (s[0] === '/' || s[0] === '~') return { mode: 'path', text: s.replace(/^~?\/?/, '') }
+  if (s[0] === '>') return { mode: 'cmd', text: s.slice(1).trim() }
   if (s[0] === '#') return { mode: 'thread', text: s.slice(1).trim() }
   return { mode: 'auto', text: s }
 }
@@ -66,10 +73,20 @@ export function textScore(q: string, text: string): number {
 /** Up to 10, halving every day. */
 export const recency = (at: number, now: number): number => (at > 0 ? 10 * Math.pow(0.5, Math.max(0, now - at) / 86_400_000) : 0)
 
-export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; browser?: boolean }
+export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[] }
 
-const TIE: Group[] = ['thread', 'file', 'canvas', 'bot']
-const PER_GROUP = 3, PER_FILTER = 8
+const TIE: Group[] = ['thread', 'file', 'canvas', 'bot', 'command']
+const PER_GROUP = 3, PER_FILTER = 8, PER_COMMANDS = 40, CREATE_BOOST = 25
+
+/** Same matcher as the rest of the box (exact, prefix, substring), then fuzzy and keyword hits at a low score. Create commands get a boost so "new" lists them first. */
+export function commandScore(q: string, c: OCommand): number {
+  const t = q.trim()
+  if (!t) return 1
+  if (c.strict) return t.length >= 3 && c.label.toLowerCase().startsWith(t.toLowerCase()) ? 80 : 0 // Stop all: a deliberate prefix only
+  const s = Math.max(textScore(t, c.label), fuzzyMatch(t, c.label) >= 0 ? 20 : 0, c.keywords?.includes(t.toLowerCase()) ? 30 : 0)
+  return s ? s + (c.create ? CREATE_BOOST : 0) : c.always && /\s/.test(t) ? 1 : 0 // "Start a task" is always offered for a typed phrase
+}
+const THREAD_CMD = 'new thread'
 
 /** Bot name beats everything: exact name or a prefix of 2+ letters. */
 const botRank = (q: string, name: string): number => { const s = textScore(q, name); return s === 100 ? 1000 : s === 80 && q.trim().length >= 2 ? 900 : s }
@@ -85,9 +102,15 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
       ...src.items.map((i) => ({ r: { k: 'item', i } as Row, at: i.updatedAt })),
     ].filter((x) => filter === 'all' || filter === groupOf(x.r))
     const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
-    return [...(fb ? [{ k: 'new', botId: fb.id } as Row] : []), ...recent]
+    const create = filter === 'all' || filter === 'command' ? (src.commands ?? []).filter((c) => c.create && !c.keywords?.includes('template')).slice(0, 3).map((c): Row => ({ k: 'cmd', c })) : []
+    return [...(fb ? [{ k: 'new', botId: fb.id } as Row] : []), ...recent, ...create]
   }
   if (p.mode === 'ask') return p.text ? ask : []
+  if (p.mode === 'cmd') {
+    const hits = (src.commands ?? []).map((c) => ({ c, s: commandScore(p.text, c) })).filter((x) => x.s > 0)
+    const newRow: Row[] = fb && (!p.text || textScore(p.text, THREAD_CMD) > 0) ? [{ k: 'new', botId: fb.id }] : []
+    return [...newRow, ...(p.text ? hits.sort((a, b) => b.s - a.s) : hits).slice(0, PER_COMMANDS).map((x): Row => ({ k: 'cmd', c: x.c }))]
+  }
   const text = p.mode === 'bot' ? p.name : p.text
   const scored: { r: Row; s: number; g: Group }[] = []
   const add = (r: Row, s: number) => { if (s > 0) scored.push({ r, s, g: groupOf(r) }) }
@@ -104,12 +127,18 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
       const b = blank ? 1 : Math.max(textScore(text, i.item.title), via(i.botId))
       add({ k: 'item', i }, b ? b + recency(i.updatedAt, now) : 0)
     }
-    return scored.sort((a, b) => b.s - a.s || TIE.indexOf(a.g) - TIE.indexOf(b.g)).filter((x, _i, all) => filter !== 'all' || all.filter((y) => y.g === x.g && y.s > x.s).length < PER_GROUP).map((x) => x.r)
+    if (p.mode === 'auto' && show('command')) {
+      for (const c of src.commands ?? []) add({ k: 'cmd', c }, commandScore(text, c))
+      if (fb && textScore(text, THREAD_CMD) > 0) add({ k: 'new', botId: fb.id }, textScore(text, THREAD_CMD) + CREATE_BOOST)
+    }
+    return scored.sort((a, b) => b.s - a.s || TIE.indexOf(a.g) - TIE.indexOf(b.g)).filter((x, _i, all) => filter !== 'all' || all.filter((y) => y.g === x.g && y.s > x.s).length < (x.g === 'command' ? PER_COMMANDS : PER_GROUP)).map((x) => x.r)
   }
-  const found = rows().slice(0, filter === 'all' ? 12 : PER_FILTER)
+  const found = rows().slice(0, filter === 'all' ? 12 : filter === 'command' ? PER_COMMANDS : PER_FILTER)
   const link = p.mode === 'auto' ? classifyUrl(text) : null
   const linkRow: Row[] = !link ? [] : link.kind === 'local' ? [{ k: 'preview', url: link.url, botId: fb?.id ?? src.bots[0]?.id ?? '' }] : [...(src.browser && fb ? [{ k: 'browser', botId: fb.id, url: link.url } as Row] : []), { k: 'external', url: link.url }]
-  return [...linkRow, ...found, ...ask]
+  // Search hits (the old ⌘K typed search over chats, files, Library, memory, tasks, routines): after the ranked rows, before Ask.
+  const hitRows: Row[] = p.mode === 'auto' && (filter === 'all' || filter === 'search') ? (src.hits ?? []).slice(0, filter === 'all' ? PER_GROUP : 20).map((h) => ({ k: 'hit', h })) : []
+  return [...linkRow, ...found, ...hitRows, ...ask]
 }
 
 export const statusWord = (s: AgentStatus): string => ({ idle: 'Ready', thinking: 'Thinking', working: 'Working', waiting: 'Needs you' })[s] ?? 'Ready'
@@ -123,6 +152,8 @@ export const rowLabel = (r: Row, bots: OBot[]): string => {
     case 'preview': return `Open preview: ${previewLabel(r.url)}`
     case 'browser': return `Open in ${name(r.botId)}'s browser`
     case 'external': return 'Open in your browser'
+    case 'cmd': return r.c.label
+    case 'hit': return r.h.title
     case 'ask': return `Ask ${name(r.botId)}: ${r.text}`
   }
 }

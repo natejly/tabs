@@ -106,7 +106,7 @@ export function PhoneStep() {
 }
 
 export const TOUR: { id: string; title: string; body: string; show: string }[] = [
-  { id: 'palette', title: 'Command palette (⌘K)', body: 'Search Bots, chats, files and settings, and run commands.', show: 'Open it' },
+  { id: 'omnibox', title: 'Open anything (⌘N)', body: 'Open Bots, chats and files, create things, search, and run commands (type > for commands).', show: 'Open it' },
   { id: 'files', title: 'Files', body: 'Files your Bots write are kept in the Library.', show: 'Open' },
   { id: 'approvals', title: 'Approvals', body: 'Set what Bots may do alone and review requests waiting on you.', show: 'Open' },
 ]

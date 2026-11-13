@@ -122,7 +122,7 @@ export function KeyNav() {
       return true
     }
     const run = (a: NonNullable<ReturnType<typeof keyAction>>, e: KeyboardEvent): boolean => {
-      const { view, selectedId, select, setView, setSwitcherOpen, agents } = st.current
+      const { view, selectedId, select, setView, agents } = st.current
       const sc = a.startsWith('scroll') || a.startsWith('page') || a.startsWith('turn') ? scrollTarget(a.startsWith('turn')) : null
       const sec = sectionIndex(a)
       if (sec !== null) { const v = VIEWS[sec]; if (!v) return false; setView(v) }
@@ -158,7 +158,7 @@ export function KeyNav() {
         else return false
       }
       else if (a === 'cheatsheet') setSheet(true)
-      else if (a === 'search') { if ((e.target as HTMLElement | null)?.closest?.('.file-editor')) return false; setSwitcherOpen(true) }
+      else if (a === 'search') { if ((e.target as HTMLElement | null)?.closest?.('.file-editor')) return false; emit('omnibox') }
       else if (a === 'focus-composer') {
         if ((document.activeElement as HTMLElement | null)?.matches?.('textarea[aria-label="Message"]')) (document.activeElement as HTMLElement).blur()
         else if (view !== 'chat') { setView('chat'); setTimeout(() => emit('focus-composer'), 60) }

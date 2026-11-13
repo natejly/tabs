@@ -12,7 +12,7 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
   try {
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.press('ControlOrMeta+n')
     await page.locator('.palette input').fill('Eventline Bot')
     await page.keyboard.press('Enter')
     const box = page.locator('.composer textarea')

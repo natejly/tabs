@@ -8,7 +8,7 @@ export default function Canvas() {
 }
 `
 const open = async (page: import('@playwright/test').Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await page.locator('.composer textarea').first().waitFor()

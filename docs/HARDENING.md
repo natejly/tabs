@@ -171,7 +171,7 @@ a control. Every limit below is enforced in code, outside the model.
     when focused.
   - Composer: autosizing textarea, attachment chips with thumbnails, Stop button while running, hint row.
     Calls prewarm on focus/typing (P8).
-  - Keyboard: ⌘K Bot switcher (fuzzy), ⌘N new conversation, ⌘, Settings, ⌘. stop current run.
+  - Keyboard: ⌘N open anything and commands, ⌘T new conversation, ⌘, Settings, ⌘. stop current run.
   - New pages: **Activity** (audit log table with filters by Bot/kind, raw JSON expand), **Usage** (today/7 days
     per Bot spend vs caps with simple CSS bars, cap editor), Bot **Proactivity** tab in the Bot editor
     (heartbeat toggle + interval, active hours, digest time), Settings → Safety (kill switch state, resume,

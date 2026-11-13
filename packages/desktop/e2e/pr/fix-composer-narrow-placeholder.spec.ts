@@ -16,7 +16,7 @@ async function showPanel(page: Page) {
 }
 
 async function openPanel(page: Page) {
-  await page.keyboard.press('ControlOrMeta+k') // Bot 01 owns notes.md
+  await page.keyboard.press('ControlOrMeta+n') // Bot 01 owns notes.md
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const pane = await showPanel(page)
@@ -115,7 +115,7 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   expect(m.ok).toBe(true)
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await showPanel(page)
