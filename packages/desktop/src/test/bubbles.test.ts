@@ -11,7 +11,7 @@ import type { RenderItem } from '../renderer/src/lib/groupEntries'
 test('bubblesOn resolves auto against Dev mode', () => {
   assert.equal(bubblesOn('auto', false), true)
   assert.equal(bubblesOn('auto', true), false)
-  assert.equal(bubblesOn(undefined, false), false)
+  assert.equal(bubblesOn(undefined, false), true)
   assert.equal(bubblesOn('on', true), true)
   assert.equal(bubblesOn('off', false), false)
 })

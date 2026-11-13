@@ -83,3 +83,17 @@ test('cleanTitle drops quotes and trailing punctuation', () => {
   assert.equal(cleanTitle('  "Plan a trip."  '), 'Plan a trip')
   assert.equal(cleanTitle(5), '')
 })
+
+test('a reply landing in an archived thread brings its tab back', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
+    const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B); say(m, B, 'beta')
+    patch(m.ctx, m.agent.id, A, { archived: true })
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, true)
+    onEntry(m.ctx, m.ctx.tx.add(m.agent.id, A, { kind: 'assistant_text', text: 'done', streaming: false } as never))
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, false)
+  } finally { m.cleanup() }
+})

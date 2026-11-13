@@ -172,6 +172,15 @@ export class SettingsStore {
       }
       kvSet(db, 'settings_bubbles_prose_migrated', '1')
     }
+    // Bot replies are text bubbles again (default 'on'). #737 flipped 'auto' to 'off' and left no record of who chose 'off', so restore every stored 'off' once (the only owner asked); picking 'off' afterwards sticks.
+    if (!kvGet(db, 'settings_bubbles_restored_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.messageBubbles === 'off') kvSet(db, 'settings', JSON.stringify({ ...s, messageBubbles: 'on' }))
+      }
+      kvSet(db, 'settings_bubbles_restored_migrated', '1')
+    }
     // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
     if (!kvGet(db, 'settings_autonomy_source_migrated')) {
       const raw = kvGet(db, 'settings')

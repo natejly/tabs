@@ -1,9 +1,9 @@
 import type { Agent, ThreadInfo } from '@boathouse/protocol'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { notifyError } from '../context'
+import { notifyError, type useApp } from '../context'
 import { formatRelative } from '../lib/format'
-import { splitThreads, tabBudget, TAB_MAX, threadTitle, useThreads } from '../lib/threads'
+import { planClose, splitThreads, tabBudget, TAB_MAX, threadsOf, threadTitle, useThreads } from '../lib/threads'
 import { Icon } from './icons'
 import { askConfirm, ContextMenu, type MenuItem } from '../ui'
 
@@ -11,6 +11,22 @@ type Menu = { x: number; y: number; t: ThreadInfo }
 
 /** When each thread was last opened here. Opening a hidden thread counts as recent use, so it takes a tab and bumps the least recent one. */
 const opened = new Map<string, number>()
+
+/** ⌘W: close the open thread without deleting it (see planClose). A busy one asks first and keeps running in the background; the toast offers Undo. */
+export async function closeThread(bot: { id: string; name: string }, sessionId: string, toast: ReturnType<typeof useApp>['toast']): Promise<void> {
+  const plan = planClose(threadsOf(bot.id), sessionId)
+  if (plan.kind === 'none') return
+  if (plan.kind === 'only') return toast('This is the only thread. ⌘T starts another.')
+  const { cur, next, busy, empty } = plan
+  const name = threadTitle(cur)
+  if (busy && !(await askConfirm({ title: `Close "${name}"?`, body: `${bot.name} is still working in this thread. It keeps running in the background.`, confirmLabel: 'Close anyway' }))) return
+  try {
+    await api.openThread(bot.id, next.id) // first: archiving the open thread would start a blank one instead
+    if (empty) return void toast(`Closed "${name}"`)
+    await api.patchThread(bot.id, cur.id, { archived: true })
+    toast(`Closed "${name}"`, { ms: 6000, undo: { label: 'Undo', run: () => void api.openThread(bot.id, cur.id).catch(notifyError) } }) // opening an archived thread brings it back
+  } catch (e) { notifyError(e) }
+}
 
 /** A Bot's most recent threads as tabs next to its name (running and waiting ones always), the rest behind "All threads", plus "New thread +". Each thread is its own chat and its own run: threads of a Bot work at the same time. */
 export function ThreadTabs({ agent }: { agent: Agent }) {

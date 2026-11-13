@@ -10,10 +10,10 @@ export function rowState(i: { error?: boolean; needsYou?: boolean; status?: stri
   return i.unread ? 'unread' : 'none'
 }
 
-/** Words for the mark's aria-label, the row tooltip and the tile's description (rowing calls where they exist). */
+/** Words for the mark's aria-label, the row tooltip and the tile's description . */
 export function rowWords(s: RowState, status?: string): string | undefined {
   if (s === 'error') return 'Hit an error'
-  if (s === 'needs') return 'Needs your OK'
+  if (s === 'needs') return 'Needs you'
   if (s === 'running') return CALLS[status === 'thinking' ? 'thinking' : 'working']
   return s === 'unread' ? 'Unread messages' : undefined
 }

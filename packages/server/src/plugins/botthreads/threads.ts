@@ -97,6 +97,7 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   const naming = owner && !t.title && b.kind === 'user_message'
   if (naming) next.title = titleFrom(b.text)
   if (reply) next.lastReplyAt = e.createdAt
+  if (reply && t.archived) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
   if (e.sessionId === agent.currentSessionId) next.seenAt = Math.max(t.seenAt, e.createdAt) // read as it lands
   s.put(next)
   push(ctx, e.agentId)

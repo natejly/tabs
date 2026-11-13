@@ -76,7 +76,7 @@ final class WidgetCardsTests: XCTestCase {
         XCTAssertEqual(m.chip, "Not verified")
         XCTAssertEqual(m.lines, ["Goal: ship it", "Approach: read logs", "Borrowed from: SRE", "Check: run tests", "Why: Finished without a check.", "Checked by: a tool run"])
         XCTAssertNil(WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"a"}"#), state: "active", fallback: "")!.chip)
-        XCTAssertTrue(Visibility.isDecisionWidget("ambition.plan"))
+        XCTAssertFalse(Visibility.isDecisionWidget("ambition.plan")) // Dev mode only
         XCTAssertTrue(Visibility.isDecisionWidget("computer.delivered"))
     }
 

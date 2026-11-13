@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../../api'
 import { acceleratorFrom, prettyAccelerator } from '../../lib/accelerator'
 import { dictateLabel } from '../../lib/dictateHold'
+import { threadKeysLabel } from '../../lib/shortcuts'
 import { speak, stopSpeaking } from '../../lib/speaker'
 import { useVoiceSettings, vd } from './voiceApi'
 import { ModelPicker } from '../../components/ModelPicker'
@@ -67,6 +68,7 @@ export function VoiceSection() {
       <LocalFallbackHint feature="dictation" />
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
       <SettingRow setting="voice.dictation-key" label="Dictate in a chat"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
+      <SettingRow setting="voice.thread-keys" label="New and close thread"><span className="hint">{threadKeysLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="voice.voice" label="Voice">
         {(id) => (

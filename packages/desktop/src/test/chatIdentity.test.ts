@@ -23,5 +23,5 @@ test('ChatIdentity follows the active Bot', () => {
 
 test('ChatIdentity has no status sub-text under the name', () => {
   const html = render(agent('a', 'Ada'))
-  assert.doesNotMatch(html, /chat-id-call|ready when you are|Easy oar/)
+  assert.doesNotMatch(html, /chat-id-call|ready when you are/)
 })
