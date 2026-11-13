@@ -232,6 +232,13 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
   turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** The chat is held read-only (`chatPolicy`). A hook that creates or schedules work (routines, messages, memory, saves, invites) must return early when this is set. */ readOnly?: boolean; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
+  /**
+   * A step boundary: a tool round of an owner-visible turn just finished (never mid-tool-call) and its results are about to go back to the model.
+   * The plugin may wait here (hold the run; end the wait when `signal` aborts, which is how Stop works) and may return `notes`: text that rides in the same
+   * user message as the tool results, so the model follows it from its next step. Runs before the owner's steered messages are read, so a message sent
+   * while held is included. Not called for subagents or quiet runs. Errors are logged, never fatal.
+   */
+  stepBoundary?(ctx: Ctx, t: Target, info: { round: number; signal: AbortSignal; /** When this turn started (ms). */ since: number }): Promise<{ notes?: string[] } | void>
   /** Sync, just before the turn's outcome is fixed: what only this plugin knows (open plan items, a passed check). Errors are logged and ignored. */
   outcomeHints?(ctx: Ctx, t: Target, turn: TurnState): OutcomeHints | undefined
   /**
