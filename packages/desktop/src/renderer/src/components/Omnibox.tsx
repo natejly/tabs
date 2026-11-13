@@ -16,7 +16,7 @@ import { Icon } from './icons'
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 type Mode = 'open' | 'split' | 'background'
 
-/** ⌘T: open anything as a tab (a Bot, thread, file, canvas or local page), or ask the focused Bot. ⌘K stays the command palette. Rules: lib/omnibox.ts. */
+/** ⌘N: open anything as a tab (a Bot, thread, file, canvas or local page), or ask the focused Bot. ⌘K stays the command palette. Rules: lib/omnibox.ts. */
 export function Omnibox() {
   const { agents, selectedId, navigate, view } = useApp()
   const wb = useWorkbench()
