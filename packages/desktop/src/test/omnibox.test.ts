@@ -50,6 +50,11 @@ test('URL rows come first, then the Ask row last', () => {
   assert.equal(rowLabel(e[0]!, bots), 'Open in your browser')
   // once the Bot browser tab kind exists it is offered first; the owner's browser stays one row below
   assert.deepEqual(buildRows('https://example.com', { ...src, browser: true }).map((r) => r.k), ['browser', 'external', 'ask'])
+  // the in-app Browser tab comes before both; the Bot's browser and the owner's browser stay below it
+  const w = buildRows('https://example.com', { ...src, browser: true, web: true })
+  assert.deepEqual(w.map((r) => r.k), ['web', 'browser', 'external', 'ask'])
+  assert.equal(rowLabel(w[0]!, bots), 'Open in Browser tab')
+  assert.deepEqual(buildRows('localhost:4000', { ...src, web: true })[0]!.k, 'preview') // a local server is still a Preview
 })
 
 test('Bot name ranks first, even over a newer file with the same word; exact name wins plain text', () => {

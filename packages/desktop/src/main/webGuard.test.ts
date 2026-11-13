@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { WEB_PARTITION, isWebNav, isWebUrl, webTarget } from '../shared/webUrl'
+import { cookiesForSite, downloadName, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+
+test('allowed and blocked top-level addresses', () => {
+  for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
+  for (const u of ['file:///etc/passwd', 'chrome://settings', 'devtools://devtools/bundled/x.html', 'javascript:alert(1)', 'data:text/html,hi', 'blob:https://a.com/1', 'boathouse://connect/x', 'canvas://f', 'ftp://a.com', 'https://user:pw@example.com/', 'view-source:https://a.com', 'about:srcdoc', '']) assert.equal(isWebNav(u), false, u)
+  assert.equal(isWebUrl('about:blank'), false) // only a start page, never a link target
+})
+
+test('attach: preferences are overwritten, preload dropped, partition pinned; a bad first src is refused', () => {
+  const prefs: Record<string, unknown> = { preload: '/x.js', preloadURL: 'file:///x', nodeIntegration: true, contextIsolation: false, sandbox: false, webSecurity: false }
+  const params = { src: 'https://example.com', partition: 'persist:something-else' }
+  assert.equal(guardWebAttach(prefs, params), true)
+  assert.equal(prefs.preload, undefined); assert.equal(prefs.preloadURL, undefined)
+  assert.deepEqual([prefs.nodeIntegration, prefs.contextIsolation, prefs.sandbox, prefs.webSecurity, prefs.webviewTag, prefs.allowRunningInsecureContent], [false, true, true, true, false, false])
+  assert.equal(params.partition, WEB_PARTITION)
+  assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts' }), false)
+  assert.equal(guardWebAttach({}, { src: 'javascript:alert(1)' }), false)
+  assert.equal(guardWebAttach({}, {}), true) // blank start
+})
+
+test('popups: a web address opens as a tab, anything else is dropped; every permission is refused', () => {
+  assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
+  for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
+  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'fullscreen', 'unknown']) assert.equal(webPermission(p), false, p)
+})
+
+test('address bar: URL or search', () => {
+  assert.equal(webTarget('example.com')!.url, 'https://example.com/')
+  assert.equal(webTarget('localhost:3000/a')!.url, 'http://localhost:3000/a')
+  assert.equal(webTarget('http://a.com/x?y=1')!.url, 'http://a.com/x?y=1')
+  assert.deepEqual(webTarget('best pizza'), { url: 'https://duckduckgo.com/?q=best%20pizza', search: true })
+  for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'chrome://settings', 'https://u:p@a.com/']) assert.equal(webTarget(bad)!.search, true, bad)
+  assert.equal(webTarget('  '), null)
+})
+
+test('downloads: a name cannot leave the folder or overwrite', () => {
+  assert.equal(downloadName('../../etc/passwd', () => false), '.._.._etc_passwd'.replace(/^\.+/, ''))
+  assert.equal(downloadName('a.pdf', (n) => n === 'a.pdf'), 'a (1).pdf')
+  assert.equal(downloadName('', () => false), 'download')
+})
+
+const J = (domain: string, name: string, over: object = {}) => ({ name, value: `V_${name}`, domain, path: '/', secure: true, httpOnly: true, session: false, expirationDate: 2_000_000_000, sameSite: 'lax', ...over })
+test('logins: example.com includes app.example.com, excludes evil-example.com and example.com.evil.net; expired and other sites out', () => {
+  const jar = [J('.example.com', 'a'), J('app.example.com', 'b'), J('evil-example.com', 'c'), J('example.com.evil.net', 'd'), J('notexample.com', 'e'), J('.example.com', 'old', { expirationDate: 5 }), J('.other.org', 'f')]
+  assert.deepEqual(cookiesForSite(jar, 'example.com').map((c) => c.name), ['a', 'b'])
+  assert.equal(cookiesForSite([J('.example.com', 's', { session: true, expirationDate: undefined })], 'example.com')[0]!.expires, undefined)
+  assert.equal(siteOfUrl('https://app.example.co.uk/x'), 'example.co.uk')
+  assert.equal(siteOfUrl('https://a.b.example.com/'), 'example.com')
+  assert.equal(siteOfUrl('file:///x'), null)
+})
+test('logins back into the tab: only that site is written, host-only cookies stay host-only', () => {
+  const c = (host: string) => ({ host, name: 'n', value: 'v', path: '/', secure: true, httpOnly: false, sameSite: 'None' as const, expires: 2_000_000_000 })
+  assert.equal(jarDetails(c('.evil-example.com'), 'example.com'), null)
+  assert.equal(jarDetails(c('example.com.evil.net'), 'example.com'), null)
+  assert.equal(jarDetails(c('app.example.com'), 'example.com')!.domain, undefined)
+  assert.deepEqual([jarDetails(c('.example.com'), 'example.com')!.domain, jarDetails(c('.example.com'), 'example.com')!.url, jarDetails(c('.example.com'), 'example.com')!.sameSite], ['.example.com', 'https://example.com/', 'no_restriction'])
+})

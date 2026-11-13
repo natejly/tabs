@@ -1,6 +1,6 @@
 /* Composer per the mockup: 60px pill, radius 30, 40px buttons, Bot-colored ring on focus. The resting border stays --control-border (>= 3:1); the focus border is --bot-strong (>= 3:1) and the soft ring is --bot-ring. Doubled selectors beat styles.css and glass.css regardless of import order. */
 .composer.composer { min-height: 60px; padding: 10px; gap: 0; border-radius: 30px; background: var(--surface-2); }
-.composer.composer:has(.attachments, .reply-chip, .attach-error) { border-radius: 24px; gap: var(--s-1); }
+.composer.composer:has(.attachments, .reply-chip, .page-chip, .attach-error) { border-radius: 24px; gap: var(--s-1); }
 .composer.composer:focus-within { border-color: var(--bot-strong); box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px var(--bot-ring); }
 .composer .composer-row { gap: 10px; }
 .composer.composer textarea, .composer.composer textarea:hover:not(:disabled) { min-height: 40px; padding: 8px 0 8px 2px; font-size: 15px; line-height: 24px; }
