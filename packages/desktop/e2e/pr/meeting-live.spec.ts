@@ -60,6 +60,11 @@ test('live meeting: suggestions, Say this, pause and resume, end, notes view, sa
   await expect(page.getByRole('region', { name: 'Notes so far' })).toContainText('Slow queries')
   await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-live.png` })
 
+  // the wide layout (the viewer is always narrow here): lift the screen over the window so its container is wide
+  await page.evaluate(() => { const e = document.querySelector('.lm') as HTMLElement; e.dataset.was = e.style.cssText; e.style.cssText += ';position:fixed;inset:12px;z-index:99;background:var(--bg)' })
+  await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-live-wide.png` })
+  await page.evaluate(() => { const e = document.querySelector('.lm') as HTMLElement; e.style.cssText = e.dataset.was ?? '' })
+
   // a card lands in Say this; typing makes it the owner's own; Copy puts it on the clipboard
   const say = page.getByLabel('Say this')
   await assist.getByRole('button', { name: /Use suggestion: About 40/ }).click()
