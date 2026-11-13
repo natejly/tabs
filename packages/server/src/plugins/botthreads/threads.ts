@@ -18,12 +18,28 @@ export interface Thread {
   /** When the owner last had this thread open. */
   seenAt: number
   archived?: boolean
+  /** Plain-text excerpt of the latest owner or Bot message (see excerpt). */
+  lastMessage?: string
+  pinned?: boolean
+  /** Position the owner gave it in the tab order; unset sorts after every placed thread, by creation. */
+  order?: number
 }
 
 export const COLL = 'bot_threads'
 export const MAX_TITLE = 40
 const store = (ctx: Ctx) => ctx.store<Thread>(COLL)
 const plain = (sid: string) => !sid.includes('~') // side turns use `<sid>~p..`
+
+export const MAX_EXCERPT = 140
+/** One plain line of a message for previews: markdown marks and links stripped, secrets redacted, at most 140 chars. */
+export const excerpt = (text: string): string => {
+  const t = redactSecrets(text).replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_#>~]+/g, '').replace(/\s+/g, ' ').trim()
+  return t.length > MAX_EXCERPT ? `${t.slice(0, MAX_EXCERPT - 1).trimEnd()}…` : t
+}
+
+/** Approval cards waiting on the owner, by entry id -> thread. Kept from the entry stream (a card's status update arrives as an entry too). */
+const waiting = new CtxWeakMap<Map<string, string>>()
+const UNPLACED = 1e13 // beats any index; + createdAt keeps unplaced threads in creation order
 
 export const titleFrom = (text: string): string => {
   const t = redactSecrets(text).replace(/\s+/g, ' ').trim()
@@ -39,8 +55,10 @@ export function ensure(ctx: Ctx, agent: Agent, sid = agent.currentSessionId, at 
 export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   ensure(ctx, agent)
   const load = ctx.loop.chatLoad(agent.id)
+  const asking = new Set(waiting.get(ctx)?.values())
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt,
     unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
@@ -85,6 +103,11 @@ export function onAgent(ctx: Ctx, agent: Agent): void {
 
 export function onEntry(ctx: Ctx, e: Entry): void {
   const b = e.body
+  if (b.kind === 'approval' && plain(e.sessionId)) { // waiting-for-approval state: pending adds, any settled status removes
+    const w = waiting.get(ctx) ?? new Map<string, string>()
+    waiting.set(ctx, w)
+    if (b.status === 'pending' ? w.get(e.entryId) !== e.sessionId : w.has(e.entryId)) { b.status === 'pending' ? w.set(e.entryId, e.sessionId) : w.delete(e.entryId); push(ctx, e.agentId) }
+  }
   const owner = b.kind === 'user_message' && b.initiator === 'user'
   const reply = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'approval' && b.status === 'pending')
   if ((!owner && !reply) || !plain(e.sessionId)) return
@@ -94,6 +117,7 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   const t = s.get(e.sessionId) ?? (owner || e.sessionId === agent.currentSessionId ? ensure(ctx, agent, e.sessionId, e.createdAt) : undefined)
   if (!t) return
   const next: Thread = { ...t, lastActivityAt: Math.max(t.lastActivityAt, e.createdAt) }
+  if (b.kind === 'user_message' || b.kind === 'assistant_text') { const x = excerpt(b.text); if (x) next.lastMessage = x }
   const naming = owner && !t.title && b.kind === 'user_message'
   if (naming) next.title = titleFrom(b.text)
   if (reply) next.lastReplyAt = e.createdAt
@@ -155,17 +179,25 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
   return info(ctx, a, tid)
 }
 
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean }): ThreadInfo {
+export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
   const next = { ...t }
   if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
   if (p.archived !== undefined) next.archived = p.archived || undefined
+  if (p.pinned !== undefined) next.pinned = p.pinned || undefined
   store(ctx).put(next)
   // Archiving the open thread leaves nothing open: move to a fresh one.
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
   push(ctx, agentId)
   return info(ctx, ctx.agents.get(agentId)!, tid)
+}
+
+/** The owner's tab order: `ids` (this Bot's threads) take positions 1..n in that order; unlisted threads keep theirs. */
+export function reorder(ctx: Ctx, agentId: string, ids: string[]): void {
+  const agent = bot(ctx, agentId)
+  ids.forEach((id, i) => { const t = store(ctx).get(id); if (t && t.agentId === agent.id) store(ctx).put({ ...t, order: i + 1 }) })
+  push(ctx, agentId)
 }
 
 /** Delete a thread and its transcript (side turns `<tid>~..` included). The open one is replaced by the newest other thread, else a fresh chat. */
@@ -180,6 +212,7 @@ export function remove(ctx: Ctx, agentId: string, tid: string): void {
   }
   ctx.db.prepare("DELETE FROM entries WHERE agent_id=? AND (session_id=? OR session_id LIKE ? ESCAPE '\\')").run(agentId, tid, `${tid.replace(/[\\%_]/g, '\\$&')}~%`)
   store(ctx).del(tid)
+  for (const [k, v] of waiting.get(ctx) ?? []) if (v === tid) waiting.get(ctx)!.delete(k)
   push(ctx, agentId)
 }
 
@@ -198,5 +231,16 @@ export function backfill(ctx: Ctx): void {
       const last = (ctx.db.prepare("SELECT MAX(json_extract(data,'$.createdAt')) AS t FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text')").get(agent.id, sid) as { t: number | null }).t ?? f.createdAt
       s.put({ id: sid, agentId: agent.id, title: titleFrom(f.body.text), createdAt: f.createdAt, lastActivityAt: last, lastReplyAt: 0, seenAt: last })
     }
+  }
+}
+
+/** Boot, once: the preview line of threads that predate it. */
+export function backfillLastMessage(ctx: Ctx): void {
+  const s = store(ctx)
+  for (const t of s.list()) {
+    const r = ctx.db.prepare("SELECT data FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.streaming') IS NOT 1 ORDER BY seq DESC LIMIT 1").get(t.agentId, t.id) as { data: string } | undefined
+    const b = r && (JSON.parse(r.data) as Entry).body
+    const x = b && (b.kind === 'user_message' || b.kind === 'assistant_text') ? excerpt(b.text) : ''
+    if (x) s.put({ ...t, lastMessage: x })
   }
 }
