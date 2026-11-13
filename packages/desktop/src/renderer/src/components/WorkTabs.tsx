@@ -9,6 +9,7 @@ import { setThreads, splitThreads, threadStatus, threadsOf, threadTitle, STATUS_
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { itemTab, openTab, wbDispatch, type OpenTab, type WbState, type WbTab } from '../lib/workbench'
+import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
 import { AllThreads, PeekCard } from './AllThreads'
 import { Icon } from './icons'
@@ -38,6 +39,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const tiled = new Set(wb.layout ? leaves(wb.layout) : [])
   const threadOf = (t: WbTab) => threadsOf(t.botId).find((x) => x.id === t.ref)
 
+  useEffect(() => { if (wb.focus) row.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(wb.focus)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) }, [wb.focus])
   const hidePeek = () => { clearTimeout(peekTimer.current); setPeek(null) }
   useEffect(() => () => clearTimeout(peekTimer.current), [])
   const showPeek = (t: ThreadInfo, el: HTMLElement, instant: boolean) => {
@@ -165,10 +167,9 @@ function Plus({ agents, defaultBot, open, onToggle }: { agents: Agent[]; default
   const done = (t: OpenTab) => { onToggle(false); openTab(t) }
   const shown = (rows ?? []).filter((r) => !q.trim() || r.item.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 50)
   const goPreview = () => {
-    const raw = url.trim()
-    if (!raw) return
-    const full = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `http://${raw}`
-    try { const u = new URL(full); if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad'); done({ kind: 'preview', ref: u.href, botId: bot, title: u.host }) } catch { notifyError(new Error('Enter a web address (http or https).')) }
+    const r = parsePreviewUrl(url.trim())
+    if (r.ok) done({ kind: 'preview', ref: r.url, botId: bot, title: previewLabel(r.url) })
+    else notifyError(new Error(r.reason))
   }
   return (
     <div className="thread-more wb-plus" ref={box}>
@@ -199,7 +200,7 @@ function Plus({ agents, defaultBot, open, onToggle }: { agents: Agent[]; default
           )}
           {step === 'preview' && (
             <form className="wb-pick" onSubmit={(e) => { e.preventDefault(); goPreview() }}>
-              <input className="input" autoFocus placeholder="localhost:3000 or a web address" aria-label="Web address" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input className="input" autoFocus placeholder="localhost:3000" aria-label="Local address" value={url} onChange={(e) => setUrl(e.target.value)} />
               <div className="wb-row"><button type="button" className="btn sm ghost" onClick={() => setStep('menu')}>Back</button><button type="submit" className="btn sm primary" disabled={!url.trim()}>Open</button></div>
             </form>
           )}
