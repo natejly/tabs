@@ -1,0 +1,29 @@
+/* Workbench compare: laid over the chat area (.main is the positioned parent). Bot color comes from --bot via .bot-scope. */
+.cmp { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); padding-top: var(--s-12); min-height: 0; }
+.cmp-bar { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4) var(--s-3); }
+.cmp-bar h2 { margin: 0; font-size: var(--fs-4, 16px); }
+.cmp-tag { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+.cmp-prompt-line { color: var(--text-2); }
+.cmp-setup { display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--s-4) var(--s-4); width: min(760px, 100%); margin: 0 auto; overflow: auto; }
+.cmp-setup .cmp-bar { padding: 0; }
+.cmp-prompt { width: 100%; resize: vertical; background: var(--surface); color: var(--text); border: 1px solid var(--control-border); border-radius: 12px; padding: var(--s-3); font: inherit; }
+.cmp-sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.cmp-side { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); border-top: 2px solid var(--bot, var(--border)); }
+.cmp-side-head { display: flex; align-items: center; gap: var(--s-2); }
+.cmp-cost { color: var(--text-2); font-size: var(--fs-2, 13px); min-height: 1.4em; }
+.cmp-foot { display: flex; gap: var(--s-2); align-items: center; }
+.cmp-open { margin-right: auto; }
+.cmp-group { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cmp-banner { display: flex; align-items: center; gap: var(--s-2); margin: 0 var(--s-4) var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
+.cmp-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); padding: 0 var(--s-4) var(--s-4); }
+.cmp-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border); border-top: 2px solid var(--bot-strong-d, var(--border)); border-radius: 14px; background: var(--surface); }
+[data-theme='light'] .cmp-pane, [data-theme='light'] .cmp-side { border-top-color: var(--bot-strong-l, var(--border)); }
+.cmp-pane.archived { opacity: .55; }
+.cmp-pane-head { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3); border-bottom: 1px solid var(--border); }
+.cmp-phase { font-size: 12px; font-weight: 600; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
+.cmp-phase.needs { color: var(--warn); border-color: var(--warn); }
+.cmp-reply { flex: 1; min-height: 0; overflow: auto; padding: var(--s-3); }
+.cmp-reply .bubble.incoming { max-width: 100%; }
+.cmp-pane-foot { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .cmp-panes, .cmp-sides { grid-template-columns: 1fr; } }
+.cmp-setup .cmp-bar h2 { flex: 1; }

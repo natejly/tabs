@@ -51,14 +51,14 @@ const plugin: PluginManifest = {
   index: (ctx, agent) => [...files(ctx).list(agent.id), ...crewsOf(ctx, agent.id).flatMap((c) => files(ctx).list(c.id))].map((f) => ({ kind: 'file', id: f.id, title: dataTitle(f.path ?? f.name, 120), text: f.kind === 'image' ? '' : f.text, updatedAt: f.updatedAt, ...(f.source ? { untrusted: { source: f.source } } : {}) })),
   migrate: (ctx) => { migrateFiles(ctx); migrateToDisk(ctx) },
   library: libraryItems,
-  turnEnd: async (ctx, t, turn, { finalText }) => {
+  turnEnd: async (ctx, t, turn, { finalText, readOnly }) => {
     // What the Bot's shell wrote into ~/files during the turn is the Bot's, and carries the turn's taint.
     if (ctx.plugins.idsFor(t.agent).includes('files')) {
       const ref = { id: t.agent.id, shared: false }, source = [...turn.sources][0]
       if (source) diskFiles(ctx).noteTaint(ref, source) // a process the turn left in the box may still write files
       diskFiles(ctx).reconcile(ref, { author: 'bot', source })
     }
-    await autoSaveTurn(ctx, t, turn, finalText)
+    if (!readOnly) await autoSaveTurn(ctx, t, turn, finalText)
   },
   claimAttachments: claim,
   claimImages,

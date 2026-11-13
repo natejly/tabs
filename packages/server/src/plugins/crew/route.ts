@@ -67,9 +67,9 @@ export async function pickBot(ctx: Ctx, bots: Agent[], text: string, signal?: Ab
  * then it hands the request to that Bot's own chat with message_bot (a normal visible turn there, marked "Delegated by" with a link back to this message; same card, exchange, audit row and approvals) and returns the answer as a note
  * for the main Bot to relay. The Bot keeps working in its chat if the wait ends first (Stop, timeout). Only owner-typed turns in the main chat reach here (`notes` skips agent, routine, task and heartbeat turns; children never run it); voice and attachments are not routed.
  */
-export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
+export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string; readOnly?: boolean }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
   const { t, signal } = m
-  if (!t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
+  if (m.readOnly || !t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
   const t0 = Date.now()
   const log = (decision: 'self' | 'route' | 'override' | 'skipped', reason: string, extra: Record<string, unknown> = {}) => ctx.audit.log('main_route', main.id, { decision, reason, ms: Date.now() - t0, ...extra })
   const mode = ctx.settings.get().crew.concierge

@@ -140,7 +140,7 @@ const memory: PluginManifest = {
   },
   opened: (_ctx, _agent, tool, i) => (tool === 'memory_recall' ? [opened('memory', 'search', `memory:${String(i.query ?? i.regex)}`, `memory_recall ${String(i.query ?? i.regex)}`)] : []),
   // After a clean owner turn, a cheap model proposes shared facts. The next turn's wake shows them.
-  turnEnd: async (ctx, t, turn, info) => { await captureTurn(ctx, t, turn, info) },
+  turnEnd: async (ctx, t, turn, info) => { if (!info.readOnly) await captureTurn(ctx, t, turn, info) },
   // Boot: capture turns a failure or restart cost. Off the boot path, after the server has settled; never in offline (e2e) runs.
   booted: (ctx) => { if (!offline()) setTimeout(() => void catchUpAll(ctx), CATCHUP_DELAY_MS).unref() },
   // Once: this plugin used to be part of the always-on core. Existing installs (legacy import already done) are left as the owner set them.
