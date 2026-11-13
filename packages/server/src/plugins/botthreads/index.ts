@@ -8,7 +8,7 @@ import type { Entry, Agent } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
 import { COLL, backfill, backfillLastMessage, create, onAgent, onEntry, open, patch, remove, reorder, view } from './threads.js'
 
-const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined, 'Nothing to change')
+const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional(), goal: z.string().max(500).optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined || b.goal !== undefined, 'Nothing to change')
 const order = z.object({ ids: z.array(z.string()).max(500) })
 
 const botthreads: PluginManifest = {

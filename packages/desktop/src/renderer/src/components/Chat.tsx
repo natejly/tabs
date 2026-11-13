@@ -50,6 +50,7 @@ import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
 import { threadsOf, useThreadState } from '../lib/threads'
+import { WorkItemBand } from './WorkItemBand'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -542,6 +543,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     <div className="chat-layout">
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
+        {agent && !crew && <WorkItemBand agent={agent} sessionId={sessionId} turnStart={turnStart} tick={entries.length} />}
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
