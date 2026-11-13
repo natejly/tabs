@@ -26,6 +26,7 @@ import { Avatar, Banner, ChatIdentity, CrewAvatar, PageFallback, SkeletonList, T
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
+import { latestPlan } from '../lib/steerPlan'
 import { rowMood } from '../plugins/avatar/mood'
 
 import { EntryView } from './entries/EntryView'
@@ -417,7 +418,8 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
-  const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
+  const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
+  const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
   const typingNow = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const statusNow = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   // Stream down: the dots and phrase are stale, so every active Bot shows "Waiting for connection" instead.
@@ -461,6 +463,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   ))
   const body = (
     <>
+      {agent && !crew && <PluginPanels slot="chat-top" agentId={agent.id} thread={{ entries, sessionId, busy }} />}
       <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
