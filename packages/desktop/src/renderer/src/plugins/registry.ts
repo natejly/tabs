@@ -34,9 +34,10 @@ import chromeimport from './chromeimport'
 import coding from './coding'
 import commands from './commands'
 import avatar from './avatar'
+import library from './library'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, voice, meetings, notch, dictation, chromeimport, coding, commands, avatar] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, voice, meetings, notch, dictation, chromeimport, coding, commands, avatar, library] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())

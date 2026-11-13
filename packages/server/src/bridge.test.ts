@@ -177,3 +177,18 @@ test('a tool of an enabled app that needs reconnecting says so instead of "not e
     cleanup()
   }
 })
+
+test('the credential and machines routes refuse a missing or wrong owner token', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const body = JSON.stringify({ machineId: 'm-x', label: 'x' })
+  try {
+    for (const headers of [{}, { authorization: 'Bearer nope' }] as Record<string, string>[]) {
+      assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })).status, 401)
+      assert.equal((await fetch(base + '/api/machines', { headers })).status, 401)
+    }
+    assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ensureToken(root)}` }, body })).status, 200)
+  } finally { server.close(); cleanup() }
+})
