@@ -3,6 +3,7 @@ import { isWidgetUrl, type Agent, type AppRow, type Crew, type SearchHit } from 
 import { api, req } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit, requestPane } from '../lib/bus'
+import { toggleRail } from '../lib/railHidden'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { desktopPlugins } from '../lib/pluginHost'
@@ -19,6 +20,7 @@ import { Icon, type IconName } from './icons'
 const COMMANDS: { id: string; label: string; icon: IconName; run: string; keywords?: string }[] = [
   { id: 'go-files', label: 'Go to Files', icon: 'library', keywords: 'library', run: 'library' },
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
+  { id: 'toggle-sidebar', label: 'Toggle sidebar', icon: 'panel', keywords: 'hide show rail', run: 'toggle-rail' },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
 ]
@@ -177,6 +179,7 @@ export function Switcher() {
     else if (c.run === 'stop-all') void stopAll().catch(notifyError)
     else if (c.run === 'resume-all') void resume().catch(notifyError)
     else if (c.run === 'shortcuts') emit('cheatsheet')
+    else if (c.run === 'toggle-rail') toggleRail(true)
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
       if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
