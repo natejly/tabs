@@ -12,6 +12,7 @@ import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
+import { PREVIEW_REFUSAL, parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Avatar, CrewAvatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
@@ -19,9 +20,13 @@ import { Icon, type IconName } from './icons'
 const COMMANDS: { id: string; label: string; icon: IconName; run: string; keywords?: string }[] = [
   { id: 'go-files', label: 'Go to Files', icon: 'library', keywords: 'library', run: 'library' },
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
+  { id: 'preview', label: 'Open preview…', icon: 'globe', keywords: 'localhost server dev site', run: 'preview' },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
 ]
+
+// A typed local address, or anything with a scheme (refused with a message on pick, so the owner learns why).
+const PREVIEW_Q = /^(https?:\/\/|localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|:\d{2,5}$)/i
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
 
@@ -83,7 +88,11 @@ export function Switcher() {
     // One click, no confirm: Stop all is the safe direction, but only a deliberate prefix may offer it (killCommand).
     const kill = killCommand(query, halted, { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }, { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' })
     const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...plug.map((a) => ({ id: `plug-${a.id}`, label: a.label, icon: 'sparkle' as IconName, run: `plugin:${a.id}` })), ...(kill ? [kill] : []), ...toggles]
-    return paletteCmds(all, query, voiceOn)
+    const base = paletteCmds(all, query, voiceOn)
+    const typed = query.trim()
+    if (!PREVIEW_Q.test(typed)) return base
+    const p = parsePreviewUrl(typed)
+    return [{ id: 'preview-open', label: `Open preview: ${p.ok ? previewLabel(p.url) : typed}`, icon: 'globe' as IconName, run: `preview-open:${typed}` }, ...base]
   }, [query, selected, resumeSetup, voiceOn, pluginRows, halted, plug])
   const shown = q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more, devMode), [pluginRows, query, devMode, plugins.more, plugins.enabled])
@@ -153,6 +162,7 @@ export function Switcher() {
     const it = rows[i]?.item
     if (!it) return
     if (it.k === 'hit') return openHit(it.h)
+    if (it.k === 'cmd' && it.c.run === 'preview') { setQuery('http://localhost:'); input.current?.focus(); return } // wait for the port
     close()
     if (it.k === 'row') {
       const b = it.r.bot
@@ -176,6 +186,12 @@ export function Switcher() {
     if (c.run === 'resume-setup') emit('resume-setup')
     else if (c.run === 'stop-all') void stopAll().catch(notifyError)
     else if (c.run === 'resume-all') void resume().catch(notifyError)
+    else if (c.run.startsWith('preview-open:')) {
+      const p = parsePreviewUrl(c.run.slice('preview-open:'.length))
+      const id = selected?.id ?? agents.find((a) => !a.archived)?.id
+      if (!p.ok) toast(PREVIEW_REFUSAL)
+      else openBeside({ type: 'preview', id: p.url, kind: 'url', title: previewLabel(p.url) }, id)
+    }
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
