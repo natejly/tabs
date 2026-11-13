@@ -18,7 +18,7 @@ function useHighlighted(name: string, text: string): ReactNode {
   return useMemo(() => (hl && lang && text.length < 20_000 ? hl.highlightCode(lang, text) : null) ?? text, [hl, lang, text])
 }
 
-const gutterOf = (text: string): string => Array.from({ length: text.split('\n').length }, (_, i) => i + 1).join('\n')
+const gutterOf = (text: string, typing = false): string => Array.from({ length: Math.max(1, (typing ? text : text.replace(/\n$/, '')).split('\n').length) }, (_, i) => i + 1).join('\n')
 
 /** Read-only source: highlighted, with a line gutter. Selecting lines offers "Ask <Bot> to change this". */
 export function CodeView({ file, agentId }: { file: BotFile; agentId?: string }) {
@@ -100,8 +100,8 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
     }
   }
   // Keep mine: carry the text over the Bot's version (saves as the next version). Take theirs: drop the unsaved text.
-  const keepMine = () => { if (!theirs) return; setBase(theirs.version); setSaved(theirs.text); putDraft(store(), file.id, theirs.version, text, theirs.text); setTheirs(null); setStatus('idle') }
-  const takeTheirs = () => { if (!theirs) return; setText(theirs.text); setSaved(theirs.text); setBase(theirs.version); setTheirs(null); setStatus('idle'); clearDrafts(store(), file.id); onSaved(theirs) }
+  const keepMine = () => { if (!theirs) return; setBase(theirs.version); setSaved(theirs.text); putDraft(store(), file.id, theirs.version, text, theirs.text); setTheirs(null); setStatus('idle'); ta.current?.focus() } // the banner's button unmounts: keep focus (and Cmd+S) in the editor
+  const takeTheirs = () => { if (!theirs) return; setText(theirs.text); setSaved(theirs.text); setBase(theirs.version); setTheirs(null); setStatus('idle'); clearDrafts(store(), file.id); onSaved(theirs); ta.current?.focus() }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS') { e.preventDefault(); e.stopPropagation(); void save(); return }
@@ -146,7 +146,7 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
       )}
       <div className="fr-wrap">
         <div className="fr-ed">
-          <pre className="fr-gutter" ref={gut} aria-hidden="true">{gutterOf(text)}</pre>
+          <pre className="fr-gutter" ref={gut} aria-hidden="true">{gutterOf(text, true)}</pre>
           <div className="fr-stage">
             <pre className="fr-hl" ref={hl} aria-hidden="true"><code>{body}{'\n'}</code></pre>
             <textarea ref={ta} className="fr-ta" value={text} spellCheck={false} wrap="off" aria-label={`Edit ${file.name}`} autoFocus

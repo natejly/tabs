@@ -25,7 +25,7 @@ import { CsvView } from './CsvView'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
 import { CodeEditor, CodeView } from './CodeSurface'
-import { EditorLinks } from './EditorLinks'
+import { useEditorItems } from './EditorLinks'
 import { ReviewChanges, useFileReview } from './ReviewChanges'
 
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
@@ -140,6 +140,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
       { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
     ]
+  const editorItems = useEditorItems(isFile && canEditFile ? item.id : undefined, file?.name)
   const owner = isFile && file ? (file.author === 'owner' ? undefined : file.agentId) : isCanvas ? canvas?.agentId : undefined
   const bot = useSourceBot(owner)
   const fileRef = isCanvas ? { type: 'canvas' as const, id: item.id, name: title, version: curVersion ?? item.version, agentId: canvas?.agentId, pinned: canvas?.pinned }
@@ -167,7 +168,9 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
         version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
         slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
       {isCanvas && canvas && slot && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
-      {isFile && file && canEditFile && slot && createPortal(<>{review.range && !showChanges && !editing && <button type="button" className="btn sm" onClick={() => setShowChanges(true)}>Review changes</button>}<EditorLinks fileId={file.id} name={file.name} /></>, slot)}
+      {isFile && review.range && !showChanges && !editing && mode === 'view' && (
+        <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><button type="button" className="btn sm" onClick={() => setShowChanges(true)}>Review changes</button></div>
+      )}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
         {mdFile && mode === 'view' && content !== undefined && <Outline md={content} scroller={body} />}
@@ -180,7 +183,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
             : editing && editable && file ? (
               mdFile
                 ? <FileEditor key={file.id} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
-                : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} bar={slot} onSaved={setFile} />
+                : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} onSaved={setFile} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (
               <CanvasSurface key={canvas.id} canvasId={canvas.id} agentId={canvas.agentId} routine={routine} frame={frame} source={mode === 'source'} tools={canvasTools} version={canvas.version} title={title}>
