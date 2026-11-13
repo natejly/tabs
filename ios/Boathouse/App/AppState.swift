@@ -421,10 +421,10 @@ final class AppState {
         pendingList = p
         let n = approvalBadge
         let c = UNUserNotificationCenter.current()
-        // No other notification prompt exists; ask for .badge once, at the first pending approval.
+        // One prompt: badge, banners and sound (needs-you notifications), asked once, at the first pending approval.
         if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
             UserDefaults.standard.set(true, forKey: "badge-asked")
-            _ = try? await c.requestAuthorization(options: [.badge])
+            _ = try? await c.requestAuthorization(options: [.badge, .alert, .sound])
         }
         try? await c.setBadgeCount(n)
     }
