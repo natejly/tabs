@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
-import { on, requestPane } from '../lib/bus'
+import { emit, on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
@@ -106,7 +106,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -409,7 +409,7 @@ export function Sidebar() {
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
   const hiddenHead = (cls: string) => <button className={cls} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((o) => !o)}>Hidden ({unlisted.length})</button>
-  const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
+  const kbd = /Mac/.test(navigator.platform) ? '⌘N' : 'Ctrl+N'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
   const pinSet = new Set(model.pinned)
@@ -505,8 +505,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><DuoIcon name="search" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="switcher" label="More" tip={`Search · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><DuoIcon name="search" /></Tile>}
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="new" className="rail-row rail-row-nav" aria-label="More" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="new" label="More" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}

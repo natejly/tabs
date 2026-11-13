@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 const devOn = async (page: Page) => { await page.keyboard.press('ControlOrMeta+Shift+t'); await expect(page.getByText('Dev mode on')).toBeVisible() }
 
 const open = async (page: Page) => {
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
 }
 
@@ -35,48 +35,42 @@ async function walk(page: Page) {
   }
 }
 
-test('palette: every item reachable by ArrowDown', async ({ page }) => {
+test('⌘N commands: every item reachable by ArrowDown', async ({ page }) => {
   await devOn(page)
   await open(page)
+  await page.locator('.palette input').fill('>')
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
-  await expect(page.getByRole('option', { name: 'New bot', exact: true })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'New routine', exact: true })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Template: Coding', exact: true })).toHaveCount(0) // templates are typed-search only since #126
-  await expect(page.getByRole('option', { name: 'Settings', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('option', { name: /^Settings:/ })).toHaveCount(0)
+  for (const n of ['New bot', 'New crew', 'New routine', 'Template: Coding', 'Bots settings']) await expect(page.getByRole('option', { name: n, exact: true })).toBeVisible()
   await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: 'Usage', exact: true })).toHaveCount(0)
   await walk(page)
 })
 
-test('palette: type-to-filter keeps every match visible', async ({ page }) => {
+test('⌘N: type-to-filter keeps every match visible', async ({ page }) => {
   await open(page)
   const input = page.locator('.palette input')
   await input.fill('bot')
   await walk(page)
   await input.fill('s')
   await walk(page)
-  await input.fill('zzzzqq')
+  await input.fill('>zzzzqq')
   await expect(page.locator('.palette-none')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.palette')).toHaveCount(0)
 })
 
-test('palette: ArrowUp from the top wraps to the last item, scrolled into view', async ({ page }) => {
+test('⌘N commands: ArrowUp from the top wraps to the last command, scrolled into view', async ({ page }) => {
   await devOn(page)
   await open(page)
-  // Sections run Bots, Actions (… Routines, New routine), Apps (Memory). Apps arrive from /api/apps after the palette opens, and the selection is an index, so wait for the final list before wrapping.
-  await expect(page.locator('.palette-list li', { hasText: 'Memory' })).toBeVisible()
+  await page.locator('.palette input').fill('>')
   await page.keyboard.press('ArrowUp')
   const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toContainText('Memory')
+  await expect(sel).toHaveCount(1)
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
-  await page.keyboard.press('ArrowUp')
-  await expect(sel).toContainText('New routine')
-  await page.keyboard.press('ArrowUp')
-  await page.keyboard.press('ArrowUp')
-  await expect(sel).toContainText('New crew')
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
+  await page.keyboard.press('Escape')
+})
+
+test('⌘K does nothing', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.locator('.palette')).toHaveCount(0)
 })

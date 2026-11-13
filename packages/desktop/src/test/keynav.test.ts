@@ -73,7 +73,7 @@ test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('f', body, { ctrlKey: true }), null)
   assert.equal(act('f', body, { ctrlKey: true }, false), 'search') // Ctrl is the app key off the Mac
   assert.equal(act('p', body, { metaKey: true }), null) // no ⌘P
-  assert.equal(act('k', body, { metaKey: true }), null) // ⌘K stays with context.tsx
+  assert.equal(act('k', body, { metaKey: true }), null) // ⌘K does nothing now
 })
 
 test('Cmd-F, B, L and the rest are not taken inside editors (their find, bold, italic)', () => {
