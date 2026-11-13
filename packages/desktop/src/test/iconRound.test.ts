@@ -6,7 +6,7 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 
 test('sidebar agent icons and favicons use --radius-icon and no extra chrome', () => {
   const css = read('../renderer/src/styles.css')
-  assert.match(css, /--radius-icon:\s*4px/)
+  assert.match(css, /--radius-icon:\s*6px/)
   const link = css.match(/\.md a \.link-icon \{([^}]*)\}/)
   assert.ok(link)
   assert.match(link[1], /border-radius:\s*var\(--radius-icon\)/)
