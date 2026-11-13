@@ -4,7 +4,7 @@ import { deleteBotsItCreates, expect, test } from '../fixtures'
 deleteBotsItCreates()
 const KEY = 'ControlOrMeta'
 
-test('Cmd+N makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
+test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -32,10 +32,10 @@ test('Cmd+N makes a thread, Cmd+W closes it without deleting, with a prompt for 
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   await expect(tabs).toHaveCount(2) // the strip is shared: the Bot the app opened on, then Kite's thread
 
-  // Cmd+N from the composer starts a thread; the first one needs a message to be worth keeping.
+  // Cmd+T from the composer starts a thread; the first one needs a message to be worth keeping.
   const first = await say('plan the trip', 'Plan the Lisbon trip')
   const before = await tabs.count()
-  await press('n')
+  await press('t')
   await expect(tabs).toHaveCount(before + 1)
   await expect(page.getByRole('tab', { selected: true })).toContainText('New thread')
   const second = await say('weekly review please', 'Weekly review')
@@ -64,7 +64,7 @@ test('Cmd+N makes a thread, Cmd+W closes it without deleting, with a prompt for 
 
   // A running thread asks first; Cancel keeps it, "Close anyway" archives it and the run goes on.
   await box.click()
-  await press('n')
+  await press('t')
   await page.waitForTimeout(3000); console.log('N2', await page.locator('.wb-strip [role=tab]').evaluateAll((e) => e.map((x) => x.textContent + ':' + x.getAttribute('aria-selected'))), JSON.stringify((await threads()).map((t) => [t.title, t.archived, t.state])), await current())
   await expect(page.getByRole('tab', { name: /New thread/, selected: true })).toBeVisible()
   await box.fill('hold long'); await box.press('Enter')
@@ -122,7 +122,7 @@ test('in split screen Cmd+W closes the focused tile, not a thread', async ({ pag
   test.skip(info.project.name.startsWith('small'), 'the 900px window is under the split threshold')
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
   await page.mouse.move(1, 1)
-  await page.keyboard.press(`${KEY}+t`) // open anything: Bot 02 beside
+  await page.keyboard.press(`${KEY}+n`) // open anything: Bot 02 beside
   const box = page.getByRole('dialog', { name: 'Open anything' })
   await box.getByRole('combobox').fill('Bot 02')
   await page.keyboard.press('Shift+Enter')
