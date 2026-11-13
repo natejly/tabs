@@ -2495,6 +2495,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .canvas-surface { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; container-type: size; }
 .canvas-surface > .viewer-frame { position: absolute; top: 0; left: 0; flex: none; will-change: transform; }
 .canvas-surface > .viewer-source { position: absolute; inset: 0; overflow: auto; }
+.viewer-cols > .viewer-body:has(> .canvas-surface) { padding-bottom: 0; } /* the surface is edge to edge: the doc page's bottom gutter would leave a strip under the frame */
 .canvas-tools, .canvas-zoom, .canvas-chip { position: absolute; z-index: 2; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); animation: canvas-ctl-in var(--dur-hover) var(--ease) both; }
 .canvas-tools { bottom: var(--s-3); left: 50%; translate: -50% 0; }
 .canvas-zoom { bottom: var(--s-3); right: var(--s-3); }
