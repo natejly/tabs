@@ -61,7 +61,7 @@ const planTool: ToolDef = {
     if (i.verdict === 'pass' || i.verdict === 'fail') {
       d.verdict = i.verdict
       delete d.reason
-      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; d.reason = 'No test, tool run or verifier worker ran for this task.'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
+      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; if (d.judge !== 'owner') delete d.judge; d.reason = 'No test, tool run or verifier worker ran for this task.'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
     }
     const fallback = line(d)
     if (prev && c.ctx.tx.update(prev.entryId, { data: d, fallback, state: cardState(d) } as never)) cards.set(c.turn, { ...prev, data: d })
@@ -117,6 +117,7 @@ const ambition: PluginManifest = {
     if (!card || card.data.verdict) return
     if (!calls(ctx, t.tAgentId, t.tSessionId, card.since).length) return
     const data: AmbitionPlanData = { ...card.data, verdict: 'unverified', reason: 'Finished without a check.' }
+    if (data.judge !== 'owner') delete data.judge // no check ran, so nothing was "checked by" anything
     ctx.tx.update(card.entryId, { data, fallback: line(data), state: 'done' } as never)
     cards.set(turn, { ...card, data })
   },
