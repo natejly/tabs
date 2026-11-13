@@ -51,6 +51,7 @@ import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
 import { splitThreads, stepThread, threadsOf, useThreadState } from '../lib/threads'
 import { closeThread, ThreadTabs } from './ThreadTabs'
+import { WorkItemBand } from './WorkItemBand'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -453,11 +454,14 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       {toggle}
     </header>
   ) : (
-    <div className="chat-bar">
-      <ChatIdentity agent={agent} status={hdrStatus} />
-      <ThreadTabs agent={agent} />
-      <div className="chat-float">{toggle}</div>
-    </div>
+    <>
+      <div className="chat-bar">
+        <ChatIdentity agent={agent} status={hdrStatus} />
+        <ThreadTabs agent={agent} />
+        <div className="chat-float">{toggle}</div>
+      </div>
+      <WorkItemBand agent={agent} sessionId={sessionId} turnStart={turnStart} tick={entries.length} />
+    </>
   ))
   const body = (
     <>

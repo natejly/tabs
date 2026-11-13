@@ -241,7 +241,7 @@ export const api = {
   openThread: (id: string, threadId: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${threadId}/switch`),
   reorderThreads: (id: string, ids: string[]) => req<{ ok: true }>('PUT', `/api/agents/${id}/threads/order`, { ids }),
   deleteThread: (id: string, threadId: string) => req<{ ok: true }>('DELETE', `/api/agents/${id}/threads/${threadId}`),
-  patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean; pinned?: boolean; model?: '' }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
+  patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean; pinned?: boolean; model?: ''; goal?: string }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
   compareEstimate: (left: CompareSide, right: CompareSide) => req<CompareEstimate>('POST', '/api/compare/estimate', { left, right }),
   compareStart: (b: { prompt: string; left: CompareSide; right: CompareSide }) => req<CompareView>('POST', '/api/compare', b),
   compareView: (id: string) => req<CompareView>('GET', `/api/compare/${id}`),
@@ -510,6 +510,15 @@ export const api = {
     go('POST', `/api/files/${id}/commit`, {})
   }).catch(() => {}),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  /** What a thread's Bot cost so far (usage ledger rows of that session). */
+  threadUsage: (sessionId: string) => req<import('./lib/workitem').ThreadUsage>('GET', `/api/usage/thread/${encodeURIComponent(sessionId)}`),
+  /** Files a thread's Bot created or edited, each with its review state. */
+  threadOutputs: (agentId: string, sessionId: string) => req<import('./lib/workitem').FileOutput[]>('GET', `/api/files/outputs${q({ agentId, sessionId })}`),
+  /** One version's text (the Changes view's "before"). */
+  fileVersion: (id: string, v: number) => req<{ version: number; text: string; name: string }>('GET', `/api/files/${id}/versions/${v}`),
+  /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
+  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
+  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
   revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),

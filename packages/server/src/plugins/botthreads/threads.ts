@@ -25,12 +25,15 @@ export interface Thread {
   order?: number
   /** Set on the two threads of a compare (see compare.ts). */
   compare?: CompareMeta
+  /** The owner's one-line goal for the thread; unset = shown as the title. */
+  goal?: string
 }
 /** `id` links the two threads; `model` pins every turn of this thread to it; `kept` lifts the read-only hold; `dropped` marks the archived loser (a late reply must not bring it back). */
 export interface CompareMeta { id: string; side: 'a' | 'b'; model?: string; kept?: boolean; dropped?: boolean }
 
 export const COLL = 'bot_threads'
 export const MAX_TITLE = 40
+export const MAX_GOAL = 200
 export const store = (ctx: Ctx) => ctx.store<Thread>(COLL)
 const plain = (sid: string) => !sid.includes('~') // side turns use `<sid>~p..`
 
@@ -62,7 +65,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   const asking = new Set(waiting.get(ctx)?.values())
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
-    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt,
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt, goal: t.goal || t.title,
     ...(t.compare?.kept && t.compare.model ? { model: t.compare.model } : {}), unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
@@ -183,7 +186,7 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
   return info(ctx, a, tid)
 }
 
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; /** '' drops the model a kept compare thread stays on. */ model?: '' }): ThreadInfo {
+export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; /** '' drops the model a kept compare thread stays on. */ model?: ''; goal?: string }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
   const next = { ...t }
@@ -191,6 +194,7 @@ export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: strin
   if (p.archived !== undefined) next.archived = p.archived || undefined
   if (p.pinned !== undefined) next.pinned = p.pinned || undefined
   if (p.model === '' && t.compare?.kept) next.compare = { ...t.compare, model: undefined }
+  if (p.goal !== undefined) next.goal = p.goal.replace(/\s+/g, ' ').trim().slice(0, MAX_GOAL) || undefined // '' goes back to the title
   store(ctx).put(next)
   // Archiving the open thread leaves nothing open: move to a fresh one.
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
