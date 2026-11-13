@@ -274,3 +274,9 @@ test('a send while the server is down says so, instead of "Something went wrong"
   assert.equal(surfaceError(OFFLINE_ERROR, false), OFFLINE_ERROR)
   assert.equal(surfaceError('{"error":"x"}', false), PLAIN_ERROR)
 })
+
+test('crew_event rows and the clarify card show in simple chat', () => {
+  for (const type of ['passed', 'agreed'] as const) assert.equal(visibleEntry(e({ kind: 'crew_event', type, botId: 'b', text: 'x' }), false), true)
+  assert.equal(decisionWidget('crew.clarify'), true)
+  assert.equal(visibleEntry(e({ kind: 'widget', pluginId: 'crew', type: 'crew.clarify', data: {}, fallback: 'Who should take this?', state: 'active' }), false), true)
+})
