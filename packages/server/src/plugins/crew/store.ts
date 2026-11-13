@@ -5,6 +5,8 @@ import { uid } from '../../util.js'
 
 const KEY = 'crew.layout'
 const LEGACY_KEY = 'sections.layout'
+/** The floor fields a new (or migrated) crew starts with: the first member leads, One voice, everyone takes part. */
+export const floorDefaults = (memberIds: string[]): Pick<Crew, 'leadId' | 'style' | 'discussRounds' | 'participation'> => ({ leadId: memberIds[0] ?? '', style: 'one-voice', discussRounds: 2, participation: {} })
 export const crews = (ctx: Ctx) => ctx.store<Crew>('crews')
 
 /** Crews this Bot is a member of (their shared brief and files reach its 1:1 chat as well as the crew thread). */
@@ -29,7 +31,7 @@ export const writeLayout = (ctx: Ctx, l: CrewLayout): void => kvSet(ctx.db, KEY,
 /** A new crew with these members (they move into its folder). The crew takes the first member's place in the rail. */
 export function createCrew(ctx: Ctx, o: { name?: string; color?: Crew['color']; memberIds?: string[]; instructions?: string }): Crew {
   const members = [...new Set(o.memberIds ?? [])]
-  const s: Crew = { id: uid(), name: o.name ?? 'New crew', color: o.color ?? 'blue', collapsed: false, memberIds: members, instructions: o.instructions ?? '', threadSessionId: uid(), createdAt: Date.now() }
+  const s: Crew = { id: uid(), name: o.name ?? 'New crew', color: o.color ?? 'blue', collapsed: false, memberIds: members, instructions: o.instructions ?? '', threadSessionId: uid(), createdAt: Date.now(), ...floorDefaults(members) }
   const before = state(ctx).layout
   crews(ctx).put(s)
   for (const m of members) ctx.agents.update(m, { homeCrewId: s.id })
