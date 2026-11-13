@@ -7,6 +7,7 @@ import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tab
 import { openTab, quietFor, wbDispatch, wbGet } from '../lib/workbench'
 import { askConfirm } from '../ui'
 import { Chat } from './Chat'
+import { FileReview } from '../plugins/docs/FileReview'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
@@ -20,16 +21,20 @@ function ThreadView({ tab, focused, solo }: TabViewProps) {
   return <ScopedBot agent={agent} sessionId={tab.ref}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
 }
 
-/** Canvas and file: the existing viewer, full width. Its X closes the tab. */
-function ItemView({ tab, close, setDirty }: TabViewProps) {
-  const [expanded, setExpanded] = useState(false)
-  const fileId = tab.item?.type === 'file' ? tab.item.id : undefined
+/** The unsaved dot: FileEditor announces its state for a file id. */
+function useDirtyEvent(fileId: string | undefined, setDirty: (d: boolean) => void): void {
   useEffect(() => {
     if (!fileId) return
     const on = (e: Event) => { const d = (e as CustomEvent<{ fileId: string; dirty: boolean }>).detail; if (d.fileId === fileId) setDirty(d.dirty) }
     window.addEventListener('wb:dirty', on)
     return () => window.removeEventListener('wb:dirty', on)
   }, [fileId, setDirty])
+}
+
+/** Canvas and attachment: the existing viewer, full width. Its X closes the tab. */
+function ItemView({ tab, close, setDirty }: TabViewProps) {
+  const [expanded, setExpanded] = useState(false)
+  useDirtyEvent(tab.item?.type === 'file' ? tab.item.id : undefined, setDirty)
   if (!tab.item) return null
   return <div className="wb-item"><ExpandableViewer item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
 }
@@ -69,5 +74,15 @@ registerTabKind({
   onClose: (tab, env) => closeThreadTab(tab, env),
 })
 registerTabKind({ kind: 'canvas', icon: 'panel', component: ItemView })
-registerTabKind({ kind: 'file', icon: 'file', component: ItemView })
+/** File: review and light edit (FileReview); attachments keep the plain viewer. It exposes no dirty state, so the unsaved dot still comes from FileEditor's wb:dirty event (ItemView listens). */
+function FileTab(p: TabViewProps) {
+  const [expanded, setExpanded] = useState(false)
+  const item = p.tab.item
+  useDirtyEvent(item?.type === 'file' ? item.id : undefined, p.setDirty)
+  if (!item || item.type !== 'file') return <ItemView {...p} />
+  // ItemView listens for files itself; this branch needs its own listener
+
+  return <div className="wb-item"><FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} /></div>
+}
+registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
