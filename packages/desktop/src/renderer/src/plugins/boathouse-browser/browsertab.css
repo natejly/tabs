@@ -73,7 +73,8 @@
 .bt-asked { display: flex; flex-direction: column; gap: 6px; }
 .bt-q { align-self: flex-end; max-width: 84%; padding: 9px 13px; border-radius: 16px 16px 4px 16px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .bt-dfoot { flex: none; padding: 0 16px 14px; display: flex; flex-direction: column; gap: 8px; }
-.bt-sug { display: flex; gap: 6px; flex-wrap: wrap; }
+.bt-sug { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.bt-sug > * { flex: none; }
 .bt-chipbtn { height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--border-strong); background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .bt-chipbtn:hover:not(:disabled) { color: var(--text); border-color: var(--text-3); }
 .bt-chipbtn:disabled { opacity: .5; cursor: default; }

@@ -13,6 +13,7 @@ import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
+import { openTab } from '../lib/workbench'
 import { PREVIEW_REFUSAL, parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Avatar, CrewAvatar } from '../ui'
 import { BotLabel } from './BotId'
@@ -197,7 +198,7 @@ export function Switcher() {
     }
     else if (c.run === 'browser') {
       const b = selected ?? agents.find((a) => !a.archived)
-      if (b) openBeside({ type: 'browser', id: b.id, title: 'Browser' }, b.id)
+      if (b) { openTab({ kind: 'browser', ref: b.id, botId: b.id, title: 'Browser' }); select(b.id) }
     }
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'toggle-rail') toggleRail(true)
