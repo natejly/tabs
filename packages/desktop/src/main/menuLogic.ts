@@ -18,3 +18,11 @@ export function moveCloseAccelerator<T extends MenuTpl>(items: T[]): T[] {
     ...(it.submenu ? { submenu: moveCloseAccelerator(it.submenu) } : {}),
   }))
 }
+
+/** Electron reports roles lowercased on live items ('viewmenu', not 'viewMenu'), so match case-insensitively. Appends make() items to that top-level menu's submenu; false if the menu is absent. */
+export function appendToMenu<I>(items: { role?: string; submenu?: { append(i: I): void } | null }[], role: string, ...make: (() => I)[]): boolean {
+  const sub = items.find((i) => i.role?.toLowerCase() === role.toLowerCase())?.submenu
+  if (!sub) return false
+  for (const m of make) sub.append(m())
+  return true
+}

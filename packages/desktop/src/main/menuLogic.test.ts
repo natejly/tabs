@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CLOSE_WINDOW_ACCEL, isPlainClose, moveCloseAccelerator, type MenuTpl } from './menuLogic'
+import { appendToMenu, CLOSE_WINDOW_ACCEL, isPlainClose, moveCloseAccelerator, type MenuTpl } from './menuLogic'
 
 test('Close Window moves to Cmd+Shift+W; nothing else keeps plain Cmd+W', () => {
   const out = moveCloseAccelerator<MenuTpl>([
@@ -20,4 +20,12 @@ test('isPlainClose', () => {
   assert.equal(isPlainClose('CmdOrCtrl+Shift+W'), false)
   assert.equal(isPlainClose('CmdOrCtrl+Alt+W'), false)
   assert.equal(isPlainClose(undefined), false)
+})
+
+test('appendToMenu adds Dev mode under View, matching Electron\'s lowercase role', () => {
+  const view: string[] = []
+  const menu = [{ role: 'filemenu', submenu: { append: () => {} } }, { role: 'viewmenu', submenu: { append: (i: string) => view.push(i) } }]
+  assert.equal(appendToMenu(menu, 'viewMenu', () => 'separator', () => 'Dev mode'), true)
+  assert.deepEqual(view, ['separator', 'Dev mode'])
+  assert.equal(appendToMenu(menu, 'nope', () => 'x'), false)
 })
