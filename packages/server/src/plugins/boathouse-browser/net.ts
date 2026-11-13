@@ -4,7 +4,7 @@ import net from 'node:net'
 import { isBlockedIp } from '../web/tools.js'
 
 /** Test seam: a fixture page lives on 127.0.0.1, which the guard otherwise refuses. Never set in production code. */
-export const guardOpts = { allowPrivate: false }
+export const guardOpts = { allowPrivate: process.env.BOATHOUSE_BROWSER_TEST_LOOPBACK === '1' && !!process.env.BOATHOUSE_FAKE_PROVIDER } // env: only the e2e server sets both
 
 const PRIVATE = 'Blocked: that address is private, local or a cloud-metadata endpoint'
 

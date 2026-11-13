@@ -11,6 +11,7 @@ const CodeDiff = lazy(() => import('../plugins/claude-code/CodeDiff').then((m) =
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
 const PreviewViewer = lazy(() => import('./PreviewViewer').then((m) => ({ default: m.PreviewViewer })))
+const BrowserViewer = lazy(() => import('./BrowserViewer').then((m) => ({ default: m.BrowserViewer })))
 const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ default: m.UiView })))
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
@@ -35,6 +36,7 @@ export function Viewer(props: ViewerProps) {
   if (item.type === 'attachment') return <Suspense fallback={fb}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'preview') return <Suspense fallback={fb}><PreviewViewer {...props} /></Suspense>
+  if (item.type === 'browser') return <Suspense fallback={fb}><BrowserViewer {...props} /></Suspense>
   if (item.type === 'ui') return <Suspense fallback={fb}><UiView {...props} /></Suspense>
   return <Suspense fallback={fb}><DocCanvasView {...props} /></Suspense>
 }

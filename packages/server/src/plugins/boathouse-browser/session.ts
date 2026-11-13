@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -25,20 +25,42 @@ export const profileDir = (ctx: Ctx, agentId: string): string => {
   return join(ctx.cfg.dataRoot, ID, 'profiles', agentId)
 }
 
-export interface Launched { cdp: CdpClient; close(): void; onExit(cb: () => void): void }
+export interface CdpEvent { method: string; params?: Record<string, unknown>; sessionId?: string }
+/** First launch only: no password manager, no autofill. The Bot's browser never saves or fills a password; the owner types it when they take over. */
+function seedPrefs(profile: string): void {
+  const f = join(profile, 'Default', 'Preferences')
+  if (existsSync(f)) return
+  mkdirSync(join(profile, 'Default'), { recursive: true, mode: 0o700 })
+  writeFileSync(f, JSON.stringify({ credentials_enable_service: false, credentials_enable_autosignin: false, profile: { password_manager_enabled: false }, autofill: { profile_enabled: false, credit_card_enabled: false } }), { mode: 0o600 })
+}
+
+export interface Launched { cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
 /** Test seam: the real one starts Chromium over a pipe (no TCP debug port). */
 export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched> } = {
   async launch({ profile, visible, proxyPort }) {
     mkdirSync(profile, { recursive: true, mode: 0o700 })
+    seedPrefs(profile)
     const args = ['--remote-debugging-pipe', `--user-data-dir=${profile}`, `--proxy-server=http://127.0.0.1:${proxyPort}`, '--proxy-bypass-list=<-loopback>',
-      '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-features=Translate', ...(visible ? [] : ['--headless=new']), 'about:blank']
+      '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-features=Translate', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...(visible ? [] : ['--headless=new']), 'about:blank']
     const child: ChildProcess = spawn(findBrowser(), args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
     await new Promise<void>((ok, no) => { child.once('spawn', ok); child.once('error', no) })
     const to = child.stdio[3] as NodeJS.WritableStream, from = child.stdio[4] as NodeJS.ReadableStream
     const pipe: DisplayStream = { send: (b) => void to.write(b), onData: (cb) => void from.on('data', cb), onClose: (cb) => void child.once('exit', cb), close: () => void child.kill('SIGTERM') }
     to.on('error', () => {})
     const cdp = await openCdp(pipe)
-    return { cdp, close: () => { cdp.close(); child.kill('SIGKILL') }, onExit: (cb) => void child.once('exit', cb) }
+    // A second reader of the same pipe: openCdp only resolves calls, so events (id-less frames) are parsed here.
+    const subs = new Set<(e: CdpEvent) => void>()
+    let buf = Buffer.alloc(0)
+    from.on('data', (b: Buffer) => {
+      if (!subs.size) { buf = Buffer.alloc(0); return }
+      buf = Buffer.concat([buf, b])
+      for (let i; (i = buf.indexOf(0)) >= 0; ) {
+        const raw = buf.subarray(0, i).toString()
+        buf = buf.subarray(i + 1)
+        try { const m = JSON.parse(raw) as CdpEvent & { id?: number }; if (m.id === undefined && m.method) for (const f of subs) f(m) } catch { /* not an event */ }
+      }
+    })
+    return { cdp, close: () => { cdp.close(); child.kill('SIGKILL') }, onExit: (cb) => void child.once('exit', cb), onEvent: (cb) => { subs.add(cb); return () => void subs.delete(cb) } }
   },
 }
 

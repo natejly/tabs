@@ -83,7 +83,8 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   // an external URL offers the owner's browser and nothing else opens in the app
   await openBox()
   await input.fill('https://example.com/docs')
-  await expect(box.getByRole('option').first()).toHaveText(/Open in your browser/)
+  await expect(box.getByRole('option').first()).toHaveText(/Open in (your|.+'s) browser/)
+  await expect(box.getByRole('option', { name: /Open in your browser/ })).toBeVisible()
   await shot('03-external')
   await page.keyboard.press('Escape')
   await expect(box).toHaveCount(0)
