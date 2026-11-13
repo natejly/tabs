@@ -9,3 +9,12 @@ export async function openLibraryFile(page: Page, bot: string, name: string): Pr
   await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue(name)
   return pane
 }
+
+/** The same, then Expand: the viewer fills the window (the `.fullview` overlay, one Esc leaves it); returns the overlay. */
+export async function openLibraryFileFull(page: Page, bot: string, name: string): Promise<Locator> {
+  const pane = await openLibraryFile(page, bot, name)
+  await pane.getByRole('button', { name: 'Expand', exact: true }).click()
+  const full = page.locator('.fullview')
+  await full.waitFor()
+  return full
+}

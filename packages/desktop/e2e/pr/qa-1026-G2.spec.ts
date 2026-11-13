@@ -1,7 +1,8 @@
 import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openLibraryFileFull } from '../library'
 
-const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head']
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
 const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
@@ -45,22 +46,16 @@ test('#258 buttons inside the top strip stay clickable (no-drag)', async ({ page
   expect(bad).toEqual([])
 })
 
-test('#217 fullscreen: back arrow and Esc return to the file tree', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const fv = page.locator('.fullview')
-  await fv.waitFor()
+test('#217 fullscreen: Close closes the viewer, Esc leaves the expanded overlay', async ({ page }) => {
+  const fv = await openLibraryFileFull(page, 'Bot 01', 'notes.md')
   await expect(fv.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
   await fv.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(fv).toBeHidden()
-  await expect(tree).toBeVisible()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await fv.waitFor()
+  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await openLibraryFileFull(page, 'Bot 01', 'notes.md')
   await page.keyboard.press('Escape')
   await expect(fv).toBeHidden()
-  await expect(tree).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
 })
 
 test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {

@@ -78,8 +78,8 @@ test('empty states: a Bot with no files says No files yet in its panel and on th
   await page.locator('.palette input').fill('files')
   await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
   await expect(page.locator('.files-page')).toBeVisible()
-  await page.locator('.files-page .ftree-main', { hasText: bot.name }).click()
-  await expect(page.locator('.files-page .ftree-item', { hasText: bot.name }).getByText('No files yet')).toBeVisible()
+  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: new RegExp(`^${bot.name}$`) }) }).click()
+  await expect(page.getByRole('main', { name: 'Files' }).getByText('No files yet')).toBeVisible()
 })
 
 for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {

@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
 import { viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
@@ -8,16 +9,7 @@ const api = (env: Env) => async (method: string, path: string, body?: unknown) =
   return r.json() as Promise<any>
 }
 const bot01 = async (call: ReturnType<typeof api>) => ((await call('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
-const openFromFiles = async (page: import('@playwright/test').Page, name: string) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const file = tree.getByRole('button', { name, exact: true })
-  if (!(await file.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click() // folder may already be open
-  await file.click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
-  return full
-}
+const openFromFiles = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
 
 test('fullscreen edit: raw source, save, Escape and Done return to rendered', async ({ page, env }) => {
   const call = api(env)
@@ -52,17 +44,18 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   await expect(live).toBeVisible()
 })
 
-test('fullscreen X goes to the Files page; Esc returns to the picker', async ({ page }) => {
+test('fullscreen X closes the viewer; Esc leaves the expanded overlay', async ({ page }) => {
   let full = await openFromFiles(page, 'notes.md')
   await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(full).toHaveCount(0)
-  await expect(page.getByRole('searchbox', { name: 'Search titles and contents' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible()
+  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await expect(page.locator('.composer textarea')).toBeVisible() // back on the Bot's chat
 
   full = await openFromFiles(page, 'notes.md')
   await page.keyboard.press('Escape')
   await expect(full).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
+  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md') // still open in the Bot panel
 })
 
 test('html file renders in a canvas:// frame; Edit source / Rendered toggle', async ({ page, env }) => {
