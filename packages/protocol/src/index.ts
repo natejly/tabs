@@ -1406,6 +1406,14 @@ export interface ThreadInfo {
   unread: boolean
   /** working: the Bot is running a turn in it; queued: an owner message in it waits for the Bot to finish elsewhere. */
   state: 'idle' | 'working' | 'queued'
+  /** An approval card in it is waiting for the owner. */
+  approval: boolean
+  /** Plain-text excerpt (at most 140 chars) of the latest owner or Bot message; never tool output. '' before any. */
+  lastMessage: string
+  /** Pinned tabs stay first and always visible. */
+  pinned: boolean
+  /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
+  order: number
 }
 export interface SseChannelMap {
   entry: Entry

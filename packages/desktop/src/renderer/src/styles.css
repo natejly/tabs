@@ -2467,15 +2467,15 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-label { min-width: 0; }
 .thread-rename { width: 160px; padding-inline: var(--s-3); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
 .thread-unread, .thread-state { flex: none; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); }
-.thread-state.working { animation: dot-pulse 1.2s ease-in-out infinite; background: var(--ok); }
-.thread-state.queued { background: var(--warn); }
+.thread-state.working { animation: dot-pulse 1.2s ease-in-out infinite; background: var(--bot); }
+.thread-state.needs { background: var(--needs, var(--warn)); }
+.thread-state.idle { background: var(--text-3); opacity: .5; }
 .thread-new { display: inline-flex; align-items: center; gap: var(--s-1); padding-inline: var(--s-3); border: 1px dashed var(--border-strong); background: transparent; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .thread-new:hover { background: var(--surface-hover); color: var(--text); }
 .thread-new.quiet { border-style: solid; border-color: transparent; color: var(--text-3); }
 .thread-new.flagged::after { content: ''; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--warn); margin-left: var(--s-1); }
 .thread-all { padding-inline: var(--s-2); gap: var(--s-1); }
 .thread-all.on { color: var(--text); background: var(--surface-hover); }
-.thread-chev { display: grid; transform: rotate(90deg); }
 .thread-count { font-variant-numeric: tabular-nums; }
 .thread-more { position: relative; flex: none; }
 .thread-menu { position: absolute; top: calc(100% + var(--s-1)); left: 0; z-index: 20; width: min(320px, calc(100vw - 2 * var(--s-4))); display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
@@ -2484,14 +2484,58 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-opt { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-md); font-size: var(--fs-1); color: var(--text); cursor: pointer; }
 .thread-opt.act { background: var(--surface-hover); }
 .thread-list:focus-visible .thread-opt.act, .thread-search:focus-visible ~ .thread-list .thread-opt.act { outline: 2px solid var(--text-2); outline-offset: -2px; }
-.thread-mark { flex: none; width: 7px; display: grid; place-items: center; }
 .thread-opt-title { flex: 1; min-width: 0; }
 .thread-opt-st { flex: none; font-size: var(--fs-0); color: var(--text-2); }
-.thread-opt-st.queued { color: var(--warn); }
 .thread-opt-time { flex: none; font-size: var(--fs-0); color: var(--text-3); }
-.thread-opt-check { flex: none; width: 14px; display: grid; place-items: center; }
 .thread-group { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
-@media (prefers-reduced-motion: reduce) { .thread-state.working { animation: none; } }
+/* tabs: pin mark, drag state */
+.thread-pin { flex: none; display: grid; color: var(--text-3); }
+.thread-tab.dragging { opacity: .45; }
+.thread-count { padding: 1px 7px; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text); font-size: var(--fs-0); font-weight: 600; }
+/* hover / focus preview under a tab */
+.thread-peek { position: fixed; z-index: 60; width: 292px; box-sizing: border-box; padding: var(--s-3) 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); pointer-events: none; animation: thread-peek-in .14s var(--ease) both; }
+.thread-peek.instant { animation: none; }
+.thread-peek-head { display: flex; align-items: center; gap: var(--s-2); }
+.thread-peek-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.thread-peek-st { font-size: var(--fs-0); font-weight: 500; }
+.thread-peek-st.working { color: var(--bot-strong); }
+.thread-peek-st.needs { color: var(--needs, var(--warn)); }
+.thread-peek-text { margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.thread-peek-foot { margin-top: var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
+@keyframes thread-peek-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* All threads panel */
+.thread-panel { width: min(480px, calc(100vw - 2 * var(--s-4))); gap: 0; padding: 0; overflow: hidden; border-radius: 14px; }
+/* open/close motion: motion.css (.thread-menu scales from the trigger for pointer opens, never for keyboard opens) */
+.thread-panel .thread-search { width: auto; margin: 10px 10px 0; }
+.thread-chips { display: flex; gap: 6px; margin: 10px 10px 8px; }
+.thread-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--border-strong); background: transparent; color: var(--text-3); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.thread-chip[aria-pressed='true'] { border-color: var(--bot-strong); background: var(--bot-tint); color: var(--text); }
+.thread-chip-n { font-variant-numeric: tabular-nums; opacity: .8; }
+.thread-panel .thread-list { max-height: 430px; padding: 0 8px 8px; gap: 0; }
+.thread-group { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.thread-group-btn { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; }
+.thread-group-btn[aria-expanded='true'] svg { transform: rotate(90deg); }
+.thread-row { position: relative; }
+.thread-panel .thread-opt { height: 48px; min-height: 48px; padding: 0 10px; gap: 10px; border-radius: 8px; font-weight: 500; }
+.thread-mark { flex: none; width: 8px; display: grid; place-items: center; }
+.thread-opt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.thread-opt-last { font-size: var(--fs-0); color: var(--text-3); font-weight: 400; }
+.thread-opt-st.working { color: var(--bot-strong); }
+.thread-opt-st.needs { color: var(--needs, var(--warn)); }
+.thread-opt-time { width: 64px; text-align: right; }
+.thread-acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; opacity: 0; background: var(--surface-hover); border-radius: 8px; }
+.thread-row:hover .thread-acts, .thread-row:focus-within .thread-acts { opacity: 1; }
+.thread-row:hover .thread-opt-time, .thread-row:hover .thread-opt-st, .thread-row:focus-within .thread-opt-time, .thread-row:focus-within .thread-opt-st { opacity: 0; }
+.thread-act { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.thread-act:hover { color: var(--text); background: var(--surface-2); }
+.thread-row-edit, .thread-row-confirm { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.thread-rename-in { width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bot-strong); background: var(--bg, var(--surface)); color: var(--text); font-size: 14px; outline: none; }
+.thread-row-confirm { padding: 0 10px; border-radius: 8px; background: var(--bad-soft); font-size: 13px; }
+.thread-row-confirm span { flex: 1; }
+.thread-empty { padding: 32px 12px; text-align: center; font-size: 14px; color: var(--text-3); }
+.thread-foot { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: var(--fs-0); color: var(--text-3); }
+.thread-foot-new { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--bot-tint); color: var(--text); font-size: var(--fs-0); font-weight: 600; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .thread-state.working { animation: none; } .thread-peek { animation: none; } }
 @media (max-width: 720px) { .thread-new span { display: none; } }
 @media (max-width: 900px) { .thread-menu { left: auto; right: 0; } } /* the strip fills the header, so a menu opening rightward would run past the pane and scroll it sideways */
 
