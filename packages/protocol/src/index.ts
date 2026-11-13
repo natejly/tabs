@@ -1417,8 +1417,6 @@ export interface ThreadInfo {
   order: number
   /** A model pinned to this chat (a kept compare answer stays on the model that wrote it). Absent: the Bot's own model. */
   model?: string
-  /** One line: what this thread is for. The owner's words; the title until they set one. */
-  goal?: string
   /** One half of a compare (Workbench "Send to two"): the group id links the two threads. */
   compare?: { id: string; side: 'a' | 'b'; kept: boolean }
 }
