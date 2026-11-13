@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
-import { ChatArea } from './components/ChatArea'
+import { Workbench } from './components/Workbench'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { RecoveryBanner } from './components/Recovery'
@@ -58,7 +58,7 @@ function Shell() {
         {view === 'chat' && (selectedCrew
           ? <Suspense fallback={<PageFallback />}><CrewView key={selectedCrew.id} /></Suspense>
           : selected
-          ? <ChatArea />
+          ? <Workbench />
           : (
             <EmptyState
               icon={<MarkOnWater size={72} />}

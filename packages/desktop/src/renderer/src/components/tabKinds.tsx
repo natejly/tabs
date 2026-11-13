@@ -1,0 +1,66 @@
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { api } from '../api'
+import { notifyError, ScopedBot, useApp } from '../context'
+import { planClose, threadsOf, threadTitle } from '../lib/threads'
+import { TileCtx } from '../lib/tileContext'
+import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
+import { quietFor, wbDispatch, wbGet } from '../lib/workbench'
+import { askConfirm } from '../ui'
+import { Chat } from './Chat'
+import { ExpandableViewer } from './viewer/ExpandableViewer'
+
+const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
+
+/** Thread: the existing chat, pinned to this tab's thread (not the Bot's open one) so two threads of one Bot can sit side by side. */
+function ThreadView({ tab, focused, solo }: TabViewProps) {
+  const { agents } = useApp()
+  const agent = agents.find((a) => a.id === tab.botId)
+  const info = useMemo(() => ({ focused, solo, close: () => wbDispatch({ t: 'closePane', id: tab.id }), popOut: () => wbDispatch({ t: 'closePane', id: tab.id }) }), [focused, solo, tab.id])
+  if (!agent) return null
+  return <ScopedBot agent={agent} sessionId={tab.ref}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
+}
+
+/** Canvas and file: the existing viewer, full width. Its X closes the tab. */
+function ItemView({ tab, close }: TabViewProps) {
+  const [expanded, setExpanded] = useState(false)
+  if (!tab.item) return null
+  return <div className="wb-item"><ExpandableViewer item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
+}
+
+function Preview(p: TabViewProps) {
+  return <Suspense fallback={null}><PreviewTab {...p} /></Suspense>
+}
+
+/** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. A Bot's only thread just closes its tab. A busy thread asks first and keeps running. */
+async function closeThreadTab(tab: { botId: string; ref: string }, env: TabCloseEnv): Promise<void> {
+  const plan = planClose(threadsOf(tab.botId), tab.ref)
+  if (plan.kind !== 'close') return
+  const { cur, empty } = plan
+  const name = threadTitle(cur)
+  quietFor(tab.botId)
+  try {
+    const open = env.agents.find((a) => a.id === tab.botId)?.currentSessionId
+    if (open === cur.id) {
+      // archiving the open thread would start a blank one instead: move to another first, preferring one that already has a tab
+      const tabbed = new Set(wbGet().tabs.map((t) => t.ref))
+      const others = threadsOf(tab.botId).filter((t) => !t.archived && t.id !== cur.id).sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+      const next = others.find((t) => tabbed.has(t.id)) ?? others[0] ?? plan.next
+      await api.openThread(tab.botId, next.id)
+    }
+    if (empty) return void env.toast(`Closed "${name}"`)
+    await api.patchThread(tab.botId, cur.id, { archived: true })
+    env.toast(`Closed "${name}"`, { ms: 6000, undo: { label: 'Undo', run: () => void api.openThread(tab.botId, cur.id).catch(notifyError) } }) // opening an archived thread brings it back
+  } catch (e) { notifyError(e) }
+}
+
+registerTabKind({
+  kind: 'thread', icon: 'chat', component: ThreadView,
+  async canClose(tab) {
+    const plan = planClose(threadsOf(tab.botId), tab.ref)
+    return plan.kind !== 'close' || !plan.busy || askConfirm({ title: `Close "${threadTitle(plan.cur)}"?`, body: 'It is still working in this thread and keeps running in the background.', confirmLabel: 'Close anyway' })
+  },
+  onClose: (tab, env) => closeThreadTab(tab, env),
+})
+registerTabKind({ kind: 'canvas', icon: 'panel', component: ItemView })
+registerTabKind({ kind: 'file', icon: 'file', component: ItemView })
+registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })

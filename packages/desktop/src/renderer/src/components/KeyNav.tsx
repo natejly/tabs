@@ -6,6 +6,7 @@ import { cycleIndex, keyAction, listIndex, pushMru, msgStep, regionKey, sectionI
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { CHEAT_SHEET } from '../lib/shortcuts'
 import { VIEWS } from '../lib/nav'
+import { wbDispatch, wbGet } from '../lib/workbench'
 import { Modal } from '../ui'
 
 const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
@@ -32,23 +33,23 @@ const ITEM = '[data-nav-item]'
 /** Visible regions left to right: 'rail', 'tile:<bot>' (or 'chat'), 'panel'. */
 function regions(): string[] {
   const box = (id: string, el: Element | null) => { const r = el && shown(el) ? el.getBoundingClientRect() : null; return r ? [{ id, x: r.left, y: r.top }] : [] }
-  const tiles = [...document.querySelectorAll<HTMLElement>('.tile[data-bot]')]
+  const tiles = [...document.querySelectorAll<HTMLElement>('.tile[data-tab]')]
   return orderRegions([
     ...box('rail', document.querySelector('.rail')),
-    ...(tiles.length ? tiles.flatMap((t) => box(`tile:${t.dataset.bot}`, t)) : box('chat', document.querySelector('.chat-layout'))),
+    ...(tiles.length ? tiles.flatMap((t) => box(`tile:${t.dataset.tab}`, t)) : box('chat', document.querySelector('.chat-layout'))),
     ...box('panel', document.querySelector('.right-pane')),
   ])
 }
 /** The region focus is in; outside the rail and panel it is the focused tile (or the single chat), only when a chat shows. */
-function regionOf(t: EventTarget | null, ids: string[], sel: string | null): string | null {
+function regionOf(t: EventTarget | null, ids: string[]): string | null {
   const el = t as Element | null
   if (el?.closest?.('.rail')) return 'rail'
   if (el?.closest?.('.right-pane')) return 'panel'
-  const tile = el?.closest?.('.tile[data-bot]')?.getAttribute('data-bot')
-  const c = tile ? `tile:${tile}` : ids.includes('chat') ? 'chat' : `tile:${sel}`
+  const tile = el?.closest?.('.tile[data-tab]')?.getAttribute('data-tab')
+  const c = tile ? `tile:${tile}` : ids.includes('chat') ? 'chat' : `tile:${wbGet().focus}`
   return ids.includes(c) ? c : null
 }
-function enter(id: string, select: (id: string) => void) {
+function enter(id: string) {
   if (id === 'rail') {
     const l = [...document.querySelectorAll<HTMLElement>(`.rail ${ITEM}`)].filter(shown)
     ;(l.find((x) => x.getAttribute('aria-current')) ?? l[0])?.focus()
@@ -57,9 +58,9 @@ function enter(id: string, select: (id: string) => void) {
     ;(t.find((x) => x.getAttribute('aria-selected') === 'true') ?? t[0])?.focus()
   } else if (id === 'chat') emit('focus-composer')
   else {
-    const bot = id.slice(5)
-    select(bot)
-    setTimeout(() => document.querySelector<HTMLElement>(`.tile[data-bot="${CSS.escape(bot)}"] textarea[aria-label="Message"]`)?.focus(), 0)
+    const tab = id.slice(5)
+    wbDispatch({ t: 'focus', id: tab })
+    setTimeout(() => document.querySelector<HTMLElement>(`.tile[data-tab="${CSS.escape(tab)}"] textarea[aria-label="Message"]`)?.focus(), 0)
   }
 }
 /** Switch the panel's tab (wrapping) by clicking it, as RightPane's own tab strip does. */
@@ -92,7 +93,7 @@ export function KeyNav() {
     let moveTimer: ReturnType<typeof setTimeout> | undefined
     const region = (e: KeyboardEvent): boolean => {
       const ids = regions()
-      const cur = regionOf(e.target, ids, st.current.selectedId)
+      const cur = regionOf(e.target, ids)
       const zone = !cur ? null : cur === 'rail' || cur === 'panel' ? cur : 'chat'
       const tabs = !!(e.target as Element | null)?.closest?.('.right-pane [role="tablist"]')
       const r = regionKey(e, mac, { zone, tabs }, !!document.querySelector(MODAL))
@@ -102,7 +103,7 @@ export function KeyNav() {
         clearTimeout(moveTimer) // a pending open-on-move must not swap the Bot after focus entered the chat
         const to = stepRegion(ids, cur, r.dir)
         if (!to) return false
-        enter(to, st.current.select)
+        enter(to)
         return true
       }
       const root = document.querySelector(cur === 'rail' ? '.rail' : '.right-pane')
