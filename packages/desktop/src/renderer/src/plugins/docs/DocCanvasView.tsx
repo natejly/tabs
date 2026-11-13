@@ -21,6 +21,7 @@ import { ViewerEmpty, ViewerError, ViewerGone, ViewerLoading } from '../../compo
 import { CanvasSurface } from './CanvasSurface'
 import { CanvasLiveBar } from './CanvasLive'
 import { FileBody } from './FileBody'
+import { CsvView } from './CsvView'
 import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
 
@@ -216,6 +217,7 @@ export function DocCanvasView({ item, ...host }: ViewerProps) {
                 : <ViewerLoading name={title} agentId={owner} />)
               : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} />
                   : mdFile && !file.text.trim() ? <ViewerEmpty name={title} agentId={owner} botName={bot?.name} onAsk={onAsk} />
+                  : /\.(csv|tsv)$/i.test(file.name) && file.text && !isBigFile(file.text) ? <CsvView text={file.text} delim={/\.tsv$/i.test(file.name) ? '\t' : ','} />
                   : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : <ViewerLoading name={title} agentId={owner} />)
               : doc ? (doc.format === 'html'
                 ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />

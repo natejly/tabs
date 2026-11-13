@@ -2778,3 +2778,12 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 @keyframes ob-drift { 0% { transform: translateY(0) scale(0.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-70px) scale(1); opacity: 0; } }
 @keyframes ob-hop { 0% { transform: translateY(0); } 30% { transform: translateY(-14px); } 55% { transform: translateY(0); } 72% { transform: translateY(-5px); } 100% { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .ob-anim, .ob-halo, .ob-dots i { animation: none !important; transition: none !important; } }
+
+/* CSV viewer: a plain table, sticky header, numbers right-aligned; the bar holds the row count and the source toggle. */
+.csv-view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.csv-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-1) var(--s-3); }
+.csv-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-3) var(--s-3); }
+.csv-table { border-collapse: collapse; font-size: var(--fs-1); min-width: 100%; }
+.csv-table th, .csv-table td { padding: var(--s-1) var(--s-3); text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
+.csv-table th { position: sticky; top: 0; background: var(--bg); font-weight: 600; border-bottom-color: var(--border-strong); }
+.csv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
