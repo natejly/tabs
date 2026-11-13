@@ -13,7 +13,7 @@ async function shot(page: Page, env: { url: string; token: string }, name: strin
     await put(t)
     await page.waitForFunction((v) => (document.documentElement.getAttribute('data-theme') ?? 'dark') === v, t)
     await page.waitForTimeout(600)
-    await page.screenshot({ path: `${OUT}/${name}-${t}.png` })
+    await page.screenshot({ path: `${OUT}/${name}-${await page.evaluate(() => innerWidth)}-${t}.png` })
   }
   await put(start)
 }

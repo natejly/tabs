@@ -63,7 +63,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
     approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt,
-    unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
+    ...(t.compare?.kept && t.compare.model ? { model: t.compare.model } : {}), unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
 }
@@ -183,13 +183,14 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
   return info(ctx, a, tid)
 }
 
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean }): ThreadInfo {
+export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; /** '' drops the model a kept compare thread stays on. */ model?: '' }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
   const next = { ...t }
   if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
   if (p.archived !== undefined) next.archived = p.archived || undefined
   if (p.pinned !== undefined) next.pinned = p.pinned || undefined
+  if (p.model === '' && t.compare?.kept) next.compare = { ...t.compare, model: undefined }
   store(ctx).put(next)
   // Archiving the open thread leaves nothing open: move to a fresh one.
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }

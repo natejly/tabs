@@ -1414,6 +1414,8 @@ export interface ThreadInfo {
   pinned: boolean
   /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
   order: number
+  /** A model pinned to this chat (a kept compare answer stays on the model that wrote it). Absent: the Bot's own model. */
+  model?: string
 }
 /** One half of a compare: a Bot thread that got the shared prompt (Workbench "Send to two"). */
 export interface ComparePane {

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
+import { useThreads } from '../lib/threads'
 import { Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
@@ -76,7 +77,8 @@ export function ComposerModel({ agentId }: { agentId: string }) {
 
   const agent = agents.find((a) => a.id === agentId)
   const defaultId = full(settings.model)
-  const current = full(agent?.model || settings.model)
+  const pinned = useThreads(agentId, agent?.currentSessionId ?? '')?.find((t) => t.id === agent?.currentSessionId)?.model
+  const current = full(pinned || agent?.model || settings.model)
   const { rows, routes } = useMemo(() => rowsAndRoutes(list ?? [], devMode), [list, devMode])
   const curRow = rows.find((r) => r.id === current)
   const cur = routes.find((r) => r.key === curRow?.route)
@@ -119,6 +121,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   }
   const close = () => { setOpen(false); trigger.current?.focus() }
   const pick = (id: string) => {
+    if (pinned && agent) void api.patchThread(agentId, agent.currentSessionId, { model: '' }).catch(() => {}) // a pick is the owner's word: it replaces the model Compare left on this chat
     // The global default is stored as '' so the Bot keeps following it.
     api.updateAgent(agentId, { model: id === defaultId ? '' : id }).then(() => refreshAgents()).catch((e) => setErr(e instanceof Error ? e.message : 'Could not change the model'))
     close()
@@ -127,7 +130,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
 
   const name = (list && (curRow?.label ?? modelName(list)(current))) || current.slice(current.indexOf(':') + 1)
   const effortLabel = hasEffort ? ` · ${cap(settings.effort)}` : ''
-  const tipText = `${cur?.title ?? 'Model'} · ${name}${effortLabel}`
+  const tipText = `${cur?.title ?? 'Model'} · ${name}${effortLabel}${pinned ? ' · set for this chat by Compare. Pick a model to change it' : ''}`
   const sub = shown?.key === 'claude-cli' ? `Claude plan${cli?.version ? ` · Claude Code ${cli.version}` : ''}` : shown?.pays
 
   return (
