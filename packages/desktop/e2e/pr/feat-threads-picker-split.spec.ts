@@ -26,13 +26,15 @@ async function shot(page: Page, env: { url: string; token: string }, name: strin
     const cur = await (await fetch(env.url + '/api/settings', { headers: h })).json() as object
     await fetch(env.url + '/api/settings', { method: 'PUT', headers: h, body: JSON.stringify({ ...cur, theme }) })
   }
+  const h = { authorization: `Bearer ${env.token}` }
+  const start = ((await (await fetch(env.url + '/api/settings', { headers: h })).json()) as { theme: string }).theme // the worker's server is shared: leave the project's own theme behind
   for (const t of themes) {
     await put(t)
     await page.waitForFunction((v) => document.documentElement.getAttribute('data-theme') === v || (v === 'dark' && document.documentElement.getAttribute('data-theme') !== 'light'), t)
     await page.waitForTimeout(600)
     await page.screenshot({ path: `${OUT}/${name}-${t}.png` })
   }
-  await put('dark')
+  await put(start)
 }
 
 test('model picker: provider names on the rail, bare model names in rows', async ({ page, env }) => {

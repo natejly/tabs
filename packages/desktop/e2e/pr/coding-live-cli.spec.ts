@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures'
 
+// The worker's page is shared: leave Dev mode off, or later specs (the bubbles in dark-bubble-wizard, which only 'auto' shows outside Dev mode) run in it.
+test.afterEach(async ({ page }) => { await page.evaluate(() => (window as unknown as { desktop?: { setDevMode?(v: boolean): Promise<unknown> } }).desktop?.setDevMode?.(false)).catch(() => {}) })
+
 async function openComputer(page: import('@playwright/test').Page, id: string) {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
   await page.getByRole('button', { name: 'Show side panel' }).click()
@@ -18,52 +21,37 @@ test('Computer opens on Screen by default, and Terminal is one click away', asyn
   await expect(page.getByText('No terminal sessions')).toBeVisible()
 })
 
-test('a coding terminal gets a tab; detach hides it and there is no Take control toggle', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
-  await expect(page.getByText('Dev mode on')).toBeVisible()
-  // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page.
-  await page.evaluate((agentId) => {
-    window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
-    const orig = window.fetch.bind(window)
-    window.fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
-      if (url.includes('/api/coding/terminals') && !url.includes('/t1/')) return json([{ id: 't1', agentId, cli: 'Claude Code', title: 'fix login bug', startedAt: 1, live: true, interactive: true }])
-      if (url.includes('/api/coding/terminals/t1/')) return json(url.includes('/term') ? { text: 'hello\r\n', next: 7, reset: false, source: 'pty' } : { ok: true })
-      return orig(input, init)
-    }
-  }, env.throwaway)
-  await openComputer(page, env.throwaway)
-  await page.getByTestId('computer-view').getByRole('button', { name: 'Terminal' }).click()
-  await expect(page.getByRole('tab', { name: 'Claude Code · fix login bug' })).toBeVisible()
-  await expect(page.getByTestId('code-term')).toBeVisible()
-  await expect(page.getByLabel('Take control')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Detach' }).click()
-  await expect(page.getByTestId('code-term')).toHaveCount(0)
-  await expect(page.getByText('The session keeps running.')).toBeVisible()
-})
-
-test('typing into a live interactive terminal sends input directly', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
-  await expect(page.getByText('Dev mode on')).toBeVisible()
-  await page.evaluate((agentId) => {
+// The Computer tab no longer lists coding terminals (no tab, Detach or Take control: thin-coding moved them to the card's Log in the side viewer), so this opens a live interactive session's Log.
+test('typing into a live interactive Claude Code log sends input directly', async ({ page, env }) => {
+  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+  const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+  await page.evaluate(({ agentId, sessionId }) => {
     window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
     const w = window as unknown as { __sent: string[] }
     w.__sent = []
     const orig = window.fetch.bind(window)
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
+    const data = { sessionId: 's-live', title: 'refactor', repo: 'api', branch: 'cc/live', state: 'running', live: true, phase: 'running', step: 'Editing', files: [], filesCount: 0, costUsd: 0.1, turns: 1, startedAt: Date.now() - 60_000 }
+    const session = { id: 's-live', agentId, repoId: 'r1', cwd: '/repo', title: 'refactor', prompt: 'p', source: 'agent', sdkSessionId: 'sdk-1', state: 'running', live: true, files: [], costUsd: 0.1, turns: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: Date.now() - 60_000 }
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
-      if (url.includes('/api/coding/terminals') && !url.includes('/t1/')) return json([{ id: 't1', agentId, cli: 'Cursor', title: 'refactor', startedAt: 1, live: true, interactive: true }])
-      if (url.includes('/api/coding/terminals/t1/term')) return json({ text: '', next: 0, reset: false, source: 'pty' })
-      if (url.includes('/api/coding/terminals/t1/resize')) return json({ ok: true })
-      if (url.includes('/api/coding/terminals/t1/input')) { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
+      const path = new URL(url, location.href).pathname
+      if (path === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'live-1', agentId, sessionId, createdAt: Date.now(), body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "refactor"', data } }] })
+      if (path === '/api/coding/terminals') return json([{ id: 's-live', agentId, cli: 'Claude Code', title: 'refactor', startedAt: 1, live: true, interactive: true }])
+      if (path === '/api/coding/terminals/s-live/term') return json({ text: '', next: 0, reset: false, source: 'pty' })
+      if (path === '/api/coding/terminals/s-live/resize') return json({ ok: true })
+      if (path === '/api/coding/terminals/s-live/input') { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
+      if (path === '/api/claude-code/sessions') return json([session])
+      if (path === '/api/claude-code/sessions/s-live') return json(session)
+      if (path === '/api/claude-code/sessions/s-live/term') return json({ text: '', next: 0, reset: false, source: 'pty' })
       return orig(input, init)
     }
-  }, env.throwaway)
-  await openComputer(page, env.throwaway)
-  await page.getByTestId('computer-view').getByRole('button', { name: 'Terminal' }).click()
-  await page.getByTestId('code-term').click()
+  }, { agentId: env.throwaway, sessionId })
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  const card = page.locator('.wg').filter({ hasText: 'refactor' })
+  await card.locator('.cc-more > summary').click()
+  await card.getByRole('button', { name: 'Log', exact: true }).click()
+  await page.locator('.side-panel').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })
