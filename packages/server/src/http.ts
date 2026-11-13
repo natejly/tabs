@@ -1,13 +1,11 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
-import os from 'node:os'
-import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
-import type { Agent, ViewingRef, AmbitionLevel, CredentialResponse, Entry, Machine, Mode, Surface } from '@boathouse/protocol'
+import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -81,9 +79,6 @@ const agentPatch = z.object({
 /** The ref http knows (kind/id/version/url/title) plus whatever each plugin's `parseViewing` validates; other keys are dropped. */
 const viewingOf = (ctx: Ctx, { kind, id, version, url, title, ...raw }: ViewingRef & Record<string, unknown>): ViewingRef =>
   ctx.plugins.list().reduce<ViewingRef>((ref, p) => ({ ...ref, ...p.parseViewing?.(raw) }), { kind, id, ...(version !== undefined ? { version } : {}), ...(url !== undefined ? { url } : {}), ...(title !== undefined ? { title } : {}) })
-const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
-const installBody = z.object({ path: z.string().min(1).max(4096).transform(home), replace: z.boolean().optional() })
-const importBody = z.object({ names: z.array(z.string().max(64)).max(200).optional(), replace: z.boolean().optional() })
 const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
@@ -364,18 +359,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
 
-  // ---- tasks / routines / memories / library ----
-  app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
-  app.get('/api/tasks/:id/log', (c) => {
-    const t = ctx.tasks.get(c.req.param('id'))
-    if (!t) throw new HttpError(404, 'No such task')
-    return c.json({ tail: ctx.tasks.tail(t.id) })
-  })
-  app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
-  app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
-
-
-  // ---- plugins (P3) / skills (K) / suggestions (S) ----
+  // ---- plugins (P3) ----
   app.get('/api/plugins', (c) => {
     const id = c.req.query('agentId')
     const agent = id ? ctx.agents.get(id) : ctx.agents.list().find((a) => a.isMain)
@@ -386,49 +370,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   appRoutes(app, ctx)
   slotRoutes(app, ctx)
 
-  app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
-  app.post('/api/skills/install', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
-    const b = installBody.parse(await c.req.json())
-    if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
-    const s = ctx.skills.installFromPath(b.path, 'folder', b.replace)
-    ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'folder', hash: s.hash })
-    return c.json(s, 201)
-  })
-  const importClaude = async (names: string[] | undefined, replace?: boolean) => {
-    if (!names) return { candidates: ctx.skills.claudeCandidates() }
-    const r = ctx.skills.importClaude(names, replace)
-    for (const s of r.installed) ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'claude', hash: s.hash })
-    return r
-  }
-  app.get('/api/skills/import-claude', async (c) => c.json(await importClaude(undefined)))
-  app.post('/api/skills/import-claude', async (c) => {
-    const b = importBody.parse(await c.req.json().catch(() => ({})))
-    return c.json(await importClaude(b.names, b.replace))
-  })
-  app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
-  app.post('/api/skills/:name/accept-changes', (c) => {
-    const s = ctx.skills.acceptChanges(c.req.param('name'))
-    ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
-    return c.json(s)
-  })
-  app.delete('/api/skills/:name', (c) => {
-    const name = c.req.param('name')
-    const src = ctx.skills.get(name)?.source
-    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
-    ctx.skills.remove(name)
-    for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
-    return c.json({ ok: true })
-  })
-
-  app.get('/api/suggestions', (c) => {
-    const status = c.req.query('status')
-    return c.json(ctx.suggestions.list(c.req.query('agentId') || undefined, status === 'open' || status === 'accepted' || status === 'dismissed' ? status : undefined))
-  })
-  app.post('/api/suggestions/:id/accept', async (c) => c.json(await ctx.suggestions.accept(c.req.param('id'))))
-  app.post('/api/suggestions/:id/dismiss', (c) => c.json(ctx.suggestions.dismiss(c.req.param('id'))))
-
-  // ---- settings / machines / bridge credential ----
+  // ---- settings ----
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
@@ -448,15 +390,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })
     return c.json(next)
   })
-  app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
-  /** A paired computer mints only its own daemon credential; the owner may mint any. */
-  app.post('/api/uc/credential', async (c) => {
-    const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
-    const who = pc(c).get('principal')
-    if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
-    return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
-  })
-
   // Plugin routes: mounted last, and every path they claim gets the auth check (even outside /api).
   const seen = new Map<string, string>()
   const sub = new Hono()

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { useApp } from '../context'
-import { fmtSize, displayName } from '../lib/uploads'
-import { clearDone, dismissJob, retryJob, subscribeUploads, uploadJobs } from '../lib/libraryUpload'
-import { Icon } from './icons'
+import { useApp } from '../../context'
+import { fmtSize, displayName } from '../../lib/uploads'
+import { clearDone, dismissJob, retryJob, subscribeUploads, uploadJobs } from '../../lib/libraryUpload'
+import { Icon } from '../../components/icons'
 
 /** Per-file progress for Library uploads, on a solid surface (never glass). Mounted once in the shell so progress outlives the page that started it. */
 export function UploadTray() {
