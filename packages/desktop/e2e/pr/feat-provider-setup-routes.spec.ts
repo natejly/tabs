@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import { shotPath } from '../shot'
 import { openSettingsPage } from '../settingsNav'
 
-// Models page: three clear ways to connect (Claude plan, ChatGPT plan, API keys), then the default model, then More.
+// Models page: three clear ways to connect (Claude plan, ChatGPT plan, API keys), then the main and background models, then More.
 const BADGES = ['Connected', 'Not connected', 'Sign-in expired', 'Needs attention', 'Not working']
 
 test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; More is trimmed', async ({ page, theme, size }) => {
@@ -10,7 +10,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await openSettingsPage(page, 'Models')
   const s = page.locator('.settings-page')
   const connect = s.locator('section.sec[aria-label="Connect"]')
-  await expect(connect.getByText('Connect at least one. Your Bots can use any model from what you connect.')).toBeVisible()
+  await expect(connect.getByText('Your Bots can use any model from what you connect.')).toBeVisible()
 
   const names = ['Claude plan', 'ChatGPT plan', 'API keys']
   const ys: number[] = []
@@ -44,15 +44,15 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await expect(gpt.getByRole('switch')).toHaveCount(0)
 
   await expect(s.getByText('Nothing is connected yet')).toHaveCount(0)
-  await expect(s.getByText('Your default model is not connected')).toHaveCount(0)
-  await expect(s.getByRole('heading', { name: 'Default model' })).toBeVisible()
-  await expect(s.getByText('The model your Bots use unless a Bot has its own.')).toBeVisible()
+  await expect(s.getByText('Your main model is not connected')).toHaveCount(0)
+  await expect(s.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
+  await expect(s.getByText('The model your Bots use to chat and do their work, unless a Bot has its own.')).toBeVisible()
+  await expect(s.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // the quick, safety and activity-line models are one Background model now
 
-  // More: Backup model / Safety check model / Thinking effort; no Quick check model without Dev mode
+  // More: Backup model / Thinking effort; no Models on this Mac without Dev mode
   await s.locator('.more-toggle[aria-expanded=false]').click()
-  for (const n of ['Backup model', 'Safety check model', 'Thinking effort']) await expect(s.getByLabel(n, { exact: true })).toBeVisible()
+  for (const n of ['Backup model', 'Thinking effort']) await expect(s.getByLabel(n, { exact: true })).toBeVisible()
   await expect(s.getByLabel('Quick check model')).toHaveCount(0)
-  await expect(s.getByLabel('Activity line model')).toHaveCount(0)
   await expect(s.getByLabel('Models on this Mac')).toHaveCount(0)
 
   await page.screenshot({ path: shotPath('provider-setup-routes', `models-${theme}-${size.width}.png`), fullPage: true })
@@ -60,12 +60,12 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await s.screenshot({ path: shotPath('provider-setup-routes', `models-page-${theme}-${size.width}.png`) })
 })
 
-test('Dev mode adds Models on this Mac and the Quick check model', async ({ page }) => {
+test('Dev mode adds Models on this Mac, under Engines & plugins', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Models')
+  await openSettingsPage(page, 'advanced/engines')
   const s = page.locator('.settings-page')
   await expect(s.getByLabel('Models on this Mac')).toBeVisible()
-  await s.locator('.more-toggle[aria-expanded=false]').click()
-  await expect(s.getByLabel('Quick check model')).toBeVisible()
+  await openSettingsPage(page, 'Models')
+  await expect(s.getByLabel('Models on this Mac')).toHaveCount(0)
 })
