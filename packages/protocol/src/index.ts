@@ -604,6 +604,8 @@ export interface BotExchange {
   toEntryId?: string
   /** The sender's chat (agent id or crew id). */
   fromChat: string
+  /** The sender's thread when it asked (a Bot's `currentSessionId` then): a reply goes back to it, not to whichever thread is open by then. */
+  fromSession?: string
   taint?: boolean
   note?: string
 }
