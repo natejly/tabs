@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
+import type { Box } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // STEERPLAN_SHOTS=<dir> saves screenshots (named by theme). Temp data dir and fake provider come from the fixtures; never the owner's data.
@@ -41,7 +42,7 @@ async function ask(page: Page, text: string) {
 }
 const card = (page: Page) => page.locator('.steer-plan')
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
-const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = page.viewportSize(); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
+const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
 
 test('plan card: steps with their states, skip and restore, inline edit, Pause at the boundary, Resume', async ({ page, theme }) => {
   await ask(page, 'steer plan demo')
@@ -135,4 +136,54 @@ test('plan card: stop during a pause ends the run', async ({ page }) => {
   const box = page.getByRole('textbox', { name: 'Message' }) // Stop is a typed stop-intent while a turn is busy (no button)
   await box.fill('stop'); await box.press('Enter')
   await expect(card(page)).toHaveCount(0, { timeout: 15_000 })
+})
+
+// Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
+test('plan card sits under the strip and band, solo and in a split pane', async ({ page, env, theme }, info) => {
+  const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
+  const name = bot()
+  await ask(page, 'steer plan demo')
+  await expect(card(page)).toBeVisible({ timeout: 20_000 })
+  const top = async () => {
+    const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox(), band = await page.locator('.wb-band, .work-band, [class*="wi-band"]').first().boundingBox().catch(() => null)
+    expect(c, 'card is laid out').toBeTruthy()
+    expect(c!.y, 'the card starts below the strip').toBeGreaterThanOrEqual(strip!.y + strip!.height - 1)
+    if (band) expect(c!.y, 'and below the band').toBeGreaterThanOrEqual(band.y + band.height - 1)
+    const vp = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    expect(c!.y + c!.height).toBeLessThanOrEqual(vp.height)
+  }
+  await top()
+  await expect(card(page).locator('.sp-chip')).toBeVisible()
+  await expect(card(page).getByRole('button', { name: 'Pause' })).toBeVisible()
+  await shot(page, theme, 'plan-solo-strip')
+  if (!info.project.name.startsWith('small')) {
+    const bots = await call('GET', '/api/agents') as { id: string; name: string }[]
+    const b = bots.find((x) => x.name === name)!
+    const two = await call('POST', `/api/agents/${b.id}/threads`)
+    await page.locator('.rail').getByRole('button', { name, exact: true }).click() // reload the strip's threads
+    await expect(page.locator(`[data-tab="thread:${two.id}"]`).first()).toBeVisible({ timeout: 10_000 })
+    const sb = (await page.locator('.wb-stage').boundingBox()) as Box
+    const dt = async (id: string) => page.evaluate(([tabId, x, y]) => {
+      const src = document.querySelector(`[data-tab="${CSS.escape(tabId as string)}"] .wb-tab-btn`)!
+      const d = new DataTransfer()
+      const fire = (el: Element, type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d, clientX: x as number, clientY: y as number }))
+      fire(src, 'dragstart'); const over = document.elementFromPoint(x as number, y as number)!
+      fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
+    }, [id, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
+    await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
+    const running = await page.locator('.wb-tab.bot-scope', { hasText: /steer/i }).first().getAttribute('data-tab')
+    await dt(running!) // the running thread joins the pane beside the new one
+    await expect(page.locator('.tile')).toHaveCount(2)
+    const tile = page.locator('.tile', { has: card(page) })
+    await expect(tile).toHaveCount(1) // the card belongs to the pane of its own thread
+    const tb = (await tile.boundingBox())!, cb = (await card(page).boundingBox())!
+    expect(cb.x).toBeGreaterThanOrEqual(tb.x - 1)
+    expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width + 1)
+    expect(cb.y).toBeGreaterThanOrEqual(tb.y - 1)
+    await shot(page, theme, 'plan-split')
+    await page.keyboard.press('Escape')
+  }
+  await page.keyboard.press('Escape')
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('stop'); await box.press('Enter')
 })
