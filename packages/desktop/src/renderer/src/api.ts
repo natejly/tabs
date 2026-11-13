@@ -268,6 +268,10 @@ export const api = {
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+  /** Steerable plan (plugins/steerplan): skip / edit a step that has not started, pause at the next step boundary. */
+  steerSkip: (agentId: string, sessionId: string, id: string, skip: boolean) => req<unknown>('POST', '/api/steerplan/skip', { agentId, sessionId, id, skip }),
+  steerEdit: (agentId: string, sessionId: string, id: string, text: string) => req<unknown>('POST', '/api/steerplan/edit', { agentId, sessionId, id, text }),
+  steerPause: (agentId: string, sessionId: string, paused: boolean) => req<unknown>('POST', '/api/steerplan/pause', { agentId, sessionId, paused }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
