@@ -1,4 +1,5 @@
 import type { ThreadInfo } from '@boathouse/protocol'
+import { runWord } from './bean'
 import { formatTokens } from './format'
 import { costLabel } from './visibility'
 
@@ -11,8 +12,8 @@ export interface FileOutput { id: string; name: string; path: string; kind: stri
 export type BandKind = 'ready' | 'thinking' | 'working' | 'queued' | 'needs'
 /** The band's pill: an approval waiting beats everything; then what the Bot is doing in this thread. `agentStatus` is the Bot's own (it may be busy in another thread). */
 export function bandStatus(t: Pick<ThreadInfo, 'state' | 'approval'> | undefined, agentStatus: string): { kind: BandKind; label: string } {
-  if (t?.approval) return { kind: 'needs', label: 'Needs you' }
-  if (t?.state === 'working') return agentStatus === 'thinking' ? { kind: 'thinking', label: 'Thinking' } : { kind: 'working', label: 'Working' }
+  if (t?.approval) return { kind: 'needs', label: runWord(true, agentStatus) }
+  if (t?.state === 'working') return { kind: agentStatus === 'thinking' ? 'thinking' : 'working', label: runWord(false, agentStatus) }
   if (t?.state === 'queued') return { kind: 'queued', label: 'Queued' }
   return { kind: 'ready', label: 'Ready' }
 }
