@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
-import { viewerMenu } from '../viewerMenu'
 
 const SHOTS = process.env.CANVAS_SHOTS
 const TSX = `import { Section, Table } from 'boathouse/canvas'
@@ -18,7 +17,6 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   }
   const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
   script['ct-create'] = { match: 'make the canvas tools page', tool: 'canvas_create', input: { title: 'Venue shortlist', tsx: TSX } }
-  script['ct-busy'] = { match: 'keep busy now', reply: 'Still here.', holdMs: 9000, tool: 'none', input: {} }
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   const shot = async (name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, `${name}-${info.project.name.split('-').pop()}.png`) }) } }
 
@@ -61,26 +59,27 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await pane.getByRole('button', { name: 'Fit' }).click()
   await expect(pct).toHaveText('100%')
 
-  // Presence: only while the owning Bot is busy. An idle write shows no chip, a busy one does.
-  await call('POST', `/api/canvases/${(await call('GET', `/api/canvases?agentId=${agent.id}`))[0].id}/rename`, { title: 'Venue shortlist 2' })
+  // Presence: only for the Bot's own edit (the update event says who wrote it). An owner write shows no chip; the Bot's canvas_edit does, for a few seconds.
+  const cv = (await call('GET', `/api/canvases?agentId=${agent.id}`))[0]
+  await call('POST', `/api/canvases/${cv.id}/rename`, { title: 'Venue shortlist 2' })
   await page.waitForTimeout(600)
   await expect(page.locator('.canvas-chip')).toHaveCount(0)
-  await box.fill('keep busy now')
+  const version = (await call('GET', `/api/canvases?agentId=${agent.id}`))[0].version
+  const live = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
+  live['ct-edit'] = { match: 'edit the canvas now', tool: 'canvas_edit', input: { id: cv.id, baseVersion: version, ops: [{ op: 'set_title', title: 'Venue shortlist 3' }] } }
+  writeFileSync(env.fakeScript, JSON.stringify(live, null, 2))
+  await box.fill('edit the canvas now')
   await box.press('Enter')
-  await expect.poll(async () => (await call('GET', '/api/agents')).find((a: { id: string }) => a.id === agent.id)?.status, { timeout: 10_000 }).not.toBe('idle')
-  await expect(page.locator('.canvas-card:has(iframe)').first()).toBeVisible()
-  const id = (await call('GET', `/api/canvases?agentId=${agent.id}`))[0].id
-  await call('POST', `/api/canvases/${id}/rename`, { title: 'Venue shortlist 3' })
   const chip = pane.locator('.canvas-chip')
   await expect(chip).toBeVisible()
   await expect(chip).toContainText('Kite is editing')
   await shot('02-pane-presence')
   await expect(chip).toHaveCount(0, { timeout: 8000 })
 
-  // Versions opens the existing list; the header menu's History toggles back
+  // Versions opens the existing list; Done toggles back
   await pane.getByRole('button', { name: 'Versions' }).click()
   await expect(pane.locator('.viewer-history')).toBeVisible()
-  await viewerMenu(page, pane, 'History')
+  await pane.getByRole('button', { name: 'Done', exact: true }).click() // the history bar's Done; the canvas menu has no History item
   await expect(frame).toBeVisible()
 
   // View source from the palette
@@ -90,11 +89,11 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await pane.getByRole('button', { name: 'View source' }).click()
   await expect(frame).toBeVisible()
 
-  // Expanded (Files page full view): same surface, no inner header
+  // Expanded: opened from the Library (double-click) it is the same surface beside the Bot's chat, no inner header
   await page.getByRole('button', { name: 'Files', exact: true }).click()
-  await page.getByRole('list', { name: 'Files' }).getByRole('button', { name: /Venue shortlist/ }).first().click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
+  await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: /^Kite$/ }) }).click()
+  await page.getByRole('main', { name: 'Files' }).locator('.lib-card', { hasText: /Venue shortlist/ }).getByRole('button').first().dblclick()
+  const full = page.locator('aside[aria-label="Bot panel"]')
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
   await expect(full.locator('.viewer-body').locator('.viewer-head, .canvas-card-head')).toHaveCount(0)
   await full.getByRole('button', { name: 'Zoom in' }).click()
