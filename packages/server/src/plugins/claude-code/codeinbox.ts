@@ -10,7 +10,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const phase = s.phase
   if (phase !== 'needs_you' && phase !== 'ready' && phase !== 'failed') return undefined
   // An approval already has its own Inbox item that links to the card: do not duplicate it. Terminal prompts and post-restart cards have none.
-  if (phase === 'needs_you' && s.waiting?.approvalId && ctx.approvals.isPending(s.waiting.approvalId)) return undefined
+  if (phase === 'needs_you' && s.waiting?.approvalId && ctx.gate.isPending(s.waiting.approvalId)) return undefined
   const r = s.result
   const where = `${repoOf(ctx, s.repoId)?.label ?? s.repoId}${s.branch ? ` · ${s.branch}` : ''}`
   const base = { id: `code:${s.id}`, pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }

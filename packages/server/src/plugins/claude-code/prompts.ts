@@ -76,7 +76,7 @@ function unwait(ctx: Ctx, rec: Rec, w: CodeWaiting, aborted: boolean): void {
 }
 /** `id` (approvals) lets the phone push be cleared when the item is handled. The inbox item is published right after onAsk; if it is gone a tick later the approval already settled, so don't buzz for it. */
 const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string, id?: string): void =>
-  void Promise.resolve().then(() => (id?.startsWith('approval:') && !ctx.approvals.isPending(id.slice(9)) ? 'sent' as const : ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click, ...(id ? { id } : {}) }))).then((r) => {
+  void Promise.resolve().then(() => (id?.startsWith('approval:') && !ctx.gate.isPending(id.slice(9)) ? 'sent' as const : ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click, ...(id ? { id } : {}) }))).then((r) => {
     // An approval already has its own inbox row (core approvals); a question lives only in chat, so a failed push must not make it silent.
     if (r === 'failed' && !id?.startsWith('approval:')) ctx.inbox.publish({ id: `push-failed:${click}`.slice(0, 200), pluginId: 'claude-code', agentId: rec.agentId, kind: 'info', title, summary: `${message}. The phone notification failed, so check here.`, href: click.replace('boathouse://', ''), actionable: false })
   }).catch(() => {})

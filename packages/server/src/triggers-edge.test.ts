@@ -352,7 +352,7 @@ test('E25: routine_report notify pushes only "Report from <name>", never the rep
     assert.equal(pushed.length, 1)
     assert.equal(pushed[0]!.message, 'Report from Invoices')
     assert.ok(!JSON.stringify(pushed[0]).includes('SECRET'))
-    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/inbox\//)
+    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/chat\//)
   } finally { t.cleanup() }
 })
 
