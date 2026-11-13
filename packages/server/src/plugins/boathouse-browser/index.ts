@@ -14,7 +14,7 @@ const ready = () => { try { findBrowser(); return { state: 'ready' as const } } 
 const boathouseBrowser: PluginManifest = {
   id: B.ID, name: 'Boathouse browser', icon: 'globe', version: '1.0.0',
   description: "The Bot's own Chrome on this Mac, with its own profile. You can watch it and take over.",
-  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own'],
+  capabilities: ['net', 'fs:dataRoot', 'inbox', 'settings:own', 'host_shell'], // host_shell: chromectl/tool.js -> pair.ts -> devices/index.ts reads ctx.bridge (as chromectl declares); no host_* tool surface, so the gate is unchanged
   tools: [browserTool], hot: [], outbound: [],
   // Off by default. Page content is untrusted; the site allowlist and the `browser` approval surface are the gate (same as `chrome`).
   defaultEnabled: false, suggestable: false, listed: true,
