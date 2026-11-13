@@ -6,6 +6,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { actOn, liveItems } from './failures.js'
 import { outcomeContext, outcomeTools } from './outcomes.js'
+import { runWatches, watchRoutes } from './watch.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
 const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
@@ -20,7 +21,9 @@ const routines: PluginManifest = {
   version: '1.0.0',
   description: 'Recurring tasks on a schedule',
   tools: [...routineTools, ...outcomeTools],
-  collections: ['outcomes'],
+  collections: ['outcomes', 'pagewatch'],
+  halt: () => 0, // the page-watch job's signal aborts on Stop all; nothing else of ours runs in the background
+  jobs: [{ id: 'page-watch', every: 5 * 60_000, run: runWatches }],
   hot: [],
   outbound: [],
   defaultEnabled: true,
@@ -38,11 +41,12 @@ const routines: PluginManifest = {
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
   context: (ctx, agent) => outcomeContext(ctx, agent.id),
-  onAgentDelete: (ctx, id) => ctx.store('outcomes').delByAgent(id),
+  onAgentDelete: (ctx, id) => { ctx.store('outcomes').delByAgent(id); ctx.store('pagewatch').delByAgent(id) },
   migrate: migrateRoutines,
   // Failure items stay while their routine exists; "Run now" runs it again.
   inbox: { act: (ctx, item, action) => actOn(ctx, item, action.id), reconcile: liveItems },
   routes: (app, ctx) => {
+    watchRoutes(app, ctx)
     const mine = (id: string): Stored => ctx.scheduler.get(id) ?? (() => { throw new HttpError(404, 'No such routine') })()
     const hook = (id: string) => {
       const r = mine(id)

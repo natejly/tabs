@@ -71,6 +71,14 @@ test('capture: auth, text and file captures, validation, rotate and revoke', asy
     const t = await (await post(t1, { kind: 'text', text: 'to other' })).json() as any
     assert.equal(files(ctx).get(t.fileId)!.agentId, other.id)
 
+    // agentId: the panel's selected Bot wins; unknown ids fall back to the target, silently
+    const third = ctx.agents.create({ name: 'Third', emoji: '🙂' })
+    const pick = await (await post(t1, { kind: 'page', title: 'Picked', text: 'x', agentId: third.id })).json() as any
+    assert.equal(files(ctx).get(pick.fileId)!.agentId, third.id)
+    const miss = await post(t1, { kind: 'text', text: 'x', agentId: 'nope' })
+    assert.equal(miss.status, 201)
+    assert.equal(files(ctx).get(((await miss.json()) as any).fileId)!.agentId, other.id)
+
     // rotate revokes the old token
     const t2 = await mint()
     assert.equal((await post(t1, { kind: 'text', text: 'x' })).status, 401)
