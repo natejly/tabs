@@ -2835,3 +2835,24 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .csv-table th, .csv-table td { padding: var(--s-1) var(--s-3); text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
 .csv-table th { position: sticky; top: 0; background: var(--bg); font-weight: 600; border-bottom-color: var(--border-strong); }
 .csv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Preview (components/Preview.tsx): chrome bar, status line, stage with device-width frame. */
+.preview { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; height: 100%; }
+.preview-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.preview-addr { flex: 1; min-width: 80px; padding: 4px 10px; border-radius: 8px; background: var(--surface-2, var(--surface)); border: 1px solid var(--border); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-dim, inherit); user-select: text; }
+.preview-widths { display: flex; gap: 2px; }
+.preview-widths .btn.on { background: var(--surface-2, var(--surface)); }
+.preview-ask { display: flex; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.preview-ask input { flex: 1; min-width: 0; }
+.preview-status { display: flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 11px; color: var(--text-dim, inherit); border-bottom: 1px solid var(--border); }
+.preview-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim, #888); }
+.preview-status.ready .preview-dot { background: #2fa36b; }
+.preview-status.down .preview-dot, .preview-status.error .preview-dot { background: #d9534f; }
+.preview-stage { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; background: var(--surface-2, var(--surface)); overflow: auto; }
+.preview-device { flex: 1; min-width: 0; display: flex; background: #fff; }
+.preview-device[style] { flex: none; box-shadow: 0 0 0 1px var(--border); }
+.preview-view { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+.preview-down { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; text-align: center; background: color-mix(in srgb, var(--surface) 92%, transparent); }
+.preview-refused { margin: auto; padding: 24px; max-width: 360px; text-align: center; }
+.preview-card { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; max-width: 360px; }
+.preview-card .grow { min-width: 0; display: flex; flex-direction: column; }

@@ -55,7 +55,7 @@ export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = fals
 
 export type Action =
   | 'scroll-up' | 'scroll-down' | 'page-up' | 'page-down' | 'turn-prev' | 'turn-next' | 'list-next' | 'list-prev' | 'open' | 'back'
-  | 'cheatsheet' | 'search' | 'focus-composer' | 'toggle-sidebar' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'
+  | 'cheatsheet' | 'search' | 'focus-composer' | 'toggle-sidebar' | 'hide-rail' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'
   | `section:${number}`
 
 /**
@@ -70,7 +70,9 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
   // Ctrl-Tab cycles recent agents on every platform, typing or not.
   if (k === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) return e.shiftKey ? 'mru-prev' : 'mru-next'
   if (cmd) {
-    if (wrong || inEditor(e)) return null
+    if (wrong) return null
+    if (k === '\\' && !e.altKey && !e.shiftKey) return 'hide-rail' // ⌘\ hides the sidebar; no editor binds it, so it works while typing
+    if (inEditor(e)) return null
     if (e.altKey) return e.shiftKey ? null : k === 'ArrowUp' ? 'agent-prev' : k === 'ArrowDown' ? 'agent-next' : null
     const l = k.toLowerCase()
     if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : null
