@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
 import { openSettingsPage } from '../settingsNav'
 import { viewerMenu } from '../viewerMenu'
 
@@ -11,16 +12,7 @@ const api = async (env: Env, method: string, path: string, body?: unknown) => {
 }
 const bot01 = async (env: Env) => (await api(env, 'GET', '/api/agents')).agents?.find?.((a: any) => a.name === 'Bot 01')?.id ?? ((await api(env, 'GET', '/api/agents')) as any[]).find((a) => a.name === 'Bot 01').id
 
-async function openFile(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const fileBtn = tree.getByRole('button', { name, exact: true })
-  if (!(await fileBtn.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await fileBtn.click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
-  return full
-}
+const openFile = (page: Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
 
 test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / New routine', async ({ page, env }) => {
   const id = await bot01(env)
@@ -58,18 +50,18 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Rou
   await expect(pane.getByText('No routines')).toHaveCount(0)
 })
 
-test('fullscreen: the Edit toggle edits, X and Esc return to the list', async ({ page }) => {
+test('fullscreen: the Edit toggle edits, X closes the viewer', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
   await expect(full.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
   await full.getByRole('radio', { name: 'Edit' }).click() // View | Edit segmented toggle
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
   await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
   full = await openFile(page, 'notes.md')
-  await full.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.keyboard.press('Escape') // Esc leaves the expanded overlay
   await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Library' }).or(page.getByRole('navigation', { name: 'All files' })).first()).toBeVisible() // back on the library page, nothing auto-opened
+  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
 })
 
 test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', async ({ page, env }) => {

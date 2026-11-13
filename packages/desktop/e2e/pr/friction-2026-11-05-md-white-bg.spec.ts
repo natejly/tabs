@@ -1,6 +1,11 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
+import { bubblesOn } from '../bubbles'
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
+
+let undo: (() => Promise<void>) | undefined
+test.afterEach(async () => { await undo?.(); undo = undefined })
 import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 const SHOTS = '/Users/natejly/.claude/jobs/89b0183b/tmp'
@@ -52,6 +57,7 @@ const paperChecks = async (md: Locator, theme: string) => {
 
 mkdirSync(SHOTS, { recursive: true })
 test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env, theme }) => {
+  undo = await bubblesOn(env, page) // the first phase is the bubble; the plain transcript is checked further down
   const raw = readFileSync(env.fakeScript, 'utf8')
   const script = JSON.parse(raw) as Record<string, unknown>
   script['md-paper'] = { match: 'md-paper-sample', tool: 'none', input: {}, reply: SAMPLE }
@@ -94,7 +100,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     if (theme === 'light') expect(svg.toLowerCase()).not.toContain('#ececee') // dark chat bubbles draw with the dark tokens on purpose; the paper case is checked below
     await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-bubbles.png` })
 
-    // bubbles off: plain transcript
+    // bubbles off: plain transcript (prose on the panel)
     const put = (s: unknown) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(s) })
     const cur = await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json() as Record<string, unknown>
     try {
@@ -104,11 +110,13 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       await openBot(page, 'Bot 05')
       const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
       await expect(plain).toBeVisible({ timeout: 30_000 })
-      expect(await bg(plain)).toBe(WHITE)
-      await paperChecks(plain, theme)
+      expect(await bg(plain), 'prose sits on the panel, it is not paper (styles.css: .transcript .assistant > .md)').toBe('rgba(0, 0, 0, 0)')
       await expect(plain.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 }) // shot must not catch 'Drawing diagram…'
-      const paperSvg = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })
-      expect(paperSvg.toLowerCase(), 'bubbles-off paper diagram uses paper colours').not.toContain('#ececee')
+      if (theme === 'light') { // the light panel is as good as white: the paper palette must hold on it. Dark prose draws with the dark tokens on purpose.
+        await paperChecks(plain, theme)
+        const paperSvg = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })
+        expect(paperSvg.toLowerCase(), 'light prose diagram uses paper colours').not.toContain('#ececee')
+      }
       await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
     } finally { await put(cur) }
 
@@ -138,13 +146,7 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name, exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
+  const full = await openLibraryFileFull(page, 'Bot 01', name) // beside the Bot's chat, expanded: the viewer's paper fills the window
   const doc = full.locator('.viewer-doc').first()
   await expect(doc).toBeVisible()
   expect(await bg(doc)).toBe(WHITE)
@@ -173,12 +175,7 @@ test('mermaid redraw after fixing a syntax error still uses paper colours', asyn
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name, exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
-  const full = page.locator('.fullview')
+  const full = await openLibraryFileFull(page, 'Bot 01', name) // beside the Bot's chat, expanded: the viewer's paper fills the window
   await viewerMenu(page, full, 'Side by side')
   const prev = full.locator('.editor-prev')
   await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
