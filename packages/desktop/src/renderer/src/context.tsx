@@ -346,7 +346,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && e.key.toLowerCase() === 't')) return
       if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
-      else if (k === 'n' || e.key.toLowerCase() === 't') { // ⌘T is ⌘N: a new thread in the open Bot
+      else if (e.key.toLowerCase() === 't') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘T: open anything (components/Omnibox.tsx)
+      else if (k === 'n') { // ⌘N: a new thread in the open Bot
         e.preventDefault()
         if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }

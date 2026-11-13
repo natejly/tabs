@@ -5,7 +5,7 @@ deleteBotsItCreates()
 const KEY = 'ControlOrMeta'
 const TILES_KEY = 'tiles.layout'
 
-test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
+test('Cmd+N makes a thread, Cmd+W closes it without deleting, with a prompt for a running one and the right order of things it closes', async ({ page, env }) => {
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -37,9 +37,9 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   await expect(tabs).toHaveCount(1)
   expect(page.isClosed()).toBe(false)
 
-  // Cmd+T from the composer starts a thread; the first one needs a message to be worth keeping.
+  // Cmd+N from the composer starts a thread; the first one needs a message to be worth keeping.
   await say('plan the trip', 'Plan the Lisbon trip')
-  await press('t')
+  await press('n')
   await expect(tabs).toHaveCount(2)
   await expect(page.getByRole('tab', { selected: true })).toContainText('New thread')
   await say('weekly review please', 'Weekly review')
@@ -59,7 +59,7 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   expect((await threads()).find((t) => t.title === 'Weekly review')?.archived).toBe(false)
 
   // A running thread asks first; Cancel keeps it, "Close anyway" archives it and the run goes on.
-  await press('t')
+  await press('n')
   await box.fill('hold long'); await box.press('Enter')
   await expect.poll(async () => (await threads()).find((t) => t.state === 'working')?.id ?? '').not.toBe('')
   const running = (await threads()).find((t) => t.state === 'working')!
