@@ -50,7 +50,7 @@ import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
 import { splitThreads, stepThread, threadsOf, useThreadState } from '../lib/threads'
-import { ThreadTabs } from './ThreadTabs'
+import { closeThread, ThreadTabs } from './ThreadTabs'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -62,7 +62,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
  * and may swap the transcript + composer for `view`.
  */
 export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode; /** Crew view: rendered above the composer. */ floorBar?: React.ReactNode }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
@@ -112,18 +112,17 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
   }, [agentId, crew])
 
-  const lv = useRef({ agentId, sessionId, crew: !!crew })
-  lv.current = { agentId, sessionId, crew: !!crew }
+  const lv = useRef({ agentId, sessionId, crew: !!crew, name: agent?.name ?? '', toast })
+  lv.current = { agentId, sessionId, crew: !!crew, name: agent?.name ?? '', toast }
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle', pane: noTabs.current }) }
-      // Threads (Bots only): ⌘T new, ⌘⇧[ / ⌘⇧] previous / next.
+      // Threads (Bots only): ⌘⇧[ / ⌘⇧] previous / next. (⌘T and ⌘W are global: context.tsx.)
       const w = lv.current
       if (w.crew || !active.current) return
-      if (appKey(e, mac) === 't') { e.preventDefault(); api.newThread(w.agentId).catch(notifyError) }
-      else if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && !inEditor(e) && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && !inEditor(e) && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
         e.preventDefault()
         const to = stepThread(splitThreads(threadsOf(w.agentId), w.sessionId).all, w.sessionId, e.code === 'BracketLeft' ? -1 : 1)
         if (to) api.openThread(w.agentId, to.id).catch(notifyError)
@@ -234,6 +233,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
+    const offClose = on('close-focus', () => { const w = lv.current; if (active.current && !tile && !w.crew) void closeThread({ id: w.agentId, name: w.name }, w.sessionId, w.toast) }) // in a split the tile closes instead (Tiles)
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {
@@ -246,7 +246,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
     const offDoc = on('open-doc', (d) => { if (active.current && (d as { agentId: string }).agentId === agentId) applyDoc() })
-    return () => { offNew(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
+    return () => { offNew(); offClose(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
