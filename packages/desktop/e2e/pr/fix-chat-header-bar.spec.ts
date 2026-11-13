@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, setMainSize, test } from '../fixtures'
 
-const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/chat-header'
+const SHOTS = process.env.SHOTS_DIR ?? '/Users/natejly/Desktop/personal-agent/qa-shots/chat-header'
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const LONG = Array.from({ length: 40 }, (_, i) => `- [Link number ${i} about September in Bangkok](https://example.com/${i}) with some trailing words`).join('\n')
 
