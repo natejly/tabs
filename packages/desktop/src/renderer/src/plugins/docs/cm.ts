@@ -25,7 +25,7 @@ export const blockTheme = EditorView.theme({
   '.cm-line': { padding: '0' },
   '&.cm-focused': { outline: 'none' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--accent-soft)' },
-  '.cm-scroller': { overflow: 'visible', lineHeight: '1.55' },
+  '.cm-scroller': { overflow: 'visible', lineHeight: '1.55', fontFamily: 'inherit' }, // CodeMirror's base theme sets monospace on the scroller, which .cm-content's inherit would otherwise pick up
   ...findTheme(),
 })
 function findTheme() {
