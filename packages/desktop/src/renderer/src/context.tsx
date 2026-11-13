@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
+import { toggleRail } from './lib/railHidden'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit, on, requestDoc, requestSide } from './lib/bus'
@@ -324,7 +325,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current() })
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true) })
     return off
   }, [])
   useEffect(() => {
