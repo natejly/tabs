@@ -34,7 +34,6 @@ import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { CanvasCard } from '../../plugins/canvas/CanvasCard'
 import { FileMenu, useLiveFile } from '../FileMenu'
-import { PopOutButton } from '../PopOutButton'
 import { UiCard } from '../../plugins/genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -127,7 +126,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
   const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
   if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={hist2} />
-  return <FileCard entry={entry} body={b} now={now} flash={flash} history={hist2} onOpen={() => openArtifact()} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={changes || undefined} onOpen={() => openArtifact()} />
 }
 
 function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
@@ -135,15 +134,16 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
   const gone = live.deleted
   const kind = b.type === 'file' ? kindOfName(live.name) : undefined
   const c = docCard(b.type, live.name, kind)
+  const excerpt = live.text?.trim() ? live.text.split('\n').slice(0, 12).join('\n').slice(0, 400) : ''
   return (
     <DocCard name={live.name} label={c.label} icon={c.icon} gone={gone} flash={flash} onOpen={onOpen}
-      thumb={<FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
+      thumb={excerpt ? <span className="file-thumb large doc-excerpt" aria-hidden="true"><code className={/\.(md|txt)$/i.test(live.name) ? 'prose' : ''}>{excerpt}</code></span>
+        : <FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb && !live.text ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
       actions={gone ? undefined : <>
         <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
         <span className="spacer" />
-        {history}
-        <PopOutButton item={{ type: b.type as 'file', id: b.id, title: live.name, version: b.version, kind }} />
-        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open', 'popout']} />
+        {history || <button type="button" className="btn sm ghost" onClick={onOpen}>Open</button>}
+        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={history ? [] : ['open']} />
       </>} />
   )
 }
