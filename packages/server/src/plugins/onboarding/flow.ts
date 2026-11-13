@@ -1,4 +1,4 @@
-import { BLADE_COLORS, ONBOARDING_STEPS, PROVIDER_IDS, type AgentInput, type OnboardingStep, type AnyProviderId, type ProviderId } from '@boathouse/protocol'
+import { BLADE_COLORS, ONBOARDING_STEPS, PROVIDER_IDS, type Agent, type AgentInput, type AvatarSpec, type MateColor, type MateShape, type OnboardingStep, type AnyProviderId, type ProviderId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
@@ -23,12 +23,40 @@ export const COPY: Record<Step, { title: string; body: string }> = {
   tasks: { title: 'Try one of these', body: 'Only tasks this Bot can do with the tools that are actually connected.' },
 }
 
-/** Same presets as the New Bot dialog. */
+const mate = (shape: MateShape, color: MateColor): AvatarSpec => ({ glyph: 'none', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' }, mate: { shape, color } })
+const CORE = ['computer', 'mac', 'code'] // the Core sections every starter gets, as before
+
+/**
+ * Starter Bots for the first-run crew step. Ids are stable (the desktop picks by id); names are the characters'.
+ * Every starter gets the Core sections (computer, mac, code); the rest is what its job needs, in plain words.
+ */
 export const SETUP_TEMPLATES: { id: string; label: string; description: string; input: AgentInput }[] = [
-  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'] } },
-  { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'] } },
-  { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'] } },
+  { id: 'coding', label: 'Clover: Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Clover', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.', color: BLADE_COLORS.sage, badge: 'code', avatar: mate('flower', 'mint'), avatarBy: 'owner', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'] } },
+  { id: 'inbox', label: 'Moss: Inbox', description: 'Reads mail and drafts replies', input: { name: 'Moss', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies. Never send anything without the owner saying so.', color: BLADE_COLORS.rose, badge: 'mail', avatar: mate('blob', 'pink'), avatarBy: 'owner', plugins: ['memory', 'google', 'files', 'web', ...CORE] } },
+  { id: 'research', label: 'Kite: Research', description: 'Looks things up and writes them down', input: { name: 'Kite', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web, compares sources and writes a short summary that says where each fact came from.', color: BLADE_COLORS.sky, badge: 'research', avatar: mate('triangle', 'sky'), avatarBy: 'owner', plugins: ['memory', 'web', 'retrieval', 'files', 'docs', ...CORE] } },
+  { id: 'voice', label: 'Drip: Voice', description: 'Talk out loud and it talks back', input: { name: 'Drip', role: 'Voice helper', roleBy: 'auto', instructions: 'Talks with the owner out loud. Keep replies short and easy to say aloud, and offer to put anything long in a file instead.', color: BLADE_COLORS.coral, avatar: mate('drop', 'coral'), avatarBy: 'owner', plugins: ['memory', 'voice', 'web', 'files', ...CORE] } },
+  { id: 'calendar', label: 'Hex: Calendar', description: 'Keeps your week straight', input: { name: 'Hex', role: 'Calendar helper', roleBy: 'auto', instructions: "Keeps the owner's week straight and finds time that works. Uses Google Calendar when it is connected. When it is not, say plainly that Calendar needs to be connected in Apps, and stop there.", color: BLADE_COLORS.butter, badge: 'calendar', avatar: mate('hex', 'butter'), avatarBy: 'owner', plugins: ['memory', 'google', 'files', ...CORE] } },
+  { id: 'writing', label: 'Bloom: Writing', description: 'Drafts, edits and tightens text', input: { name: 'Bloom', role: 'Writing helper', roleBy: 'auto', instructions: "Drafts, edits and tightens anything the owner writes. Keep the owner's voice, show changes plainly, and ask before replacing a whole document.", color: BLADE_COLORS.lilac, badge: 'files', avatar: mate('circle', 'lavender'), avatarBy: 'owner', plugins: ['memory', 'docs', 'files', 'web', ...CORE] } },
 ]
+
+export interface StarterResult { id: string; ok: boolean; agent?: Agent; error?: string }
+
+/** One starter Bot; an existing Bot with the same name is reused so a resumed wizard never duplicates. */
+export function startBot(ctx: Ctx, id: string): { agent: Agent; created: boolean } {
+  const t = SETUP_TEMPLATES.find((x) => x.id === id)
+  if (!t) throw new Error('unknown template')
+  const have = ctx.agents.list().find((a) => !a.isMain && a.name === t.input.name)
+  if (have) return { agent: have, created: false }
+  const skills = (t.input.skills ?? []).filter((n) => ctx.skills.has(n))
+  return { agent: ctx.agents.create({ ...t.input, ...(skills.length ? { skills } : {}) }), created: true }
+}
+
+/** Several starters at once. Not all-or-nothing: each Bot succeeds or fails alone and the result says which, so the owner keeps the Bots that were made. */
+export function startBots(ctx: Ctx, ids: string[]): StarterResult[] {
+  return [...new Set(ids)].map((id): StarterResult => {
+    try { return { id, ok: true, agent: startBot(ctx, id).agent } } catch (e) { return { id, ok: false, error: e instanceof Error ? e.message : String(e) } }
+  })
+}
 
 const EMAIL = ['Summarize unread email', 'Draft a reply I can send', 'Find a thread from this week']
 const CAL = ['What is on my calendar today', 'Find a time that works', 'Draft an agenda for the next meeting']

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { USAGE_FEATURES } from '@boathouse/protocol'
-import { featureGroup, foldRows, isBackground, rangeDays } from './usageRange.js'
-import { makeCtx } from './testutil.js'
+import { usageRangeReport } from './index.js'
+import { featureGroup, foldRows, isBackground, rangeDays } from './range.js'
+import { makeCtx } from '../../testutil.js'
 
 test('every raw source maps to one feature, and main vs background follows it', () => {
   const cases: [string, string, boolean][] = [
@@ -46,10 +47,10 @@ test('rangeReport reads the ledger: today by hour, previous period totals', () =
   ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(1e6) })
   ctx.usage.now = () => Date.parse('2026-11-12T12:30:00Z')
   ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(2e6) })
-  const rep = ctx.usage.rangeReport('today')
+  const rep = usageRangeReport(ctx, 'today')
   assert.equal(rep.buckets.length, 24)
   assert.ok(rep.total > rep.prevTotal && rep.prevTotal > 0, `${rep.total} vs ${rep.prevTotal}`)
   assert.equal(rep.buckets.filter((b) => b.usd > 0).length, 1)
-  assert.equal(ctx.usage.rangeReport('7d').buckets.length, 7)
-  assert.equal(ctx.usage.rangeReport('month').calls, 2)
+  assert.equal(usageRangeReport(ctx, '7d').buckets.length, 7)
+  assert.equal(usageRangeReport(ctx, 'month').calls, 2)
 })

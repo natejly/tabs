@@ -1278,7 +1278,7 @@ export interface UsageResponse {
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
 export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
 export type UsageRange = (typeof USAGE_RANGES)[number]
-/** What a call was for, in the owner's words (server/src/usageRange.ts maps raw ledger `source` values to these). */
+/** What a call was for, in the owner's words (server/src/plugins/usage/range.ts maps raw ledger `source` values to these). */
 export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
 export type UsageFeature = (typeof USAGE_FEATURES)[number]
 export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
