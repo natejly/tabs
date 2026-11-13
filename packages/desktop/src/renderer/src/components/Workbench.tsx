@@ -114,10 +114,17 @@ export function Workbench() {
 
   // A thread tab in focus is its Bot's open thread; and a thread that becomes the open one with no tab (⌘T, a switch from elsewhere) gets one.
   const asked = useRef('')
+  const curSeen = useRef(new Map<string, string>())
   useEffect(() => {
     const t = focusTab
     const bot = t && agents.find((a) => a.id === t.botId)
-    if (!t || t.kind !== 'thread' || !bot || bot.currentSessionId === t.ref || !threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) return
+    if (!t || t.kind !== 'thread' || !bot) return
+    // The Bot's open thread just changed to one that has no tab yet (a new thread made by ⌘N): the tab for it is about to open and take focus, so the old focused tab must not pull the Bot back.
+    const prevCur = curSeen.current.get(bot.id)
+    const moved = prevCur !== undefined && prevCur !== bot.currentSessionId
+    curSeen.current.set(bot.id, bot.currentSessionId)
+    if (moved && !W.current.tabs.some((x) => x.id === threadTabId(bot.currentSessionId))) return
+    if (bot.currentSessionId === t.ref || !threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) return
     const key = `${bot.id}:${t.ref}:${bot.currentSessionId}`
     if (asked.current === key) return
     asked.current = key
