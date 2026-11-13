@@ -233,6 +233,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
         </section>
       )}
       <RoutineList routines={mine} pane />
+      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
     </>
   )
 }
