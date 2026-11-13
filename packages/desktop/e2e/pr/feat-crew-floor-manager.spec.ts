@@ -36,7 +36,7 @@ test('floor manager UI: style, chips, lead, participation, Test the floor and a 
   // header: style select, members strip with the lead star
   const style = page.getByLabel('Speaking style').first()
   await expect(style).toBeVisible()
-  await expect(page.locator('.crew-strip-member, .crew-member').first()).toBeVisible()
+  await expect(page.locator('.floor-mate').first()).toBeVisible()
   await style.selectOption('discuss')
   await expect.poll(async () => (await call(env, 'GET', '/api/crews')).crews.find((c: { id: string }) => c.id === crew.id).style).toBe('discuss')
   await style.selectOption('one-voice')
@@ -53,7 +53,7 @@ test('floor manager UI: style, chips, lead, participation, Test the floor and a 
 
   // settings: lead select and participation persist; muted member dims in the strip
   await page.getByRole('button', { name: 'Crew settings' }).click()
-  const lead = page.getByLabel('Lead Bot')
+  const lead = page.getByLabel('Lead Bot', { exact: true })
   await lead.selectOption(members[1]!.id)
   await expect.poll(async () => (await call(env, 'GET', '/api/crews')).crews.find((c: { id: string }) => c.id === crew.id).leadId).toBe(members[1]!.id)
   await page.getByRole('switch', { name: `${members[2]!.name} takes part` }).click()
@@ -61,9 +61,9 @@ test('floor manager UI: style, chips, lead, participation, Test the floor and a 
 
   // Test the floor: one call, nothing posted (the fake provider cannot rank, so the lead would answer)
   const before = (await call(env, 'GET', `/api/agents/${crew.id}/transcript`)).entries.length
-  await page.getByLabel('Sample message').fill('what is the cheapest flight?')
+  await page.getByLabel('Sample message', { exact: true }).fill('what is the cheapest flight?')
   await page.getByRole('button', { name: 'Test the floor' }).click()
-  await expect(page.getByText(/Lead answers|No one is taking part|One voice/).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.floor-plan')).toContainText(/Lead answers|No one is taking part|One voice/, { timeout: 15_000 })
   expect((await call(env, 'GET', `/api/agents/${crew.id}/transcript`)).entries.length).toBe(before)
   await call(env, 'PATCH', `/api/crews/${crew.id}`, { leadId: members[0]!.id, participation: {} }) // leave the seeded crew as found
 })
@@ -92,6 +92,8 @@ test('floor manager screenshots: next-up line, overlays, reactions, clarify card
     { id: m0.id, name: m0.name, confidence: 0.24, reason: 'Could sum up, but the two focuses are disjoint.', focus: '', picked: false, takesPart: true },
     { id: m3.id, name: m3.name, confidence: 0.07, reason: 'Nothing about mail.', focus: '', picked: false, takesPart: true },
   ] } }))
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await turnOnDevMode(page)
   await openCrew(page)
   await expect(page.getByText('Who should take this?').first()).toBeVisible({ timeout: 15_000 })
@@ -100,11 +102,11 @@ test('floor manager screenshots: next-up line, overlays, reactions, clarify card
   await page.screenshot({ path: `${SHOTS}/${theme}-1-crew-chat.png` })
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Crew settings' }).click()
-  await page.getByLabel('Sample message').fill('Am I free Nov 21 to 24, and can you find flights?')
+  await page.getByLabel('Sample message', { exact: true }).fill('Am I free Nov 21 to 24, and can you find flights?')
   await page.getByRole('button', { name: 'Test the floor' }).click()
   await expect(page.getByText('finding flights').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${theme}-2-settings-top.png` })
-  await page.getByText('Test the floor').first().scrollIntoViewIfNeeded()
-  await page.getByRole('button', { name: 'Test the floor' }).scrollIntoViewIfNeeded()
+  await page.locator('.floor-result').scrollIntoViewIfNeeded()
+  await page.locator('.floor-rows').scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOTS}/${theme}-3-test-the-floor.png` })
 })

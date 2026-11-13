@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
-import { Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Actions, Card, Row, type WidgetProps } from '../../widgets/kit'
 
 interface Option { id: string; label: string; sub?: string }
 
@@ -12,7 +12,7 @@ const Clarify: FC<WidgetProps> = ({ data, state, act }) => {
   return (
     <Card>
       <Row><strong className="wg-title">{String(data?.title ?? '')}</strong></Row>
-      {data?.body ? <Row><Meta>{String(data.body)}</Meta></Row> : null}
+      {data?.body ? <Row><div className="clarify-body">{String(data.body)}</div></Row> : null}
       {state === 'active' && (
         <Actions>
           {options.map((o) => {
