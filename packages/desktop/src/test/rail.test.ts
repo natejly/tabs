@@ -4,7 +4,7 @@ import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
 import { crewsForRail, dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
-const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
+const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1, leadId: '', style: 'one-voice', discussRounds: 2, participation: {} })
 const L = (l: Partial<CrewLayout>): CrewLayout => ({ order: [], pins: [], members: {}, ...l })
 const layoutOf = (r: ReturnType<typeof dropOn>): CrewLayout | null => (r && 'layout' in r ? r.layout : null)
 

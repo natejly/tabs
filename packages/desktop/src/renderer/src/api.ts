@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type FloorOverride, type FloorTestRequest, type FloorTestResponse, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
@@ -478,10 +478,13 @@ export const api = {
   // crews
   crews: () => req<CrewsState>('GET', '/api/crews'),
   createCrew: (input: Partial<Pick<Crew, 'name' | 'color' | 'instructions'>> & { memberIds?: string[] }) => req<Crew>('POST', '/api/crews', input),
-  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
+  updateCrew: (id: string, patch: Partial<Pick<Crew, 'name' | 'color' | 'collapsed' | 'instructions' | 'memberIds' | 'leadId' | 'style' | 'discussRounds' | 'participation'>>) => req<Crew>('PATCH', `/api/crews/${id}`, patch),
   /** Ungroup (default) moves the crew's files to the main Bot; `deleteFiles` deletes them with the crew. */
   deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${id}${deleteFiles ? '?files=delete' : ''}`),
   crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${id}/floor`),
+  /** Arm the NEXT typed owner message only (consumed on send); null disarms. */
+  armCrew: (id: string, override: FloorOverride | null) => req<{ ok: true }>('PUT', `/api/crews/${id}/arm`, override),
+  testFloor: (id: string, message: string) => req<FloorTestResponse>('POST', `/api/crews/${id}/floor/test`, { message } satisfies FloorTestRequest),
   freshCrew: (id: string) => req<Crew>('POST', `/api/crews/${id}/fresh`),
   stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${id}/stop`),
   /** Archive pauses the Bot's active routines and returns exactly those; `false` resumes them. */

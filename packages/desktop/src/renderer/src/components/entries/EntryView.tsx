@@ -5,6 +5,9 @@ import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
+import { botStyleOf } from '../../lib/botColor'
+import { crewEventView } from '../../lib/floor'
+import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
@@ -220,7 +223,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
   const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
   const author = !noByline && (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
-    <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
+    <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span>{b.kind === 'assistant_text' && b.focus && <span className="focus-cap"> · {b.focus}</span>}</div>
   ) : null
 
   switch (b.kind) {
@@ -284,6 +287,13 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           <ReactionBar entry={entry} reactions={b.reactions} quote={text} saveTo={!b.streaming && text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
       )
+    }
+    case 'crew_event': {
+      const bot = agents.find((a) => a.id === b.botId)
+      const v = crewEventView(b.type, bot?.name ?? 'A Bot')
+      return v.kind === 'row'
+        ? <div className="crew-pass" role="status"><span className="crew-pass-dot bot-scope" style={botStyleOf(bot) as React.CSSProperties} aria-hidden="true" />{v.text}</div>
+        : <div className="crew-agreed bot-scope" style={botStyleOf(bot) as React.CSSProperties} title={v.title} role="status">{bot && <BotCrewmate agent={bot} mood="idle" size={18} still />}{v.text}</div>
     }
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
