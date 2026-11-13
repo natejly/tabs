@@ -2433,6 +2433,13 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .docdiff-item { display: flex; flex-direction: column; padding: var(--s-1) 0; }
 .list > .docdiff-item { align-items: stretch; } /* .list > li centers: the row took its content width and overflowed a narrow pane on both sides */
 .docdiff-head { text-align: left; }
+/* A narrow pane: the meta line ("Bot 02 · just now") keeps its text and wraps under the version, and the Revert/Restore buttons drop to the next line instead of squeezing it to a fragment. */
+.viewer-history .row { flex-wrap: wrap; }
+.viewer-history { container-type: inline-size; }
+.viewer-history .row > .grow { flex: 1 1 6rem; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; }
+@container (max-width: 400px) { .viewer-history li > .row { justify-content: flex-end; } .viewer-history .row > .grow { flex-basis: calc(100% - 4rem); } } /* narrow: the meta takes the line after the version, the buttons drop to the next line on the right */
+.viewer-history .row > .hint:not(.grow) { margin-left: auto; }
+.viewer-history .row > .docdiff-head { justify-content: flex-start; height: auto; padding-block: var(--s-1); line-height: 1.3; }
 .changes-pop { width: min(520px, 80vw); white-space: normal; }
 .changes-pop .docdiff { margin-top: 0; }
 
