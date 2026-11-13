@@ -98,7 +98,7 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await openSettingsPage(page, 'Appearance'); await openSettingsPage(page, 'General') }
+    const reopen = async () => { await openSettingsPage(page, 'Usage'); await openSettingsPage(page, 'General') }
     await setTs(ts); await setBox(status())
     await openSettings(page, 'General') // the setup checklist (Container runtime) is on General
     const idle = await reference('idle'), bad = await reference('bad')
@@ -127,8 +127,8 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     expect(await color(dotOf('Bot computer setup'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
-    await openSettingsPage(page, 'Privacy & Approvals') // Stop all moved here from Health
-    const sys = page.getByRole('region', { name: 'Stop and local control', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
+    await openSettingsPage(page, 'Approvals & privacy') // Stop all is the page header's kill switch (moved here from Health)
+    const sys = page.locator('.settings-page .page-actions'), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
     await stop.click()
     try {
       await expect(sys.getByText('Stopped', { exact: true })).toBeVisible()

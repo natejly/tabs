@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
+import { openSettingsPage } from '../settingsNav'
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 type Env = { url: string; token: string; fakeScript: string }
@@ -156,7 +158,11 @@ test('split tiles: Mod+Right moves the focused tile and no ring glow is drawn', 
   await expect(second).toHaveClass(/\bfocused\b/)
   await expect(first).not.toHaveClass(/\bfocused\b/)
   expect(await second.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
-  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none') // the head underline, not a window glow
+  // Focus is a stronger card shadow on the tile now (no head underline, no window glow).
+  const shadow = (l: typeof second) => l.evaluate((el) => getComputedStyle(el).boxShadow)
+  expect(await shadow(second)).not.toBe('none')
+  expect(await shadow(second)).not.toBe(await shadow(first))
+  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none')
   await second.getByRole('button', { name: /^Close / }).click()
   await expect(page.locator('.tile')).toHaveCount(0)
 })
@@ -196,14 +202,19 @@ test.describe('dictation (mocked audio)', () => {
 })
 
 test.describe('bubble colors', () => {
-  test('owner bubble is tinted with a readable text color; bot reply text is the theme text', async ({ page }) => {
+  test('owner bubble text is readable on its fill; bot reply text reads on its paper', async ({ page }) => {
     await openBot(page, 'Bot 04')
     await send(page, 'tint check')
-    const bubble = page.locator('.bubble.user.tinted').last()
+    // The owner bubble is a neutral raised bubble now (no Bot tint): readable text on a visible fill.
+    const bubble = page.locator('.bubble.user').last()
     await expect(bubble).toBeVisible({ timeout: 20_000 })
     const { bg, fg } = await bubble.evaluate((el) => { const c = getComputedStyle(el); return { bg: c.backgroundColor, fg: c.color } })
-    expect(['rgb(255, 255, 255)', 'rgb(20, 22, 26)', 'rgb(0, 0, 0)']).toContain(fg)
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
+    const ratio = (a: string, b: string) => {
+      const lum = (c: string) => { const [r, g, bl] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl! }
+      return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    }
+    expect(ratio(fg, bg), 'owner bubble text contrast on its own fill').toBeGreaterThan(7)
     const reply = page.locator('.assistant .md', { hasText: 'tint check' }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
     // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
@@ -221,8 +232,7 @@ test.describe('appearance', () => {
   test('accent swatch sets --accent and saves; switching theme sets data-theme-id', async ({ page, env }) => {
     const before = await call(env, 'GET', '/api/settings')
     try {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+      await openSettingsPage(page, 'General') // Theme and Accent sit under Look and feel
       const accent = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))
       const a0 = await accent()
       await page.getByRole('radio', { name: 'green', exact: true }).click()
@@ -246,11 +256,7 @@ test('embed resize: drag the grip left, then right, ends at start minus the net 
   const bot = ((await call(env, 'GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
   await call(env, 'POST', '/api/files', { agentId: bot, name: 'qa1028.html', text: '<p>embedded</p>' })
   await call(env, 'POST', '/api/files', { agentId: bot, name: 'qa1028.md', text: '![[qa1028.html]]' })
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name: 'qa1028.md', exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
+  await openLibraryFile(page, 'Bot 01', 'qa1028.md')
   const embed = page.locator('.resizable-embed').first()
   const grip = embed.getByRole('separator', { name: 'Resize canvas' })
   await expect(grip).toBeVisible()

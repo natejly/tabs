@@ -44,7 +44,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
-  await openSettingsPage(page, 'Voice')
+  await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on, so the voice settings show the speed slider
 
   await openMore(page, 'Voice')
@@ -56,8 +56,10 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await page.keyboard.press('Enter')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
-  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice' })
-  await expect(panel).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('dialog', { name: /^Voice call with/ })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('dialog', { name: /^Voice call with/ }).getByRole('button', { name: 'Switch to text' }).click() // the compact in-chat panel; the call screen is the default
+  const panel = page.locator('.chat').getByRole('dialog', { name: 'Voice', exact: true })
+  await expect(panel).toBeVisible()
   const thread = panel.getByRole('button', { name: 'Voice thread' })
   await expect(thread).toHaveAttribute('aria-pressed', 'false')
   await expect(panel.locator('.vover-log')).toHaveCount(0)
@@ -72,13 +74,13 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
 
   await setVoice(page, false)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Voice')
+  await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0, { timeout: 10_000 })
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toHaveCount(0)
-  await expect(page.locator('.chat').getByRole('dialog', { name: 'Voice' })).toHaveCount(0)
+  await expect(page.locator('.chat').getByRole('dialog', { name: /^Voice/ })).toHaveCount(0)
   await openMore(page, 'Voice')
   await expect(page.getByRole('option', { name: 'Voice', exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -86,7 +88,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
 
   await setVoice(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Voice')
+  await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible({ timeout: 10_000 })
   await openMore(page, 'Voice')
   await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()

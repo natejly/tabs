@@ -5,7 +5,10 @@ const SETTINGS = 'M2.5 4h3.7M9.8 4h3.7M8 2.5v3M2.5 8h5.7M11.8 8h1.7M10 6.5v3M2.5
 
 test('settings uses sliders', async ({ page }) => {
   const gear = page.getByRole('button', { name: 'Settings', exact: true })
-  await expect(gear.locator('path')).toHaveAttribute('d', SETTINGS)
+  // The rail draws it two-tone (DuoIcon): two sliders bars with a knob each, not the stroked path or a gear.
+  await expect(gear.locator('rect')).toHaveCount(2)
+  await expect(gear.locator('circle')).toHaveCount(2)
+  await expect(gear.locator('path')).toHaveCount(0)
   await gear.click()
   await expect(page.getByRole('tab', { name: 'General' }).locator('path')).toHaveAttribute('d', SETTINGS)
   const dev = page.getByRole('switch', { name: 'Dev mode' })

@@ -7,7 +7,7 @@ export const PAGE_LABELS: Record<SettingsPage, string> = {
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/computer': 'Computers', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
 }
 /** Old tab names that are not old page ids. */
-const OLD_LABELS: Record<string, string> = { looplog: 'loop' }
+const OLD_LABELS: Record<string, string> = { looplog: 'loop', 'privacy&approvals': 'privacy', voiceengines: 'advanced/engines', agentloop: 'advanced/tuning' }
 
 /** Page id for a current id, an old page id (same alias map as lib/nav.ts) or an old tab label such as 'Raw health'. */
 export function pageOf(idOrLabel: string): SettingsPage {
