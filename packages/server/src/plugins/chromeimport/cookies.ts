@@ -1,11 +1,8 @@
 import type { ChromeCookie } from '@boathouse/protocol'
 import type { CdpClient } from '../../slots.js'
 
-/** A cookie host belongs to `site` when it is the site or a subdomain of it. Never a substring. */
-export const hostMatches = (host: string, site: string): boolean => {
-  const h = host.replace(/^\./, '').toLowerCase()
-  return h === site || h.endsWith(`.${site}`)
-}
+export { hostMatches } from '@boathouse/protocol'
+import { hostMatches } from '@boathouse/protocol'
 
 interface Live { name: string; domain: string; path: string }
 const live = async (cdp: CdpClient): Promise<Live[]> => ((await cdp.send('Storage.getCookies', {})) as { cookies?: Live[] }).cookies ?? []
