@@ -1,8 +1,9 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { activityFor, livePresence, mergeAgent, workingState, skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
-import { avatarSvg } from './avatar.js';
+import { accentFgOn, activityFor, livePresence, mergeAgent, workingState, skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { mountCrewmate, mateColor, unmountCrewmate, STATUS_MOOD } from './crewmate.js';
+import { ASK_TEXT, WATCH_EVERY, browseApproval, browsingNow, moodOf, pageInfo, statusLine, watchFor, watchWords } from './browse-core.js';
 import { CLOCK_TICK_MS } from './display.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -16,7 +17,7 @@ const toDom = (nodes) => nodes.map((n) => { if (typeof n === 'string') return do
 const wide = matchMedia('(min-width: 760px)');
 const dark = matchMedia('(prefers-color-scheme: dark)');
 
-const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null, settings: {}, dark: true, screen: 'list', activity: null, offline: false, lastEvent: undefined, shownAt: 0 };
+const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null, settings: {}, dark: true, screen: 'list', frame: {}, page: null, watches: [], saved: new Set(), tabCount: 0, activity: null, offline: false, lastEvent: undefined, shownAt: 0 };
 const bot = () => S.agents.find((a) => a.id === S.botId);
 
 // ---- server calls ----
@@ -62,7 +63,7 @@ function applyTheme() {
   const t = resolveTheme(S.settings, dark.matches);
   for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
-  if (t.dark !== S.dark) { S.dark = t.dark; drawThread(true); }
+  if (t.dark !== S.dark) { S.dark = t.dark; drawThread(true); drawHome(); }
 }
 dark.addEventListener('change', applyTheme);
 
@@ -72,54 +73,185 @@ async function refresh() {
   S.agents = agents;
   if (pending) S.pending = pending;
   if (settings) { S.settings = { theme: settings.theme, accent: settings.accent }; applyTheme(); }
-  drawList();
+  drawHome();
   drawHeader();
   drawOthers();
 }
 
-function setAvatar(el, a) {
-  const sig = JSON.stringify([a?.id, a?.color, a?.blade, a?.avatar, a?.isMain, a?.status]);
-  if (el.dataset.sig === sig) return;
-  el.dataset.sig = sig;
-  el.innerHTML = avatarSvg(a, { status: a?.status }); // our own SVG fragments and validated colors only
+// A Bot's Crewmate (shape and color from its avatar or its id; the main Bot is the lavender squircle). Mood is the Bot's own state, never decoration.
+const mate = (el, a, size, mood) => mountCrewmate(el, a, { size, mood, dark: S.dark });
+const browseNow = () => browsingNow(S.frame, S.botId, Date.now(), browseApproval(S.pending, S.botId));
+/** The selected Bot's mood: what you hold, what waits on you, what it is doing in Chrome, else its own status. */
+function moodNow(a) {
+  const b = browseNow();
+  return moodOf(livePresence(a, S.entries), { held: b.held, needsYou: (pendingCounts(S.pending)[a?.id] || 0) > 0, browsing: b.active && !b.held });
 }
 
-const rows = new Map(); // bot id -> [signature, li]
-function drawList() {
+const swBtns = new Map(); // bot id -> button
+function drawSwitch() {
   const counts = pendingCounts(S.pending);
   const list = pickerBots(S.agents, S.botId);
-  const ul = $('bots');
+  const row = $('switch');
   for (const a of list) {
-    const n = counts[a.id] || 0;
-    const sig = JSON.stringify([a.name, a.role, a.status, n, a.id === S.botId]);
-    let cur = rows.get(a.id);
-    if (!cur) {
-      cur = [sig, h('li', {}, h('button', { onclick: () => select(a.id, true) }, h('span', { className: 'avatar' }), h('span', { className: 't' }, h('div', { className: 'n' }), h('div', { className: 'r' })), null))];
-      rows.set(a.id, cur);
+    let btn = swBtns.get(a.id);
+    if (!btn) {
+      btn = h('button', { type: 'button', className: 'sw', onclick: () => pick(a.id) }, h('span', { className: 'sw-av' }), h('span', { className: 'sw-badge' }));
+      swBtns.set(a.id, btn);
     }
-    const li = cur[1], btn = li.firstChild;
-    if (cur[0] !== sig || !li.dataset.done) {
-      cur[0] = sig;
-      li.dataset.done = '1';
-      li.className = a.id === S.botId ? 'cur' : '';
-      btn.querySelector('.n').textContent = a.name;
-      btn.querySelector('.r').textContent = n ? 'Needs your OK' : a.role || statusLabel(a);
-      btn.querySelector('.badge')?.remove();
-      if (n) btn.append(h('span', { className: 'badge', role: 'img', ariaLabel: `${n} permission request${n > 1 ? 's' : ''} waiting`, textContent: String(n) }));
-      btn.setAttribute('aria-current', a.id === S.botId ? 'true' : 'false');
-    }
-    setAvatar(btn.querySelector('.avatar'), a);
-    if (ul.children[list.indexOf(a)] !== li) ul.insertBefore(li, ul.children[list.indexOf(a)] || null);
+    const n = counts[a.id] || 0, on = a.id === S.botId;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', `${a.name}${a.role ? ', ' + a.role : ''}${n ? `, needs you (${n})` : ''}`);
+    btn.title = a.name;
+    btn.style.setProperty('--bot', mateColor(a));
+    const badge = btn.lastChild;
+    badge.hidden = !n;
+    badge.textContent = String(n);
+    mate(btn.firstChild, a, 34, on ? moodNow(a) : STATUS_MOOD[a.status] || 'idle');
+    if (row.children[list.indexOf(a)] !== btn) row.insertBefore(btn, row.children[list.indexOf(a)] || null);
   }
-  for (const [id, [, li]] of rows) if (!list.some((a) => a.id === id)) { li.remove(); rows.delete(id); }
+  for (const [id, btn] of swBtns) if (!list.some((a) => a.id === id)) { unmountCrewmate(btn.firstChild); btn.remove(); swBtns.delete(id); }
 }
+
+/** The Bot's color tints the composers (send button, field edge) and the page card's call to action. */
+function drawTint() {
+  const hex = mateColor(bot());
+  const app = $('app');
+  if (!hex) { app.style.removeProperty('--bot'); app.style.removeProperty('--bot-fg'); return; }
+  app.style.setProperty('--bot', hex);
+  app.style.setProperty('--bot-fg', accentFgOn(hex, true));
+  for (const id of ['homeText', 'text']) $(id).placeholder = `Message ${bot()?.name || ''}`.trim();
+}
+
+function drawIdentity() {
+  const a = bot(), mood = moodNow(a), b = browseNow();
+  $('homeName').replaceChildren(a?.name || '', a?.role ? h('span', { className: 'role', textContent: ` · ${a.role}` }) : null);
+  $('homeStatus').textContent = a ? statusLine(mood, b.held, b.rows) : '';
+  if (a) mate($('homeAvatar'), a, 44, mood);
+  $('openChat').hidden = !a;
+}
+
+// ---- this page ----
+async function refreshPage() {
+  let tab;
+  try { [tab] = await api.tabs.query({ active: true, currentWindow: true }); } catch { /* no tabs API in a stub */ }
+  const info = pageInfo(tab);
+  const moved = info?.key !== S.page?.key;
+  S.page = info;
+  if (moved) $('pageMsg').textContent = '';
+  drawPage();
+}
+function drawPage() {
+  const a = bot(), p = S.page, name = a?.name || 'your Bot';
+  $('pageTitle').textContent = p ? p.title : 'No web page open';
+  $('pageWhere').textContent = p ? p.where : 'Open a page to ask about it, save it or watch it.';
+  $('pageIcon').replaceChildren(...(p?.favicon ? [h('img', { src: p.favicon, alt: '' })] : []));
+  $('askPage').textContent = `Ask ${name} about this page`;
+  const saved = !!p && S.saved.has(`${a?.id}|${p.key}`), w = p ? watchFor(S.watches, p.key) : undefined;
+  for (const id of ['askPage', 'savePage', 'watchPage']) $(id).disabled = !p || !a;
+  $('savePage').setAttribute('aria-pressed', String(saved));
+  $('savePage').querySelector('.lbl').textContent = saved ? 'Saved to Library' : 'Save to Library';
+  $('savePage').querySelector('.sub').textContent = saved ? `In ${name}'s Library` : 'Page as a note';
+  $('watchPage').setAttribute('aria-pressed', String(!!w));
+  $('watchPage').querySelector('.lbl').textContent = w ? 'Watching this page' : 'Watch this page for changes';
+  $('watchPage').querySelector('.sub').textContent = w ? `Checks ${watchWords(w.every)}. Tap to stop.` : 'Tell me when it changes';
+  if (w) closeWatchPick();
+}
+const pageSay = (t) => ($('pageMsg').textContent = t);
+
+$('askPage').onclick = async () => {
+  const t = await eligibleTab(), name = bot()?.name || 'Your Bot';
+  if (!t) return pageSay(`Turn on Chrome (the Chrome button above) so ${name} can read this page.`);
+  pageSay('');
+  try {
+    // The page itself never rides in the message: the Bot reads the tab with its chrome tool, so what it reads is marked untrusted by the existing taint rules. Title and address go as quoted data.
+    await ctl({ type: 'control:offer', tabId: t.id });
+    await sendText(ASK_TEXT, { kind: 'tab', id: String(t.id), url: t.url.slice(0, 2000), title: (t.title || '').slice(0, 300) });
+    show('chat', 'chat');
+  } catch (e) { pageSay(shortError(e.message)); }
+};
+$('savePage').onclick = async () => {
+  const p = S.page, a = bot();
+  if (!p || !a) return;
+  pageSay('Saving...');
+  try {
+    const r = await api.runtime.sendMessage({ type: 'send', mode: 'page', note: '', agentId: a.id });
+    if (!r?.ok) throw new Error(r?.message);
+    S.saved.add(`${a.id}|${p.key}`);
+    pageSay('');
+  } catch (e) { pageSay(shortError(e.message)); }
+  drawPage();
+};
+const closeWatchPick = () => { $('watchPick').hidden = true; $('watchPage').setAttribute('aria-expanded', 'false'); };
+$('watchPick').replaceChildren(...WATCH_EVERY.map((o) => h('button', { type: 'button', textContent: o.label, onclick: () => setWatch(o.id) })), h('button', { type: 'button', className: 'ghost', textContent: 'Cancel', onclick: closeWatchPick }));
+$('watchPage').onclick = async () => {
+  const p = S.page, a = bot(), w = p ? watchFor(S.watches, p.key) : undefined;
+  if (!p || !a) return;
+  if (!w) { $('watchPick').hidden = !$('watchPick').hidden; $('watchPage').setAttribute('aria-expanded', String(!$('watchPick').hidden)); return; }
+  try { await call('DELETE', `/api/page-watches/${encodeURIComponent(w.id)}`); pageSay(''); } catch (e) { pageSay(shortError(e.message)); }
+  await loadWatches();
+};
+async function setWatch(every) {
+  const p = S.page, a = bot();
+  if (!p || !a) return;
+  try { await call('POST', '/api/page-watches', { agentId: a.id, url: p.url, title: p.title, every }); pageSay(''); } catch (e) { pageSay(shortError(e.message)); }
+  closeWatchPick();
+  await loadWatches();
+}
+async function loadWatches() {
+  const id = S.botId;
+  if (!id || !S.deviceToken) return;
+  try { const w = await call('GET', `/api/page-watches?agentId=${encodeURIComponent(id)}`); if (id === S.botId) S.watches = Array.isArray(w) ? w : []; } catch { if (id === S.botId) S.watches = []; } // an older server has no route: no watch shown, the click says why
+  drawPage();
+}
+
+// ---- browsing now ----
+const stepLi = (r) => h('li', { className: r.state }, h('span', { className: 'mark', ariaHidden: 'true' }), h('span', { className: 'txt', textContent: r.text }));
+function drawBrowse() {
+  const a = bot(), b = browseNow(), ask = browseApproval(S.pending, S.botId), name = a?.name || 'Your Bot';
+  $('tabsLine').textContent = S.tabCount ? `${S.tabCount} tab${S.tabCount > 1 ? 's' : ''}` : '';
+  $('notBrowsing').textContent = `${name} is not using Chrome. Tabs it opens show up here, in the Boathouse tab group.`;
+  $('notBrowsing').hidden = b.active;
+  $('browseBody').hidden = !b.active;
+  const sig = JSON.stringify(b.rows);
+  if ($('steps').dataset.sig !== sig) { $('steps').dataset.sig = sig; $('steps').replaceChildren(...b.rows.map(stepLi)); }
+  const showAsk = !!ask && !b.held;
+  $('askCard').hidden = !showAsk;
+  if (showAsk) {
+    $('askText').replaceChildren(h('strong', { textContent: 'Sending a form always asks. ' }), `${name} wants to: ${ask.summary || ask.title}`);
+    $('askYes').hidden = !ask.inline;
+    $('askHint').textContent = ask.inline ? '' : 'This one needs approving in the Boathouse app.';
+    $('askYes').onclick = () => answer(ask, 'allow-once');
+    $('askNo').onclick = () => answer(ask, 'deny');
+  }
+  $('heldNote').hidden = !b.held;
+  $('heldNote').textContent = `You have the wheel. ${name} waits and sees what you do on the tab.`;
+  $('takeOver').textContent = b.held ? `Hand back to ${name}` : 'Take over this tab';
+  $('takeOver').className = 'wide' + (b.held ? ' primary' : '');
+}
+async function answer(ask, resolution) {
+  $('askYes').disabled = $('askNo').disabled = true;
+  try { await call('POST', `/api/approvals/${encodeURIComponent(ask.approvalId)}/resolve`, { resolution, actionHash: ask.actionHash }); await pollApprovals(); } catch (e) { $('askHint').textContent = shortError(e.message); }
+  $('askYes').disabled = $('askNo').disabled = false;
+}
+$('takeOver').onclick = async () => {
+  const a = bot();
+  if (!a) return;
+  const on = !browseNow().held;
+  try {
+    const r = await ctl({ type: 'control:takeover', agentId: a.id, on });
+    S.frame = { ...S.frame, [a.id]: { steps: [], at: 0, ...S.frame[a.id], held: r?.held === true } };
+    drawHome();
+  } catch (e) { pageSay(shortError(e.message)); }
+};
+
+function drawHome() { drawSwitch(); drawIdentity(); drawPage(); drawBrowse(); drawTint(); }
 
 function drawHeader() {
   const a = bot();
   const live = livePresence(a, S.entries); // follows the stream (agent frames, entries), not only the poll
   $('name').textContent = a?.name || '';
   $('presence').textContent = statusLabel(live);
-  setAvatar($('avatar'), live);
+  mate($('avatar'), a, 32, moodNow(a));
   const m = agentMode(a);
   $('mode').hidden = m === 'normal'; $('mode').className = 'mode ' + m; $('mode').textContent = MODE_LABEL[m]; $('mode').title = 'Shift+Tab cycles Normal, Plan, Skip permissions';
 }
@@ -131,25 +263,33 @@ function show(screen, focus) {
   $('listPane').inert = !wide.matches && screen === 'chat';
   $('chatPane').inert = !wide.matches && screen === 'list';
   if (focus === 'chat') $('text').focus({ preventScroll: true });
-  if (focus === 'list') document.querySelector('#bots [aria-current=true]')?.focus({ preventScroll: true });
+  if (focus === 'list') document.querySelector('#switch [aria-pressed=true]')?.focus({ preventScroll: true });
 }
-wide.addEventListener('change', () => { if (wide.matches && !S.botId) { const b = pickerBots(S.agents, '')[0]; if (b) select(b.id); } show(S.screen); });
+wide.addEventListener('change', () => { if (wide.matches && !S.botId) { const b = pickerBots(S.agents, '')[0]; if (b) pick(b.id); } show(S.screen); });
 $('back').onclick = () => show('list', 'list');
 $('chatPane').onkeydown = (e) => { if (e.key === 'Escape' && !wide.matches && !$('sheet').open) show('list', 'list'); };
 
-function select(id, user) {
+/** Make this Bot the one the home screen is about (and load its chat in the background, so status and approvals are live). */
+function pick(id) {
+  if (id === S.botId && S.entries.length) return drawHome();
   S.botId = id;
+  S.watches = [];
   api.storage.local.set({ panelBot: id });
+  closeWatchPick();
+  pageSay('');
   openChat();
-  show('chat', user && 'chat');
+  drawHome();
+  loadWatches();
 }
+/** Pick a Bot and show its chat. */
+function select(id, user) { pick(id); show('chat', user && 'chat'); }
+$('openChat').onclick = () => show('chat', 'chat');
 
 // ---- thread ----
 async function openChat() {
   S.entries = [];
   S.activity = null;
   S.offline = false;
-  drawList();
   drawHeader();
   drawThread(true);
   try {
@@ -207,7 +347,7 @@ async function connectEvents() {
   es.addEventListener('agent', (ev) => { // every Bot's status rides this stream: presence and the badge in the list stay live between polls
     arm();
     try { S.agents = mergeAgent(S.agents, JSON.parse(ev.data)); } catch { return; }
-    drawList(); drawHeader(); drawWorking();
+    drawHome(); drawHeader(); drawWorking();
   });
   es.onerror = () => { clearTimeout(S.offTimer); S.offTimer = setTimeout(() => { S.offline = true; drawWorking(); }, 3000); reconnect(); }; // desktop waits 3 s too: a blip is not "Waiting for connection"
 }
@@ -256,7 +396,7 @@ function drawWorking(inThread) {
   if (key !== workKey) {
     workKey = key;
     const ava = h('span', { className: 'ava-mini', ariaHidden: 'true' });
-    ava.innerHTML = avatarSvg(bot(), { status: w.mood, detail: false }); // our own SVG fragments and validated colors only
+    mate(ava, bot(), 24, STATUS_MOOD[w.mood] || 'working');
     work.replaceChildren(ava, kind === 'typing'
       ? h('div', { className: 'typing-bubble', role: 'status', ariaLabel: `${name} is typing` }, h('i'), h('i'), h('i'))
       // The role=status wrap stays put; the keyed inner line is new for each label so the flip replays. The clock suffix is aria-hidden: only the label and "No update" are read.
@@ -339,7 +479,7 @@ function approvalEl(r) {
 async function pollApprovals() {
   try { S.pending = await call('GET', '/api/approvals'); } catch { return; }
   drawOthers();
-  drawList();
+  drawHome();
 }
 function drawOthers() {
   const { others } = approvalsByBot(S.pending, S.botId);
@@ -358,13 +498,27 @@ function drawButtons() {
   $('send').disabled = !has;
   $('halt').hidden = !(busy && !has);
 }
+async function sendText(text, viewing) { await call('POST', '/api/sendPrompt', { agentId: S.botId, messageId: uuid(), text, viewing: viewing ?? await offerTab() }); }
 async function send() {
   const text = $('text').value.trim();
   if (!text) return;
   $('text').value = '';
   fit();
-  try { await call('POST', '/api/sendPrompt', { agentId: S.botId, messageId: uuid(), text, viewing: await offerTab() }); } catch (e) { $('text').value = text; fit(); fail(e); }
+  try { await sendText(text); } catch (e) { $('text').value = text; fit(); fail(e); }
 }
+// The home screen's own composer: send, then show the conversation.
+const fitHome = () => { $('homeText').style.height = 'auto'; $('homeText').style.height = Math.min($('homeText').scrollHeight, 132) + 'px'; $('homeSend').disabled = !$('homeText').value.trim(); };
+async function homeSend() {
+  const text = $('homeText').value.trim();
+  if (!text || !S.botId) return;
+  $('homeText').value = '';
+  fitHome();
+  show('chat', 'chat');
+  try { await sendText(text); } catch (e) { $('text').value = text; fit(); fail(e); }
+}
+$('homeText').oninput = fitHome;
+$('homeText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); homeSend(); } };
+$('homeSend').onclick = homeSend;
 // ---- "Using this tab": the chip, and the tab offered to the Bot on send ----
 let useTab = true, tabNow = null;
 api.storage.local.get('useTab').then((v) => { useTab = v.useTab !== false; drawTabChip(); }, () => {});
@@ -400,6 +554,10 @@ async function offerTab() {
   return { kind: 'tab', id: String(t.id), url: t.url.slice(0, 2000), title: (t.title || '').slice(0, 300) };
 }
 for (const ev of [api.tabs.onActivated, api.tabs.onUpdated, api.storage.onChanged, api.permissions.onAdded, api.permissions.onRemoved]) ev.addListener(() => drawTabChip());
+for (const ev of [api.tabs.onActivated, api.tabs.onUpdated, api.windows?.onFocusChanged]) ev?.addListener(() => refreshPage()); // the page card follows the tab you are on
+// What each Bot is doing in Chrome: the service worker keeps the server's frame in session storage (web pages cannot write there).
+api.storage.onChanged.addListener((c, area) => { if (area === 'session' && c.browsing) { S.frame = c.browsing.newValue || {}; drawHome(); } });
+api.storage.session?.get('browsing').then((v) => { if (v?.browsing) { S.frame = v.browsing; drawHome(); } }, () => {});
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
 $('text').onkeydown = (e) => {
@@ -458,9 +616,13 @@ async function drawChrome() {
   let st;
   try { st = await ctl({ type: 'control:status' }); } catch { return; }
   S.st = st;
+  if (st.browsing) S.frame = st.browsing; // the poll backs up the storage event, and moves the staleness clock
   const [tone, label] = controlLabel(st);
   document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
   document.querySelectorAll('.chromeLabel').forEach((l) => { l.textContent = 'Chrome · ' + label; l.title = label; });
+  const [grp] = st.enabled && st.granted && api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }).catch(() => []) : [];
+  S.tabCount = grp ? (await api.tabs.query({ groupId: grp.id }).catch(() => [])).length : 0;
+  drawBrowse(); drawIdentity();
   if (!S.sheet) return;
   const on = st.enabled && st.granted;
   $('on').checked = on;
@@ -497,12 +659,14 @@ async function start() {
   try { await refresh(); } catch (e) { return fail(e); }
   const bots = pickerBots(S.agents, '');
   if (!bots.length) return banner('No Bots yet. Create one in Boathouse.');
-  // Reopening lands in the remembered Bot's chat; a first open on a narrow panel starts at the list.
+  // Reopening lands on the home screen with the Bot you last had open.
   const { panelBot } = await api.storage.local.get('panelBot');
   const mine = pickerBots(S.agents, panelBot).some((b) => b.id === panelBot) ? panelBot : '';
-  const id = mine || (wide.matches ? bots[0].id : '');
+  const id = mine || bots[0].id;
   pollApprovals();
-  if (id) select(id); else show('list');
+  refreshPage();
+  pick(id); // the home screen is the landing, narrow or wide; the chat is one tap away
+  show('list');
 }
 show('list');
 start();
