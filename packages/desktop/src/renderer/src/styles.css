@@ -2151,7 +2151,8 @@ button.reaction-pill { cursor: pointer; }
 ::view-transition-group(*) { animation-duration: var(--dur-spring); animation-timing-function: var(--spring); }
 ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .tile:hover, .tile-close:hover, }
+  .tile:hover, .tile-close:hover { transform: none; }
+}
 
 /* floating voice panel (#/voice) */
 .vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
@@ -2565,6 +2566,53 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .pin-badge { flex: none; display: inline-flex; color: var(--text-2); }
 .lib-pin { position: absolute; top: var(--s-2); right: var(--s-2); }
 @media (prefers-reduced-motion: reduce) { .live-dot, .canvas-pinned { animation: none; } }
+/* ===== live meeting (LiveMeeting.tsx, NotesView.tsx) ===== */
+.lm { container-type: inline-size; }
+.lm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-width: 0; }
+.lm-title { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; }
+.lm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.lm-title h2 { margin: 0; font-size: var(--fs-3, 1.1rem); }
+.mt-chip[data-paused] { background: var(--surface-2); }
+.mt-chip[data-paused] .mt-dot { background: var(--text-3); animation: none; }
+.lm-cols { display: flex; flex-direction: column; gap: var(--s-4); }
+.lm-col { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.lm-col .mt-transcript { flex: none; max-height: 240px; }
+/* wide (main panel or expanded viewer): three columns that scroll on their own; narrow (side viewer): one stacked page */
+@container (min-width: 900px) {
+  .lm-cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s-3); flex: 1; min-height: 0; }
+  .lm-col { min-height: 0; overflow-y: auto; }
+  .lm-col .mt-transcript { flex: 1; max-height: none; }
+}
+.lm-h { margin: 0; font-size: var(--fs-1); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+.lm-wait { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-4) 0; }
+.lm-listen { display: flex; align-items: center; gap: var(--s-3); margin-block: var(--s-2); }
+.lm-halo { position: relative; width: 88px; height: 88px; flex: none; display: flex; align-items: center; justify-content: center; }
+.lm-halo i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--bot-strong); opacity: 0; }
+.lm-halo.on i { animation: lm-ripple 2.8s ease-out infinite; }
+.lm-halo.on i:nth-child(2) { animation-delay: 0.93s; }
+.lm-halo.on i:nth-child(3) { animation-delay: 1.86s; }
+@keyframes lm-ripple { 0% { transform: scale(0.55); opacity: 0.55; } 100% { transform: scale(1.35); opacity: 0; } }
+.lm-sugs, .lm-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.lm-sug-in { animation: lm-in var(--dur-1) var(--ease) both; } /* a new card slides in; reduced motion turns every animation off (styles.css) */
+@keyframes lm-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.lm-sug { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left; font: inherit; font-size: var(--fs-1); cursor: pointer; }
+.lm-sug:hover { border-color: var(--border-strong); }
+.lm-sug[aria-pressed="true"] { border-color: var(--bot-strong); background: var(--bot-tint); }
+.lm-sug-top { display: flex; align-items: center; gap: var(--s-2); width: 100%; }
+.lm-grow { flex: 1; }
+.lm-tag { font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: var(--radius-sm); padding: 0 var(--s-2); flex: none; line-height: 1.5; }
+.lm-notes li { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-1); line-height: 1.45; }
+.lm-say { display: flex; flex-direction: column; gap: var(--s-2); margin-top: auto; padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.lm-say textarea { resize: none; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); border: 1px solid var(--bot-ring); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-1); line-height: 1.5; }
+.lm-summary { margin: 0; max-width: 70ch; line-height: 1.6; }
+.lm-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-4); }
+.lm-notes-view section { display: flex; flex-direction: column; gap: var(--s-2); }
+.lm-item { padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); font-size: var(--fs-1); line-height: 1.45; }
+.lm-item.row { align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.lm-item.row > .grow { flex: 1 1 140px; }
+.lm-notes-view .mt-foot { flex-wrap: wrap; }
+.lm-btns { display: flex; gap: var(--s-2); }
+
 
 /* First-run setup: a full-screen shell (step strip, one character and one line per step, footer). Opaque surfaces; --bot is Pebble's lavender. */
 .ob-shell { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--glass-rail-bg); color: var(--text); }
