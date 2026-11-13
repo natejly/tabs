@@ -65,7 +65,7 @@ const boathouseBrowser: PluginManifest = {
       const id = bot(c.req.param('id')).id
       const { url } = z.object({ url: z.string().max(2048).optional() }).parse(await c.req.json().catch(() => ({})))
       const s = await B.browsersOf(ctx).get(ctx, id)
-      if (url) { const u = await checkUrl(url).catch((e: Error) => { throw new HttpError(400, e.message) }); await B.go(s, (await B.tabOf(s)).targetId, u.href); s.snap = undefined }
+      if (url) { const u = await checkUrl(url).catch((e: Error) => { throw new HttpError(400, e.message) }); const t = await B.tabOf(s); s.snap = undefined; void B.go(s, t.targetId, u.href).catch(() => undefined) } // not awaited: a slow or unreachable site must not hold the request
       pokeAll(ctx)
       return c.json({ ok: true })
     })
