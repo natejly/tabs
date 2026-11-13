@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 import { docx, png, pptx, xlsx } from '../../../server/src/uploads/fixtures/make-fixtures'
 
 // Office previews: slides cards, docx page (sanitized), xlsx formula bar. Files are uploaded through the real API.
@@ -25,14 +26,7 @@ test('office files open in their own viewers', async ({ page, env }) => {
   await page.reload()
   await page.locator('.rail').waitFor()
 
-  const open = async (name: string) => {
-    await page.keyboard.press('Escape') // the previous file opens full view over the rail
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    const tree = page.getByRole('navigation', { name: 'All files' })
-    const row = tree.getByRole('button', { name, exact: true })
-    if (!(await row.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click() // the Bot folder toggles
-    await row.click()
-  }
+  const open = (name: string) => openLibraryFile(page, 'Bot 01', name) // double-click its Library card: the file opens beside the Bot's chat
 
   await open('e2e-deck.pptx')
   const cards = page.locator('.slide-card')
