@@ -136,7 +136,7 @@ test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Al
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
   assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))
   assert.ok(!h.includes('(all chats)') && !h.includes('box_write_file'))
-  assert.ok(h.includes('Hold water'))
+  assert.ok(h.includes('Needs you'))
 })
 
 test('⋯ menu: only when an item exists; Always allow and its visible hint live inside it, Allow for this chat outside', () => {

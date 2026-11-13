@@ -26,7 +26,7 @@ export function callStage(phase: 'listening' | 'thinking' | 'speaking', muted: b
 
 export const CALL_VIEW: Record<CallStage, CallView> = {
   listening: { mood: 'thinking', talk: false, label: 'Listening', ring: true, dots: false, bars: true, live: { tone: 'ok', text: 'Live' } },
-  thinking: { mood: 'thinking', talk: false, label: 'Coming forward', ring: false, dots: true, bars: false, live: { tone: 'ok', text: 'Live' } },
+  thinking: { mood: 'thinking', talk: false, label: 'Thinking', ring: false, dots: true, bars: false, live: { tone: 'ok', text: 'Live' } },
   speaking: { mood: 'happy', talk: true, label: 'Speaking', ring: false, dots: false, bars: true, live: { tone: 'ok', text: 'Live' } },
   muted: { mood: 'sleepy', talk: false, label: 'Paused · not hearing you', ring: false, dots: false, bars: false, live: { tone: 'warn', text: 'Mic off' } },
   ended: { mood: 'done', talk: false, label: 'Finished', ring: false, dots: false, bars: false, live: { tone: 'off', text: 'Call ended' } },

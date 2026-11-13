@@ -20,8 +20,8 @@ import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
 
 const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
-/** The rowing call per mood (mockup App-BotEditor); the preview card reads "Idle · Easy oar". */
-const MOOD_CALL: Record<Mood, string> = { idle: 'Easy oar', happy: 'Happy', thinking: 'Coming forward', working: 'Drive', waiting: 'Hold water', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
+/** The status word per mood; the preview card reads "Idle · Ready". */
+const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
 const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 

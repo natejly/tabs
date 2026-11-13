@@ -241,7 +241,7 @@ export function Switcher() {
                 {(a?.archived || a?.hidden) && <span className="badge">{a.archived && a.hidden ? 'Archived, hidden' : a.archived ? 'Archived' : 'Hidden'}</span>}
                 <span className="spacer" />
                 {c ? <span className="hint">Crew · {plural(c.memberIds.length, 'Bot')}</span>
-                  : devMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
+                  : devMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs you</span> : null}
               </li>
             } else if (it.k === 'cmd') {
               body = <li key={it.c.id} {...li} className={sel ? 'sel' : ''}>

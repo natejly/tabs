@@ -17,11 +17,11 @@ test('thinking runs, waiting alone does not (needs-you is derived by the caller)
   assert.equal(rowState({ status: 'waiting' }), 'none')
 })
 
-test('words: rowing calls for running, shared by label and tooltip', () => {
-  assert.equal(rowWords('running', 'working'), 'Drive')
-  assert.equal(rowWords('running', 'thinking'), 'Coming forward')
+test('words: running words, shared by label and tooltip', () => {
+  assert.equal(rowWords('running', 'working'), 'Working')
+  assert.equal(rowWords('running', 'thinking'), 'Thinking')
   assert.equal(rowWords('error'), 'Hit an error')
-  assert.equal(rowWords('needs'), 'Needs your OK')
+  assert.equal(rowWords('needs'), 'Needs you')
   assert.equal(rowWords('unread'), 'Unread messages')
   assert.equal(rowWords('none'), undefined)
 })

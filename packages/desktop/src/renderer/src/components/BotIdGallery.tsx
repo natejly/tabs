@@ -19,7 +19,7 @@ export function BotIdGallery() {
         <div className="rail-drag" />
         <div className="rail-scroll">
           {bots.map((a) => (
-            <Tip key={a.id} side="right" label={<BotLabel agent={a} meta={a.status === 'idle' ? 'Idle' : a.status === 'waiting' ? 'Needs your OK' : a.status === 'working' ? 'Working' : 'Thinking'} />}>
+            <Tip key={a.id} side="right" label={<BotLabel agent={a} meta={a.status === 'idle' ? 'Idle' : a.status === 'waiting' ? 'Needs you' : a.status === 'working' ? 'Working' : 'Thinking'} />}>
               <button className={`rail-tile rail-bot${a.id === active ? ' active' : ''}`} aria-label={a.name} onClick={() => setActive(a.id)}><Avatar agent={a} size={38} /></button>
             </Tip>
           ))}

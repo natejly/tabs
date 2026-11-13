@@ -89,7 +89,7 @@ final class ProtocolFixtureTests: XCTestCase {
 
     func testAgentAndCrewsDecode() throws {
         let a = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"x","name":"Mail","status":"waiting","kind":"bot","isMain":false,"futureField":1}"#.utf8))
-        XCTAssertEqual(a.status.call, "Hold water")
+        XCTAssertEqual(a.status.call, "Needs you")
         let s = try JSONDecoder().decode(CrewsState.self, from: Data(#"{"crews":[{"id":"c","name":"C","memberIds":["x"]}],"layout":{"order":["c"],"pins":[],"members":{"c":["x"]}}}"#.utf8))
         XCTAssertEqual(s.layout.members["c"], ["x"])
     }
