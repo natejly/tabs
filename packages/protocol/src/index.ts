@@ -1414,6 +1414,8 @@ export interface ThreadInfo {
   pinned: boolean
   /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
   order: number
+  /** One line: what this thread is for. The owner's words; the title until they set one. */
+  goal?: string
 }
 export interface SseChannelMap {
   entry: Entry
