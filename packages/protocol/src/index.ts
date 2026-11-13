@@ -1180,7 +1180,7 @@ export interface Entry {
 
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
-export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string; /** Point-and-ask on a canvas: the element the owner pointed at (untrusted frame data: selector path, tag, human kind and name, role, text snippet). */ point?: PointedElement }
+export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number; /** Optional page-style context (a plugin treats both as untrusted data). */ url?: string; title?: string; /** Point-and-ask on a canvas: the element the owner pointed at (untrusted frame data: selector path, tag, human kind and name, role, text snippet). */ point?: PointedElement; /** Ask-to-change on a file: the 1-based, inclusive line range the owner selected in `version`. */ lines?: { from: number; to: number } }
 export interface PointedElement { sel: string; tag: string; kind: string; name?: string; role?: string; text?: string }
 export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
@@ -1414,7 +1414,35 @@ export interface ThreadInfo {
   pinned: boolean
   /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
   order: number
+  /** A model pinned to this chat (a kept compare answer stays on the model that wrote it). Absent: the Bot's own model. */
+  model?: string
+  /** One line: what this thread is for. The owner's words; the title until they set one. */
+  goal?: string
 }
+/** One half of a compare: a Bot thread that got the shared prompt (Workbench "Send to two"). */
+export interface ComparePane {
+  side: 'a' | 'b'
+  threadId: string
+  agentId: string
+  agentName: string
+  model: string
+  /** Plain status words for the pane header. */
+  phase: 'thinking' | 'working' | 'ready' | 'needs'
+  archived: boolean
+  kept: boolean
+  startedAt: number
+  /** null while it is still running. */
+  endedAt: number | null
+  usd: number
+  /** false: the model has no price (or nothing was spent), so `usd` says nothing. */
+  priced: boolean
+  tokens: { input: number; output: number }
+  words: number
+  reply: string
+}
+export interface CompareView { id: string; prompt: string; createdAt: number; keptThreadId: string | null; panes: ComparePane[] }
+export interface CompareEstimate { sides: { model: string; usd: number | null }[]; totalUsd: number | null; /** What the figure rests on. */ basis: string }
+export interface CompareSide { agentId: string; /** '' or absent: the Bot's own model. */ model?: string }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -1780,6 +1808,8 @@ export interface DesktopApi {
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
+  openInEditor(file: string): Promise<'vscode' | 'default' | false>
   /** Show the Boathouse browser extension's folder in Finder (a stable copy when packaged). Returns its path. Desktop only. */
   showExtensionFolder(): Promise<string>
   /** Open a file with the operating system's default app. Desktop only. */

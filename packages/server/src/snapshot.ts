@@ -155,7 +155,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
   const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
-  const readOnly = o.readOnly ?? !!agent.planMode
+  const readOnly = o.readOnly ?? (!!agent.planMode || (!!o.session && ctx.plugins.chatPolicy(agent.id, o.session).readOnly))
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
