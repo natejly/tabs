@@ -94,10 +94,10 @@ test.describe('Library Quick Look', () => {
     await tile('c-venue').click()
     await expect(dlg(page)).toBeVisible()
     expect(await page.locator('.ql-panel').getAttribute('data-at')).not.toBeNull() // pointer-opened: grows from the tile
-    const anims = await page.evaluate(() => document.getAnimations().map((a) => ({ n: (a as CSSAnimation).animationName, props: Object.keys(((a.effect as KeyframeEffect).getKeyframes()[0]) ?? {}).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)) })).filter((a) => a.n.startsWith('ql-')))
+    const anims = await page.evaluate(() => document.getAnimations().map((a) => ({ n: (a as CSSAnimation).animationName, props: Object.keys(((a.effect as KeyframeEffect).getKeyframes()[0]) ?? {}).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)) })).filter((a) => (a.n ?? '').startsWith('ql-')))
     expect(anims.length).toBeGreaterThan(0)
     expect(anims.flatMap((a) => a.props).filter((p) => !['opacity', 'transform'].includes(p))).toEqual([])
-    await page.mouse.click(8, 500) // the scrim
+    await page.mouse.click((await page.evaluate(() => innerWidth)) - 8, 500) // the scrim (the left edge is the rail, which sits above it)
     await expect(dlg(page)).toHaveCount(0)
   })
 

@@ -8,7 +8,7 @@ test('the notch switch is plain mode, off by default, and the choice persists', 
   await openSettingsPage(page, 'Appearance')
   const row = page.locator('[data-setting="voice.notch"]')
   await expect(row).toBeVisible() // Dev mode is off in this run
-  await expect(row.getByText("Little rowers on the built-in display's notch show who is working, who needs you and who just finished.")).toBeVisible()
+  await expect(row.getByText("A small status strip at the top of your screen.")).toBeVisible()
   const sw = row.getByRole('switch', { name: 'Show Bots in the notch' })
   await expect(sw).not.toBeChecked() // off by default
   expect((await page.evaluate(() => window.desktop.notch.getSettings())).on).toBe(false)
