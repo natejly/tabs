@@ -1149,7 +1149,8 @@ export type EntryBody =
   | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string }; /** Collapsed sub-items shown when the user expands via chevron. */ items?: string[] }
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
-  | { kind: 'plan'; todos: PlanItem[] }
+  /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
+  | { kind: 'plan'; todos: PlanItem[]; pause?: 'next' | 'held' }
   | {
       kind: 'suggestion'
       suggestionId: string
@@ -1418,6 +1419,8 @@ export interface ThreadInfo {
   model?: string
   /** One line: what this thread is for. The owner's words; the title until they set one. */
   goal?: string
+  /** One half of a compare (Workbench "Send to two"): the group id links the two threads. */
+  compare?: { id: string; side: 'a' | 'b'; kept: boolean }
 }
 /** One half of a compare: a Bot thread that got the shared prompt (Workbench "Send to two"). */
 export interface ComparePane {
@@ -2088,6 +2091,10 @@ export interface PlanItem {
   reason?: string
   /** Upstream id that caused a cascade failure. */
   blockedBy?: string
+  /** The owner skipped this step before it started (status `cancelled`); Restore brings it back. */
+  skipped?: boolean
+  /** The owner changed this step's text before it started. */
+  edited?: boolean
   /** Server-computed. Absent on older cards. */
   state?: PlanState
 }
