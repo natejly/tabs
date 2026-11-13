@@ -10,6 +10,7 @@ import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 
+const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
 /** Thread: the existing chat, pinned to this tab's thread (not the Bot's open one) so two threads of one Bot can sit side by side. */
@@ -41,6 +42,11 @@ function ItemView({ tab, close, setDirty }: TabViewProps) {
 
 function Preview(p: TabViewProps) {
   return <Suspense fallback={null}><PreviewTab {...p} /></Suspense>
+}
+
+/** `browser` tab: `tab.botId` is the Bot whose own browser it shows; `tab.ref` is that Bot's id, or an http(s) address to open there (the omnibox).  Closing the tab drops its socket, which hands back any take-over it started (server side). */
+function BrowserKind({ tab }: TabViewProps) {
+  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} /></Suspense></div>
 }
 
 /** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. A Bot's only thread just closes its tab. A busy thread asks first and keeps running. */
@@ -87,3 +93,4 @@ function FileTab(p: TabViewProps) {
 }
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
+registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind })
