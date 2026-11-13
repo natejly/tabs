@@ -164,13 +164,13 @@ function HistoryDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; on
 }
 
 /** Live name + deleted flag of a file for chat cards: refetched on every SSE update; 404 = deleted. */
-export function useLiveFile(type: string, id: string, title: string): { name: string; deleted: boolean } {
+export function useLiveFile(type: string, id: string, title: string): { name: string; deleted: boolean; text?: string } {
   const { subscribeCanvas } = useApp()
-  const [s, setS] = useState({ name: title, deleted: false })
+  const [s, setS] = useState<{ name: string; deleted: boolean; text?: string }>({ name: title, deleted: false })
   useEffect(() => {
     if (type !== 'file') return
     let dead = false
-    const load = () => api.file(id).then((x: BotFile) => { if (!dead) setS({ name: x.name, deleted: false }) }).catch((e) => { if (!dead && (e as { status?: number })?.status === 404) setS((p) => ({ ...p, deleted: true })) })
+    const load = () => api.file(id).then((x: BotFile) => { if (!dead) setS({ name: x.name, deleted: false, text: x.blobId ? undefined : x.text }) }).catch((e) => { if (!dead && (e as { status?: number })?.status === 404) setS((p) => ({ ...p, deleted: true })) })
     load()
     const off = subscribeCanvas((m) => { if (m.id !== id) return; if (m.type === 'deleted') setS((p) => ({ ...p, deleted: true })); else load() })
     return () => { dead = true; off() }

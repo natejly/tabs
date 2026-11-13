@@ -24,7 +24,8 @@ test('doc card actions row carries a plain Pop out button', () => {
 
 test('every surface wires Pop out: cards, library menu and tiles, and every viewer through the one shell header', () => {
   const r = (p: string) => src(`renderer/src/${p}`)
-  for (const f of ['components/entries/EntryView.tsx', 'plugins/canvas/CanvasCard.tsx']) assert.match(r(f), /<PopOutButton /, f)
+  assert.match(r('plugins/canvas/CanvasCard.tsx'), /<PopOutButton /)
+  assert.match(r('components/entries/EntryView.tsx'), /<FileMenu [^>]*\n?[^]*hide=\{history \? \[\] : \['open'\]\}/) // file cards: Pop out lives in the ⋯ menu
   assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
   for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
   assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
