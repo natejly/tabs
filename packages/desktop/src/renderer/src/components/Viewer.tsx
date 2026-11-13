@@ -10,6 +10,7 @@ const CodeLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => 
 const CodeDiff = lazy(() => import('../plugins/claude-code/CodeDiff').then((m) => ({ default: m.CodeDiff })))
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
+const PreviewViewer = lazy(() => import('./PreviewViewer').then((m) => ({ default: m.PreviewViewer })))
 const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ default: m.UiView })))
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
@@ -33,6 +34,7 @@ export function Viewer(props: ViewerProps) {
   if (item.type === 'code') return <Suspense fallback={fb}>{item.id.startsWith('diff:') ? <CodeDiff id={item.id.slice(5)} /> : <CodeLog id={item.id} />}</Suspense> // a task's Log (its terminal) or Diff, opened from its card
   if (item.type === 'attachment') return <Suspense fallback={fb}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
+  if (item.type === 'preview') return <Suspense fallback={fb}><PreviewViewer {...props} /></Suspense>
   if (item.type === 'ui') return <Suspense fallback={fb}><UiView {...props} /></Suspense>
   return <Suspense fallback={fb}><DocCanvasView {...props} /></Suspense>
 }

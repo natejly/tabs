@@ -126,6 +126,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Voice (the Voice page hosts dictation and instant commands; the notch rows live on Appearance)
   e('voice.dictation-key', 'Dictate in a chat', 'voice', { g: 'voice', scope: 'mac', kw: ['hold fn', 'composer', 'shortcut'], was: ['Dictation'] }),
+  e('voice.sidebar-key', 'Hide the sidebar', 'voice', { g: 'voice', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
   e('voice.thread-keys', 'New and close thread', 'voice', { g: 'voice', scope: 'mac', kw: ['command t', 'command w', 'close tab', 'new thread', 'archive', 'shortcut'] }),
   e('voice.voice', 'Voice', 'voice', { g: 'voice', scope: 'mac', key: 'voice.openaiVoice', kw: ['speech', 'sample', 'say'] }),
   e('voice.speed', 'Speaking speed', 'voice', { g: 'voice', scope: 'mac', key: 'voice.speechWpm', kw: ['wpm', 'rate', 'talk speed'], was: ['Live voice speed'] }),

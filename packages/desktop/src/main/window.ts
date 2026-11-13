@@ -41,6 +41,7 @@ export const webPreferences = () => ({
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
+  webviewTag: true, // the Preview view; main/preview.ts rejects every attach that is not loopback and rewrites its preferences
   backgroundThrottling: false, // a hidden window must keep mic capture and call audio running
 })
 
