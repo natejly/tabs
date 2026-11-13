@@ -50,7 +50,8 @@ import type { PaneTab } from '../lib/commands'
 import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { threadsOf, useThreadState } from '../lib/threads'
+import { setThreads, threadsOf, useThreadState } from '../lib/threads'
+import { openTab } from '../lib/workbench'
 import { WorkItemBand } from './WorkItemBand'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
@@ -129,7 +130,8 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   useEffect(() => setConfirming(false), [agentId])
   const startFresh = () => {
     setConfirming(false)
-    ;(crew ? api.freshCrew(crew.id) : api.newThread(agentId)).catch((e) => setError(errText(e))) // a Bot's old chats stay as threads, so no confirm
+    // a Bot's old chats stay as threads, so no confirm. The new thread is listed at once so its tab can be the one the composer sends to (same as WorkTabs.newThread; its tab takes focus even while a recent close has the auto-open quiet)
+    ;(crew ? api.freshCrew(crew.id) : api.newThread(agentId).then((t) => { setThreads(agentId, [t, ...threadsOf(agentId).filter((x) => x.id !== t.id)]); openTab({ kind: 'thread', ref: t.id, botId: agentId, title: t.title }) })).catch((e) => setError(errText(e)))
   }
 
   const load = useCallback((force = false) => {
