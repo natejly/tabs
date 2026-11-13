@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
+import { toggleRail } from '../lib/railHidden'
 import { cycleIndex, keyAction, listIndex, pushMru, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { CHEAT_SHEET } from '../lib/shortcuts'
@@ -164,6 +165,7 @@ export function KeyNav() {
         else emit('focus-composer')
       }
       else if (a === 'toggle-sidebar') emit('toggle-sidebar')
+      else if (a === 'hide-rail') toggleRail()
       else if (a === 'files') setView('library')
       else if (a === 'new-note') {
         const bots = agents.filter((x) => x.kind === 'bot' && !x.archived)

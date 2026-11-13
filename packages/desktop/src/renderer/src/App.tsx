@@ -13,7 +13,9 @@ import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
 import { clearHelp, useHelpLine } from './lib/helpme'
-import { Avatar, Banner, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
+import { initRail, toggleRail, useRailHidden } from './lib/railHidden'
+import { Icon } from './components/icons'
+import { Avatar, Banner, ConfirmHost, Tip, EmptyState, MarkOnWater, PageFallback } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -30,11 +32,26 @@ const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ def
 const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
+initRail()
 for (const d of pluginDesktops) desktopPlugins.add(d)
 for (const d of pluginDesktops) desktopPlugins.setEnabled(d.id, true)
 
+/** Shown only while the sidebar is hidden: beside the traffic lights, amber dot when any Bot needs you. */
+function RailReveal() {
+  const { agents } = useApp()
+  const needs = agents.filter((a) => a.status === 'waiting').length
+  return (
+    <Tip label={`Show sidebar · ${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}\\`} side="bottom">
+      <button type="button" className="rail-reveal btn ghost icon" aria-label={needs ? `Show sidebar, ${needs} ${needs === 1 ? 'Bot needs' : 'Bots need'} you` : 'Show sidebar'} onClick={() => toggleRail(true)}>
+        <Icon name="panel" />{needs > 0 && <span className="rail-reveal-dot" />}
+      </button>
+    </Tip>
+  )
+}
+
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
+  const railOff = useRailHidden()
   const color = botColorOf(selected ?? undefined)
   const botVars = useMemo(() => botStyle(color), [color])
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
@@ -48,6 +65,7 @@ function Shell() {
   return (
     <div className="app" data-offline={offline || undefined} style={botVars}>
       <Sidebar />
+      {railOff && <RailReveal />}
       <main className="main">
         <div className="main-drag" />
         {offline && <Banner kind="warn">Reconnecting…</Banner>}
