@@ -41,7 +41,7 @@ test('A13: a send while the server is down says so and keeps the draft', async (
 })
 
 test('A15.1: Voice row keeps "Play sample" inside its card', async ({ page }, info) => {
-  await openSettingsPage(page, 'General')
+  await openSettingsPage(page, 'Voice')
   const row = page.locator('[data-setting="voice.voice"]')
   await row.scrollIntoViewIfNeeded()
   // A long voice name (OpenAI or a Mac voice with its locale) is what pushed the button out of the card.
