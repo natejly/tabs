@@ -52,7 +52,7 @@ test('every theme applies its background; screenshots with SHOTS', async ({ page
   try {
     for (const t of THEMES) {
       await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: t.label, exact: true }).click()
-      await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(rgb(t.t.bg))
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.main')!).backgroundColor)).toBe(rgb(t.t.bg)) // .main is the panel on the page background; body is transparent under vibrancy and .app is the darker frame
       expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(t.base)
       if (!SHOTS) continue
       await page.screenshot({ path: `${SHOTS}/${t.id}-settings.png` })
