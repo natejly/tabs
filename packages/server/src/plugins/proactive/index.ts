@@ -83,7 +83,7 @@ export function sweep(ctx: Ctx, now = Date.now()): void {
 }
 
 function onTurn(ctx: Ctx, e: TurnDone): void {
-  if (e.source !== 'user') return
+  if (e.source !== 'user' || e.readOnly) return // a read-only chat schedules and learns nothing
   recordOwnerMessage(ctx, e.agentId, e.messageText)
   if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
   const agent = ctx.agents.get(e.agentId)
