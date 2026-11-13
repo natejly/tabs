@@ -9,11 +9,11 @@ Every Bot row (wide) and tile (collapsed), the main Bot included, wears an `Ava`
 | Mood | When | Look |
 | --- | --- | --- |
 | working | status `thinking` or `working` | the only animated state: a small row and head turn |
-| approval | status `waiting` (the row also shows the "Needs your OK" dot) | still |
+| approval | status `waiting` (the row also shows the "Needs you" dot) | still |
 | error | idle and the chat's newest outcome entry is an `error` | still, with a red `!` mark so it never reads by colour alone |
 | idle | otherwise | still 3D pose |
 
-Busy beats error. The outcome is the newest entry that is not noise (`OUTCOME_NOISE` in the protocol: notices, event lines, thinking, digests, plans, routine events, documents, artifacts). The server seeds it (`GET /api/agents/failed`, `Transcript.lastFailed`) so it survives a reload; live `entry` events update it (`failedAfter`). It is keyed by session id, so starting a new chat clears it. The row tooltip and the collapsed tile's `aria-description` say "Needs your OK", "Hit an error" or "Working".
+Busy beats error. The outcome is the newest entry that is not noise (`OUTCOME_NOISE` in the protocol: notices, event lines, thinking, digests, plans, routine events, documents, artifacts). The server seeds it (`GET /api/agents/failed`, `Transcript.lastFailed`) so it survives a reload; live `entry` events update it (`failedAfter`). It is keyed by session id, so starting a new chat clears it. The row tooltip and the collapsed tile's `aria-description` say "Needs you", "Hit an error" or "Working".
 
 Moods that need a lively face (listening, speaking, celebrating, surprised, sad, sleeping) no longer drive anything; they remain in the `#rowers` dev gallery.
 

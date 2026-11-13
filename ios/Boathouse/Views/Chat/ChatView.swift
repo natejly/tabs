@@ -131,7 +131,7 @@ struct ChatView: View {
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Every Bot rowing in this crew's thread holds water. You can send the next message afterwards.") }
+        } message: { Text("Every Bot in this crew's thread stops. You can send the next message afterwards.") }
         #if DEBUG
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
@@ -177,7 +177,7 @@ struct ChatView: View {
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
             else {
-                // The Bot's Crewmate beside the rowing call ("Coming forward") while it works.
+                // The Bot's Crewmate beside its status word ("Thinking") while it works.
                 HStack(spacing: 10) {
                     BotCrewmate(agent: rowAgent, size: 22)
                     StatusShimmer(text: text, size: 14)
@@ -261,7 +261,7 @@ struct ChatView: View {
     }
 
     private var topBar: some View {
-        // Phone Bot chat (mockup): back, 32 pt Crewmate, name over the rowing call, options; a hairline under it.
+        // Phone Bot chat (mockup): back, 32 pt Crewmate, name over its status word, options; a hairline under it.
         let mockup = !state.split && !isCrew
         return HStack(spacing: mockup ? 4 : 8) {
             if mockup {
