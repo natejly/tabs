@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { ScopedBot, useApp } from '../context'
+import { on } from '../lib/bus'
 import { TileCtx } from '../lib/tileContext'
 import { gridOf, leaves, neighbor, remove, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
@@ -94,7 +95,8 @@ export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayou
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const offClose = on('close-focus', () => { if (openRef.current.includes(focus)) close(focus) }) // ⌘W with nothing above the tiles open
+    return () => { window.removeEventListener('keydown', onKey); offClose() }
   }, [grid, focus, select, close, exit, stage])
 
   return (
