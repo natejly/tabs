@@ -96,13 +96,13 @@ export function Omnibox() {
   }
   const botOf = (id: string) => agents.find((a) => a.id === id)
   const icon = (r: Row) => {
-    if (r.k === 'bot') return <BotCrewmate agent={r.bot.id ? botOf(r.bot.id) ?? { id: r.bot.id } : { id: r.bot.id }} size={24} still />
-    const name = r.k === 'new' ? 'newchat' : r.k === 'thread' ? 'chat' : r.k === 'item' ? (r.i.kind === 'canvas' ? 'panel' : 'file') : r.k === 'ask' ? 'sparkle' : 'globe'
+    const who = r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'new' ? r.botId : undefined
+    if (who) return <span className="omni-mate"><BotCrewmate agent={botOf(who) ?? { id: who }} size={24} still /></span>
+    const name = r.k === 'item' ? (r.i.kind === 'canvas' ? 'panel' : 'file') : r.k === 'ask' ? 'sparkle' : 'globe'
     return <span className="palette-icon omni-ico"><Icon name={name} /></span>
   }
   const sub = (r: Row): string => {
     if (r.k === 'bot') return [r.bot.role, statusWord(r.bot.status)].filter(Boolean).join(' · ')
-    if (r.k === 'thread') return botOf(r.t.botId)?.name ?? ''
     if (r.k === 'item') return botOf(r.i.botId)?.name ?? ''
     return ''
   }
@@ -127,7 +127,7 @@ export function Omnibox() {
               <li key={`${r.k}-${i}-${rowLabel(r, bots)}`} id={`${listId}-${i}`} role="option" aria-selected={i === idx} className={`omni-row bot-scope${i === idx ? ' sel' : ''}`} style={bot ? botStyle(botColorOf(bot)) : undefined}
                 onMouseMove={() => setIdx(i)} onClick={(e) => choose(r, e.shiftKey ? 'split' : e.altKey ? 'background' : 'open')}>
                 {icon(r)}
-                <span className="omni-text"><span className="truncate">{rowLabel(r, bots)}</span>{sub(r) && <span className="palette-detail truncate">{sub(r)}</span>}</span>
+                <span className="omni-text"><span className="truncate">{rowLabel(r, bots)}{r.k === 'thread' && <span className="omni-by"> · {botOf(r.t.botId)?.name}</span>}</span>{sub(r) && <span className="palette-detail truncate">{sub(r)}</span>}</span>
                 <span className="spacer" />
                 {i === idx && <span className="hint">{verb(r)} ↵</span>}
               </li>

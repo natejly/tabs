@@ -578,7 +578,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .omni-chip:hover { color: var(--text); }
 .omni-chip.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
 .omni-row { position: relative; }
-.omni-row.sel { background: var(--surface-hover); box-shadow: inset 2px 0 0 var(--bot, var(--text-2)); }
+.omni-row.sel { background: var(--surface-hover); }
+.omni-row.sel::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; background: var(--bot, var(--text-2)); }
+.omni-mate { display: grid; place-content: center; width: 24px; flex: none; }
+.omni-by { color: var(--text-3); }
+/* the global input rule has five :not() clauses; the id-level :not(#x) out-ranks it so the box header is the only frame */
+.omni .palette-input input:not(#x) { border: 0; outline: none; box-shadow: none; border-radius: 0; background: transparent; }
 .omni-ico { color: var(--bot-strong, var(--text-2)); }
 .omni-text { display: flex; flex-direction: column; min-width: 0; }
 .omni-foot { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-0); }
