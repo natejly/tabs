@@ -22,7 +22,7 @@ async function openNewBot(page: Page) {
   return dlg
 }
 
-test('rail Bots are Crewmates with a variant that follows the app theme', async ({ page, env }) => {
+test('rail Bots are Crewmates with a variant that follows the app theme', async ({ page, env, theme: project }) => {
   const svgs = page.locator('.rail .crewmate')
   await expect.poll(() => svgs.count()).toBeGreaterThan(10)
   expect(await svgs.nth(2).getAttribute('aria-label')).toMatch(/\w/)
@@ -32,10 +32,10 @@ test('rail Bots are Crewmates with a variant that follows the app theme', async 
     await expect.poll(() => page.locator('.rail .crewmate [data-c="body"]').first().evaluate((el) => (el.getAttribute('d')!.match(/M/g) ?? []).length)).toBe(theme === 'dark' ? 2 : 1)
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.locator('.rail').screenshot({ path: `${SHOTS}/rail-${theme}.png` })  }
   }
-  await setTheme(page, env, 'dark')
+  await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
 })
 
-test('chat header shows the Bot as a Crewmate', async ({ page, env }) => {
+test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: project }) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const id = page.locator('[data-testid="chat-identity"] .crewmate, .chat-head .crewmate').first()
@@ -44,16 +44,16 @@ test('chat header shows the Bot as a Crewmate', async ({ page, env }) => {
     await setTheme(page, env, theme)
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.screenshot({ path: `${SHOTS}/chat-${theme}.png`, clip: { x: 0, y: 0, width: 900, height: 140 } }) }
   }
-  await setTheme(page, env, 'dark')
+  await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
 })
 
-test('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env }) => {
+test('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env, theme: project }) => {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Throwaway'); await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'New thread', exact: true }).click() // a fresh Bot already holds its setup turn; a new thread is empty
   const g = page.getByTestId('bot-greeting')
   await expect(g).toBeVisible()
   await expect(g).toContainText("Hi, I'm Throwaway. What can I help you with?")
-  expect((await g.locator('.crewmate').boundingBox())!.width).toBe(40)
+  await expect.poll(async () => Math.round((await g.locator('.crewmate').boundingBox())!.width)).toBe(40) // the entrance scale shrinks the box for ~480ms
   await expect(page.getByText(/No messages with/)).toHaveCount(0)
   const opts = g.locator('button.greet-opt')
   expect(await opts.count()).toBeGreaterThanOrEqual(3)
@@ -64,10 +64,10 @@ test('empty thread: the Bot greets first with a Crewmate and a suggestion list, 
     await setTheme(page, env, theme)
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.screenshot({ path: `${SHOTS}/window-${theme}.png` }) }
   }
-  await setTheme(page, env, 'dark')
+  await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
 })
 
-test('Bot editor: shape, color and mood pickers drive the live preview and persist as owner-chosen', async ({ page, env }) => {
+test('Bot editor: shape, color and mood pickers drive the live preview and persist as owner-chosen', async ({ page, env, theme: project }) => {
   const dlg = await openNewBot(page)
   await dlg.getByLabel('Name', { exact: true }).fill('Crew Tester')
   await expect(dlg.getByRole('radiogroup', { name: 'Crewmate shape' }).getByRole('radio')).toHaveCount(8)
@@ -86,7 +86,7 @@ test('Bot editor: shape, color and mood pickers drive the live preview and persi
     await setTheme(page, env, theme)
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(1200); await dlg.screenshot({ path: `${SHOTS}/editor-${theme}.png` }) }
   }
-  await setTheme(page, env, 'dark')
+  await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
   await dlg.getByRole('button', { name: 'Create' }).click()
   await expect(dlg).toHaveCount(0)
   type A = { name: string; avatar?: { mate?: { shape: string; color: string } }; avatarBy?: string }
@@ -102,7 +102,7 @@ const sample = (env: { app: import('@playwright/test').ElectronApplication }): P
   const m = app.getAppMetrics(), by = (t: string) => m.filter((p) => p.type === t).reduce((s, p) => s + p.cpu.percentCPUUsage, 0)
   return { total: m.reduce((s, p) => s + p.cpu.percentCPUUsage, 0), Tab: by('Tab'), GPU: by('GPU'), Browser: by('Browser') }
 })
-test('perf: idle with the full rail visible, and the 30x48px + 1x160px scene', async ({ page, env }) => {
+test('perf: idle with the full rail visible, and the 30x48px + 1x160px scene', async ({ page, env, theme: project }) => {
   test.skip(!PERF, 'set CREW_PERF=<output file> to run')
   test.setTimeout(600_000)
   const run = async (scenario: string) => {
