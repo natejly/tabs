@@ -28,14 +28,18 @@ test('Mod+, opens Settings', async ({ page }) => {
   await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
 })
 
-test('Mod+T starts a fresh conversation (also from Settings)', async ({ page }) => {
+test('Mod+T opens a blank tab; picking a Bot there starts a fresh conversation (also from Settings)', async ({ page }) => {
   await composer(page).fill('first conversation marker'); await composer(page).press('Enter')
   await expect(page.locator('.transcript')).toContainText('first conversation marker')
   await page.locator('body').click({ position: { x: 5, y: 5 } })
+  const choices = page.getByRole('listbox', { name: 'New tab choices' })
   await page.keyboard.press(`${MOD}+t`)
+  await choices.getByRole('option').first().click() // the blank tab: pick the Bot
   await expect(page.locator('.transcript')).not.toContainText('first conversation marker')
   await page.keyboard.press(`${MOD}+,`)
   await page.keyboard.press(`${MOD}+t`)
+  await expect(choices).toBeVisible()
+  await choices.getByRole('option').first().click()
   await expect(composer(page)).toBeVisible()
 })
 
