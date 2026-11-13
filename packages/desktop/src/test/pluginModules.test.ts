@@ -15,7 +15,7 @@ const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 const ids = (file: RegExp): string[] => fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.readdirSync(path.join(R, 'plugins', d.name)).some((f) => file.test(f))).map((d) => d.name).sort()
 
 const OLD_WIDGETS = ['ambition', 'botintro', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings', 'onboarding']
-const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'meetings', 'backup', 'briefings', 'chromectl']
+const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'meetings', 'backup', 'briefings', 'chromectl', 'boathouse-browser']
 
 test('every widget folder of the old registry has a plugins/<id>/widgets module', () => {
   const have = ids(/^widgets\.tsx?$/)
