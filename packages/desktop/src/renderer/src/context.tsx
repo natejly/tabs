@@ -19,6 +19,7 @@ import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey } from './lib/inEditor'
 import { setThreads } from './lib/threads'
+import { itemTab, openTab as wbOpen, useWorkbench, viewingItem } from './lib/workbench'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 
 
@@ -103,6 +104,8 @@ interface AppState {
   openBeside(item: PanelItem, agentId?: string): void
   /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
   openInLibrary(item: PanelItem, agentId?: string): void
+  /** Open a file/canvas/doc as a workbench tab (`beside`: in a new pane to the right of the focused one). Types with no tab (meeting, code, ui) open in the side panel. */
+  openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean }): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
@@ -116,12 +119,17 @@ const Ctx = createContext<AppState | null>(null)
 /** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
   const s = useApp().panels[agentId]
-  return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
+  const wb = useWorkbench()
+  return viewingItem(wb, agentId) ?? s?.tabs.find((t) => tabKey(t) === s.active) ?? null
 }
 /** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
-export function ScopedBot({ agent, children }: { agent: Agent; children: ReactNode }) {
+/** `sessionId`: show that thread of the Bot instead of its open one (two threads of one Bot side by side). */
+export function ScopedBot({ agent, sessionId, children }: { agent: Agent; sessionId?: string; children: ReactNode }) {
   const v = useApp()
-  const value = useMemo(() => ({ ...v, selected: agent, selectedId: agent.id, selectedCrew: undefined }), [v, agent])
+  const value = useMemo(() => {
+    const me = sessionId && sessionId !== agent.currentSessionId ? { ...agent, currentSessionId: sessionId } : agent
+    return { ...v, agents: me === agent ? v.agents : v.agents.map((a) => (a.id === agent.id ? me : a)), selected: me, selectedId: agent.id, selectedCrew: undefined }
+  }, [v, agent, sessionId])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 export const useApp = (): AppState => {
@@ -419,9 +427,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     select,
     view, setView,
     panels, panelDispatch,
+    openTab: (item, agentId, opts) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      const tab = id ? itemTab(item, id) : null
+      if (!id || !tab) return value.openBeside(item, agentId)
+      wbOpen(tab, opts)
+      select(id)
+    },
     openBeside: (item, agentId) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
+      if (itemTab(item, id)) return value.openTab(item, id) // chat cards and widgets: files and canvases are tabs now
       requestSide()
       dispatchPanels({ agentId: id, a: { t: 'open', item } })
       select(id)
@@ -430,6 +446,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openInLibrary: (item, agentId) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
+      if (itemTab(item, id)) return value.openTab(item, id)
       requestDoc(id, { ...item, version: undefined })
       select(id)
     },

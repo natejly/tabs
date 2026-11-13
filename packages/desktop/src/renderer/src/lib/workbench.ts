@@ -1,0 +1,267 @@
+import { useSyncExternalStore } from 'react'
+import type { PanelItem } from './panel'
+import { leaves, MAX_PANES, place, remove, replaceLeaf, sanitize, setRatio, type DropZone, type Path, type TileNode } from './tiles'
+
+/**
+ * The workbench: one strip of tabs per window, any of them tileable. Pure model, reducer and a tiny store (the UI is components/Workbench.tsx).
+ *
+ * - A tab is { kind, ref } owned by one Bot. `id = kind:ref`, so a tab appears once per window (opening it again focuses it, or its pane).
+ * - `layout` is the tile tree; its leaves are tab ids. null = one pane showing `focus`.
+ * - A pane shows one tab; closing a pane leaves the tab in the strip, closing the tab closes its pane.
+ */
+export interface WbTab {
+  id: string
+  kind: string
+  /** The owning Bot (colour, character, ⌘T target). */
+  botId: string
+  /** What the tab shows, unique within its kind: a thread id, a canvas/file id, a URL. */
+  ref: string
+  title: string
+  pinned?: boolean
+  /** Unsaved edits: shows the dot in the strip and makes the default `canClose` ask. A tab component sets it with `setDirty`. */
+  dirty?: boolean
+  /** Viewer payload for canvas/file tabs. */
+  item?: PanelItem
+}
+/** What a caller passes to open a tab. */
+export type OpenTab = Omit<WbTab, 'id' | 'pinned' | 'dirty'> & { id?: string }
+
+export interface WbState {
+  tabs: WbTab[]
+  focus: string | null
+  layout: TileNode | null
+  /** The tab each Bot had focused last (a rail click returns to it). */
+  last: Record<string, string>
+}
+export const wbInit: WbState = { tabs: [], focus: null, layout: null, last: {} }
+
+export const tabId = (kind: string, ref: string): string => `${kind}:${ref}`
+export const threadTabId = (threadId: string): string => tabId('thread', threadId)
+
+export type WbAction =
+  | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean }
+  | { t: 'focus'; id: string }
+  | { t: 'close'; id: string }
+  | { t: 'closePane'; id: string }
+  | { t: 'exitSplit' }
+  | { t: 'move'; id: string; before: string }
+  | { t: 'pin'; id: string }
+  | { t: 'patch'; id: string; patch: Partial<Pick<WbTab, 'title' | 'dirty' | 'item'>> }
+  | { t: 'drop'; id: string; target: string; zone: DropZone }
+  | { t: 'ratio'; path: Path; ratio: number }
+  | { t: 'step'; dir: 1 | -1 }
+  | { t: 'nth'; n: number }
+  | { t: 'keep'; keep: (t: WbTab) => boolean }
+
+const norm = (n: TileNode | null): TileNode | null => (n && 'dir' in n ? n : null)
+const paneIds = (s: WbState): string[] => (s.layout ? leaves(s.layout) : s.focus ? [s.focus] : [])
+
+/** Focus `id`: its pane if it is tiled, else it takes the focused pane's place. */
+function show(s: WbState, id: string): WbState {
+  const tab = s.tabs.find((t) => t.id === id)
+  if (!tab) return s
+  let layout = s.layout
+  if (layout && !leaves(layout).includes(id) && s.focus && leaves(layout).includes(s.focus)) layout = replaceLeaf(layout, s.focus, id)
+  if (layout === s.layout && s.focus === id && s.last[tab.botId] === id) return s
+  return { ...s, layout, focus: id, last: { ...s.last, [tab.botId]: id } }
+}
+
+/** Where a new tab goes: after its Bot's last tab, so a Bot's tabs stay together; else at the end. */
+function insertAt(tabs: WbTab[], tab: WbTab): WbTab[] {
+  let at = -1
+  tabs.forEach((t, i) => { if (t.botId === tab.botId && !t.pinned) at = i })
+  const out = [...tabs]
+  out.splice(at < 0 ? out.length : at + 1, 0, tab)
+  return out
+}
+
+/** The tab to land on when `id` goes away: the nearest of the same Bot (left first), else the nearest overall. */
+function neighbourOf(tabs: WbTab[], id: string): string | null {
+  const i = tabs.findIndex((t) => t.id === id)
+  if (i < 0) return null
+  const rest = tabs.filter((t) => t.id !== id)
+  if (!rest.length) return null
+  const bot = tabs[i]!.botId
+  const pick = (r: WbTab[]) => r.find((t) => t.botId === bot)
+  return (pick([...tabs.slice(0, i)].reverse()) ?? pick(tabs.slice(i + 1)) ?? tabs[i - 1] ?? tabs[i + 1])!.id
+}
+
+export function wbReducer(s: WbState, a: WbAction): WbState {
+  switch (a.t) {
+    case 'open': {
+      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
+      const have = s.tabs.find((t) => t.id === id)
+      const next: WbState = have
+        ? { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, title: a.tab.title || t.title, ...(a.tab.item ? { item: a.tab.item } : {}) } : t)) }
+        : { ...s, tabs: insertAt(s.tabs, { ...a.tab, id }) }
+      if (a.focus === false) return next
+      // Beside: its own pane to the right of the focused one (past the cap, or already tiled, it just takes focus like any open).
+      if (a.beside && s.focus && s.focus !== id && !paneIds(s).includes(id) && paneIds(s).length < MAX_PANES) {
+        const botId = next.tabs.find((t) => t.id === id)!.botId
+        return { ...next, layout: norm(place(s.layout, s.focus, id, 'right')), focus: id, last: { ...s.last, [botId]: id } }
+      }
+      return show(next, id)
+    }
+    case 'focus': return show(s, a.id)
+    case 'close': {
+      if (!s.tabs.some((t) => t.id === a.id)) return s
+      const tabs = s.tabs.filter((t) => t.id !== a.id)
+      const last = Object.fromEntries(Object.entries(s.last).filter(([, v]) => v !== a.id))
+      let layout = s.layout, focus = s.focus
+      if (layout && leaves(layout).includes(a.id)) {
+        const rest = leaves(layout).filter((x) => x !== a.id)
+        layout = remove(layout, a.id)
+        // 'remove' ends tiling when one pane is left; the survivor becomes the single pane
+        if (!layout && rest[0]) focus = focus === a.id ? rest[0] : focus
+        else if (focus === a.id) focus = rest[Math.max(0, leaves(s.layout!).indexOf(a.id) - 1)] ?? rest[0] ?? null
+      } else if (focus === a.id) focus = neighbourOf(s.tabs, a.id)
+      const out: WbState = { ...s, tabs, layout, focus, last }
+      return focus ? show(out, focus) : out
+    }
+    case 'closePane': {
+      if (!s.layout || !leaves(s.layout).includes(a.id)) return s
+      const order = leaves(s.layout)
+      const layout = remove(s.layout, a.id)
+      const rest = order.filter((x) => x !== a.id)
+      const focus = s.focus === a.id ? (rest[Math.max(0, order.indexOf(a.id) - 1)] ?? rest[0]!) : s.focus
+      return show({ ...s, layout, focus }, focus!)
+    }
+    case 'exitSplit': return s.layout ? { ...s, layout: null } : s
+    case 'move': {
+      const ids = s.tabs.map((t) => t.id), from = ids.indexOf(a.id), to = ids.indexOf(a.before)
+      if (from < 0 || to < 0 || from === to) return s
+      const tabs = [...s.tabs]
+      const [m] = tabs.splice(from, 1)
+      tabs.splice(tabs.findIndex((t) => t.id === a.before) + (from < to ? 1 : 0), 0, m!)
+      return { ...s, tabs }
+    }
+    case 'pin': {
+      const t = s.tabs.find((x) => x.id === a.id)
+      if (!t) return s
+      const pinned = !t.pinned
+      const rest = s.tabs.filter((x) => x.id !== a.id)
+      const me = { ...t, pinned }
+      if (!pinned) return { ...s, tabs: s.tabs.map((x) => (x.id === a.id ? me : x)) }
+      const firstFree = rest.findIndex((x) => !x.pinned)
+      rest.splice(firstFree < 0 ? rest.length : firstFree, 0, me) // pinned tabs lead the strip
+      return { ...s, tabs: rest }
+    }
+    case 'patch': {
+      if (!s.tabs.some((t) => t.id === a.id)) return s
+      let changed = false
+      const tabs = s.tabs.map((t) => {
+        if (t.id !== a.id) return t
+        const next = { ...t, ...a.patch }
+        if (next.title === t.title && next.dirty === t.dirty && next.item === t.item) return t
+        changed = true
+        return next
+      })
+      return changed ? { ...s, tabs } : s
+    }
+    case 'drop': {
+      if (!s.tabs.some((t) => t.id === a.id)) return s
+      const target = s.layout ? a.target : s.focus
+      if (!target) return s
+      const raw = place(s.layout, target, a.id, a.zone)
+      if (raw === s.layout) return s // refused: onto itself, past the pane cap
+      return show({ ...s, layout: norm(raw), focus: a.id }, a.id)
+    }
+    case 'ratio': return s.layout ? { ...s, layout: setRatio(s.layout, a.path, a.ratio) } : s
+    case 'step': {
+      if (s.tabs.length < 2 || !s.focus) return s
+      const i = s.tabs.findIndex((t) => t.id === s.focus)
+      return show(s, s.tabs[(i + a.dir + s.tabs.length) % s.tabs.length]!.id)
+    }
+    case 'nth': {
+      const id = s.layout ? leaves(s.layout)[a.n - 1] : s.tabs[a.n - 1]?.id
+      return id ? show(s, id) : s
+    }
+    case 'keep': {
+      const gone = s.tabs.filter((t) => !a.keep(t)).map((t) => t.id)
+      return gone.reduce((acc, id) => wbReducer(acc, { t: 'close', id }), s)
+    }
+  }
+}
+
+/** The tab ids shown in panes, in reading order. */
+export const shownTabs = (s: WbState): string[] => paneIds(s)
+export const focusedTab = (s: WbState): WbTab | undefined => s.tabs.find((t) => t.id === s.focus)
+/** The last tab `botId` had focused, if it is still open. */
+export const lastTabOf = (s: WbState, botId: string): WbTab | undefined => s.tabs.find((t) => t.id === s.last[botId] && t.botId === botId) ?? s.tabs.filter((t) => t.botId === botId).at(-1)
+
+// ---- persistence: per window, in the renderer's local store ----
+const KEY = 'boathouse.workbench'
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+
+/** Unsaved text is the tab component's to restore; the dirty flag is not persisted. */
+export function sanitizeState(raw: unknown): WbState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const seen = new Set<string>()
+  const tabs: WbTab[] = []
+  for (const v of Array.isArray(r.tabs) ? r.tabs : []) {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    if (!str(o.kind) || !str(o.ref) || !str(o.botId)) continue
+    const id = tabId(o.kind, o.ref)
+    if (seen.has(id)) continue
+    seen.add(id)
+    const t: WbTab = { id, kind: o.kind, ref: o.ref, botId: o.botId, title: typeof o.title === 'string' ? o.title : '' }
+    if (o.pinned === true) t.pinned = true
+    const it = o.item as Record<string, unknown> | undefined
+    if (it && typeof it === 'object' && str(it.id) && str(it.type)) t.item = { type: it.type as PanelItem['type'], id: it.id, title: typeof it.title === 'string' ? it.title : '', ...(typeof it.version === 'number' ? { version: it.version } : {}), ...(str(it.kind) ? { kind: it.kind } : {}) }
+    tabs.push(t)
+  }
+  const layout = sanitize(r.layout, seen)
+  const shown = layout ? leaves(layout) : []
+  const focus = str(r.focus) && seen.has(r.focus) && (!layout || shown.includes(r.focus)) ? r.focus : (shown[0] ?? tabs[0]?.id ?? null)
+  const last: Record<string, string> = {}
+  const lr = (r.last && typeof r.last === 'object' ? r.last : {}) as Record<string, unknown>
+  for (const [bot, id] of Object.entries(lr)) if (str(id) && tabs.some((t) => t.id === id && t.botId === bot)) last[bot] = id
+  return { tabs, focus, layout, last }
+}
+
+export function loadState(st: Store = localStorage): WbState {
+  try { return sanitizeState(JSON.parse(st.getItem(KEY) ?? 'null')) } catch { return wbInit }
+}
+export function saveState(s: WbState, st: Store = localStorage): void {
+  try {
+    if (!s.tabs.length) return st.removeItem(KEY)
+    st.setItem(KEY, JSON.stringify({ tabs: s.tabs.map(({ dirty: _d, ...t }) => t), focus: s.focus, layout: s.layout, last: s.last }))
+  } catch { /* private mode */ }
+}
+
+// ---- the store: one per window ----
+let state: WbState | undefined
+const subs = new Set<() => void>()
+const get = (): WbState => (state ??= typeof localStorage === 'undefined' ? wbInit : loadState())
+export function wbDispatch(a: WbAction): void {
+  const next = wbReducer(get(), a)
+  if (next === state) return
+  state = next
+  saveState(next)
+  subs.forEach((f) => f())
+}
+export const wbGet = get
+const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+export const useWorkbench = (): WbState => useSyncExternalStore(subscribe, get)
+/** Test hook: replaces the window's state. */
+export function wbReset(s: WbState = wbInit): void { state = s; subs.forEach((f) => f()) }
+/** Open (or focus) a tab from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
+export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts })
+
+/** A viewer item as a tab: canvases and docs are 'canvas' tabs, files and attachments 'file' tabs. Meetings, code logs and UI cards stay in the side pane (null). */
+export function itemTab(item: PanelItem, botId: string): OpenTab | null {
+  const kind = item.type === 'canvas' || item.type === 'doc' ? 'canvas' : item.type === 'file' || item.type === 'attachment' ? 'file' : null
+  return kind ? { kind, ref: `${item.type}:${item.id}`, botId, title: item.title, item } : null
+}
+/** The file or canvas this Bot's owner has on screen (a pane's tab, else the focused one): sent with each message as "viewing X". */
+export function viewingItem(s: WbState, botId: string): PanelItem | null {
+  const ids = shownTabs(s)
+  const t = ids.map((id) => s.tabs.find((x) => x.id === id)).find((x) => x?.botId === botId && x.item)
+  return t?.item ?? null
+}
+
+/** Bots whose tab changes were made by closing a thread: the server's "open thread" moves, but no tab should open for it. */
+const quiet = new Map<string, number>()
+export const quietFor = (botId: string, ms = 1200): void => void quiet.set(botId, Date.now() + ms)
+export const isQuiet = (botId: string): boolean => (quiet.get(botId) ?? 0) > Date.now()
