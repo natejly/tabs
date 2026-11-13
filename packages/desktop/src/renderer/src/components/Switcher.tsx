@@ -21,6 +21,7 @@ import { Icon, type IconName } from './icons'
 const COMMANDS: { id: string; label: string; icon: IconName; run: string; keywords?: string }[] = [
   { id: 'go-files', label: 'Go to Files', icon: 'library', keywords: 'library', run: 'library' },
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
+  { id: 'browser', label: "Open the Bot's browser", icon: 'globe', keywords: 'web site chrome', run: 'browser' },
   { id: 'preview', label: 'Open preview…', icon: 'globe', keywords: 'localhost server dev site', run: 'preview' },
   { id: 'toggle-sidebar', label: 'Toggle sidebar', icon: 'panel', keywords: 'hide show rail', run: 'toggle-rail' },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
@@ -193,6 +194,10 @@ export function Switcher() {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
       if (!p.ok) toast(PREVIEW_REFUSAL)
       else openBeside({ type: 'preview', id: p.url, kind: 'url', title: previewLabel(p.url) }, id)
+    }
+    else if (c.run === 'browser') {
+      const b = selected ?? agents.find((a) => !a.archived)
+      if (b) openBeside({ type: 'browser', id: b.id, title: `${b.name}'s browser` }, b.id)
     }
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'toggle-rail') toggleRail(true)
