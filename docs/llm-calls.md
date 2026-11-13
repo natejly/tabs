@@ -33,7 +33,8 @@ Terms used below:
 | 15 | Bot role refinement | `plugins/agents/botid.ts:70` `refine` | lowModel's | lowModel | review | per provider | no |
 | 16 | Bot avatar spec (living avatars) | `plugins/agents/botid.ts:91` | lowModel's | lowModel | review | per provider | no |
 | 17 | New-bot suggestion | `plugins/agents/botid.ts:169` | lowModel's | lowModel | review | per provider | no |
-| 18 | Crew router fallback | `plugins/crew/router.ts:49` | lowModel's | lowModel | review | per provider | no |
+| 18 | Crew floor manager: who answers the owner (one call per un-tagged message; also each Discuss round and Test the floor) | `plugins/crew/manager.ts` `rank` | lowModel's | lowModel | review (JSON schema) | per provider | no (the lead answers) |
+| 18b | Crew novelty check on a Bot-to-Bot reply or second voice (a bare "agreed" skips it) | `plugins/crew/manager.ts` `heldBack` | lowModel's | lowModel | review (JSON schema) | per provider | no (the reply posts) |
 | 19 | Meeting notes, summary, expand, ask | `plugins/meetings/model.ts:11` `askMarkdown` | lowModel's | `lowModel(agent)` | review | per provider | no |
 | 20 | Quick check (yes/no or pick-one) | `decisions.ts` `triage` / `triageChoice` | any (the Background model's) | `lowModel(agent)` | review, JSON `{answer, confidence}` | per provider | no |
 | 21-22 | (removed) OpenAI Decisions / Responses / local-logprobs engines | - | - | - | - | - | - |
@@ -205,6 +206,8 @@ Everything else is API key (or local, free) only. That covers Decisions (#20), e
 - **Abort:** a newer call for the same meeting aborts the old one.
 - **Ledger:** `source:'meetings'` (was `user`).
 
+**Live meeting screen** (`plugins/meetings/live.ts`, `POST /api/meetings/:id/live`): one `review` call on `lowModel(agent)` returns typed suggestion cards (`answer` / `ask` / `remind`, each with a source line drawn from the retrieval hits, the owner's notes or the calendar) and the running notes bullets. At most one call per meeting every 20 s (`liveEnv.minGapMs`), none while no transcript line or rough note changed, and cards already shown are sent back so they are not repeated. The end-of-meeting notes now carry `## Summary` and `## Open questions` sections, which the notes screen reads (`notesView.ts`). Audio is never sent; only transcript text, as for assist.
+
 ### 9–19. Background `review` calls
 
 These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, so routing, billing and the ledger apply.
@@ -220,7 +223,8 @@ These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, 
 | 15 | `plugins/agents/botid.ts:70` refine | Auto-role Bot, once per fingerprint | lowModel(a) | botid | 10 min backoff |
 | 16 | `plugins/agents/botid.ts:91` | `POST /api/botid/avatar/:id` (Regenerate). Returns `{glyph, hat, eyewear, accessory, colors}`; no image model | lowModel(a) | botid | none |
 | 17 | `plugins/agents/botid.ts:169` | `POST /api/botid/suggest` | lowModel() | botid | none |
-| 18 | `plugins/crew/router.ts:49` | Crew reply routing when any quick-check score is null | lowModel() | crew-router | none |
+| 18 | `plugins/crew/manager.ts` rank | Crew floor manager: an owner message with no tag, reply-to or single Bot; each Discuss round; Test the floor | lowModel() | crew-floor | the lead answers |
+| 18b | `plugins/crew/manager.ts` heldBack | A Bot-to-Bot reply or second voice, before posting (not a bare "agreed") | lowModel() | crew-novelty | the reply posts |
 | 19 | `plugins/meetings/model.ts:11` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `lowModel(agent)` | meetings | the summary keeps the existing notes and transcript |
 | 41 | `plugins/crew/route.ts:38` pickBot | An owner message to the main Bot, concierge Suggest or Auto, at least one other Bot, no @Bot in the text | lowModel() | main-router | the main Bot answers itself |
 
@@ -244,7 +248,6 @@ Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions
 |---|---|---|---|---|
 | Steer/parallel triage | `loop.ts` `triageDefault` | steer, parallel or both? | 1.5 s, p >= 0.95 | the stream fallback (#5) on the Background model |
 | Heartbeat gate (opt-in `decisionsGate`) | `heartbeat.ts` | Is there something worth interrupting the owner about right now? | 4 s, skip the turn only when p < GATE_MIN | fail open: run the turn |
-| Crew speaker router | `plugins/crew/router.ts` | Should <name> speak next? (one call per member) | 4 s | any null: the router review (#18) |
 | Voice end-of-call | `plugins/voice/index.ts` | Is the user ending the conversation? | 4 s | keep talking |
 | Meetings question veto | `plugins/meetings/assist.ts` | Is this a question addressed to the listener? (only `questionCheck: 'openai'`, shown as "Background model") | 4 s | no veto |
 | Proactive sweep | `plugins/proactive/sweep.ts` | Is someone waiting on the owner? | 3 s | keep the candidate |
@@ -253,7 +256,7 @@ Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions
 
 **Auto mode and approvals.** Hard floors (sends, payments, force-push, secrets, Touch ID, Mac deletes, `host_*`, outbound) run first in code and never reach a model. For a gated call on an owner turn, `automode.ts` `classify` is the single model check: one review call (`source:'auto-mode'`, 3 s) returning `{verdict, reason, confidence}`. Only `allow` with confidence >= `ALLOW_BAR` (0.9, higher than the old 0.7 because stated confidence is less calibrated than token odds) acts; deny needs 0.9; everything else, an error, a timeout or a malformed answer asks the owner. The old three-question quick-check triage in `autoReview` is gone; `autoReview` (the older auto-review surfaces) is one review call on the Background model, and `alwaysHuman` calls go to the owner without any model call. The approval card's one-line intent is `deterministicIntent` (or the acting model's own `intent` input): no model rewrites it.
 
-Ledger source for quick checks is the caller's `source` option, default `triage` (`heartbeat`, `crew-router`, `voice-end`, `proactive`, `cc-approval`, `auto-mode`).
+Ledger source for quick checks is the caller's `source` option, default `triage` (`heartbeat`, `voice-end`, `proactive`, `cc-approval`, `auto-mode`).
 
 Same name, but no model call: `decide` in `approvals.ts`, `plugins/claude-code/policy.ts` and `plugins/memory/decide.ts` are rule functions.
 
@@ -330,7 +333,7 @@ Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/i
 
 | Source | Written by | Budget feature |
 |---|---|---|
-| `user`, `routine`, `task`, `heartbeat`, `agent`, `crew-router`, `main-router`, `claude-code` | main loop and plugins (unchanged) | chat, routines, tasks, heartbeat, agents, claude-code |
+| `user`, `routine`, `task`, `heartbeat`, `agent`, `crew-floor`, `crew-novelty`, `main-router`, `claude-code` | main loop and plugins (unchanged) | chat, routines, tasks, heartbeat, agents, claude-code |
 | `triage` | steer fallback (#5), approvals quick checks, meetings veto, the default for any `decisions.ts` call | chat |
 | `voice` | voice turns (#6, #7) | chat |
 | `meetings` | meetings assist (#8) and notes (#19) | background (default) |
@@ -601,7 +604,7 @@ flowchart LR
 
 **Workers and sub-agents.** `tools/task.ts` calls `runConversation` with `child: true`, `quiet: true`, effort low. The tool offers `background` runs and `ask_bot` (another Bot). `routing.ts` maps a job type to a tier (`low`, `medium`, `high`) and a model on the same provider as the Bot. A validated job tries low, then medium. Plugins can mark themselves `childExcluded`.
 
-**Crews.** `plugins/crew/` groups Bots with a shared brief and files and one thread. It drives the thread as a `threads` plugin and uses a router (`router.ts`) to pick who answers. A silent crew usually means the router chose nobody (`pickSpeakers`: any failure or low confidence picks nobody, unless the owner just spoke to the group, which picks the best one).
+**Crews.** `plugins/crew/` groups Bots with a shared brief and files and one thread. It drives the thread as a `threads` plugin. Who answers an un-tagged owner message is the floor manager (`manager.ts`, one Background-model call): picks of 0.5 or more, top two; nothing picked means the lead answers (or a clarify card asks), so the owner is never ignored. A tag, a reply to a Bot, `@everyone`, an armed chip or a one-Bot crew skips the call. A silent Bot-to-Bot thread is by design: only an explicit @tag continues, two hand-overs deep.
 
 **Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
 
