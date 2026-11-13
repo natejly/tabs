@@ -18,7 +18,7 @@ Desktop folder layout (each file optional):
 - `index.ts`: `PluginModule` (`plugins/registry.ts`): `decisionWidgets`, `toolIcons`, `desktop` (a `DesktopPlugin` for `lib/pluginHost.ts`: screens, settings sections, More entry, main-process `ipc`/`shortcuts`/`windows`). Pure data, no React.
 - `widgets.ts(x)`: `renderers` by widget type, optional `reviews` (`widgets/registry.ts`).
 - `settings.tsx`: exports `settingsPages` keyed by Settings page id (`pages/Settings.tsx`).
-- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx`.
+- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there). A desktop-only plugin with no server row (avatar, library) mounts by default.
 - `app.tsx`: the plugin's app view (`components/apps/views.ts`).
 - `rows.tsx`: `entryRows` for transcript entries (`plugins/rows.ts`).
 
@@ -59,7 +59,7 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
 | `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
 
-`parseViewing(raw)`: http parses only `kind`, `id`, `version`, `url` and `title` of a `viewing` ref on `/api/sendPrompt`; each plugin validates and returns its own extra fields (canvas: `point`) and throws `HttpError(400)` on bad input. Unknown keys are dropped. `onRoutineRemove(ctx, id)` runs from the scheduler when a routine is removed (canvas unpins its live-refresh link). Usage reporting routes (`/api/usage`, `/api/usage/range`) live in the hidden `usage` plugin; the ledger itself (`ctx.usage`) stays core storage.
+`parseViewing(raw)`: http parses only `kind`, `id`, `version`, `url` and `title` of a `viewing` ref on `/api/sendPrompt`; each plugin validates and returns its own extra fields (canvas: `point`) and throws `HttpError(400)` on bad input. Unknown keys are dropped. `onRoutineRemove(ctx, id)` runs from the scheduler when a routine is removed (canvas unpins its live-refresh link). Usage reporting routes (`/api/usage`, `/api/usage/range`) live in the hidden `usage` plugin; the ledger itself (`ctx.usage`) stays core storage. The rest of the old http.ts routes are plugin `routes` too, under the same auth: `/api/skills*` and `/api/suggestions*` in `core` (it owns the `skill`/`suggest` tools; `plugins/core/skillroutes.ts`), `/api/tasks*` in `agents` (it owns `task`), `/api/machines` and `/api/uc/credential` in `computer` (the bridge's paired computers; a device may mint only its own credential). http.ts keeps only `/uc/*` (machine-credential auth, bridge.ts).
 
 ### Core sections
 

@@ -19,6 +19,7 @@ const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
 import { reactTools } from './react.js'
+import { skillRoutes } from './skillroutes.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
 1. Explore first with the read-only tools. Never ask what you can find out yourself.
@@ -70,6 +71,7 @@ const core: PluginManifest = {
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
     libraryRoutes(app, ctx)
+    skillRoutes(app, ctx)
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
   widgets: { ...coreWidgets, ...noticeWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
