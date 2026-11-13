@@ -119,7 +119,7 @@ export function Workbench() {
     const t = focusTab
     const bot = t && agents.find((a) => a.id === t.botId)
     if (!t || t.kind !== 'thread' || !bot) return
-    // The Bot's open thread just changed to one that has no tab yet (a new thread made by ⌘N): the tab for it is about to open and take focus, so the old focused tab must not pull the Bot back.
+    // The Bot's open thread just changed to one that has no tab yet (a new thread made by ⌘T): the tab for it is about to open and take focus, so the old focused tab must not pull the Bot back.
     const prevCur = curSeen.current.get(bot.id)
     const moved = prevCur !== undefined && prevCur !== bot.currentSessionId
     curSeen.current.set(bot.id, bot.currentSessionId)
@@ -193,7 +193,7 @@ export function Workbench() {
       if (closeTarget({ layer: false, tiled: !!st.layout }) === 'tile') withMotion(() => wbDispatch({ t: 'closePane', id: t.id }))
       else void closeTab(t)
     })
-    // ⌘T / ⌘N: a thread tab's chat starts the thread itself; any other tab starts one with its Bot
+    // ⌘T: a thread tab's chat starts the thread itself; any other tab starts one with its Bot
     const offNew = on('new-conversation', () => {
       const st = W.current
       const t = st.tabs.find((x) => x.id === st.focus)
