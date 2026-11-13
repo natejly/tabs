@@ -2135,6 +2135,7 @@ export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
 export * from './display.js'
+export * from './browserTab.js'
 export * from './plugin.js'
 export * from './library.js'
 
