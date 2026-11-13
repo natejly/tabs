@@ -38,6 +38,7 @@ import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
+import { runChat } from './runscope.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
@@ -277,6 +278,8 @@ const MAX_STREAM_INPUT = 400 * 1024
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
 /** What a tool call gets while the Bot's `planMode` is on and the tool is not read-only. */
 export const PLAN_REFUSAL = 'Plan mode: read-only until the owner taps Build'
+/** What a tool call gets in a chat a plugin holds read-only (`chatPolicy`). */
+export const CHAT_READONLY_REFUSAL = 'This chat is read-only: tools that change anything are not available here'
 
 /** A tool's refusal while the owner holds the screen: transient, so never stored as a finished effect. */
 const HOLD_TEXT = /^The owner is controlling the screen/
@@ -1005,7 +1008,9 @@ export class Loop {
     return true
   }
 
-  private async drain(agentId: string, run: Run): Promise<void> {
+  private drain(agentId: string, run: Run): Promise<void> { return runChat.run(run.sid, () => this.drainRun(agentId, run)) }
+
+  private async drainRun(agentId: string, run: Run): Promise<void> {
     const { ctx } = this
     const detached = () => this.runs.has(run.sid) && this.runs.get(run.sid) !== run
     try {
@@ -1730,7 +1735,10 @@ export class Loop {
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     // Hard gate (also for bridged and subagent calls, which share this path): a Bot in plan mode may only call read-only tools.
-    if ((ctx.agents.get(t.agent.id) ?? t.agent).planMode && !def?.readOnly) return finish('error', PLAN_REFUSAL, true)
+    if (!def?.readOnly) {
+      if ((ctx.agents.get(t.agent.id) ?? t.agent).planMode) return finish('error', PLAN_REFUSAL, true)
+      if (ctx.plugins.chatPolicy(t.agent.id, t.mSessionId).readOnly) return finish('error', CHAT_READONLY_REFUSAL, true)
+    }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def && o.child && ctx.plugins.activeFor(t.agent).some((m) => m.childExcluded && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name))) return finish('error', `${u.name} is not available to background workers. Finish what you can and report that the parent Bot should run ${u.name} itself; this is not a permission denial.`, true)

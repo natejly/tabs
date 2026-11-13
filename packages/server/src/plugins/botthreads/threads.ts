@@ -23,11 +23,15 @@ export interface Thread {
   pinned?: boolean
   /** Position the owner gave it in the tab order; unset sorts after every placed thread, by creation. */
   order?: number
+  /** Set on the two threads of a compare (see compare.ts). */
+  compare?: CompareMeta
 }
+/** `id` links the two threads; `model` pins every turn of this thread to it; `kept` lifts the read-only hold; `dropped` marks the archived loser (a late reply must not bring it back). */
+export interface CompareMeta { id: string; side: 'a' | 'b'; model?: string; kept?: boolean; dropped?: boolean }
 
 export const COLL = 'bot_threads'
 export const MAX_TITLE = 40
-const store = (ctx: Ctx) => ctx.store<Thread>(COLL)
+export const store = (ctx: Ctx) => ctx.store<Thread>(COLL)
 const plain = (sid: string) => !sid.includes('~') // side turns use `<sid>~p..`
 
 export const MAX_EXCERPT = 140
@@ -80,7 +84,7 @@ export function push(ctx: Ctx, agentId: string): void {
 /** An empty thread (no owner message, nothing the Bot said) is not worth a tab once the owner has left it. */
 const prune = (ctx: Ctx, sid: string): void => {
   const t = store(ctx).get(sid)
-  if (t && !t.title && !t.lastReplyAt) store(ctx).del(sid)
+  if (t && !t.title && !t.lastReplyAt && !t.compare) store(ctx).del(sid)
 }
 
 const lastOpen = new CtxWeakMap<Map<string, string>>()
@@ -121,7 +125,7 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   const naming = owner && !t.title && b.kind === 'user_message'
   if (naming) next.title = titleFrom(b.text)
   if (reply) next.lastReplyAt = e.createdAt
-  if (reply && t.archived) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
+  if (reply && t.archived && !t.compare?.dropped) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
   if (e.sessionId === agent.currentSessionId) next.seenAt = Math.max(t.seenAt, e.createdAt) // read as it lands
   s.put(next)
   push(ctx, e.agentId)

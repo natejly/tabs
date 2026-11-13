@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type FloorOverride, type FloorTestRequest, type FloorTestResponse, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type CompareEstimate, type CompareSide, type CompareView, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type FloorOverride, type FloorTestRequest, type FloorTestResponse, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
@@ -242,6 +242,11 @@ export const api = {
   reorderThreads: (id: string, ids: string[]) => req<{ ok: true }>('PUT', `/api/agents/${id}/threads/order`, { ids }),
   deleteThread: (id: string, threadId: string) => req<{ ok: true }>('DELETE', `/api/agents/${id}/threads/${threadId}`),
   patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean; pinned?: boolean }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
+  compareEstimate: (left: CompareSide, right: CompareSide) => req<CompareEstimate>('POST', '/api/compare/estimate', { left, right }),
+  compareStart: (b: { prompt: string; left: CompareSide; right: CompareSide }) => req<CompareView>('POST', '/api/compare', b),
+  compareView: (id: string) => req<CompareView>('GET', `/api/compare/${id}`),
+  compareKeep: (id: string, threadId: string) => req<CompareView>('POST', `/api/compare/${id}/keep`, { threadId }),
+  compareUndo: (id: string) => req<CompareView>('POST', `/api/compare/${id}/undo`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
