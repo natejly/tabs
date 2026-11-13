@@ -1,0 +1,118 @@
+import { expect, test } from '../fixtures'
+import { createServer, type Server } from 'node:http'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import type { Page } from '@playwright/test'
+
+// Real headless Chromium (own temp profile, never the owner's Chrome) opened by the plugin on a local page: no internet.
+const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/browser-tab'
+const PAGE = `<!doctype html><title>Request a quote</title><body style="margin:0;background:#F6F5F2;font:16px sans-serif">
+<form onsubmit="return false" style="position:absolute;left:10%;top:10%;width:60%"><input id="n" autocomplete="off" style="width:100%;height:10vh;font-size:5vh" oninput="fetch('/state',{method:'POST',body:this.value})">
+<button type="submit" style="margin-top:2vh;height:10vh;font-size:5vh">Send request</button></form>`
+let srv: Server, port = 0, typed = ''
+const ENTRIES = { 'browser press enter': { match: 'browser press enter', tool: 'boathouse_browser', input: { action: 'key', keys: 'Enter' } } }
+let before = ''
+test.beforeAll(async () => {
+  srv = createServer((req, res) => {
+    if (req.method === 'POST') { let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => { typed = b; res.end('ok') }); return }
+    if (req.url === '/state') return void res.end(typed)
+    res.setHeader('content-type', 'text/html'); res.end(PAGE)
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  port = (srv.address() as AddressInfo).port
+})
+test.afterAll(() => { srv.close() })
+test.beforeEach(async ({ env }) => {
+  before = readFileSync(env.fakeScript, 'utf8')
+  writeFileSync(env.fakeScript, JSON.stringify({ ...ENTRIES, ...JSON.parse(before) }, null, 2))
+})
+test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
+
+test('Browser tab: take over, type, hand back, and the always-asks card', async ({ page, env, theme }) => {
+  test.setTimeout(120_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
+  const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
+  // Off by default: the tab says how to turn it on.
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await expect(page.getByText('Browser is off')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/off-${theme}.png` })
+
+  // Turn it on (hidden window: headless) for this Bot, start it on the local page.
+  await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
+  const a = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id)
+  await call('PATCH', `/api/agents/${id}`, { plugins: [...new Set([...(a.plugins ?? []), 'boathouse-browser'])] })
+  const st = await call('GET', '/api/settings')
+  await call('PUT', '/api/settings', { ...st, plugins: { ...(st.plugins ?? {}), 'boathouse-browser': { window: 'hidden' } } })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await openTab(page)
+  await expect(page.getByText('browser is not open')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/closed-${theme}.png` })
+  await page.getByRole('button', { name: 'Start browser' }).click()
+  await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
+  const img = page.locator('.bt-frame')
+  await expect(img).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
+  await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
+  await expect(page.locator('.bt-bar')).toContainText('is driving')
+  // View only: a click on the page does nothing.
+  await clickAt(page, 0.3, 0.15)
+  await page.keyboard.type('nope')
+  await new Promise((r) => setTimeout(r, 600))
+  expect(typed).toBe('')
+  await page.screenshot({ path: `${SHOTS}/driving-${theme}.png` })
+
+  // Take over -> type -> hand back.
+  await page.getByRole('button', { name: 'Take over' }).click()
+  await expect(page.locator('.bt-bar.you')).toContainText('You are driving')
+  await expect(page.getByText('You are driving.', { exact: false }).last()).toBeVisible()
+  await clickAt(page, 0.3, 0.15)
+  await page.keyboard.type('Alex Rivera', { delay: 40 })
+  await expect.poll(() => typed, { timeout: 15_000 }).toBe('Alex Rivera')
+  await page.screenshot({ path: `${SHOTS}/you-driving-${theme}.png` })
+  await page.getByRole('button', { name: /^Hand back/ }).click()
+  await expect(page.locator('.bt-bar.you')).toHaveCount(0)
+  await page.keyboard.press('Tab'); await page.keyboard.type('zzz')
+  await new Promise((r) => setTimeout(r, 600))
+  expect(typed).toBe('Alex Rivera')
+  expect((await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(false)
+
+  await page.waitForTimeout(11_000) // the Bot's grace period after a handback
+  // The Bot presses Enter in a form: always asks, inline in the drawer.
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('browser press enter'); await box.press('Enter')
+  const card = page.locator('.bt-approval')
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card).toContainText('NEEDS YOU')
+  await expect(card).toContainText(/always ask/i)
+  await expect(page.locator('.bt-sub')).toHaveText('Needs you')
+  await page.screenshot({ path: `${SHOTS}/approval-${theme}.png` })
+  await card.getByRole('button', { name: 'Approve' }).click()
+  await expect(card).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator('.bt-drawer')).toHaveCount(0) // slim panel: the drawer closes again on its own
+  await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
+  await expect(page.locator('.bt-drawer')).toBeVisible()
+  await expect(page.locator('.bt-steps')).toContainText('Pressed a key')
+  await page.screenshot({ path: `${SHOTS}/steps-${theme}.png` })
+  await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
+  await expect(page.locator('.bt-drawer')).toHaveCount(0)
+  await call('POST', `/api/boathouse-browser/${id}/stop`)
+})
+
+async function openTab(page: Page) {
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await expect(page.locator('.bt')).toBeVisible()
+}
+/** A point on the shown page as a fraction of the picture (the frame fills the stage, contained). */
+async function clickAt(page: Page, fx: number, fy: number) {
+  const el = page.locator('.bt-frame')
+  const b = (await el.boundingBox())!
+  const [nw, nh] = await el.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])
+  const k = Math.min(b.width / nw!, b.height / nh!), w = nw! * k, h = nh! * k
+  await page.mouse.click(b.x + (b.width - w) / 2 + fx * w, b.y + (b.height - h) / 2 + fy * h)
+}
