@@ -201,6 +201,21 @@ export class Plugins {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))
   }
 
+  /** Merged `chatPolicy` of every plugin for one chat (side turns `<sid>~..` count as their chat). */
+  chatPolicy(agentId: string, sessionId: string): { readOnly: boolean; model?: string } {
+    const out: { readOnly: boolean; model?: string } = { readOnly: false }
+    const sid = sessionId.split('~')[0]!
+    for (const p of this.list()) {
+      if (!p.chatPolicy) continue
+      try {
+        const r = p.chatPolicy(this.ctx, { agentId, sessionId: sid })
+        if (r?.readOnly) out.readOnly = true
+        if (r?.model && !out.model) out.model = r.model
+      } catch (e) { log.error('plugin', `[plugin ${p.id}] chatPolicy failed: ${errMsg(e)}`) }
+    }
+    return out
+  }
+
   /** Settings › Connections: the owner turned this plugin off for the whole app. */
   isOff(id: string): boolean { return this.offTest()(id) }
 
