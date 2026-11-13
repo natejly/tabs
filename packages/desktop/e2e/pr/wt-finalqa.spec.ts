@@ -31,12 +31,11 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Notifications')
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await openSettingsPage(page, 'Privacy & Approvals')
+  await openSettingsPage(page, 'Bots')
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
   await openSettingsPage(page, 'Models')
-  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // Quick checks sit under More
-  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
+  await expect(page.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // quick checks run on it; no separate switch
   await openSettingsPage(page, 'Voice')
   await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
   await openSettingsPage(page, 'General')
@@ -48,11 +47,11 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Autonomy') // the level select moved to its own page
+  await openSettingsPage(page, 'Approvals & privacy') // the level select is on this page
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Context', exact: true }).click() // Prompt size became the Context preset
+  await openSettingsPage(page, 'Agent tuning') // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await openSettingsPage(page, 'Voice engines')
+  await openSettingsPage(page, 'Engines & plugins') // Voice engines is a section there
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')
@@ -116,17 +115,15 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.reload()
   await page.locator('.rail.wide').waitFor()
   const rail = await page.locator('.rail').boundingBox()
-  const inbox = await page.locator('.rail-inbox').boundingBox()
   const row = await page.locator('.rail-rows .rail-row').first().boundingBox()
-  expect(inbox!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
+  for (const name of ['Files', 'Settings']) { // the Inbox row is gone; the footer nav rows keep the same inset
+    const nav = await page.locator('.rail').getByRole('button', { name, exact: true }).boundingBox()
+    expect(nav!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
+  }
   await expect(page.locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
   await expect(page.locator('.rail-row-crew').first()).toBeVisible()
   await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(0) // by title: a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
   await shot(page, 'sidebar-crews')
-
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
-  await shot(page, 'inbox')
 
   await page.locator('.rail-row-crew').first().click()
   await page.locator('.composer textarea').fill('hello crew')

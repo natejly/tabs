@@ -20,7 +20,7 @@ test.use({ keys: false })
   async function expectLandsOnModels(page: Page, link: Locator) {
     await link.click()
     await expect(page.locator('.settings-page').getByRole('heading', { name: 'Connect' })).toBeVisible()
-    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Models', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.set-nav').getByRole('tab', { name: 'Models & accounts', exact: true })).toHaveAttribute('aria-selected', 'true')
   }
 
   test('the throwaway server really has no keys', async ({ env }) => {
@@ -30,7 +30,7 @@ test.use({ keys: false })
     expect(providers.flatMap((p) => p.models)).toEqual([])
   })
 
-  test('Models: banner, three Not connected routes, empty Default model picker', async ({ page, theme, size }) => {
+  test('Models: banner, three Not connected routes, empty Main model picker', async ({ page, theme, size }) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await openSettingsPage(page, 'Models')
     const s = page.locator('.settings-page')
@@ -44,17 +44,19 @@ test.use({ keys: false })
       await expect(row.getByRole('link', { name: 'Get a key' }).or(row.getByRole('button', { name: 'Get a key' })), n).toBeVisible()
     }
     await expect(connect.getByRole('group', { name: 'ChatGPT plan', exact: true }).locator('.badge')).toHaveText('Not connected')
-    await expectEmptyPicker(s, 'Default model', page)
+    await expectEmptyPicker(s, 'Main model', page)
     await s.evaluate((el) => { el.scrollTop = 0 })
     await page.screenshot({ path: shotPath('settings-plain-copy', `models-empty-${theme}-${size.width}.png`) })
     await expectLandsOnModels(page, s.getByRole('button', { name: 'Connect a model provider' }).first())
   })
 
   test('composer picker is empty and its link lands on Models', async ({ page, theme, size }) => {
-    const composer = page.locator('.composer-model').first()
-    await expectEmptyPicker(composer, 'Model', page)
+    // The picker is one button now: with nothing connected it lists no models and goes straight to Models.
+    const picker = page.getByRole('group', { name: 'Model and permissions' }).getByRole('button', { name: /^Model: / })
+    await expect(picker, 'Model picker').toBeEnabled()
+    await expect(picker).toHaveAttribute('title', 'Connect a model provider')
     await page.locator('.composer').first().screenshot({ path: shotPath('settings-plain-copy', `composer-empty-${theme}-${size.width}.png`) })
-    await expectLandsOnModels(page, composer.getByRole('button', { name: 'Connect a model provider' }))
+    await expectLandsOnModels(page, picker)
   })
 
   test('Bot editor picker is empty and its link lands on Models', async ({ page }) => {
@@ -64,6 +66,8 @@ test.use({ keys: false })
     await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
     const dlg = page.getByRole('dialog')
+    const more = dlg.locator('details', { has: page.locator('summary', { hasText: /^More$/ }) }) // the Model field sits under the editor's More
+    if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open))) await more.locator('summary').click()
     await expectEmptyPicker(dlg, 'Model', page)
     await expectLandsOnModels(page, dlg.getByRole('button', { name: 'Connect a model provider' }))
   })

@@ -10,7 +10,7 @@ test('phone pairing works without Dev mode; Chrome import needs it; memory is li
   expect(posted.ok, await posted.text()).toBe(true)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true })).toBeVisible()
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory & files', exact: true })).toBeVisible()
 
   await openSettingsPage(page, 'Devices')
   const settings = page.locator('.settings-page')

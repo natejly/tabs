@@ -40,6 +40,7 @@ test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ pag
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expect(page.locator('.voice-mic.on .boat-live')).toBeVisible()
-  await mic.click()
+  // Hands-free opens the call screen, which covers the composer: hang up from it.
+  await page.getByRole('dialog', { name: /^Voice call with/ }).getByRole('button', { name: 'End', exact: true }).click()
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
 })

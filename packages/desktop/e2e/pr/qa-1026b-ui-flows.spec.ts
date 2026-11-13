@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
-import { openViewerMenu, viewerMenu } from '../viewerMenu'
+import { openLibraryFile } from '../library'
+import { viewerMenu } from '../viewerMenu'
 import type { Page } from '@playwright/test'
 
 type E = { url: string; token: string }
@@ -48,17 +49,13 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
 })
 
 test('Mod+F inside a file editor does not hijack into the switcher', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const main = page.locator('.fullview')
-  await viewerMenu(page, main, 'Side by side')
+  const main = await openLibraryFile(page, 'Bot 01', 'notes.md')
+  await main.getByRole('radio', { name: 'Edit' }).click()
+  await viewerMenu(page, main, 'Side by side') // the source editor beside the preview
   await main.getByLabel('Edit notes.md').click()
   await page.keyboard.press(`${MOD}+f`)
   await page.waitForTimeout(400)
   await expect(page.getByRole('dialog', { name: 'Switch Bot or go to' })).toHaveCount(0)
-  await page.screenshot({ path: '/Users/natejly/.claude/jobs/76d3286d/tmp/shots/cmdf-editor.png' })
   await page.keyboard.press('Escape')
 })
 
@@ -78,9 +75,8 @@ test('right panel: one aside, tabs switch, per-chat state persists, width is sha
   // open a file from the Library tab: it becomes a viewer tab in the SAME aside
   await pane.getByRole('tablist', { name: 'Bot panel' }).getByRole('tab', { name: 'Library' }).click()
   await pane.getByText('notes.md', { exact: false }).first().click()
-  await page.screenshot({ path: '/Users/natejly/.claude/jobs/76d3286d/tmp/shots/rightpane-viewer.png' })
   await expect(page.locator('aside.right-pane')).toHaveCount(1)
-  await expect(page.locator('aside.right-pane')).toContainText('notes')
+  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md') // the viewer opened as a tab in the same aside
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press(`${MOD}+i`)
