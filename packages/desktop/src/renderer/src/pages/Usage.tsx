@@ -232,11 +232,11 @@ function Headline({ rep, agents, colorOf, name }: { rep: UsageRangeResponse; age
           </div>
         </div>
       </div>
-      <table className="sr-only">
+      <div className="sr-only"><table>
         <caption>{label}</caption>
         <thead><tr><th>{rep.range === 'today' ? 'Hour' : 'Day'}</th><th>Total</th><th>By Bot</th></tr></thead>
         <tbody>{rep.buckets.map((b) => <tr key={b.key}><td>{bucketLabel(b.key)}</td><td>{formatUsd(b.usd)}</td><td>{Object.entries(b.byBot).filter(([, v]) => v > 0).map(([id, v]) => `${name(id)} ${formatUsd(v)}`).join(', ')}</td></tr>)}</tbody>
-      </table>
+      </table></div> {/* a table ignores overflow:hidden, so the clip lives on a div */}
     </section>
   )
 }
