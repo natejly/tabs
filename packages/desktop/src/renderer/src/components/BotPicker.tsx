@@ -20,7 +20,7 @@ export function BotPicker({ bots, title, onPick, onClose }: { bots: Agent[]; tit
             else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)) }
             else if (e.key === 'Enter' && shown[cur]) { e.preventDefault(); onPick(shown[cur]!.id) }
           }} />
-        <ul className="bot-picker" role="listbox" aria-label="Bots">
+        <ul className="lib-bot-pick" role="listbox" aria-label="Bots">
           {shown.map((a, i) => (
             <li key={a.id} role="option" aria-selected={i === cur}>
               <button type="button" className="lib-row bot-scope" style={botStyleOf(a) as _C} aria-current={i === cur ? 'true' : undefined} onClick={() => onPick(a.id)}><Avatar agent={a} size={24} /><span className="truncate grow">{a.name}</span></button>
