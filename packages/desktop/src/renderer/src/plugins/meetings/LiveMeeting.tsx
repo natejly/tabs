@@ -43,11 +43,15 @@ export function LiveMeeting() {
           <h2 className="truncate">{m.title}</h2>
           <span className="hint" role="status">{liveStatus(name, flags, elapsed)}</span>
         </div>
-        {recording && <span className="mt-chip" data-paused={r.paused || undefined}><span className="mt-dot" aria-hidden="true" />{r.paused ? 'Paused' : `Live · ${r.hasThem ? 'Me + Them' : 'Me'}`}</span>}
-        {recording && (r.paused
-          ? <button className="btn sm" onClick={() => recorder.resume()}>Resume</button>
-          : <button className="btn sm" onClick={() => void recorder.pause()}>Pause</button>)}
-        {recording && <button className="btn sm danger" onClick={() => void recorder.stop()}>End meeting</button>}
+        {recording && (
+          <div className="lm-actions">
+            <span className="mt-chip" data-paused={r.paused || undefined}><span className="mt-dot" aria-hidden="true" />{r.paused ? 'Paused' : `Live · ${r.hasThem ? 'Me + Them' : 'Me'}`}</span>
+            {r.paused
+              ? <button className="btn sm" onClick={() => recorder.resume()}>Resume</button>
+              : <button className="btn sm" onClick={() => void recorder.pause()}>Pause</button>}
+            <button className="btn sm danger" onClick={() => void recorder.stop()}>End meeting</button>
+          </div>
+        )}
       </header>
       {!r.hasThem && <p className="mt-note" role="note">{MIC_ONLY_NOTE}</p>}
       {r.lostAudio && <p className="mt-note warn" role="alert">{LOST_AUDIO}</p>}
@@ -67,7 +71,7 @@ export function LiveMeeting() {
           </section>
           <section className="lm-col" aria-label="Live assist">
             <div className="lm-listen">
-              <span className={`lm-halo${mood === 'listening' ? ' on' : ''}`} aria-hidden="true"><i /><i /><i /></span>
+              <span className={`lm-halo${mood === 'listening' ? ' on' : ''}`}><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><BotCrewmate agent={bot ?? { id: m.agentId }} mood={mood} size={56} label={`${name}, ${mood}`} /></span>
               <p className="hint">{name} hears the room and suggests. It never speaks for you.</p>
             </div>
             <h3 className="lm-h">Suggestions</h3>
@@ -78,9 +82,9 @@ export function LiveMeeting() {
                 return (
                   <li key={s.id} className="lm-sug-in">
                     <button type="button" className="lm-sug" aria-pressed={on} aria-label={`Use suggestion: ${s.text}`} onClick={() => setSay(togglePick(say, s))}>
-                      <span className="row gap-2">
+                      <span className="lm-sug-top">
                         <span className="lm-tag" style={{ color: KIND_COLOR[s.kind] }}>{KIND_LABEL[s.kind]}</span>
-                        <span className="hint grow">{whenLabel(now, s.at)}</span>
+                        <span className="hint lm-grow">{whenLabel(now, s.at)}</span>
                         <span className="hint">{on ? 'In Say this' : 'Use'}</span>
                       </span>
                       <span>{s.text}</span>
@@ -93,7 +97,7 @@ export function LiveMeeting() {
             <div className="lm-say">
               <label htmlFor="lm-say" className="lm-h">Say this</label>
               <textarea id="lm-say" rows={3} value={say.say} placeholder="Pick a suggestion and it lands here. Edit it, then say it your way." onChange={(e) => setSay(editSay(e.target.value))} />
-              <div className="row gap-2">
+              <div className="lm-btns">
                 <button className="btn sm primary" disabled={!say.say.trim()} onClick={() => void copy()}>{say.copied ? 'Copied' : 'Copy'}</button>
                 <button className="btn sm" disabled={!say.say} onClick={() => setSay(EMPTY_SAY)}>Clear</button>
               </div>

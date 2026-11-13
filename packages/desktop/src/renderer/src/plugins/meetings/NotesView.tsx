@@ -46,7 +46,7 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
         {view.actions.length > 0 && (
           <section aria-label="Action items"><h3 className="lm-h">Action items</h3>
             {view.actions.map((a, i) => (
-              <div key={i} className="lm-item row gap-2">
+              <div key={i} className="lm-item row">
                 <span className="grow">{a.text}{a.done ? ' (done)' : ''}<span className="hint"> {[a.owner, a.due].filter(Boolean).join(' · ')}</span></span>
                 {!a.done && <button className="btn sm" disabled={asked.has(i)} onClick={() => void ask(i)}>{asked.has(i) ? `Asked ${name}` : `Ask ${name} to do this`}</button>}
               </div>
@@ -64,7 +64,6 @@ export function NotesView({ m, view, onBack }: { m: Meeting; view: MeetingNotesV
           ? <button className="btn primary" onClick={() => openFile(saved.fileId, `${m.title} (brief).md`)}>Saved to Library: open</button>
           : <button className="btn primary" disabled={busy || empty(view)} aria-busy={busy} onClick={() => void save()}>Save to Library</button>}
         <button className="btn" onClick={() => openFile(view.fileId, `${m.title}.md`)}>Open full notes</button>
-        <span className="grow" />
         <button className="btn" onClick={onBack}>Back to the transcript</button>
       </footer>
     </div>
