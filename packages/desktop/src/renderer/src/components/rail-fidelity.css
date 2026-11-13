@@ -29,3 +29,6 @@
 /* Bottom nav: 44px tiles, radius 14, two-tone 22px icons, no divider. */
 .rail-nav { border-top: 0; gap: 4px; padding: 0 0 12px; }
 .rail:not(.wide) .rail-nav .rail-tile { width: 44px; height: 44px; border-radius: 14px; }
+
+/* Crew tiles: no tinted ring or fill, selected or hovered; the avatar's own border marks selection. */
+.rail-tile.rail-folder, .rail-tile.rail-folder:hover, .rail-tile.rail-folder.active { background: none; box-shadow: none; }
