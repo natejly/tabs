@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
-import { formatUsd } from '../../lib/format'
 import { useThreads } from '../../lib/threads'
 import { openTab, quietFor, threadTabId, wbDispatch } from '../../lib/workbench'
 import { formatMs } from '../../lib/visibility'
-import { PHASE_WORD, putView, refresh, useCompareView } from './store'
+import { putView, refresh, useCompareView } from './store'
 
-/** Slim bar on top of a compare thread's pane (slot `chat-top`): status, cost, time, and Keep this one. Nothing for any other thread. */
-export function CompareBar({ agentId, sessionId }: { agentId?: string; sessionId?: string }) {
+/** Slim bar on top of a compare thread's pane (slot `chat-head`): time, words and Keep this one (status and cost are in the work-item band below). Nothing for any other thread. */
+export function CompareBar({ agentId, thread }: { agentId?: string; thread?: { sessionId: string } }) {
+  const sessionId = thread?.sessionId
   const th = useThreads(agentId ?? '', sessionId ?? '')?.find((t) => t.id === sessionId)
   return th?.compare && agentId && sessionId ? <Bar id={th.compare.id} agentId={agentId} sessionId={sessionId} /> : null
 }
@@ -44,12 +44,10 @@ function Bar({ id, agentId, sessionId }: { id: string; agentId: string; sessionI
       void refresh(id)
     } catch (e) { notifyError(e) }
   }
-  const cost = me.priced ? `${formatUsd(me.usd)} spent` : '—'
   return (
     <div className="cmp-bar bot-scope" style={botStyleOf(bot)} data-compare={id} role="group" aria-label="Compare">
       <span className="cmp-tag">vs</span>
-      <span className="cmp-phase" role="status">{kept ? 'Kept' : PHASE_WORD[me.phase]}</span>
-      <span className="cmp-stat" title="Spent by this thread so far">{cost}</span>
+      {kept && <span className="cmp-phase" role="status">Kept</span>}
       <span className="cmp-stat">{formatMs(Math.max(0, (me.endedAt ?? now) - me.startedAt))}</span>
       <span className="cmp-stat">{me.words} words</span>
       <span className="spacer" />
