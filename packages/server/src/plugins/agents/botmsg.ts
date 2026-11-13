@@ -43,7 +43,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const messageId = uid()
   const ex: BotExchange = {
     id: uid(), ...(to.crew ? {} : { toEntryId: messageId }), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
-    status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
+    status: 'delivered', at: Date.now(), fromChat: chat, ...(chat === t.tAgentId && ctx.agents.get(chat) ? { fromSession: t.tSessionId } : {}), fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
   if (no) {
