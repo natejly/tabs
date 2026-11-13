@@ -49,8 +49,7 @@ import type { PaneTab } from '../lib/commands'
 import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { splitThreads, stepThread, threadsOf, useThreadState } from '../lib/threads'
-import { closeThread, ThreadTabs } from './ThreadTabs'
+import { threadsOf, useThreadState } from '../lib/threads'
 import { WorkItemBand } from './WorkItemBand'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
@@ -113,21 +112,11 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
   }, [agentId, crew])
 
-  const lv = useRef({ agentId, sessionId, crew: !!crew, name: agent?.name ?? '', toast })
-  lv.current = { agentId, sessionId, crew: !!crew, name: agent?.name ?? '', toast }
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle', pane: noTabs.current }) }
-      // Threads (Bots only): ⌘⇧[ / ⌘⇧] previous / next. (⌘T and ⌘W are global: context.tsx.)
-      const w = lv.current
-      if (w.crew || !active.current) return
-      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && !inEditor(e) && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
-        e.preventDefault()
-        const to = stepThread(splitThreads(threadsOf(w.agentId), w.sessionId).all, w.sessionId, e.code === 'BracketLeft' ? -1 : 1)
-        if (to) api.openThread(w.agentId, to.id).catch(notifyError)
-      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -234,7 +223,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
-    const offClose = on('close-focus', () => { const w = lv.current; if (active.current && !tile && !w.crew) void closeThread({ id: w.agentId, name: w.name }, w.sessionId, w.toast) }) // in a split the tile closes instead (Tiles)
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {
@@ -247,7 +235,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
     const offDoc = on('open-doc', (d) => { if (active.current && (d as { agentId: string }).agentId === agentId) applyDoc() })
-    return () => { offNew(); offClose(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
+    return () => { offNew(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
@@ -441,12 +429,13 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     </Tip>
   )
   // A Bot's own chat has no header bar: the pane toggle floats top-right. Split tiles keep a head (name, pop out) to tell the chats apart.
-  const header = crew ? crewHeader?.(toggle) : agent && (tile ? (
+  const header = crew ? crewHeader?.(toggle) : agent && (tile && !tile.solo ? (
     <header className="chat-head">
       <div className="chat-title">
         <Avatar agent={agent} size="sm" />
         <h1 className="truncate">{agent.name}</h1>
-        <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
+        <span className="chat-head-thread truncate">{threadsOf(agentId).find((t) => t.id === sessionId)?.title || 'New thread'}</span>
+        <span className={`dot ${hdrStatus}`} role="img" aria-label={agentStatusLabel(hdrStatus)} />
       </div>
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
@@ -454,14 +443,10 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       {toggle}
     </header>
   ) : (
-    <>
-      <div className="chat-bar">
-        <ChatIdentity agent={agent} status={hdrStatus} />
-        <ThreadTabs agent={agent} />
-        <div className="chat-float">{toggle}</div>
-      </div>
-      <WorkItemBand agent={agent} sessionId={sessionId} turnStart={turnStart} tick={entries.length} />
-    </>
+    <div className="chat-bar">
+      <ChatIdentity agent={agent} status={hdrStatus} />
+      <div className="chat-float">{toggle}</div>
+    </div>
   ))
   const body = (
     <>
@@ -558,6 +543,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     <div className="chat-layout">
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
+        {agent && !crew && <WorkItemBand agent={agent} sessionId={sessionId} turnStart={turnStart} tick={entries.length} />}
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>

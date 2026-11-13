@@ -103,6 +103,10 @@ test('work item band: goal edits and persists, a Bot file edit is a New chip, re
   await expect(page.locator('.viewer, .viewer-doc, .doc-surface').first()).toBeVisible()
   await expect(page.getByText('hello').first()).toBeVisible()
 
+  // the file opened as a workbench tab: step back to the thread (its band lives in the chat)
+  await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+  await expect(band).toBeVisible()
+
   // collapse is remembered for this thread
   await band.getByRole('button', { name: 'Collapse work item' }).click()
   await expect(band.locator('.wi-outs')).toHaveCount(0)

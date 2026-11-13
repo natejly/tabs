@@ -94,12 +94,19 @@ export function planClose(threads: ThreadInfo[] | undefined, currentId: string):
 // ---- client store: SSE `threads` frames and fetches land here ----
 const lists = new Map<string, ThreadInfo[]>()
 const subs = new Set<() => void>()
+let tick = 0
 export function setThreads(agentId: string, list: ThreadInfo[]): void {
   lists.set(agentId, list)
+  tick++
   subs.forEach((f) => f())
 }
 export const threadsOf = (agentId: string): ThreadInfo[] => lists.get(agentId) ?? []
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+
+/** Re-renders on any Bot's thread list change (the workbench strip shows threads of every Bot). */
+export const useThreadsTick = (): number => useSyncExternalStore(subscribe, () => tick)
+/** Has this Bot's list loaded yet? */
+export const threadsLoaded = (agentId: string): boolean => lists.has(agentId)
 
 /** A Bot's threads (undefined until the first load). Refetches when the open chat changes, which also covers missed frames. */
 export function useThreads(agentId: string, openSession: string): ThreadInfo[] | undefined {
