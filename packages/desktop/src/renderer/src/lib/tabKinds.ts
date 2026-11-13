@@ -14,7 +14,7 @@ import type { WbTab } from './workbench'
  */
 export interface TabViewProps {
   tab: WbTab
-  /** This pane has the focus (it drives ⌘T, ⌘S and the Ask chips). */
+  /** This pane has the focus (it drives ⌘T, ⌘N, ⌘S and the Ask chips). */
   focused: boolean
   /** The only pane on screen: no pane header. */
   solo: boolean
