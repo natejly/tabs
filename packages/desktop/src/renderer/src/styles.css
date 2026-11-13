@@ -2430,6 +2430,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .docdiff-mark { flex: none; width: 1ch; user-select: none; }
 .docdiff-nav { padding: var(--s-1) var(--s-2); }
 .docdiff-item { display: flex; flex-direction: column; padding: var(--s-1) 0; }
+.list > .docdiff-item { align-items: stretch; } /* .list > li centers: the row took its content width and overflowed a narrow pane on both sides */
 .docdiff-head { text-align: left; }
 .changes-pop { width: min(520px, 80vw); white-space: normal; }
 .changes-pop .docdiff { margin-top: 0; }
