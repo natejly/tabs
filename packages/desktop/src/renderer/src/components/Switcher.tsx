@@ -197,7 +197,7 @@ export function Switcher() {
     }
     else if (c.run === 'browser') {
       const b = selected ?? agents.find((a) => !a.archived)
-      if (b) openBeside({ type: 'browser', id: b.id, title: `${b.name}'s browser` }, b.id)
+      if (b) openBeside({ type: 'browser', id: b.id, title: 'Browser' }, b.id)
     }
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'toggle-rail') toggleRail(true)

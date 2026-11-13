@@ -1,9 +1,10 @@
-import { askPrompt, containBox, keyMsg, pagePoint, type Agent, type PendingApproval, type Presentation } from '@boathouse/protocol'
+import { askPrompt, containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval, type Presentation } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
 import { approvalErr } from '../../components/entries/ApprovalCardView'
+import { ApprovalCard } from '../../components/entries/ApprovalCard'
 import { useApp } from '../../context'
 import { emit } from '../../lib/bus'
 import { addrParts, allowChip, statusLine, statusWord, stepsTitle, typedUrl, type BrowserState } from '../../lib/browserTab'
@@ -13,12 +14,13 @@ import { useEvents } from '../../useEvents'
 import { Tip } from '../../ui'
 import './browsertab.css'
 
+type Approval = Extract<EntryBody, { kind: 'approval' }>
 const SUGGEST = ['Summarize this page', 'What should I check here?']
 
 /** The pending always-asks card for this Bot's browser, plus the plain-words detail the transcript card carries (never invented here). */
 function useBrowserApproval(agentId: string) {
   const [pend, setPend] = useState<PendingApproval | null>(null)
-  const [pres, setPres] = useState<Record<string, Presentation | undefined>>({})
+  const [pres, setPres] = useState<Record<string, Approval | undefined>>({})
   const load = useCallback(() => { api.pendingApprovals().then((l) => setPend(l.find((a) => a.agentId === agentId && a.toolName === 'boathouse_browser') ?? null)).catch(() => {}) }, [agentId])
   useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
   useEvents({
@@ -26,14 +28,17 @@ function useBrowserApproval(agentId: string) {
     onMessage: (m) => {
       if (m.channel !== 'entry' || m.data.agentId !== agentId || m.data.body.kind !== 'approval') return
       const b = m.data.body
-      setPres((p) => ({ ...p, [b.approvalId]: b.presentation }))
+      setPres((p) => ({ ...p, [b.approvalId]: b }))
       load()
     },
   }, [agentId])
-  return { pend, pres: pend ? pres[pend.approvalId] : undefined, load }
+  const body = pend ? pres[pend.approvalId] : undefined
+  return { pend, body, pres: body?.presentation, load }
 }
 
-function ApprovalPanel({ a, pres, bot, done }: { a: PendingApproval; pres?: Presentation; bot: string; done(): void }) {
+function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApproval; body?: Approval; pres?: Presentation; bot: string; done(): void; agentId: string }) {
+  // The same card the chat shows (Bot color, Esc/Enter, errors), when its transcript entry has arrived; the plain fallback only covers the moment before.
+  if (body?.status === 'pending') return <div className="bt-chatcard"><ApprovalCard approval={body} agentId={agentId} /></div>
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const go = (r: 'allow-once' | 'deny') => { setBusy(true); setErr(null); api.resolveApproval(a.approvalId, r, a.actionHash).then(done).catch((e) => setErr(approvalErr(e))).finally(() => setBusy(false)) }
@@ -136,7 +141,7 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
   )
   const addrP = addrParts(state?.url ?? '')
   const chip = state ? allowChip(state) : null
-  const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you to finish a step here. Take over, then hand back.` : `${name} is driving. Your clicks on the page are paused.`
+  const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you here. Take over, then hand back.` : `${name} is driving. Clicks are paused.`
   return (
     <div ref={root} className={`bt${narrow ? ' narrow' : ''}`}>
       <div className="bt-toolbar" role="toolbar" aria-label="Browser">
@@ -203,15 +208,15 @@ function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAs
               </li>
             )
           })}</ol>}
-        {appr.pend && <ApprovalPanel a={appr.pend} pres={appr.pres} bot={name} done={appr.load} />}
+        {appr.pend && <ApprovalPanel a={appr.pend} body={appr.body} pres={appr.pres} bot={name} done={appr.load} agentId={bot?.id ?? ''} />}
         {held && <div className="bt-younote">You are driving. {name} stays quiet and keeps its place, and picks up from the last step when you hand back.</div>}
         {asked && <div className="bt-asked"><div className="bt-q">{asked}</div><div className="bt-muted">Sent to your chat with {name}. The answer shows there.</div></div>}
       </div>
       <div className="bt-dfoot">
         <div className="bt-sug">{SUGGEST.map((s) => <button key={s} type="button" className="bt-chipbtn" disabled={!canAsk} onClick={() => ask(s)}>{s}</button>)}</div>
+        <span className="bt-chip bt-pagechip">About this page</span>
         <form className="bt-ask" onSubmit={(e) => { e.preventDefault(); ask(q) }}>
-          <span className="bt-chip">This page</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Ask ${name} about this page…`} aria-label={`Ask ${name} about this page`} disabled={!canAsk} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Ask ${name}…`} aria-label={`Ask ${name} about this page`} disabled={!canAsk} />
           <button type="submit" className="bt-send" aria-label="Send" disabled={!canAsk || !q.trim()}><Icon name="send" size={14} /></button>
         </form>
         <div className="bt-muted">Your question and this page go to your main chat with {name}.</div>
