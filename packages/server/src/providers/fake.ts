@@ -7,7 +7,7 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -33,6 +33,18 @@ export function createFakeClaude(): ClaudeClient {
     async stream(req, h) {
       const script = loadScript()
       if (script.length) {
+        // A scripted run of rounds: the prompt is the last user message that is not a tool result.
+        const prompt = [...req.messages].reverse().findIndex((m) => m.role === 'user' && !(Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')))
+        const asked = prompt < 0 ? '' : lastUserText([req.messages[req.messages.length - 1 - prompt]!]).toLowerCase()
+        const run = script.find(([, e]) => e.steps && e.match && asked.includes(e.match.toLowerCase()))
+        if (run && prompt >= 0) {
+          const [key, e] = run
+          const rounds = req.messages.slice(req.messages.length - prompt).filter((m) => m.role === 'assistant').length
+          const step = e.steps![rounds]
+          if (step?.holdMs) await hold(step.holdMs, req.signal)
+          if (!step) { h.start('text'); h.delta('text', 'Done.'); return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1) }
+          return msg(req, [{ type: 'tool_use', id: `toolu_fake_${key.replace(/\W/g, '').slice(0, 20)}_${rounds}_${req.messages.length}`, name: step.tool, input: step.input }], 'tool_use', 50)
+        }
         if (hasToolResult(req.messages)) {
           const said = [...req.messages].reverse().map((m) => (m.role === 'user' ? lastUserText([m]) : '')).find((t) => t.trim())?.toLowerCase() ?? '' // the prompt behind the tool result
           const ms = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))?.[1].holdMs
