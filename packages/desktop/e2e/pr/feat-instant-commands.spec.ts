@@ -5,10 +5,10 @@ import { openSettingsPage } from '../settingsNav'
 test('Instant commands are off by default, and the search select names where words go', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice')
-  const voice = page.getByRole('region', { name: 'Voice', exact: true })
+  const voice = page.getByRole('region', { name: 'Instant commands', exact: true })
   const sw = voice.getByRole('switch', { name: 'Instant commands' })
   await expect(sw).toHaveAttribute('aria-checked', 'false')
-  await expect(voice.getByText('Commands are transcribed on this Mac.')).toBeVisible()
+  await expect(voice.getByText('Your speech is turned into text on this Mac.')).toBeVisible()
 
   const select = voice.getByRole('combobox', { name: 'Search destination' })
   await expect(select).toHaveValue('off')
