@@ -98,8 +98,8 @@ export function PhoneStep() {
     <>
       <ObHead mood="idle" headline="iPhone" line="Optional. Install the iPhone app and pair it with a code. Uses Tailscale, so nothing is public." />
       <div className="ob-list">
-        <PhoneAccess kind="row" />
-        <PairDevice />
+        <div className="card ob-card"><PhoneAccess kind="row" /></div>
+        <div className="card ob-card"><PairDevice /></div>
       </div>
     </>
   )
