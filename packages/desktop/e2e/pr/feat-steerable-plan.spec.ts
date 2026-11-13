@@ -41,6 +41,11 @@ async function ask(page: Page, text: string) {
   await box.fill(text); await box.press('Enter')
 }
 const card = (page: Page) => page.locator('.steer-plan')
+// The band pill and the plan chip share one status word (the chip may add " · step N"; the pill may add the elapsed time).
+const agree = async (page: Page, word: string) => {
+  if (!(await page.locator('.wi-pill').count())) await page.keyboard.press('ControlOrMeta+i') // "This thread" is in the details pane
+  await expect.poll(() => page.evaluate(() => [document.querySelector('.wi-pill')?.textContent ?? '', document.querySelector('.sp-chip')?.textContent ?? ''].map((t) => t.split(' · ')[0]))).toEqual([word, word])
+}
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
 
@@ -56,7 +61,9 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
     expect(b && b.width >= 18 && b.width <= 24).toBe(true)
     await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
     await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
-    await expect(card(page).locator('.sp-chip')).toContainText('Working')
+    await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
+    await page.keyboard.press('ControlOrMeta+i')
+    await expect.poll(() => page.evaluate(() => { const [a, b] = [document.querySelector('.wi-pill'), document.querySelector('.sp-chip')].map((e) => (e?.textContent ?? '').split(' · ')[0]); return a === b && ['Working', 'Thinking'].includes(a!) })).toBe(true)
     // not-started steps can be changed; a running one cannot
     await row(page, 's3').hover()
     await expect(row(page, 's3').getByRole('button', { name: 'Edit step 3' })).toBeVisible()
@@ -119,6 +126,7 @@ test('plan card: a step waiting on an approval says Needs you and links to the r
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   await expect(row(page, 's2')).toHaveAttribute('data-status', 'needs', { timeout: 20_000 })
   await expect(card(page).locator('.sp-chip')).toContainText('Needs you')
+  await agree(page, 'Needs you')
   await expect(card(page).locator('.sp-need')).toHaveCount(0) // no second approval card inside the plan
   await expect(row(page, 's2')).toContainText('Waiting for your approval')
   await shot(page, theme, 'plan-needs-you')
@@ -139,16 +147,15 @@ test('plan card: stop during a pause ends the run', async ({ page }) => {
 })
 
 // Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
-test('plan card sits under the strip and band, solo and in a split pane', async ({ page, env, theme }, info) => {
+test('plan card sits under the strip, solo and in a split pane', async ({ page, env, theme }, info) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
   const name = bot()
   await ask(page, 'steer plan demo')
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   const top = async () => {
-    const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox(), band = await page.locator('.wb-band, .work-band, [class*="wi-band"]').first().boundingBox().catch(() => null)
+    const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox()
     expect(c, 'card is laid out').toBeTruthy()
     expect(c!.y, 'the card starts below the strip').toBeGreaterThanOrEqual(strip!.y + strip!.height - 1)
-    if (band) expect(c!.y, 'and below the band').toBeGreaterThanOrEqual(band.y + band.height - 1)
     const vp = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
     expect(c!.y + c!.height).toBeLessThanOrEqual(vp.height)
   }
@@ -186,4 +193,16 @@ test('plan card sits under the strip and band, solo and in a split pane', async 
   await page.keyboard.press('Escape')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('stop'); await box.press('Enter')
+})
+
+// A solo pane at 900px: the Bot reply's character hangs left of the column and must stay fully inside the pane.
+test('reply avatar sits fully inside the pane, at every width', async ({ page, env }) => {
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(readFileSync(env.fakeScript, 'utf8')), 'ava-hi': { match: 'ava hi', tool: 'none', input: {}, reply: 'Hello there.' } }))
+  await ask(page, 'ava hi')
+  const ava = page.locator('.transcript.bubbles .turn-ava').first()
+  await expect(ava).toBeVisible({ timeout: 20_000 })
+  await page.waitForTimeout(500) // the enter animation
+  const a = (await ava.boundingBox())!, t = (await page.locator('.transcript').first().boundingBox())!
+  expect(a.x, 'avatar clears the pane edge').toBeGreaterThanOrEqual(t.x)
+  expect(a.x + a.width).toBeLessThanOrEqual(t.x + t.width)
 })

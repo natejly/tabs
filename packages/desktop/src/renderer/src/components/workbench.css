@@ -60,6 +60,7 @@
 html[data-rail-hidden] .wb-strip { padding-left: calc(var(--rail-btn-x) + 27px); }
 html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 
-/* Bubble avatars hang 38px left of the column; in a split pane that is outside the pane and got clipped to a half circle at its edge. */
+/* Bubble avatars hang 38px left of the column; in a split pane (or a narrow solo one) that is outside the pane and got clipped to a half circle at its edge. */
 .wb-stage.tiles .transcript.bubbles .transcript-col { padding-left: 44px; }
+@media (max-width: 1100px) { .transcript.bubbles .transcript-col { padding-left: 44px; } } /* a solo pane this narrow has the same problem (the column fills it) */
 .wb-badge { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 1; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }

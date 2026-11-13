@@ -28,6 +28,7 @@ import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
+import { ThreadSection } from './ThreadSection'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from '../plugins/computer/ScreenCard'
@@ -40,6 +41,8 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
 }
 
 export type Tab = PaneTab
+/** What "This thread" needs from the chat: the open thread, when its turn began, and a counter that moves with the transcript. */
+export interface ThreadInfoProps { sessionId: string; turnStart?: number; tick: number }
 const tabKey = (id: string) => `pane-tab:${id}`
 const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   try {
@@ -53,7 +56,7 @@ const maxW = () => rightPaneMax(window.innerWidth)
 /** The viewer tabs (files, canvases, code) share this panel: `showing` = the viewer is the open view, `live` = body when there are no tabs, `onShow` = switch back to it. */
 export interface RightViewer { state: PanelState; dispatch: Dispatch<PanelAction>; live?: ReactNode; showing: boolean; onShow(): void; onPane(tab: Tab): void }
 
-export function RightPane({ agent, crew, request, plan, onClose, viewer }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void; viewer?: RightViewer }) {
+export function RightPane({ agent, crew, request, plan, thread, onClose, viewer }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; thread?: ThreadInfoProps; onClose?: () => void; viewer?: RightViewer }) {
   const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
   const { devMode, tasks } = useApp()
   const rec = useRecorder()
@@ -159,7 +162,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
+        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} thread={thread} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
         {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
@@ -209,7 +212,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
   )
 }
 
-function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTab?: (t: Tab) => void }) {
+function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ThreadInfoProps; onTab?: (t: Tab) => void }) {
   const { tasks, routines, devMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
   const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && t.kind !== 'cli') // coding tasks are cards in the chat
@@ -219,6 +222,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showTasks = devMode && jobs.length > 0
   return (
     <>
+      {thread && <ThreadSection agent={agent} {...thread} />}
       {plan && showPlan && (
         <section className="pane-section">
           <h3 className="pane-title">Todo</h3>

@@ -35,7 +35,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
   if (!plan || !showCard(rows, busy, plan.pause)) return null
   const bot = agents.find((a) => a.id === agentId) ?? { id: agentId, name: 'Bot' }
   const paused = !!plan.pause
-  const head = planHead(rows, plan.pause)
+  const head = planHead(rows, plan.pause, agents.find((a) => a.id === agentId)?.status)
   const { done, total } = progress(rows)
   const act = (p: Promise<unknown>) => { setWait(true); p.catch(notifyError).finally(() => setWait(false)) }
   const save = () => {

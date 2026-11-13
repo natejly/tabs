@@ -12,4 +12,4 @@
 .cmp-phase { font-weight: 600; color: var(--text); }
 @media (max-width: 760px) { .cmp-sides { grid-template-columns: 1fr; } }
 .cmp-bar { position: relative; z-index: 4; flex: none; background: var(--bg); box-sizing: border-box; }
-.chat-bar + .cmp-bar { margin-top: 64px; } /* a solo pane's header floats over the top 64px, as for .wi-band */
+.chat-bar + .cmp-bar { margin-top: 64px; } /* a solo pane's header floats over the top 64px, as for .steer-plan */
