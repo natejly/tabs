@@ -7,6 +7,9 @@ import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSit
 import { label as chromeLabel, presentChrome } from '../chromectl/tool.js'
 import { push } from '../notify/push.js'
 import { controlFor } from './control.js'
+import { stepsFor } from './steps.js'
+import { viewing } from './view.js'
+import { stepText } from '../chromectl/browsing.js'
 import { checkUrl } from './net.js'
 import * as B from './session.js'
 
@@ -81,7 +84,7 @@ const HELD = 'The owner is using the browser right now. Stop and wait; call read
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (ctl.handoffPending(id)) return 'The owner has already been asked. Wait for them.'
-  if (!B.limits(ctx).visible) return "The browser window is hidden (Settings › Boathouse browser), so the owner cannot take over. Report that this step needs them."
+  if (!B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Boathouse browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)
@@ -145,6 +148,17 @@ export const browserTool: ToolDef = {
     if (!i._sensitive && (c.turn.source === 'user' || c.turn.source === 'task') && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host)
   },
   async run(input, c) {
+    const id = c.t.agent.id
+    const act = input.action as string
+    if (act !== 'handoff' && controlFor(c.ctx).blocksBot(id)) return HELD // a held call is no step
+    const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
+    const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
+    try { const r = await runAction(input, c); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
+  },
+}
+
+async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['run']>[1]): Promise<string> {
+  {
     const { action, _site, _allowed, _sensitive, _granted, _host, _url, ...args } = input
     const act = action as string
     const { ctx } = c, id = c.t.agent.id
@@ -228,5 +242,5 @@ export const browserTool: ToolDef = {
       const blocked = await landing(ctx, s, t.targetId, act, meta)
       return blocked ?? `Done: ${label(input)}. The page may have changed: call read_page for new refs.`
     } finally { s.busy--; s.lastUsed = Date.now() }
-  },
+  }
 }
