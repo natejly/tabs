@@ -119,7 +119,6 @@ export function WorkItemBand({ agent, sessionId, turnStart, tick }: { agent: Age
         <div className="wi-outs" role="group" aria-label="Outputs">
           <div className="wi-outs-head">
             <span className="wi-cap">Outputs</span><span className="wi-count">{outs.length}</span>
-            <span className="spacer" />
             <button className={`wi-all${next ? ' on' : ''}`} disabled={!next} onClick={() => next && open(next)}>{next ? 'Review all' : 'All reviewed'}</button>
           </div>
           <div className="wi-chips">

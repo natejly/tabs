@@ -40,7 +40,7 @@
 .wi-outs { padding: 0 0 12px; }
 .wi-outs-head { height: 30px; display: flex; align-items: center; gap: 8px; }
 .wi-count { font-size: 11.25px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: var(--surface); color: var(--text); }
-.wi-all { height: 26px; padding: 0 12px; border: 0; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 600; background: var(--surface); color: var(--text-3); cursor: default; }
+.wi-all { margin-left: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: 13px; font: inherit; font-size: 12.5px; font-weight: 600; background: var(--surface); color: var(--text-3); cursor: default; }
 .wi-all.on { background: var(--accent); color: var(--accent-fg); cursor: pointer; }
 .wi-chips { display: flex; flex-wrap: wrap; gap: 8px; max-height: 108px; overflow-y: auto; }
 .wi-chip { position: relative; display: flex; align-items: center; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); max-width: 100%; }
