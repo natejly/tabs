@@ -16,34 +16,24 @@
 
 /* ---- thread tabs: text with a 2px underline in the Bot color ---- */
 .chat .thread-bar { height: 64px; gap: 0; align-items: stretch; }
-.chat .thread-bar::before { content: ''; flex: none; align-self: center; width: 1px; height: 28px; background: var(--border); margin: 0 20px 0 6px; }
+.chat .thread-bar::before { content: ''; flex: none; align-self: center; width: 1px; height: 28px; background: var(--border); margin: 0 14px 0 6px; }
 .chat .thread-fade { align-items: stretch; }
 .chat .thread-tabs { align-items: stretch; gap: 0; padding: 0; height: 64px; }
-.chat .thread-tab { height: 64px; min-width: 0; max-width: 150px; margin-right: 16px; padding: 0 4px; gap: 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; box-sizing: border-box; font-size: 14px; font-weight: 500; color: var(--text-3); }
+.chat .thread-tab { height: 64px; min-width: 0; max-width: 132px; margin-right: 6px; padding: 0 10px; gap: 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; box-sizing: border-box; font-size: 14px; font-weight: 500; color: var(--text-3); }
 .chat .thread-tab:hover { background: transparent; color: var(--text-2); }
-.chat .thread-tab.on { background: transparent; border-color: transparent; border-bottom-color: var(--bot-strong); color: var(--text); font-weight: 600; }
+.chat .thread-tab.on { background: color-mix(in srgb, var(--bot) 6%, transparent); border-color: transparent; border-bottom-color: var(--bot-strong); color: var(--text); font-weight: 600; }
 .chat .thread-tab:focus-visible { outline-offset: -2px; border-radius: 4px; }
 .chat .thread-rename { align-self: center; height: 32px; margin-right: 16px; border-radius: 8px; font-size: 14px; }
 .chat .thread-state, .chat .thread-unread { width: 6px; height: 6px; }
 .chat .thread-state.working { background: var(--bot); }
-.chat .thread-state.queued, .chat .thread-unread { background: var(--needs); }
+.chat .thread-state.needs { background: var(--needs); }
 .chat .thread-more { align-self: center; margin-right: 8px; }
 .chat .thread-new { align-self: center; height: 32px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .chat .thread-new:hover, .chat .thread-all.on { background: transparent; color: var(--text); }
 .chat .thread-new.flagged::after { background: var(--needs); }
 
-/* all-threads popover: 380px, 36px rows, status word coloured */
-.chat .thread-menu { top: calc(100% + 14px); width: 380px; max-width: calc(100vw - 32px); padding: 8px; border-radius: 12px; gap: 6px; }
-.chat .thread-search { height: 36px; padding: 0 12px; border-radius: 8px; font-size: 14px; }
-.chat .thread-opt { height: 36px; min-height: 36px; padding: 0 10px; gap: 8px; border-radius: 8px; font-size: 14px; font-weight: 500; }
-.chat .thread-opt[aria-selected='true'] { background: var(--bot-tint); font-weight: 600; }
-.chat .thread-opt.act:not([aria-selected='true']) { background: var(--surface-hover); }
-.chat .thread-opt-check { width: 14px; }
-.chat .thread-opt-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
-.chat .thread-opt-st .thread-state { background: currentColor; }
-.chat .thread-opt-st.working { color: var(--bot-strong); }
-.chat .thread-opt-st.queued, .chat .thread-opt-st.unread { color: var(--needs); }
-.chat .thread-opt-time { width: 62px; text-align: right; font-size: 12px; }
+/* all-threads panel sits 14px under the header row */
+.chat .thread-menu { top: calc(100% + 14px); }
 
 /* ---- transcript: 760 column centered, item gap 22 ---- */
 .chat .transcript-col { max-width: var(--col-w); margin-inline: auto; gap: 22px; }

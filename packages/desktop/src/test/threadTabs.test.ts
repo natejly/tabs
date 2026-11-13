@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ThreadInfo } from '@boathouse/protocol'
-import { splitThreads, stepThread, tabBudget, TAB_MAX, TAB_MIN } from '../renderer/src/lib/threads'
+import { groupThreads, matchesFilter, moveBefore, splitThreads, stepThread, tabBudget, TAB_MAX, TAB_MIN, threadStatus } from '../renderer/src/lib/threads'
 
-const th = (n: number, over: Partial<ThreadInfo> = {}): ThreadInfo => ({ id: `t${n}`, agentId: 'a', title: `T${n}`, createdAt: n, lastActivityAt: n * 10, archived: false, unread: false, state: 'idle', ...over })
+const th = (n: number, over: Partial<ThreadInfo> = {}): ThreadInfo => ({ id: `t${n}`, agentId: 'a', title: `T${n}`, createdAt: n, lastActivityAt: n * 10, archived: false, unread: false, state: 'idle', approval: false, lastMessage: '', pinned: false, order: n, ...over })
 const twelve = Array.from({ length: 12 }, (_, i) => th(i + 1))
 const ids = (l: ThreadInfo[]) => l.map((t) => t.id)
 
@@ -56,4 +56,32 @@ test('stepThread cycles through every thread, hidden ones included', () => {
   assert.equal(stepThread(all, 't12', 1)?.id, 't1')
   assert.equal(stepThread(all, 't1', -1)?.id, 't12')
   assert.equal(stepThread(all, 't5', 1)?.id, 't6')
+})
+
+test('pinned threads are always in the strip, first, in the owner order', () => {
+  const l = twelve.map((t) => (t.id === 't1' || t.id === 't2' ? { ...t, pinned: true } : t)).map((t) => (t.id === 't12' ? { ...t, order: 0 } : t))
+  const r = splitThreads(l, 't12', 3)
+  assert.deepEqual(ids(r.strip).slice(0, 2), ['t1', 't2'])
+  assert.equal(ids(r.strip).includes('t12'), true)
+})
+
+test('needs you: an approval waiting counts, running is its own status', () => {
+  assert.equal(threadStatus(th(1, { approval: true })), 'needs')
+  assert.equal(threadStatus(th(1, { state: 'queued' })), 'needs')
+  assert.equal(threadStatus(th(1, { state: 'working', approval: true })), 'working')
+  assert.equal(threadStatus(th(1)), undefined)
+  assert.equal(matchesFilter(th(1, { unread: true }), 'needs'), true)
+  assert.equal(matchesFilter(th(1, { unread: true }), 'running'), false)
+})
+
+test('moveBefore: the dropped tab takes the target place', () => {
+  assert.deepEqual(moveBefore(['a', 'b', 'c', 'd'], 'a', 'c'), ['b', 'c', 'a', 'd'])
+  assert.deepEqual(moveBefore(['a', 'b', 'c', 'd'], 'd', 'b'), ['a', 'd', 'b', 'c'])
+})
+
+test('groupThreads: Pinned, Today, Yesterday, Earlier; empty groups dropped', () => {
+  const now = new Date(2026, 10, 13, 15).getTime(), h = 3_600_000
+  const g = groupThreads([th(1, { lastActivityAt: now - h }), th(2, { lastActivityAt: now - 20 * h }), th(3, { lastActivityAt: now - 90 * h }), th(4, { pinned: true, lastActivityAt: now - 90 * h })], now)
+  assert.deepEqual(g.map((x) => x.label), ['Pinned', 'Today', 'Yesterday', 'Earlier'])
+  assert.deepEqual(g.map((x) => ids(x.rows)), [['t4'], ['t1'], ['t2'], ['t3']])
 })

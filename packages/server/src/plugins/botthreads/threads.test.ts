@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { autoTitle, cleanTitle, ensure, onEntry, patch, remove, view } from './threads.js'
+import { autoTitle, cleanTitle, ensure, excerpt, onEntry, patch, remove, reorder, view } from './threads.js'
 
 const setup = (reviewer: (r: unknown) => unknown = () => ({ title: 'Plan the trip' })) => {
   const claude = new FakeClaude([], reviewer as never)
@@ -95,5 +95,49 @@ test('a reply landing in an archived thread brings its tab back', () => {
     assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, true)
     onEntry(m.ctx, m.ctx.tx.add(m.agent.id, A, { kind: 'assistant_text', text: 'done', streaming: false } as never))
     assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, false)
+  } finally { m.cleanup() }
+})
+
+test('lastMessage is a plain excerpt of the latest owner or Bot message, never a tool entry', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'hello')
+    onEntry(m.ctx, m.ctx.tx.add(m.agent.id, A, { kind: 'assistant_text', text: '**Done.** See [the doc](http://x.y) now', streaming: false } as never))
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.lastMessage, 'Done. See the doc now')
+    onEntry(m.ctx, m.ctx.tx.add(m.agent.id, A, { kind: 'tool_call', name: 'shell', input: {} } as never))
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.lastMessage, 'Done. See the doc now')
+    assert.equal(excerpt('x'.repeat(300)).length, 140)
+  } finally { m.cleanup() }
+})
+
+test('pin and order persist on the thread; unplaced threads trail placed ones', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
+    const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B); say(m, B, 'beta')
+    patch(m.ctx, m.agent.id, B, { pinned: true })
+    reorder(m.ctx, m.agent.id, [B, A])
+    const v = view(m.ctx, m.ctx.agents.get(m.agent.id)!)
+    assert.equal(v.find((t) => t.id === B)!.pinned, true)
+    assert.ok(v.find((t) => t.id === B)!.order < v.find((t) => t.id === A)!.order)
+    const C = m.ctx.agents.switchTo(m.agent.id, 'thread-c').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, C)
+    assert.ok(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === C)!.order > 2)
+  } finally { m.cleanup() }
+})
+
+test('a pending approval marks the thread until it settles', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
+    const e = m.ctx.tx.add(m.agent.id, A, { kind: 'approval', status: 'pending' } as never)
+    onEntry(m.ctx, e)
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.approval, true)
+    onEntry(m.ctx, { ...e, body: { ...e.body, status: 'approved' } } as never)
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.approval, false)
   } finally { m.cleanup() }
 })
