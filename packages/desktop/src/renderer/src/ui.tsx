@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
 import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
 import { errText } from './api'
-import { CALLS } from './lib/bean'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -52,16 +51,13 @@ export function Avatar({ agent, size = 'sm' }: {
   return <BotCrewmate agent={agent} size={px} mood={talking ? 'speaking' : undefined} />
 }
 
-/** Chat header identity: the Bot's Crewmate at 28px wearing its live mood, the name, and the rowing call with what it is doing ("Drive · updating your calendar"). Draggable, no handlers. */
-export function ChatIdentity({ agent, status, detail }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; detail?: string }) {
+/** Chat header identity: the Bot's Crewmate at 28px wearing its live mood, and the name; no status text, the mood is the status. Draggable, no handlers. */
+export function ChatIdentity({ agent, status }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus }) {
   const s = status ?? agent.status ?? 'idle'
   return (
     <div className="chat-id" data-testid="chat-identity" role="group" aria-label={agent.name} title={agent.name}>
       <Avatar agent={{ ...agent, status: s }} size={28} />
-      <span className="chat-id-text">
-        <span className="chat-id-name truncate">{agent.name}</span>
-        <span className="chat-id-call truncate">{CALLS[s]}{detail ? ` · ${detail}` : ''}</span>
-      </span>
+      <span className="chat-id-name truncate">{agent.name}</span>
     </div>
   )
 }

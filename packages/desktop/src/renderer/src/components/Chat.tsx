@@ -14,7 +14,7 @@ import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, dedupeEventLines, failedSteps, presenceLine, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
@@ -427,10 +427,8 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const entryAt = lastActivityAt(entries, sessionId, undefined)
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
   const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
-  // The header character and call line: this thread's state in rowing calls, plus what the Bot is doing now.
+  // The header character mood: this thread's state in rowing calls, plus what the Bot is doing now.
   const hdrStatus: AgentStatus = waiting ? 'waiting' : working ? (agent?.status === 'thinking' ? 'thinking' : 'working') : 'idle'
-  const doing = agent && hdrStatus === 'working' ? presenceLine(true, activity[agent.id]) : null
-  const hdrDetail = hdrStatus === 'idle' ? 'ready when you are' : hdrStatus === 'waiting' ? 'needs your OK' : doing ? (/^[A-Z][a-z]/.test(doing) ? doing[0]!.toLowerCase() + doing.slice(1) : doing) : undefined
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
@@ -456,7 +454,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     </header>
   ) : (
     <div className="chat-bar">
-      <ChatIdentity agent={agent} status={hdrStatus} detail={hdrDetail} />
+      <ChatIdentity agent={agent} status={hdrStatus} />
       <ThreadTabs agent={agent} />
       <div className="chat-float">{toggle}</div>
     </div>
