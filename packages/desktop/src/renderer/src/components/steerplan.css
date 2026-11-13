@@ -50,7 +50,7 @@
 @keyframes sp-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot { animation: none; } .sp-chev, .sp-bar > i { transition: none; } }
 /* The chat bar floats over the top of the chat: start below it, and drop the transcript's own bar-sized top padding (the card already sits in that space). */
-.chat-bar ~ .steer-plan { margin-top: 72px; }
+.chat-bar + .steer-plan { margin-top: 72px; } /* the work-item band (workitem.css) already clears the bar when it is there */
 .steer-plan { margin-bottom: var(--s-2); }
 .chat:has(.steer-plan) .transcript.transcript { padding-top: 16px; scroll-padding-top: 16px; }
 .sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
