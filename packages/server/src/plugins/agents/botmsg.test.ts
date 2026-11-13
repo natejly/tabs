@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { BotExchange, Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
+import { ensure, mainThread, store, view } from '../botthreads/threads.js'
 import { BOT_MSG, completeExchange, exchanges, refusal, saveExchange, setMuted } from './exchange.js'
 
 function setup(n = 3, refuse: number[] = []) {
@@ -243,25 +244,39 @@ const inThread = (s: S, id: string, sid: string): Entry[] => s.ctx.tx.page(id, u
 const userMsgs = (es: Entry[]) => es.flatMap((e) => (e.body.kind === 'user_message' ? [e.body] : []))
 const fromOf = (es: Entry[], name: string) => userMsgs(es).filter((b) => b.from?.name === name)
 
-test('message_bot lands in the target Bot\'s open thread, queued behind that thread\'s run (no interrupt, no parallel run)', run(async (s) => {
+test('message_bot lands in the target Bot\'s Main chat, queued behind its run, even when the owner has another thread open', run(async (s) => {
   const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
   const B1 = s.ctx.agents.get(b.id)!.currentSessionId
+  assert.equal(mainThread(s.ctx, s.ctx.agents.get(b.id)!)!.id, B1) // the first thread is Main and carries the flag
   s.cast.say(b.id, { text: 'owner answer', delay: 300 }, { text: 'colleague answer' }).say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'sent' })
-  await s.owner(b.id, 'long job') // B1 is running
+  await s.owner(b.id, 'long job') // Main is running
   await waitFor(() => s.ctx.loop.chatLoad(b.id).running.includes(B1))
   await s.owner(a.id, 'tell Ben')
   await waitFor(() => fromOf(inThread(s, b.id, B1), 'Ann').length === 1)
   assert.ok(s.ctx.loop.chatLoad(b.id).queued.includes(B1) || s.ctx.loop.chatLoad(b.id).running.includes(B1))
-  assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 1, 'no second turn started while B1 was running')
+  assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 1, 'no second turn started while Main was running')
   await s.idleAll()
   assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 2)
-  // after the owner switched Ben to a second thread, a new message lands there, not in B1
+  // the owner opens a second thread: the next message still goes to Main
   const B2 = s.ctx.agents.switchTo(b.id, 'thread-b2').currentSessionId
   s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'second ping' } } }, { text: 'sent' }).say(b.id, { text: 'ok' })
   await s.owner(a.id, 'tell Ben again')
   await s.idleAll()
-  assert.equal(fromOf(inThread(s, b.id, B2), 'Ann').length, 1)
-  assert.equal(fromOf(inThread(s, b.id, B1), 'Ann').length, 1)
+  assert.equal(fromOf(inThread(s, b.id, B1), 'Ann').length, 2)
+  assert.equal(fromOf(inThread(s, b.id, B2), 'Ann').length, 0)
+}))
+
+test('Main chat: flagged in the thread store, exposed as ThreadInfo.main, moves to the oldest open thread when archived', run(async (s) => {
+  const b = s.bots[1]!
+  const agent = s.ctx.agents.get(b.id)!
+  const B1 = agent.currentSessionId
+  ensure(s.ctx, agent, B1, Date.now() - 10) // the plugin's onAgent hook does this when the owner leaves a thread
+  const B2 = s.ctx.agents.switchTo(b.id, 'thread-b2').currentSessionId
+  ensure(s.ctx, s.ctx.agents.get(b.id)!, B2, Date.now() + 10)
+  assert.deepEqual(view(s.ctx, s.ctx.agents.get(b.id)!).filter((t) => t.main).map((t) => t.id), [B1])
+  store(s.ctx).put({ ...store(s.ctx).get(B1)!, archived: true })
+  assert.equal(mainThread(s.ctx, s.ctx.agents.get(b.id)!)!.id, B2)
+  assert.deepEqual(view(s.ctx, s.ctx.agents.get(b.id)!).filter((t) => t.main).map((t) => t.id), [B2])
 }))
 
 test('replyTo "me": the reply returns to the thread that asked, even after the owner opened another thread', run(async (s) => {
