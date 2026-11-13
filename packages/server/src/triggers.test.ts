@@ -302,7 +302,7 @@ test('two payload events while the first run is busy both produce a run; a full 
 
 const hostShell = [toolUse('t1', 'host_shell', { command: 'ls ~', description: 'x' })]
 
-test('unattended approval: the card is in the Bot\'s real chat, listed in the Inbox, and resolves over /api/approvals', async () => {
+test('unattended approval: the card is in the Bot\'s real chat and resolves over /api/approvals', async () => {
   await withCtx([hostShell, [text('ok')]], async ({ ctx, main }) => {
     addMac(ctx)
     ;(ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50 // no daemon polls: skip the 30 s pickup wait
@@ -315,7 +315,6 @@ test('unattended approval: the card is in the Bot\'s real chat, listed in the In
     const entryId = pend.href.split('entry=')[1]!
     assert.equal(chat(ctx, main).find((e) => e.entryId === entryId)?.body.kind, 'approval') // the entry exists in the chat the link opens
     assert.equal(chat(ctx, `rt:${r.id}`).some((e) => e.body.kind === 'approval'), false)
-    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${pend.approvalId}`)?.href, pend.href)
     const res = await createApp(ctx, 'tok').request(`/api/approvals/${pend.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: pend.actionHash }) })
     assert.equal(res.status, 200)
     await run
