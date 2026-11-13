@@ -16,6 +16,7 @@ import { extractAdopted } from './deliver.js'
 import { filesWidgets } from './widgets.js'
 import { migrateToDisk } from './migrate.js'
 import { treeRoutes } from './routes.js'
+import { outputRoutes } from './outputs.js'
 import { linesNote, linesSchema, reviewRoutes } from './review.js'
 import { thumbRoutes, warmThumbs } from './thumb.js'
 import { BOX_FILES, SHARED_PREFIX } from './paths.js'
@@ -115,6 +116,7 @@ const plugin: PluginManifest = {
     const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
     thumbRoutes(app, ctx)
     treeRoutes(app, ctx) // static paths first: they must not be read as a file id
+    outputRoutes(app, ctx)
     app.get('/api/files', (c) => c.json(files(ctx).meta(c.req.query('agentId') || undefined).map(fileMeta).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.post('/api/files', async (c) => {
       const { agentId, name: given, path: wanted, text, ownerKind } = z.object({ agentId: z.string(), name: z.string().optional(), path: z.string().optional(), text: z.string(), ownerKind: z.enum(['crew', 'section']).optional() }).parse(await c.req.json())
