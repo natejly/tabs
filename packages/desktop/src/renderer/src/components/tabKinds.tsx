@@ -8,6 +8,7 @@ import { openTab, quietFor, wbDispatch, wbGet } from '../lib/workbench'
 import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
+import { NewTabPage } from './NewTab'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
@@ -94,3 +95,4 @@ function FileTab(p: TabViewProps) {
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind })
+registerTabKind({ kind: 'new', icon: 'plus', title: () => 'New tab', component: NewTabPage })

@@ -37,6 +37,7 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   const before = await tabs.count()
   await press('t')
   await expect(tabs).toHaveCount(before + 1)
+  await page.getByRole('listbox', { name: 'New tab choices' }).getByRole('option', { name: /^Kite/ }).click() // the blank tab becomes a new thread with Kite
   await expect(page.getByRole('tab', { selected: true })).toContainText('New thread')
   const second = await say('weekly review please', 'Weekly review')
   // the new thread is its own conversation: the message is in it and not in the old one
@@ -65,6 +66,7 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   // A running thread asks first; Cancel keeps it, "Close anyway" archives it and the run goes on.
   await box.click()
   await press('t')
+  await page.getByRole('listbox', { name: 'New tab choices' }).getByRole('option', { name: /^Kite/ }).click()
   await page.waitForTimeout(3000); console.log('N2', await page.locator('.wb-strip [role=tab]').evaluateAll((e) => e.map((x) => x.textContent + ':' + x.getAttribute('aria-selected'))), JSON.stringify((await threads()).map((t) => [t.title, t.archived, t.state])), await current())
   await expect(page.getByRole('tab', { name: /New thread/, selected: true })).toBeVisible()
   await box.fill('hold long'); await box.press('Enter')
