@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
 
 const F = '```'
 const LONG = `const long = "${'abcdefghij'.repeat(60)}"; // trailing`
@@ -160,12 +161,8 @@ test('a markdown file in the viewer highlights its fences', async ({ page, env, 
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bots.find((x) => x.name === 'Bot 01')!.id, name, text: `# Doc\n\n${F}ts\nconst a = "x" // c\n${F}\n` }) })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name, exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
-  const doc = page.locator('.fullview .viewer-doc').first()
+  const full = await openLibraryFileFull(page, 'Bot 01', name)
+  const doc = full.locator('.viewer-doc').first()
   for (const c of ['hljs-keyword', 'hljs-string', 'hljs-comment']) await expect(doc.locator(`.${c}`).first()).toBeVisible({ timeout: 30_000 })
   for (const c of await contrastOf(page, '.fullview .viewer-doc .codeblock code span')) expect(c.ratio, `${theme} viewer`).toBeGreaterThanOrEqual(4.5)
 })
