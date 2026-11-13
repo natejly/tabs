@@ -82,7 +82,7 @@ test('buildHandoff: unverified with files is just the files, no status', () => {
   assert.deepEqual([d.status, d.done, d.notDone, d.needs], ['done', [], [], []])
 })
 
-test('an unattended blocked turn goes to the Inbox; the card says Needs you', async () => {
+test('an unattended blocked turn: the card says Needs you and no second notice is posted', async () => {
   const r = rig([[toolUse('t1', 'box_shell', { command: 'echo 1' })], [text('I could not run it.')]])
   try {
     r.ctx.agents.update(r.main.id, { approvalModes: { box_shell: 'blocked' } })
@@ -90,9 +90,7 @@ test('an unattended blocked turn goes to the Inbox; the card says Needs you', as
     const ws = widgets(r.entries())
     assert.equal(ws.length, 1)
     assert.equal(data(ws[0]!).status, 'needs')
-    const item = r.ctx.inbox.list().find((i) => i.pluginId === 'handoff')
-    assert.ok(item)
-    assert.match(item!.title, /needs you/)
+    assert.equal(r.ctx.inbox.list().some((i) => i.pluginId === 'handoff'), false) // the handoff card is the notice
   } finally { r.cleanup() }
 })
 

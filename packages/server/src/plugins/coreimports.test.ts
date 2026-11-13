@@ -22,12 +22,13 @@ const ids = BUILTIN.map((m) => m.id)
 const IMPORTS: Record<string, string[]> = {
   // needs: the ntfy push behind a hook (a `notifyOwner`-style hook; owner: notify). Out of the 2-hook budget of the first burn-down.
   'budget.ts': ['./plugins/notify/push.js'],
+  // needs: the no-Inbox shim posts core.notice cards; core -> core, but the ratchet scans plugins/core as a plugin. Move the shim next to the notice card when inbox.ts goes.
+  'inbox.ts': ['./plugins/core/notice.js', './plugins/core/widgets.js'],
   // needs: another worker owns these files this round.
   'approvals.ts': ['./plugins/notify/push.js', './plugins/voice/thread.js'],
   'claude.ts': ['./plugins/chatgpt/pay.js'],
   'context.ts': ['./plugins/core/ctxindex.js'],
   'ctx.ts': ['./plugins/routines/triggers.js'],
-  'decisions.ts': ['./plugins/chatgpt/pay.js', './plugins/chatgpt/session.js', './plugins/local/index.js', './plugins/local/runtime.js', './plugins/local/runtime.js'],
   'main.ts': ['./plugins/chatgpt/session.js', './plugins/local/index.js'],
   'providers/keys.ts': ['../plugins/local/index.js'],
   'providers/openai.ts': ['../plugins/chatgpt/pay.js', '../plugins/chatgpt/pay.js'],
@@ -50,7 +51,6 @@ const IDS: Record<string, Record<string, number>> = {
   'approvals.ts': { 'canvas': 1, 'files': 1, 'mac': 1 },
   'claude.ts': { 'activity': 1 },
   'context.ts': { 'files': 1, 'memory': 2 },
-  'decisions.ts': { 'local': 1 },
   'feel.ts': { 'computer': 1 },
   'http.ts': { 'activity': 1 },
   'loop.ts': { 'computer': 1, 'mac': 1 },
