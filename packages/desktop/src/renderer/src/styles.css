@@ -2456,17 +2456,11 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .chat-bar > * { -webkit-app-region: no-drag; }
 .chat-bar .chat-id { position: static; flex: none; max-width: 30%; pointer-events: none; background: transparent; -webkit-app-region: drag; }
 .chat-bar .chat-float { position: static; flex: none; margin-left: auto; }
-.thread-bar { display: flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 32px; }
-.thread-fade { min-width: 0; display: flex; }
-.thread-tabs { display: flex; align-items: center; gap: var(--s-1); min-width: 0; overflow: hidden; padding-block: 2px; }
-.thread-tab, .thread-new, .thread-rename { flex: none; height: 28px; border-radius: var(--radius-lg); font-size: var(--fs-1); }
-.thread-tab { flex: 0 1 auto; min-width: 72px; display: inline-flex; align-items: center; gap: var(--s-2); max-width: 160px; padding-inline: var(--s-3); border: 1px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease); }
-.thread-tab:hover { background: var(--surface-hover); color: var(--text-2); }
-.thread-tab.on { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
-.thread-tab:focus-visible, .thread-new:focus-visible { outline-offset: -2px; border-radius: var(--radius-lg); }
+.thread-new, .thread-rename { flex: none; height: 28px; border-radius: var(--radius-lg); font-size: var(--fs-1); }
+.thread-new:focus-visible { outline-offset: -2px; border-radius: var(--radius-lg); }
 .thread-label { min-width: 0; }
 .thread-rename { width: 160px; padding-inline: var(--s-3); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
-.thread-unread, .thread-state { flex: none; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); }
+.thread-state { flex: none; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); }
 .thread-state.working { animation: dot-pulse 1.2s ease-in-out infinite; background: var(--bot); }
 .thread-state.needs { background: var(--needs, var(--warn)); }
 .thread-state.idle { background: var(--text-3); opacity: .5; }
@@ -2490,7 +2484,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-group { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); color: var(--text-3); }
 /* tabs: pin mark, drag state */
 .thread-pin { flex: none; display: grid; color: var(--text-3); }
-.thread-tab.dragging { opacity: .45; }
 .thread-count { padding: 1px 7px; border-radius: var(--radius-full); background: var(--surface-hover); color: var(--text); font-size: var(--fs-0); font-weight: 600; }
 /* hover / focus preview under a tab */
 .thread-peek { position: fixed; z-index: 60; width: 292px; box-sizing: border-box; padding: var(--s-3) 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); pointer-events: none; animation: thread-peek-in .14s var(--ease) both; }

@@ -1,6 +1,9 @@
 /* Workbench: one tab strip over one pane or a tree of panes (Workbench.tsx). Tab colours come from .bot-scope on each tab and pane. */
 .workbench { flex-direction: column; }
 .wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--bg); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.wb-strip { --needs: #f4c64e; /* amber for "needs you"; the light theme's --warn is the darker AA one */ }
+.wb-strip .thread-state { width: 6px; height: 6px; }
+.wb-strip .thread-state.working { background: var(--bot); }
 .wb-strip > *, .wb-strip button, .wb-strip input, .wb-strip select { -webkit-app-region: no-drag; }
 .wb-tabs { display: flex; align-items: stretch; align-self: stretch; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* narrow windows scroll the strip; the focused tab is brought into view */
 .wb-tabs::-webkit-scrollbar { display: none; }
@@ -56,3 +59,6 @@
 /* ⌘\ hid the rail: the strip is the leftmost thing and clears the traffic lights; the chat bar below it no longer needs to. */
 html[data-rail-hidden] .wb-strip { padding-left: calc(var(--rail-btn-x) + 27px); }
 html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
+
+/* Bubble avatars hang 38px left of the column; in a split pane that is outside the pane and got clipped to a half circle at its edge. */
+.wb-stage.tiles .transcript.bubbles .transcript-col { padding-left: 44px; }
