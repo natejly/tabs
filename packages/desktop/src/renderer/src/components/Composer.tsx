@@ -12,6 +12,7 @@ import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOptio
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
 import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
+import { PluginPanels } from './PluginSurfaces'
 import { ComposerModel } from './ComposerModel'
 import './composer-fidelity.css'
 import { modelOptions, useProviders } from './ModelSelect'
@@ -453,6 +454,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       {!isCrew && (
         <div className={`composer-meta${mode !== 'normal' ? ` mode-${mode}` : ''}`} role="group" aria-label="Model and permissions">
           <ComposerModel agentId={agentId} />
+          <PluginPanels slot="composer-meta" agentId={agentId} />
           <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>
           {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </div>
