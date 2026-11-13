@@ -17,6 +17,7 @@
     "box:build": "docker build -t boathouse-box-display:2 docker/box-display",
     "eval:ctxindex": "tsx src/eval/ctxindex.ts",
     "eval:automode": "tsx src/eval/automode.eval.ts",
+    "eval:crew": "tsx src/eval/crewfloor.eval.ts",
     "eval:replay": "tsx src/eval/replay-cli.ts",
     "eval:loop": "tsx src/eval/loop/run.ts",
     "eval:rag": "tsx src/eval/rag.ts",
