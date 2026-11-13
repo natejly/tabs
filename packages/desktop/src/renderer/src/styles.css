@@ -904,10 +904,10 @@ button.sysline:hover { color: var(--text-2); }
 .right-pane { position: relative; width: 340px; max-width: 90%; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 .right-pane-in { flex: 1; min-height: 0; padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .pane-body { display: flex; flex-direction: column; gap: var(--s-8); }
-.pane-tabs { position: sticky; top: calc(-1 * var(--s-4)); z-index: 100; display: flex; flex-wrap: nowrap; overflow-x: auto; scroll-padding-right: 36px; gap: var(--s-1); margin-top: calc(-1 * var(--s-4)); padding: var(--s-4) 36px var(--s-1) 0; background: var(--surface); }
+.pane-tabs { position: sticky; top: calc(-1 * var(--s-4)); z-index: 100; display: flex; flex-wrap: nowrap; overflow-x: auto; scroll-padding-right: 36px; gap: var(--s-1); margin-top: calc(-1 * var(--s-4)); padding: var(--s-4) 0 var(--s-1) 0; background: var(--surface); }
 .pane-tabs { gap: 0; } /* tight tabs: Details to Context fit a 300 px pane beside the close button */
-/* Close is pinned to the panel's top right: the tab strip is sticky and the button sits outside the tab flow. */
-.pane-close { position: absolute; top: var(--s-4); right: 0; }
+/* Close stays pinned to the strip's right edge while the tabs scroll under it (an absolute child would scroll away with them). */
+.pane-close { position: sticky; right: 0; margin-left: auto; z-index: 1; }
 .pane-tabs > * { flex: none; }
 .pane-tabs [role='tab'] { height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font-size: var(--fs-1); font-weight: 500; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .pane-tabs [role='tab']:hover { color: var(--text); }
@@ -925,7 +925,7 @@ button.sysline:hover { color: var(--text-2); }
   .right-pane { width: min(300px, 40vw) !important; max-width: none; }
   /* The width is fixed here, so the handle would do nothing. */
   .right-pane > .splitter { display: none; }
-  .pane-tabs { padding-right: 32px; scroll-padding-right: 32px; }
+  .pane-tabs { scroll-padding-right: 32px; }
   .pane-tabs [role='tab'] { padding: 0 var(--s-1); } /* four tabs plus close fit 300 px */
   .chat-head, .transcript { padding-inline: var(--s-4); }
   .composer-wrap { padding-inline: var(--s-4); }
