@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { brokerFor, ChromeError, DISCONNECT_NOTICE, NEEDS_PERMISSION, STOPPED } from './broker.js'
 import { guard } from './guard.js'
+import { browsingFor, HELD, stepText } from './browsing.js'
 import { expectPdf, pdfText } from './pdf.js'
 import { uid } from '../../util.js'
 import type { TurnState } from '../../tools/types.js'
@@ -43,6 +44,7 @@ function noteDisconnect(ctx: Ctx, who?: Who): void {
 export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, signal?: AbortSignal, turn?: TurnState, who?: Who): Promise<Record<string, unknown>> {
   const action = input.action as string
   if (!ACTIONS.includes(action as never)) throw new Error(`Unknown action "${action}"`)
+  if (browsingFor(ctx).isHeld(who?.agentId)) throw new Error(HELD) // the owner took over this Bot's browsing: no card, no action
   const b = brokerFor(ctx)
   if (!b.connected) await b.waitReconnect(signal)
   if (!b.connected) { noteDisconnect(ctx, who); throw new ChromeError('not_connected', b.notConnected()) }
@@ -50,6 +52,7 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
   if (b.granted === false && NEEDS_DEBUGGER.has(action)) throw new Error(NEEDS_PERMISSION) // strictly false: null (unknown) keeps today's behaviour
   let url: string | undefined
   let target: Info['target']
+  let targetText: string | undefined
   if (action === 'navigate' || (action === 'tab_new' && input.url)) {
     url = str(input.url, 'url')
     if (!siteOf(url) || !/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened')
@@ -59,6 +62,7 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
       if (info?.error) throw new Error('That element is gone. Call read_page again and use a fresh ref.') // control.js `info` answers {error} for a stale ref: say so before any card names no site
       url = info.url
       target = info.target
+      targetText = info.target?.text
     } catch (e) { throw e }
   }
   const c = classify(action, { url, target, keys: typeof input.keys === 'string' ? input.keys : undefined, sites: getSites(ctx) })
@@ -66,7 +70,7 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
   // The MCP path passes no turn, so it is never granted. Sensitive never is.
   const granted = !!turn && !!host && !c.sensitive && hasGrant(turn, host) && grantCovers(action, { url, keys: typeof input.keys === 'string' ? input.keys : undefined, target })
   // Always overwritten: the model must not be able to supply its own verdict.
-  return { ...input, _site: c.site, _allowed: c.allowed, _sensitive: c.sensitive, _host: host, _granted: granted, _url: url }
+  return { ...input, _site: c.site, _allowed: c.allowed, _sensitive: c.sensitive, _host: host, _granted: granted, _url: url, _target: targetText }
 }
 
 export const handoffTiming = { pollMs: 2000 }
@@ -119,7 +123,14 @@ async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: Ab
 
 /** Runs one prepared action in Chrome and returns text for the model (page text is guarded). */
 export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string; source?: Initiator }): Promise<string> {
-  const { action, _site, _allowed, _sensitive, _granted, _host, _url, ...args } = input
+  const br = browsingFor(ctx)
+  if (br.isHeld(o.agentId)) throw new Error(HELD) // held after approval was asked: still no action
+  const end = br.begin(o.agentId, stepText(input.action, input))
+  try { const r = await actRun(ctx, input, o); end('done'); return r } catch (e) { end('error'); throw e }
+}
+
+async function actRun(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string; source?: Initiator }): Promise<string> {
+  const { action, _site, _allowed, _sensitive, _granted, _host, _url, _target, ...args } = input
   const site = typeof _site === 'string' ? _site : ''
   try {
     const b = brokerFor(ctx)
