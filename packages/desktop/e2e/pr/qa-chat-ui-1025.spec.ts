@@ -10,14 +10,14 @@ async function openBot(page: Page, name: string) {
   await expect(page.locator('.composer textarea')).toBeVisible()
 }
 
-test('shimmer status: no ellipsis, 15px, same size and left edge as the reply bubble', async ({ page }) => {
+test('shimmer status: no ellipsis, 14px (the mockup status line, a step under the 15px reply), left edge as the reply bubble', async ({ page }) => {
   await openBot(page, 'Bot 02')
   await page.evaluate(() => {
     const w = window as unknown as { __sh?: { text: string; size: string; x: number } }
     new MutationObserver(() => {
       if (w.__sh) return
       const el = document.querySelector('.typing-row .activity-line.shimmer, .sender-body .activity-line.shimmer')
-      if (el?.textContent) w.__sh = { text: el.textContent, size: getComputedStyle(el).fontSize, x: (el.closest('.typing-row') ?? el).getBoundingClientRect().left } // the row, since 1a4f1174 puts the mini Bot before the text
+      if (el?.textContent) w.__sh = { text: el.textContent, size: getComputedStyle(el).fontSize, x: el.getBoundingClientRect().left } // the status text itself: the mini Bot sits before it in the row, so the text lines up with the reply text
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
   })
   const box = page.locator('.composer textarea')
@@ -28,8 +28,8 @@ test('shimmer status: no ellipsis, 15px, same size and left edge as the reply bu
   const sh = await page.evaluate(() => (window as unknown as { __sh?: { text: string; size: string; x: number } }).__sh)
   expect(sh, 'shimmer status was shown').toBeTruthy()
   expect(sh!.text).not.toMatch(/(…|\.\.\.)$/)
-  expect(sh!.size).toBe('15px')
-  expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe(sh!.size)
+  expect(sh!.size).toBe('14px')
+  expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px')
   const rx = await reply.evaluate((e) => (e.closest('.assistant') ?? e).getBoundingClientRect().left)
   test.info().annotations.push({ type: 'alignment', description: `shimmer x=${sh!.x} reply x=${rx}` })
   expect(Math.abs(sh!.x - rx), `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(4)

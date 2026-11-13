@@ -57,7 +57,7 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
     await expect(b02.locator('.ava-rail')).toBeVisible()
     expect(onIcon(await boxOf(dot), await boxOf(b02.locator('.ava-rail')))).toBe(true)
     await b02.click()
-    await card.getByRole('button', { name: /^Deny/ }).click()
+    await card.getByRole('button', { name: /^Not now/ }).click()
   } finally {
     writeFileSync(env.fakeScript, before)
   }

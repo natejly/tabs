@@ -30,6 +30,8 @@ test('dark chat bubble is a dark surface; text, link, code and table stay readab
   const script = JSON.parse(raw) as Record<string, unknown>
   script['bubble-sample'] = { match: 'bubble-sample', tool: 'none', input: {}, reply: SAMPLE }
   writeFileSync(env.fakeScript, JSON.stringify(script))
+  const cfg = await call(env, 'GET', '/api/settings')
+  await call(env, 'PUT', '/api/settings', { ...cfg, messageBubbles: 'on' }) // prose is the default now; the bubble surface only exists with bubbles on
   try {
     await page.reload()
     await page.locator('.rail').waitFor()
@@ -62,7 +64,7 @@ test('dark chat bubble is a dark surface; text, link, code and table stay readab
     }
     await bub.scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${SHOTS}/bubble-${theme}.png` })
-  } finally { writeFileSync(env.fakeScript, raw) }
+  } finally { writeFileSync(env.fakeScript, raw); await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), messageBubbles: cfg.messageBubbles }) }
 })
 
 
@@ -80,7 +82,7 @@ test('wizard: Skip setup is on step 1 only, the phone step follows Tailscale, st
   for (let i = 0; i < 10; i++) {
     const t = (await dlg.locator('h2').first().textContent({ timeout: 10_000 }))?.trim() ?? `step${i}`
     seen.push(t)
-    await expect(dlg.getByRole('img', { name: `Step ${i + 1} of ${total}` })).toBeVisible()
+    await expect(dlg.getByRole('img', { name: `Step ${i + 1} of ${total}`, exact: true })).toBeVisible()
     await expect(dlg.getByRole('button', { name: 'Skip setup', exact: true })).toHaveCount(i === 0 ? 1 : 0)
     await page.screenshot({ path: `${SHOTS}/wizard-${theme}-${i + 1}-${t.replace(/\W+/g, '-').toLowerCase()}.png` })
     if (t === 'A quick look around') break

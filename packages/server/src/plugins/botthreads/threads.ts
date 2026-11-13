@@ -1,6 +1,7 @@
 import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError, uid } from '../../util.js'
 
@@ -46,7 +47,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
 }
 
 /** Tell clients the list changed (only when it did). */
-const sent = new WeakMap<Ctx, Map<string, string>>()
+const sent = new CtxWeakMap<Map<string, string>>()
 export function push(ctx: Ctx, agentId: string): void {
   const agent = ctx.agents.get(agentId)
   if (!agent || agent.kind !== 'bot') return
@@ -64,7 +65,7 @@ const prune = (ctx: Ctx, sid: string): void => {
   if (t && !t.title && !t.lastReplyAt) store(ctx).del(sid)
 }
 
-const lastOpen = new WeakMap<Ctx, Map<string, string>>()
+const lastOpen = new CtxWeakMap<Map<string, string>>()
 /** The Bot's open chat may have changed (switch, New chat, sidebar): settle the rows. */
 export function onAgent(ctx: Ctx, agent: Agent): void {
   if (agent.kind !== 'bot') return

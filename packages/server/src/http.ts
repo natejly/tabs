@@ -175,7 +175,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
         if (ch === 'activity' && !wantsActivity) return
-        if (ch === 'inbox') return // server-internal now (tells ntfy a push is stale); there is no Inbox to sync
+        if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
         send(ch, p)
       })
       stream.onAbort(off)
