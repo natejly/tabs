@@ -56,7 +56,7 @@ export function Workbench() {
     wbDispatch({ t: 'focus', id })
     const t = W.current.tabs.find((x) => x.id === id)
     const bot = t && A.current.find((a) => a.id === t.botId)
-    if (t?.kind === 'thread' && bot && bot.currentSessionId !== t.ref) api.openThread(bot.id, t.ref).catch(notifyError)
+    if (t?.kind === 'thread' && bot && bot.currentSessionId !== t.ref && threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) api.openThread(bot.id, t.ref).catch(notifyError)
   }, [])
 
   const closeTab = useCallback(async (tab: WbTab) => {
@@ -78,6 +78,7 @@ export function Workbench() {
     const now = Date.now()
     for (const t of wb.tabs) if (!born.current.has(t.id)) born.current.set(t.id, firstRun.current ? 0 : now) // tabs restored at launch are old
     firstRun.current = false
+    for (const id of [...born.current.keys()]) if (!wb.tabs.some((t) => t.id === id)) born.current.delete(id) // a reopened tab (Undo) gets its grace again
     for (const bot of new Set(wb.tabs.filter((t) => t.kind === 'thread' && bots.has(t.botId)).map((t) => t.botId))) {
       if (!threadsLoaded(bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {})
     }
@@ -236,8 +237,7 @@ export function Workbench() {
     e.preventDefault()
     const bot = p.c.bot && agents.find((a) => a.id === p.c.bot)
     if (bot && !wb.tabs.some((t) => t.id === p.id)) openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: '' }, { focus: false })
-    withMotion(() => wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }))
-    activate(p.id)
+    withMotion(() => { wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }); activate(p.id) }) // one callback: the transition may run it a frame later
   }
 
   const empty = !focusTab

@@ -41,6 +41,9 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   const isMd = markdownNotes(file.kind, file.name)
   const [text, setText] = useState(file.text)
   const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'dirty' } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
+  // The workbench tab shows its unsaved dot from this (components/tabKinds.tsx listens); an error also means text that is not on the server.
+  useEffect(() => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: status.k !== 'saved' } })) }, [status.k, file.id])
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: false } })) }, [file.id])
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const [find, setFind] = useState<{ q: string; rep: string; showRep: boolean; idx: number; nav: number } | null>(null)
   const [liveCount, setLiveCount] = useState(0)
