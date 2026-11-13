@@ -177,7 +177,7 @@ test('a budget refusal pauses no routine; the next day runs and a reminder is ne
 
 test('featureOf source map', async () => {
   const { featureOf } = await import('@boathouse/protocol')
-  const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
+  const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-floor': 'agents', 'crew-novelty': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
 })
 

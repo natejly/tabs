@@ -61,7 +61,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
  * and may swap the transcript + composer for `view`.
  */
-export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
+export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode; /** Crew view: rendered above the composer. */ floorBar?: React.ReactNode }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
@@ -505,7 +505,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
                 <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}</div>}
+                  {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}{it.entry.body.kind === 'assistant_text' && it.entry.body.focus && <span className="focus-cap"> · {it.entry.body.focus}</span>}</div>}
                   {out}
                 </div>
               </div>
@@ -546,7 +546,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         </div>
       )}
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-        above={<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} />}
+        above={<>{floorBar}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
         onNewChat={() => (crew && hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
     </>

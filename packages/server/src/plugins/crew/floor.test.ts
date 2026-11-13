@@ -51,48 +51,53 @@ test('forced: an owner mention chip works without the name in the text; @everyon
   await owner('@everyone status?', 'f3')
   await idle()
   assert.deepEqual(said().slice(1).sort(), ['Ann: A1', 'Ben: B1', 'Cy: C1'])
-  assert.equal(cast.calls.filter((r) => r.agentId === a.id).length, 1)
+  assert.equal(cast.calls.filter((r) => r.agentId === a.id).length, 2) // Ann is the lead: her second turn is the wrap-up
+  assert.equal(cast.manager().length, 0) // @everyone skips the picker
 }))
 
-test('router: nobody ends the thread; low-confidence and unknown picks are dropped; at most two speak', run(async ({ cast, a, b, c, owner, said, idle }) => {
-  cast.route = () => []
-  cast.say(a.id, { text: 'Welcome' })
-  await owner('thanks all', 'r1')
-  await idle()
-  assert.deepEqual(said(), ['Ann: Welcome']) // the owner's message always gets one reply
-  assert.equal(cast.reviews.length, 2) // the owner's pick, then the re-pick after Ann's reply (nobody)
-  assert.match(cast.reviews[0]!.user, /Ann — Ann handles ann things\./) // the one-line role
-  let first = true
-  cast.route = () => { if (!first) return []; first = false; return [{ id: a.id, confidence: 0.3 }, { id: 'ghost', confidence: 0.99 }, { id: b.id, confidence: 0.8 }, { id: c.id, confidence: 0.7 }, { id: a.id, confidence: 0.65 }] }
+test('manager: one call; unknown, duplicate and low-confidence picks are dropped; the top two speak with their focus; the second voice passes the novelty check', run(async ({ cast, a, b, c, owner, said, thread, idle }) => {
+  cast.route = () => [{ id: a.id, confidence: 0.3 }, { id: 'ghost', confidence: 0.99 }, { id: b.id, confidence: 0.8, focus: 'visa rules' }, { id: c.id, confidence: 0.7, focus: 'flight prices' }, { id: a.id, confidence: 0.65 }]
   cast.say(b.id, { text: 'B says' }).say(c.id, { text: 'C says' }).say(a.id, { text: 'A says' })
   await owner('who can help with the visa?', 'r2')
   await idle()
-  // 0.3 dropped, ghost dropped, top two of the rest are Ben and Cy
-  assert.deepEqual(said().slice(1).sort(), ['Ben: B says', 'Cy: C says'])
+  assert.deepEqual(said().sort(), ['Ben: B says', 'Cy: C says'])
+  assert.equal(cast.manager().length, 1)
+  assert.equal(cast.gate().length, 1) // only the second voice is checked
+  assert.match(cast.manager()[0]!.user, /Ann — Ann handles ann things\./)
+  const focus = thread().flatMap((e) => (e.body.kind === 'assistant_text' ? [[ctxName(e.authorAgentId), e.body.focus]] : []))
+  assert.deepEqual(focus.sort(), [['Ben', 'visa rules'], ['Cy', 'flight prices']])
+  function ctxName(id?: string) { return id === b.id ? 'Ben' : id === c.id ? 'Cy' : '?' }
 }))
 
-test('regression: an owner message the router scores nobody for still gets one reply; a Bot follow-up the router scores nobody for ends the floor', run(async ({ cast, a, b, owner, said, idle }) => {
+test('owner is never ignored: nobody picked or the picker fails, the lead (first member) answers; no re-pick after the reply', run(async ({ cast, a, owner, said, idle }) => {
   cast.route = () => []
   cast.say(a.id, { text: 'Hi there' })
   await owner('hello how is it going', 'g1')
   await idle()
   assert.deepEqual(said(), ['Ann: Hi there'])
-  cast.route = () => [{ id: b.id, confidence: 0.3 }]
-  cast.say(b.id, { text: 'Doing fine' })
-  await owner('and you?', 'g2')
+  assert.equal(cast.manager().length, 1)
+  cast.route = () => { throw new Error('down') }
+  cast.say(a.id, { text: 'Still here' })
+  await owner('and now?', 'g2')
   await idle()
-  assert.deepEqual(said(), ['Ann: Hi there', 'Ben: Doing fine'])
+  assert.deepEqual(said(), ['Ann: Hi there', 'Ann: Still here'])
 }))
 
-test('router: after a message the floor is re-picked; the conversation ends when the router says nobody', run(async ({ cast, a, b, owner, said, idle }) => {
-  let n = 0
-  cast.route = () => (++n === 1 ? pick(a.id) : n === 2 ? pick(b.id) : [])
-  cast.say(a.id, { text: 'first' }).say(b.id, { text: 'second' })
+test('one voice: the floor is not re-picked after a reply', run(async ({ cast, a, b, owner, said, idle }) => {
+  cast.route = () => [{ id: a.id, confidence: 0.9 }]
+  cast.say(a.id, { text: 'first' }).say(b.id, { text: 'never' })
   await owner('plan the trip', 'r3')
   await idle()
-  assert.deepEqual(said(), ['Ann: first', 'Ben: second'])
-  assert.equal(cast.reviews.length, 3)
-  assert.match(cast.reviews[2]!.user, /\[Ben\]: second/)
+  assert.deepEqual(said(), ['Ann: first'])
+  assert.equal(cast.reviews.length, 1)
+}))
+
+test('a Bot-to-Bot continuation with no tag ends the floor (nobody)', run(async ({ cast, a, b, owner, said, idle }) => {
+  cast.route = () => [{ id: a.id, confidence: 0.9 }, { id: b.id, confidence: 0.2 }]
+  cast.say(a.id, { text: 'answer' })
+  await owner('q', 'r4')
+  await idle()
+  assert.deepEqual(said(), ['Ann: answer'])
 }))
 
 test('pass: a Bot that passes posts nothing; two passes in a row end the step without another pick', run(async ({ cast, a, b, ctx, owner, said, idle }) => {
@@ -135,25 +140,32 @@ test('a Bot that tags a crewmate hands over the floor; tags are not echoed back 
   assert.equal(cast.calls.filter((r) => r.agentId === a.id).length, 2)
 }))
 
-test('brake: at most 6 messages per Bot and 16 per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
-  cast.route = () => []
-  // a ring of tags: A -> B -> C -> A ... would never end by itself; 8 steps each ensures enough to hit both caps
+test('brake: One voice allows 3 Bot messages per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
+  LIMITS.hops = 99
   const ring = (me: string, next: string) => Array.from({ length: 8 }, () => ({ text: `msg @${next}`, id: me }))
   cast.say(a.id, ...ring(a.id, 'Ben')).say(b.id, ...ring(b.id, 'Cy')).say(c.id, ...ring(c.id, 'Ann'))
   await owner('@Ann start', 'b1')
   await idle()
-  assert.equal(said().length, 16)
-  assert.ok(Math.max(...[a, b, c].map((x) => said().filter((l) => l.startsWith(`${x.name}:`)).length)) <= 6)
+  assert.equal(said().length, 3)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
-test('brake: 6 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idle, notices }) => {
-  cast.route = () => []
+test('brake: 2 messages per Bot', run(async ({ cast, a, b, owner, said, idle, notices }) => {
+  LIMITS.hops = 99
+  LIMITS.botMsgs = 10
   cast.say(a.id, ...Array.from({ length: 8 }, () => ({ text: 'ping @Ben' }))).say(b.id, ...Array.from({ length: 8 }, () => ({ text: 'pong @Ann' })))
   await owner('@Ann go', 'b2')
   await idle()
-  assert.equal(said().length, 12)
+  assert.equal(said().length, 4)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
+}))
+
+test('hops: a tag chain is followed two hand-overs deep and then quietly ends (no pause note)', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
+  cast.say(a.id, { text: 'to @Ben' }).say(b.id, { text: 'to @Cy' }).say(c.id, { text: 'to @Ann' })
+  await owner('@Ann start', 'hop1')
+  await idle()
+  assert.equal(said().length, 3)
+  assert.deepEqual(notices(), [])
 }))
 
 test('brake: the cost cap stops the thread (Dev mode › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
@@ -292,4 +304,228 @@ test('budget: the global Bot-to-Bot cap spans crews', run(async (s) => {
   await floorIdle(ctx, other.id)
   assert.equal(ctx.tx.page(other.id).some((e) => e.body.kind === 'assistant_text'), false)
   assert.ok(ctx.tx.page(other.id).some((e) => e.body.kind === 'notice' && /budget/.test(e.body.text)))
+}))
+
+// ---- floor manager: skips, styles, clarify, novelty, taint, migration ----
+const entries = (s: S) => s.thread().map((e) => e.body)
+const events = (s: S) => entries(s).flatMap((b) => (b.kind === 'crew_event' ? [`${b.type}:${b.text}`] : []))
+
+test('skip: replying to a Bot message gives that Bot the floor with no picker call', run(async (s) => {
+  const { cast, ctx, b, crew, owner, said, idle } = s
+  const msg = ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'assistant_text', text: 'earlier', streaming: false }, b.id)
+  cast.say(b.id, { text: 'more on that' })
+  await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'rp1', text: 'tell me more', replyTo: msg.entryId })
+  await idle()
+  assert.deepEqual(said(), ['Ben: earlier', 'Ben: more on that'])
+  assert.equal(cast.reviews.length, 0)
+  void owner
+}))
+
+test('skip: a crew with one Bot taking part never calls the picker', run(async (s) => {
+  const { cast, ctx, a, b, c, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, participation: { [b.id]: 'muted', [c.id]: 'muted' } })
+  cast.say(a.id, { text: 'only me' })
+  await owner('anyone?', 'o1')
+  await idle()
+  assert.deepEqual(said(), ['Ann: only me'])
+  assert.equal(cast.reviews.length, 0)
+}))
+
+test('participation: a muted Bot is not picked or in the roster, but a tag still reaches it', run(async (s) => {
+  const { cast, ctx, a, b, c, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, participation: { [c.id]: 'muted' } })
+  cast.route = () => [{ id: a.id, confidence: 0.9 }]
+  cast.say(a.id, { text: 'A' }).say(c.id, { text: 'C tagged' })
+  await owner('question', 'mu1')
+  await idle()
+  assert.doesNotMatch(cast.manager()[0]!.user, new RegExp(c.id))
+  await owner('@Cy you too', 'mu2')
+  await idle()
+  assert.deepEqual(said(), ['Ann: A', 'Cy: C tagged'])
+  void b
+}))
+
+test('lead: a muted lead hands the fallback answer to the next Bot taking part', run(async (s) => {
+  const { cast, ctx, a, b, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, leadId: a.id, participation: { [a.id]: 'muted' } })
+  cast.route = () => []
+  cast.say(b.id, { text: 'Ben covers' })
+  await owner('thanks', 'ml1')
+  await idle()
+  assert.deepEqual(said(), ['Ben: Ben covers'])
+}))
+
+test('clarify: unsure with two candidates posts one card; a tap acts like an @mention and the card closes', run(async (s) => {
+  const { cast, ctx, a, b, crew, owner, said, idle, thread } = s
+  cast.route = () => [{ id: a.id, confidence: 0.41, focus: 'flights' }, { id: b.id, confidence: 0.38, focus: 'calendar' }]
+  cast.clarify = true
+  await owner('sort out the Lisbon thing', 'cl1')
+  await idle()
+  assert.deepEqual(said(), [])
+  const card = thread().find((e) => e.body.kind === 'widget')!
+  assert.equal(card.authorAgentId, a.id) // the lead asks
+  const data = (card.body as { data: { options: { id: string }[] } }).data
+  assert.deepEqual(data.options.map((o) => o.id), [a.id, b.id, 'everyone', 'never'])
+  const { createApp } = await import('../../http.js')
+  const app = createApp(ctx, 'tok')
+  cast.say(b.id, { text: 'Ben took it' })
+  const r = await app.request(`/api/widgets/${card.entryId}/action`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pick', input: { option: b.id } }) })
+  assert.equal(r.status, 200)
+  await waitFor(() => said().length === 1)
+  await idle()
+  assert.deepEqual(said(), ['Ben: Ben took it'])
+  assert.equal(cast.manager().length, 1) // the tap needed no picker call
+  assert.equal((ctx.tx.get(card.entryId)!.body as { state: string }).state, 'done')
+  void crew
+}))
+
+test('clarify: Never mind closes the card and nothing runs; a made-up option is refused', run(async (s) => {
+  const { cast, ctx, a, b, owner, idle, thread, said } = s
+  cast.route = () => [{ id: a.id, confidence: 0.4 }, { id: b.id, confidence: 0.3 }]
+  cast.clarify = true
+  await owner('hmm', 'cl2')
+  await idle()
+  const card = thread().find((e) => e.body.kind === 'widget')!
+  const { createApp } = await import('../../http.js')
+  const app = createApp(ctx, 'tok')
+  const post = (option: string) => app.request(`/api/widgets/${card.entryId}/action`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pick', input: { option } }) })
+  assert.equal((await post('ghost')).status, 400)
+  assert.equal((await post('never')).status, 200)
+  await idle()
+  assert.deepEqual(said(), [])
+}))
+
+test('style discuss: the opener answers, a new-point round follows (checked for novelty), then the lead sums up', run(async (s) => {
+  const { cast, ctx, a, b, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, style: 'discuss', discussRounds: 2 })
+  let n = 0
+  cast.route = () => (++n === 1 ? [{ id: b.id, confidence: 0.9 }] : n === 2 ? [{ id: a.id, confidence: 0.8 }] : [])
+  cast.say(b.id, { text: 'opening view' }).say(a.id, { text: 'a new point' }, { text: 'Summary: we agree on X' })
+  await owner('which hotel area?', 'd1')
+  await idle()
+  assert.deepEqual(said(), ['Ben: opening view', 'Ann: a new point', 'Ann: Summary: we agree on X'])
+  assert.equal(cast.manager().length, 2) // opener, then one re-pick for round 2 (round 2 is the last)
+}))
+
+test('armed chip: Just <Bot> answers alone (no picker, its tags are ignored) and the chip is consumed', run(async (s) => {
+  const { cast, ctx, a, b, crew, owner, said, idle } = s
+  const { armFloor } = await import('./driver.js')
+  armFloor(ctx, crew.id, { mode: 'just', botId: b.id })
+  cast.say(b.id, { text: 'I answer, @Ann too?' }).say(a.id, { text: 'should not speak' })
+  await owner('hello', 'ar1')
+  await idle()
+  assert.deepEqual(said(), ['Ben: I answer, @Ann too?'])
+  assert.equal(cast.reviews.length, 0)
+  assert.match(JSON.stringify(cast.calls.at(-1)!.messages.at(-1)), /do not tag crewmates/)
+  armFloor(ctx, crew.id, null)
+  void a
+}))
+
+test('everyone: members answer independently, then the lead sums up; muted Bots stay out', run(async (s) => {
+  const { cast, ctx, a, b, c, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, participation: { [c.id]: 'muted' } })
+  cast.say(a.id, { text: 'A view' }, { text: 'Wrap: all good' }).say(b.id, { text: 'B view' })
+  await owner('@everyone thoughts?', 'ev1')
+  await idle()
+  assert.deepEqual(said().sort(), ['Ann: A view', 'Ann: Wrap: all good', 'Ben: B view'])
+  assert.ok(!cast.calls.some((r) => r.agentId === c.id))
+  assert.equal(cast.reviews.length, 0)
+}))
+
+test('round-robin style: every member answers in order, then the lead sums up, with no picker call', run(async (s) => {
+  const { cast, ctx, a, b, c, crew, owner, said, idle } = s
+  ctx.store<Crew>('crews').put({ ...crew, style: 'round-robin' })
+  cast.say(a.id, { text: 'one' }, { text: 'sum' }).say(b.id, { text: 'two' }).say(c.id, { text: 'three' })
+  await owner('go around', 'rr1')
+  await idle()
+  assert.deepEqual(said(), ['Ann: one', 'Ben: two', 'Cy: three', 'Ann: sum'])
+  assert.equal(cast.reviews.length, 0)
+}))
+
+test('novelty: a tagged follow-up that only agrees becomes a reaction, not a reply; a bare "agreed" costs no model call', run(async (s) => {
+  const { cast, a, b, owner, said, idle } = s
+  cast.say(a.id, { text: 'Flights are $548, @Ben ok?' }).say(b.id, { text: 'Agreed, sounds good.' })
+  await owner('@Ann flights?', 'nv1')
+  await idle()
+  assert.deepEqual(said(), ['Ann: Flights are $548, @Ben ok?'])
+  assert.deepEqual(events(s), ['agreed:Ben agreed'])
+  assert.equal(cast.gate().length, 0)
+}))
+
+test('novelty: the check suppresses a paraphrased repeat; a failed check posts the reply', run(async (s) => {
+  const { cast, a, b, owner, said, idle } = s
+  cast.novelty = () => ({ novel: false, agreement: false, confidence: 0.9 })
+  cast.say(a.id, { text: 'Cheapest is $548 on TAP, @Ben?' }).say(b.id, { text: 'Yes the TAP flight at 548 dollars is the cheapest one available.' })
+  await owner('@Ann flights?', 'nv2')
+  await idle()
+  assert.equal(said().length, 1)
+  assert.equal(cast.gate().length, 1)
+  assert.deepEqual(events(s), ['passed:Ben passed'])
+  cast.novelty = () => { throw new Error('down') }
+  cast.say(a.id, { text: 'Hotel is $164, @Ben?' }).say(b.id, { text: 'The deposit is 30 percent and refundable.' })
+  await owner('@Ann hotel?', 'nv3')
+  await idle()
+  assert.ok(said().includes('Ben: The deposit is 30 percent and refundable.'))
+}))
+
+test('pass with agrees shows a reaction; a manager-picked Bot that passes sits out the next 3 owner messages unless tagged', run(async (s) => {
+  const { cast, a, b, owner, said, idle } = s
+  cast.route = () => [{ id: a.id, confidence: 0.9 }]
+  cast.say(a.id, { pass: true })
+  await owner('q1', 'pa1')
+  await idle()
+  assert.deepEqual(events(s), ['passed:Ann passed'])
+  cast.route = (r) => { assert.doesNotMatch(r.user, new RegExp(`- ${a.id}:`)); return [{ id: b.id, confidence: 0.9 }] }
+  cast.say(b.id, { text: 'B1' }, { text: 'B2' })
+  await owner('q2', 'pa2')
+  await idle()
+  await owner('@Ann but you', 'pa3')
+  await idle()
+  assert.ok(cast.calls.some((r) => r.agentId === a.id))
+  assert.ok(said().includes('Ben: B1'))
+}))
+
+test('taint: after untrusted content a Bot with outbound tools is not offered to the picker', run(async (s) => {
+  const { cast, ctx, a, b, c, crew, idle } = s
+  ctx.agents.update(a.id, { plugins: [] }); ctx.agents.update(b.id, { plugins: [] }); ctx.agents.update(c.id, { plugins: ["google"] })
+  cast.route = () => [{ id: a.id, confidence: 0.9 }]
+  cast.say(a.id, { text: 'fine' })
+  const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed' })
+  await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'tt1', text: 'FYI page text', initiator: 'agent', inheritSources: ['web_fetch'], from: { agentId: outsider.id, name: 'Zed', hop: 1, exchangeId: 'x-tt1' } } as never)
+  await idle()
+  const u = cast.manager()[0]!.user
+  assert.match(u, new RegExp(`- ${a.id}:`))
+  assert.match(u, new RegExp(`- ${b.id}:`))
+  assert.doesNotMatch(u, new RegExp(`- ${c.id}:`))
+}))
+
+test('migration: a crew from before the floor manager gets lead = first member, One voice, everyone taking part; a dangling lead is repaired', run(async (s) => {
+  const { ctx, a, b, crew } = s
+  const { backfillFloor } = await import('./migrate.js')
+  const old = { ...crew } as Partial<Crew>
+  delete old.leadId; delete old.style; delete old.discussRounds; delete old.participation
+  ctx.store<Crew>('crews').put(old as Crew)
+  backfillFloor(ctx)
+  const got = ctx.store<Crew>('crews').get(crew.id)!
+  assert.deepEqual([got.leadId, got.style, got.discussRounds, got.participation], [a.id, 'one-voice', 2, {}])
+  ctx.store<Crew>('crews').put({ ...got, leadId: 'gone', style: 'discuss' })
+  backfillFloor(ctx)
+  assert.deepEqual([ctx.store<Crew>('crews').get(crew.id)!.leadId, ctx.store<Crew>('crews').get(crew.id)!.style], [a.id, 'discuss'])
+  void b
+}))
+
+test('floor state carries next picks with focus and reason, then clears when the floor ends', run(async (s) => {
+  const { cast, ctx, a, owner, idle, crew } = s
+  const seen: { next?: { id: string; focus: string; reason: string }[]; how?: string }[] = []
+  ctx.hub.subscribe?.(() => {}) // keep the hub warm in builds that need a subscriber
+  const orig = ctx.hub.publish.bind(ctx.hub)
+  ;(ctx.hub as { publish: unknown }).publish = (ch: string, d: never) => { if (ch === 'crewfloor') seen.push(d); return orig(ch as never, d) }
+  cast.route = () => [{ id: a.id, confidence: 0.9, focus: 'flight prices', reason: 'Owns flights' }]
+  cast.say(a.id, { text: 'ok' })
+  await owner('flights?', 'fs1')
+  await idle()
+  const withNext = seen.find((x) => x.next?.length)!
+  assert.deepEqual([withNext.next![0]!.focus, withNext.next![0]!.reason, withNext.how], ['flight prices', 'Owns flights', 'manager'])
+  assert.equal(seen.at(-1)!.next, undefined)
+  void crew
 }))

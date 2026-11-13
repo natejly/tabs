@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Crew } from '@boathouse/protocol'
 import { alwaysHuman, autoReview } from './approvals.js'
 import { QUICK_SURE, triage, triageChoice } from './decisions.js'
-import { pickSpeakers } from './plugins/crew/router.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { ReviewRequest } from './claude.js'
 
@@ -117,19 +115,3 @@ test('message triage uses a sure choice and falls back to the stream call when i
   } finally { cleanup() }
 })
 
-test('crew router uses per-bot probabilities and falls back when the helper cannot answer', async () => {
-  const claude = new FakeClaude([])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const crew = { id: 'c', name: 'Trip' } as Crew
-    const candidates = [{ id: 'a', name: 'Ann', role: 'visas' }, { id: 'b', name: 'Ben', role: 'flights' }]
-    const history = [{ who: 'Owner', text: 'who can help with the visa?' }]
-    claude.reviewer = (r) => (/Should Ann/.test(r.user) ? yes(0.91) : no(0.8))
-    assert.deepEqual(await pickSpeakers(ctx, crew, { candidates, history }), ['a'])
-    assert.equal(claude.reviews.length, 2) // one yes/no per candidate
-    claude.reviews.length = 0
-    claude.reviewer = () => { throw new Error('down') }
-    assert.deepEqual(await pickSpeakers(ctx, crew, { candidates, history }), [])
-    assert.equal(claude.reviews.filter((r) => r.source === 'crew-router').length, 3) // two failed yes/no checks, then the picker, which also fails
-  } finally { cleanup() }
-})

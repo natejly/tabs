@@ -9,7 +9,7 @@ export function featureGroup(source: string): UsageFeature {
   if (source === 'reviewer' || source === 'triage' || source === 'browser' || source === 'cc-approval' || source === 'auto-mode' || source === 'steer_ack') return 'checks' // helper calls on the Background model
   if (source === 'voice' || source === 'voice-end' || source === 'stt' || source === 'tts' || source === 'realtime') return 'voice'
   if (source === 'routine' || source === 'task' || source === 'heartbeat' || source === 'proactive' || source === 'wake') return 'routines'
-  if (source === 'agent' || source === 'worker' || source === 'crew-router' || source === 'main-router') return 'workers'
+  if (source === 'agent' || source === 'worker' || source === 'crew-floor' || source === 'crew-novelty' || source === 'main-router') return 'workers'
   if (source === 'claude-code' || source === 'codex' || source === 'cursor') return 'code'
   if (source.startsWith('memory') || source === 'optmem' || source === 'retrieval' || source === 'embeddings' || source === 'ctxtree' || source === 'compaction' || source === 'summary') return 'memory'
   if (source === 'user') return 'chat'
