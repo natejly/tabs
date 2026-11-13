@@ -111,6 +111,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
 
   const toggle = () => {
     if (open) return setOpen(false)
+    if (routes.length === 0) return emit('navigate', 'settings:models') // nothing connected: the picker is a way to connect one
     const r = curRow?.route ?? routes[0]?.key ?? ''
     setRoute(r); setQ(''); setErr('')
     setActive(Math.max(0, rows.filter((x) => x.route === r).findIndex((x) => x.id === current)))
@@ -133,7 +134,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     <span className="mp" ref={root}>
       <Tip label={tipText} side="top">
         <button ref={trigger} type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
-          disabled={!list || routes.length === 0} onClick={toggle}>
+          disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
