@@ -1,5 +1,6 @@
 import { log } from '../../log.js';
-import type { BoxResponse } from '@boathouse/protocol'
+import { z } from 'zod'
+import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
@@ -116,6 +117,15 @@ const computer: PluginManifest = {
     displayRoutes(app, ctx)
     setupRoutes(app, ctx)
     boxRoutes(app, ctx)
+    // Paired computers (the bridge): list them, and mint daemon credentials.
+    app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
+    /** A paired computer mints only its own daemon credential; the owner may mint any. */
+    app.post('/api/uc/credential', async (c) => {
+      const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
+      const who = c.get('principal' as never) as Principal
+      if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
+    })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)
