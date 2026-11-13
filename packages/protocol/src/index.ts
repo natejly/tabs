@@ -1328,7 +1328,7 @@ export interface UsageResponse {
 /** Usage page periods: today (hourly bars), the last 7 or 30 days, or this month so far. */
 export const USAGE_RANGES = ['today', '7d', '30d', 'month'] as const
 export type UsageRange = (typeof USAGE_RANGES)[number]
-/** What a call was for, in the owner's words (server/src/usageRange.ts maps raw ledger `source` values to these). */
+/** What a call was for, in the owner's words (server/src/plugins/usage/range.ts maps raw ledger `source` values to these). */
 export const USAGE_FEATURES = ['chat', 'voice', 'routines', 'workers', 'code', 'memory', 'titles', 'checks', 'other'] as const
 export type UsageFeature = (typeof USAGE_FEATURES)[number]
 export interface UsageRangeBucket { key: string; usd: number; /** Spend per Bot id ('' = no Bot). */ byBot: Record<string, number> }
@@ -2182,6 +2182,21 @@ export const looksLikeQuestion = (text: string): boolean => text.includes('?') |
 export type MeetingAssistKind = 'question' | 'say' | 'screen'
 /** Stream events of an overlay assist answer. */
 export type MeetingAssistEvent = { sources: { title: string; fileId?: string }[] } | { t: string } | { done: true; model: string } | { error: string } | { veto: true }
+/** One suggestion card on the live meeting screen. `source` is a short line such as "From Memory: Pricing" or "From the conversation". */
+export type MeetingSuggestionKind = 'answer' | 'ask' | 'remind'
+export interface MeetingSuggestion { id: string; kind: MeetingSuggestionKind; text: string; source: string; at: number }
+export type MeetingNoteTag = 'Open' | 'Done' | 'Risk' | 'Action'
+export interface MeetingNoteBullet { tag: MeetingNoteTag; text: string }
+/** POST /api/meetings/:id/live: the running suggestions and notes. `limited`: served from the last call because the rate limit held back a new one. */
+export interface MeetingLive { suggestions: MeetingSuggestion[]; notes: MeetingNoteBullet[]; at: number; limited?: boolean }
+/** GET /api/meetings/:id/notes-view: the end-of-meeting notes, split into the sections the notes screen shows. */
+export interface MeetingNotesView {
+  summary: string
+  decisions: string[]
+  actions: { text: string; owner?: string; due?: string; done: boolean }[]
+  questions: string[]
+  fileId: string
+}
 /** `data` of the `meetings.card` widget. */
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 

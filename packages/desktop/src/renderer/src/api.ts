@@ -9,7 +9,7 @@ import type {
 import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
@@ -366,6 +366,8 @@ export const api = {
   onboardingProgress: (p: { step?: OnboardingStep; skipped?: OnboardingStep[] }) => req<OnboardingStatus>('POST', '/api/onboarding/progress', p),
   resetOnboarding: () => req<OnboardingStatus>('POST', '/api/onboarding/reset'),
   onboardingTemplate: (id: string) => req<Agent>('POST', '/api/onboarding/template', { id }),
+  /** Several starters at once; each Bot reports ok or its own error. */
+  onboardingTemplates: (ids: string[]) => req<{ results: { id: string; ok: boolean; agent?: Agent; error?: string }[] }>('POST', '/api/onboarding/templates', { ids }),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
   bind: () => req<BindStatus>('GET', '/api/bind'),
@@ -587,6 +589,9 @@ export const api = {
   renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${id}`, { name }),
   meetingPrefs: () => (isMock() ? Promise.resolve(DEFAULT_MEETING_PREFS) : req<MeetingPrefs>('GET', '/api/meetings/prefs')),
   setMeetingPrefs: (patch: Partial<MeetingPrefs>) => req<MeetingPrefs>('PUT', '/api/meetings/prefs', patch),
+  meetingLive: (id: string) => req<MeetingLive>('POST', `/api/meetings/${id}/live`),
+  meetingNotesView: (id: string) => req<MeetingNotesView>('GET', `/api/meetings/${id}/notes-view`),
+  meetingBrief: (id: string) => req<{ fileId: string; path: string }>('POST', `/api/meetings/${id}/brief`),
   meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
   meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
   meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),

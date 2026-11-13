@@ -54,6 +54,11 @@ export function MeetingHost() {
     return () => { live = false; clearInterval(t) }
   }, [idle])
 
+  // e2e only (the fixture sets this marker): lets a spec start a meeting without the dialog's device pickers.
+  useEffect(() => {
+    try { if (localStorage.getItem('__e2e_test')) (window as unknown as { __recorder?: unknown }).__recorder = recorder } catch { /* no storage */ }
+  }, [])
+
   // #mock only: canned states for screenshots.
   useEffect(() => {
     if (!isMock()) return

@@ -33,7 +33,7 @@ async function vetoes(ctx: Ctx, q: string, signal: AbortSignal, agentId: string)
   return false
 }
 
-const block = (tag: string, t: string) => `<${tag}>\n${t.replace(/<\/?\s*(notes|documents)/gi, '< $1')}\n</${tag}>` // same defang as data()
+export const block = (tag: string, t: string) => `<${tag}>\n${t.replace(/<\/?\s*(notes|documents)/gi, '< $1')}\n</${tag}>` // same defang as data()
 
 /** Stream a live answer for a recording meeting through `write`. A newer call for the same meeting aborts this one. Never throws. */
 export async function assist(ctx: Ctx, m: Rec, b: AssistBody, out: (ev: MeetingAssistEvent) => void | Promise<unknown>, outer?: AbortSignal): Promise<void> {
