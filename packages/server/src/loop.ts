@@ -1085,7 +1085,7 @@ export class Loop {
     const oc = this.outcomes.get(mSessionId)
     this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, ...(this.ctx.plugins.chatPolicy(agent.id, mSessionId).readOnly ? { readOnly: true } : {}), source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -1135,7 +1135,7 @@ export class Loop {
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
-            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length), owner: !m.from && !m.wrapAs }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length), owner: !m.from && !m.wrapAs, ...(ctx.plugins.chatPolicy(t.agent.id, t.mSessionId).readOnly ? { readOnly: true } : {}) }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
           : Promise.resolve([])
         hint = m.text
@@ -1330,7 +1330,7 @@ export class Loop {
   private async turnEnd(o: ConversationOpts, turn: TurnState, finalText: string, startedAt: number, oc?: { outcome: Outcome | undefined; reasons: string[] }): Promise<void> {
     try {
       await Promise.allSettled(this.ctx.plugins.activeFor(o.t.agent).map(async (m) => {
-        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
+        try { await m.turnEnd?.(this.ctx, o.t, turn, { finalText, startedAt, signal: o.signal, ...(this.ctx.plugins.chatPolicy(o.t.tAgentId, o.t.mSessionId).readOnly ? { readOnly: true } : {}), ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${m.id}] turnEnd failed: ${errMsg(e)}`) }
       }))
     } catch (e) { log.error('turnEnd', `[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
   }

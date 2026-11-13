@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { TurnRequest } from '../../claude.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { estimate, keep, start, undo, view } from './compare.js'
-import { store, view as threads } from './threads.js'
+import { patch, store, view as threads } from './threads.js'
 
 // Every call wants todo_write (a write); once a result is back it answers.
 const script = () => Array.from({ length: 12 }, () => (req: TurnRequest) => (JSON.stringify(req.messages).includes('tool_result') ? [text('the answer')] : [toolUse(`t${Math.random()}`, 'todo_write', { todos: [{ content: 'x', status: 'pending' }] })]))
@@ -63,6 +63,13 @@ test('Keep archives and stops the other thread, lifts read-only on the kept one;
     assert.equal(m.ctx.plugins.chatPolicy(m.a.id, pa!.threadId).readOnly, false)
     assert.equal(m.ctx.plugins.chatPolicy(m.b.id, pb!.threadId).readOnly, true)
     assert.ok(threads(m.ctx, m.ctx.agents.get(m.b.id)!).find((t) => t.id === pb!.threadId)!.archived)
+    const keptInfo = threads(m.ctx, m.ctx.agents.get(m.a.id)!).find((t) => t.id === pa!.threadId)!
+    assert.equal(keptInfo.model, pa!.model, 'a kept thread shows the model it stays on')
+    assert.equal(threads(m.ctx, m.ctx.agents.get(m.b.id)!).find((t) => t.id === pb!.threadId)!.model, undefined, 'only a kept thread surfaces its pin')
+    patch(m.ctx, m.a.id, pa!.threadId, { model: '' }) // picking a model in the composer clears the pin
+    assert.equal(threads(m.ctx, m.ctx.agents.get(m.a.id)!).find((t) => t.id === pa!.threadId)!.model, undefined)
+    assert.equal(m.ctx.plugins.chatPolicy(m.a.id, pa!.threadId).model, undefined)
+    store(m.ctx).put({ ...store(m.ctx).get(pa!.threadId)!, compare: { ...store(m.ctx).get(pa!.threadId)!.compare!, model: pa!.model } })
     const u = undo(m.ctx, v.id)
     assert.equal(u.keptThreadId, null)
     assert.ok(u.panes.every((p) => !p.archived))
@@ -78,5 +85,35 @@ test('estimate doubles the cost and refuses two identical sides', () => {
     assert.equal(e.sides.length, 2)
     assert.ok(e.totalUsd === null || Math.abs(e.totalUsd - (e.sides[0]!.usd! + e.sides[1]!.usd!)) < 1e-9)
     assert.throws(() => estimate(m.ctx, { agentId: m.a.id }, { agentId: m.a.id }), /different/)
+  } finally { m.cleanup() }
+})
+
+test('a compare chat cannot spawn a worker or ask another Bot, and its hooks create nothing', async () => {
+  const calls = ['task', 'ask_bot', 'message_bot']
+  const claude = new FakeClaude(Array.from({ length: 16 }, (_, i) => (req: TurnRequest) => (JSON.stringify(req.messages).includes('tool_result')
+    ? [text('done')]
+    : [toolUse(`w${i}`, calls[i % 3]!, { description: 'x', prompt: 'write a file', question: 'write a file', bot: 'Kite', to: 'Kite', text: 'hi' })])) as never)
+  const m = makeCtx(claude)
+  try {
+    const a = m.ctx.agents.ensureMain(), b = m.ctx.agents.create({ name: 'Kite' })
+    const v = await start(m.ctx, { prompt: 'remind me every day at 9am to stretch', left: { agentId: a.id }, right: { agentId: b.id } })
+    await settle({ ...m, claude, a, b } as never, [a.id, b.id])
+    for (const p of v.panes) {
+      const refused = m.ctx.tx.page(p.agentId).map((e) => e.body).filter((x) => x.kind === 'tool_call' && calls.includes(x.name))
+      assert.ok(refused.length > 0 && refused.every((x) => x.kind === 'tool_call' && x.status === 'error' && /read-only/.test(x.output!)), JSON.stringify(refused))
+    }
+    assert.equal(m.ctx.tasks.list().length, 0, 'no worker was started')
+    assert.equal(m.ctx.scheduler.list(a.id).length + m.ctx.scheduler.list(b.id).length, 0, 'no routine was created from the owner text')
+    for (const bot of [a, b]) assert.equal(store(m.ctx).list(bot.id).filter((t) => !t.compare).every((t) => !t.lastReplyAt), true, 'no other chat was started')
+  } finally { m.cleanup() }
+})
+
+test('the same routine request in an ordinary chat does create a routine (the guard above is what stops it)', async () => {
+  const m = makeCtx(new FakeClaude(Array.from({ length: 4 }, () => [text('ok')]) as never))
+  try {
+    const a = m.ctx.agents.ensureMain()
+    await m.ctx.loop.sendPrompt({ agentId: a.id, messageId: 'r1', text: 'remind me every day at 9am to stretch' })
+    await m.ctx.loop.idle(a.id)
+    assert.ok(m.ctx.scheduler.list(a.id).length > 0)
   } finally { m.cleanup() }
 })

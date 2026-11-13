@@ -9,7 +9,7 @@ import type { PluginManifest } from '../types.js'
 import * as compare from './compare.js'
 import { COLL, backfill, backfillLastMessage, create, onAgent, onEntry, open, patch, remove, reorder, view } from './threads.js'
 
-const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined, 'Nothing to change')
+const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional(), model: z.literal('').optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined || b.model !== undefined, 'Nothing to change')
 const side = z.object({ agentId: z.string().min(1), model: z.string().max(200).optional() })
 const pair = z.object({ left: side, right: side })
 const send = pair.extend({ prompt: z.string().max(compare.MAX_PROMPT), messageId: z.string().max(100).optional() })
