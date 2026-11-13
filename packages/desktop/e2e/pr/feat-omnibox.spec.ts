@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 
-/** ⌘T open-anything box: Bot, file path, localhost page, external URL (row only, never launched), split, background, dedupe, Esc, footer. */
+/** ⌘N open-anything box: Bot, file path, localhost page, external URL (row only, never launched), split, background, dedupe, Esc, footer. */
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/omnibox'
 deleteBotsItCreates()
 
@@ -15,7 +15,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { web.close() })
 
-test('⌘T: open anything', async ({ page, env }, info) => {
+test('⌘N: open anything', async ({ page, env }, info) => {
   test.setTimeout(120_000)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -35,7 +35,7 @@ test('⌘T: open anything', async ({ page, env }, info) => {
   const box = page.getByRole('dialog', { name: 'Open anything' })
   const input = box.getByRole('combobox')
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`ControlOrMeta+${k}`) }
-  const openBox = async () => { await press('t'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
+  const openBox = async () => { await press('n'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
   const tab = (name: RegExp | string) => strip.getByRole('tab', { name })
 
   // opens with New thread first, then recents; the footer points at ⌘K
@@ -55,7 +55,7 @@ test('⌘T: open anything', async ({ page, env }, info) => {
   // a Bot name opens that Bot's thread as a tab
   await input.fill('hexa')
   await expect(box.getByRole('option').first()).toContainText('Hexagon')
-  await expect(box.getByRole('option').first()).toContainText('Ready')
+  await expect(box.getByRole('option').first()).toContainText(/Ready|Thinking|Working|Needs you/) // a plain status word (a new Bot may still be on its first turn)
   await expect(box.getByRole('option').last()).toContainText('Ask Kite: hexa')
   await shot('02-bot')
   await page.keyboard.press('Enter')
