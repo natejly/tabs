@@ -65,6 +65,8 @@ final class AppState {
     var terminals: ScreenRoute?
     /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
     var talk: TalkRoute?
+    /// The call shrunk to its top pill; the full call screen is the default.
+    var talkMinimized = false
     /// The newest `voice` summary (finished main-chat work) for an open call. `n` bumps so a repeat still fires.
     var voiceNote: (n: Int, agentId: String, text: String)?
     /// Open the screen already holding control (the handoff card's Take control).
@@ -124,6 +126,7 @@ final class AppState {
     // MARK: lifecycle
 
     func launch() {
+        Notify.install(self)
         monitor.pathUpdateHandler = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }
@@ -378,6 +381,7 @@ final class AppState {
         guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
         pendingTalk = false; pendingTalkAgent = nil
         open(agentId: id)
+        talkMinimized = false
         talk = TalkRoute(id: id)
     }
 
@@ -417,10 +421,10 @@ final class AppState {
         pendingList = p
         let n = approvalBadge
         let c = UNUserNotificationCenter.current()
-        // No other notification prompt exists; ask for .badge once, at the first pending approval.
+        // One prompt: badge, banners and sound (needs-you notifications), asked once, at the first pending approval.
         if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
             UserDefaults.standard.set(true, forKey: "badge-asked")
-            _ = try? await c.requestAuthorization(options: [.badge])
+            _ = try? await c.requestAuthorization(options: [.badge, .alert, .sound])
         }
         try? await c.setBadgeCount(n)
     }
@@ -519,7 +523,11 @@ final class AppState {
         for en in batch {
             var preview: String?
             switch en.body {
-            case .approval: Task { await refreshApprovals() }
+            case .approval(let a):
+                Task { await refreshApprovals() }
+                if a.status == .pending { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+            case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
+            case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
             case .widget(let w) where w.type == "core.notice" && w.state == "active":
                 // A notice card (held send, reconnect, routine failure...) is a new message in that Bot's chat: unread until it is opened.
                 if path.last != .chat(en.agentId) { unreadAgents.insert(en.agentId) }

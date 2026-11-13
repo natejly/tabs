@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		255C65AA6A3E5F780DC84FC9 /* NotificationActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741BF5C8E928E3CED6C12427 /* NotificationActions.swift */; };
+		E92BF2F8794F797FD02F8012 /* ApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 692E01F8346A687C11165C58 /* ApprovalSheet.swift */; };
 		A1CREWDET0000000000B001 /* CrewDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CREWDET0000000000F001 /* CrewDetailsView.swift */; };
 		A1CONTEXTV0000000000B001 /* ContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CONTEXTV0000000000F001 /* ContextView.swift */; };
 		A1PLANCARD0000000000B001 /* PlanCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1PLANCARD0000000000F001 /* PlanCardView.swift */; };
@@ -59,6 +61,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		741BF5C8E928E3CED6C12427 /* NotificationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationActions.swift; sourceTree = "<group>"; };
+		692E01F8346A687C11165C58 /* ApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalSheet.swift; sourceTree = "<group>"; };
 		A1CREWDET0000000000F001 /* CrewDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewDetailsView.swift; sourceTree = "<group>"; };
 		A1CONTEXTV0000000000F001 /* ContextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextView.swift; sourceTree = "<group>"; };
 		A1PLANCARD0000000000F001 /* PlanCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCardView.swift; sourceTree = "<group>"; };
@@ -194,6 +198,7 @@
 		0E12F8587B0DBC499291B702 /* Chat */ = {
 			isa = PBXGroup;
 			children = (
+				692E01F8346A687C11165C58 /* ApprovalSheet.swift */,
 				BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */,
 				ACD320B2DADA69E5158E127E /* ChatView.swift */,
 				A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */,
@@ -319,6 +324,7 @@
 		B33516634D25D83F37B17BBF /* App */ = {
 			isa = PBXGroup;
 			children = (
+				741BF5C8E928E3CED6C12427 /* NotificationActions.swift */,
 				93F7D037D23CA81CE28BD142 /* AppState.swift */,
 				6EA841B151029260F95F8E3E /* BoathouseApp.swift */,
 				A1TALK000000000000000001 /* HandsFree.swift */,
@@ -497,6 +503,8 @@
 				A1TALK000000000000000004 /* TalkIntent.swift in Sources */,
 				A1TALK000000000000000006 /* TalkView.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,
+				E92BF2F8794F797FD02F8012 /* ApprovalSheet.swift in Sources */,
+				255C65AA6A3E5F780DC84FC9 /* NotificationActions.swift in Sources */,
 				28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */,
 				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
 				5CE0E7F34BF2EA61F6536273 /* BoathouseApp.swift in Sources */,
