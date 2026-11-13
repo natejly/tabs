@@ -1399,6 +1399,8 @@ export interface RecoveryItem {
 }
 /** One conversation of a Bot (a tab in its chat header). `id` is the session id its transcript entries carry. */
 export interface ThreadInfo {
+  /** The Bot's Main chat: messages from other Bots land here. */
+  main?: boolean
   id: string
   agentId: string
   title: string
