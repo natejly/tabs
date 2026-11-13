@@ -19,21 +19,10 @@ struct TalkView: View {
     @State private var notes: [String] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            bar
-            if let p = hands.problem { problem(p) }
-            if showSettings { settings }
-            if showThread { thread }
-            if hands.ptt, hands.problem == nil { holdButton }
+        // A ZStack (not a Group) so the lifecycle below belongs to the call, not to whichever layout is showing.
+        ZStack {
+            if state.talkMinimized { pill } else { callScreen }
         }
-        .padding(10)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-        .frame(maxWidth: 440)
-        .padding(.horizontal, 12)
-        .animation(.easeInOut(duration: 0.18), value: showThread)
-        .animation(.easeInOut(duration: 0.18), value: showSettings)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice-overlay")
         .onAppear {
@@ -54,6 +43,9 @@ struct TalkView: View {
             hands.onTranscript = { text, barge in turn = Task { await run(text, barge: barge) } }
         }
         .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-talk-state") { return } // design check: no mic prompt
+            #endif
             guard let api = state.api else { hands.setProblem(.offline); return }
             await api.voiceLive(agentId: agentId, on: true)
             hands.liveSource = (api.baseURL, api.token, agentId)
@@ -72,6 +64,161 @@ struct TalkView: View {
             hands.stop()
             let api = state.api, id = agentId
             Task { await api?.voiceLive(agentId: id, on: false) }
+        }
+    }
+
+    private var pill: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            bar
+            if let p = hands.problem { problem(p) }
+            if showSettings { settings }
+            if showThread { thread }
+            if hands.ptt, hands.problem == nil { holdButton }
+        }
+        .padding(10)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+        .frame(maxWidth: 440)
+        .padding(.horizontal, 12)
+        .animation(.easeInOut(duration: 0.18), value: showThread)
+        .animation(.easeInOut(duration: 0.18), value: showSettings)
+    }
+
+    // MARK: full call screen (iOS-Voice mockup)
+
+    private enum Look { case listening, thinking, speaking, muted, waiting, ending }
+    private var look: Look {
+        #if DEBUG
+        // `-talk-state listening|thinking|speaking|muted` pins the call screen for design checks.
+        let a = ProcessInfo.processInfo.arguments
+        if let i = a.firstIndex(of: "-talk-state"), i + 1 < a.count {
+            switch a[i + 1] { case "thinking": return .thinking; case "speaking": return .speaking; case "muted": return .muted; default: return .listening }
+        }
+        #endif
+        if hands.muted { return .muted }
+        switch hands.machine.phase {
+        case .listening: return .listening
+        case .thinking: return .thinking
+        case .speaking: return .speaking
+        case .waiting: return .waiting
+        case .ending: return .ending
+        }
+    }
+    private var callMood: MateMood {
+        switch look { case .listening: .idle; case .thinking: .thinking; case .speaking: .happy; case .muted, .ending: .sleepy; case .waiting: .waiting }
+    }
+    private var botName: String { state.agent(agentId)?.name ?? "Bot" }
+    private var label: String {
+        switch look { case .listening: "Listening"; case .thinking: "Coming forward"; case .speaking: "Speaking"; case .muted: "Muted"; case .waiting: "Hold water"; case .ending: "Easy oar" }
+    }
+    private var caption: String {
+        switch look {
+        case .listening: return hands.heardNow.isEmpty ? (hands.ptt ? "Hold to talk." : "Go ahead, I am here.") : hands.heardNow
+        case .thinking: return "\(botName) is working on it."
+        case .speaking: return hands.lines.last { $0.who == .bot }?.text ?? ""
+        case .muted: return "\(botName) cannot hear you. Tap the mic to talk again."
+        case .waiting: return "Waiting for your OK on screen."
+        case .ending: return "Ending our call."
+        }
+    }
+
+    private var callScreen: some View {
+        let mate = Color(mateOf: state.agent(agentId))
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(botName).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text("Voice call · \(TalkMachine.elapsed(ctx.date.timeIntervalSince(hands.started)))").font(.system(size: 12)).foregroundStyle(Theme.text3).monospacedDigit()
+                    }
+                }
+                Spacer(minLength: 0)
+                iconButton("gearshape", "Voice settings", on: showSettings) { showSettings.toggle() }
+                iconButton("chevron.down", "Minimize call", on: false) { state.talkMinimized = true }
+            }
+            .padding(.leading, 20).padding(.trailing, 8).frame(height: 48)
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let p = hands.problem { problem(p).padding(.horizontal, 16).padding(.bottom, 8) }
+                    ZStack {
+                        CallRings(hands: hands, color: mate, mode: look == .listening ? .listening : look == .speaking ? .speaking : look == .thinking ? .thinking : .still)
+                        BotCrewmate(agent: state.agent(agentId), size: 220, fixed: callMood)
+                    }
+                    .frame(height: 320)
+                    .onTapGesture { if look == .speaking { hands.interrupt() } }
+                    VStack(spacing: 6) {
+                        Text(label).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+                        Text(caption).font(.system(size: 15)).foregroundStyle(Theme.text3).multilineTextAlignment(.center).lineLimit(3)
+                            .frame(minHeight: 46, alignment: .top)
+                    }
+                    .padding(.horizontal, 24).accessibilityElement(children: .combine)
+                    transcriptPeek.padding(.horizontal, 16).padding(.top, 14)
+                    if hands.ptt, hands.problem == nil { holdButton.padding(.horizontal, 16).padding(.top, 12) }
+                    controls.padding(.top, 18).padding(.bottom, 16)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.page.ignoresSafeArea())
+        .sheet(isPresented: $showSettings) {
+            ScrollView { settings.padding(16) }.presentationDetents([.medium, .large]).background(Theme.page)
+                .environment(state).preferredColorScheme(Appearance.scheme(Appearance.theme))
+        }
+    }
+
+    private var transcriptPeek: some View {
+        let shown = VoiceThread.visible(hands.lines).filter { $0.who != .status }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("TRANSCRIPT").font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3)
+                Spacer()
+                Button(showThread ? "Close" : "Open") { showThread.toggle() }
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Color(mateOf: state.agent(agentId))).frame(minHeight: 32)
+                    .accessibilityLabel(showThread ? "Close full transcript" : "Open full transcript")
+            }
+            if showThread { thread } else {
+                if shown.isEmpty { Text("Nothing said yet").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+                ForEach(shown.suffix(2)) { l in
+                    (Text(l.who == .user ? "You " : "\(botName) ").font(.system(size: 13, weight: .medium)).foregroundColor(l.who == .user ? Theme.text : Color(mateOf: state.agent(agentId)))
+                     + Text(l.text).font(.system(size: 13)).foregroundColor(Theme.text3))
+                        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
+        .animation(.easeInOut(duration: 0.18), value: showThread)
+    }
+
+    private var controls: some View {
+        HStack(alignment: .center, spacing: 28) {
+            control(hands.muted ? "mic.slash.fill" : "mic.fill", hands.muted ? "Unmute" : "Mute", on: hands.muted) { Haptics.nudge(); hands.muted.toggle() }
+            VStack(spacing: 6) {
+                Button { end() } label: {
+                    Image(systemName: "phone.down.fill").font(.system(size: 28)).foregroundStyle(.white)
+                        .frame(width: 72, height: 72).background(Theme.bad, in: Circle())
+                }
+                .accessibilityLabel("End call")
+                Text("End").font(.system(size: 12)).foregroundStyle(Theme.text3)
+            }
+            control(hands.speaker ? "speaker.wave.3.fill" : "speaker.fill", hands.speaker ? "Speaker" : "Phone", on: hands.speaker) { Haptics.nudge(); hands.toggleSpeaker() }
+        }
+    }
+
+    private func control(_ icon: String, _ text: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        VStack(spacing: 6) {
+            Button(action: action) {
+                Image(systemName: icon).font(.system(size: 24)).foregroundStyle(on ? Theme.page : Theme.text)
+                    .frame(width: 64, height: 64)
+                    .background(on ? Theme.text : Theme.card, in: Circle())
+                    .overlay(Circle().strokeBorder(on ? Theme.text : Theme.border, lineWidth: 1))
+            }
+            .accessibilityLabel(text).accessibilityAddTraits(on ? .isSelected : [])
+            Text(text).font(.system(size: 12)).foregroundStyle(Theme.text3)
         }
     }
 
@@ -137,6 +284,7 @@ struct TalkView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop speaking")
+            iconButton("arrow.up.left.and.arrow.down.right", "Open call screen", on: false) { state.talkMinimized = false }
             iconButton("bubble.left.and.bubble.right", showThread ? "Hide voice thread" : "Show voice thread", on: showThread) { showThread.toggle() }
             iconButton("gearshape", "Voice settings", on: showSettings) { showSettings.toggle() }
             iconButton(hands.muted ? "mic.slash.fill" : "mic.fill", hands.muted ? "Unmute" : "Mute", on: hands.muted) { Haptics.nudge(); hands.muted.toggle() }
@@ -262,6 +410,7 @@ struct TalkView: View {
         turn?.cancel()
         hands.stop()
         state.talk = nil
+        state.talkMinimized = false
     }
 }
 
@@ -293,5 +442,40 @@ private final class WaveHistory {
         guard date != last else { return }
         last = date
         values = Array((values + [TalkWave.bar(level)]).suffix(TalkWave.bars))
+    }
+}
+
+/// The level ring behind the call Crewmate: it swells with the mic while listening and with the reply while speaking,
+/// spins an arc while thinking, and sits dim when muted. One still frame under Reduce Motion.
+private struct CallRings: View {
+    enum Mode { case listening, speaking, thinking, still }
+    let hands: HandsFree
+    let color: Color
+    let mode: Mode
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduce || mode == .still)) { ctx in
+            let t = reduce ? 0 : ctx.date.timeIntervalSinceReferenceDate
+            let level = reduce ? 0 : TalkWave.bar(mode == .listening ? hands.micLevel : mode == .speaking ? hands.outLevel : 0)
+            let breathe = mode == .listening || mode == .speaking ? 0.03 * (1 + sin(t * 2.6)) : 0
+            ZStack {
+                switch mode {
+                case .thinking:
+                    Circle().stroke(color.opacity(0.2), lineWidth: 2).frame(width: 268, height: 268)
+                    Circle().trim(from: 0, to: 0.25).stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round)).frame(width: 268, height: 268)
+                        .rotationEffect(.degrees(t.truncatingRemainder(dividingBy: 3) / 3 * 360))
+                case .still:
+                    Circle().stroke(Theme.borderStrong, lineWidth: 2).frame(width: 268, height: 268).opacity(0.6)
+                    Circle().stroke(Theme.borderStrong.opacity(0.35), lineWidth: 1).frame(width: 292, height: 292)
+                default:
+                    Circle().stroke(color, lineWidth: 2).frame(width: 268, height: 268)
+                        .scaleEffect(1 + breathe + 0.07 * level).opacity(0.55 + 0.45 * level)
+                    Circle().stroke(color.opacity(0.35), lineWidth: 1).frame(width: 292, height: 292)
+                        .scaleEffect(1 + breathe * 1.2 + 0.1 * level).opacity(0.4 + 0.6 * level)
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

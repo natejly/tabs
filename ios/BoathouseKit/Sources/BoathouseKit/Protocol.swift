@@ -734,6 +734,16 @@ public struct UsageResponse: Codable, Equatable, Sendable {
     public struct Budget: Codable, Equatable, Sendable { public var dailyUsdPerBot: Double; public var dailyUsdTotal: Double }
     public var rows: [UsageRow]; public var today: Today; public var budget: Budget
 }
+/// `GET /api/usage/range?range=today|7d|30d|month` (the fields the phone reads; `byBot` spend and the rest are ignored).
+public struct UsageRangeResponse: Codable, Equatable, Sendable {
+    public struct Bot: Codable, Equatable, Sendable { public var id: String; public var usd: Double; public var calls: Int }
+    public var range: String
+    public var total: Double
+    public var prevTotal: Double
+    public var calls: Int
+    public var bots: [Bot]
+    public var unpriced: Bool?
+}
 public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
     public var id: String; public var ts: Double; public var kind: String; public var agentId: String?; public var data: JSONValue?
 }

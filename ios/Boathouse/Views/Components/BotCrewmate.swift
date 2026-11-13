@@ -59,7 +59,7 @@ struct BotCrewmate: View {
         .onDisappear { visible = false }
     }
 
-    private static let words: [MateMood: String] = [.idle: "idle", .thinking: "thinking", .working: "working", .waiting: "waiting for your approval", .error: "hit an error", .done: "finished the task", .sleepy: "asleep"]
+    private static let words: [MateMood: String] = [.idle: "idle", .thinking: "thinking", .working: "working", .waiting: "waiting for your approval", .error: "hit an error", .done: "finished the task", .sleepy: "asleep", .happy: "happy"]
 }
 
 extension Color {

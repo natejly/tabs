@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var settling = false
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
+    @State private var approvalRoute: ApprovalSheetRoute?
+    @State private var dismissedApprovals: Set<String> = []
     @AppStorage("ipad-inspector") private var inspector = false
     @State private var confirmStop = false
     @State private var confirmSkip = false
@@ -26,6 +28,15 @@ struct ChatView: View {
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
 
     private var agent: Agent? { state.agent(id) }
+    @State private var sheetShown: String?
+    /// The newest pending approval in this chat that the phone can answer and the owner has not swiped away.
+    private var sheetCandidate: String? {
+        for e in (state.entries[id] ?? []).reversed() {
+            if case .approval(let a) = e.body, a.status == .pending, !dismissedApprovals.contains(a.approvalId),
+               ApprovalRules.ui(a, nowMs: Date().timeIntervalSince1970 * 1000).buttons.contains(.approve) { return a.approvalId }
+        }
+        return nil
+    }
 
     var body: some View {
         let _ = Self.signposter.emitEvent("ChatView body")
@@ -111,6 +122,8 @@ struct ChatView: View {
             }
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
+        .sheet(item: $approvalRoute, onDismiss: { if let id = sheetShown { dismissedApprovals.insert(id) } }) { r in ApprovalSheet(approvalId: r.id, agentId: id).onAppear { sheetShown = r.id } }
+        .onChange(of: sheetCandidate, initial: true) { _, c in if approvalRoute == nil, let c { approvalRoute = ApprovalSheetRoute(id: c) } }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
         .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
