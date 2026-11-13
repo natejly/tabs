@@ -288,7 +288,7 @@ struct HomeBotCard: View {
         case .waiting: return ("Hold water", "Needs your OK")
         case .error: return ("Something broke", "Tap to see what happened")
         case .done: return ("Finished", preview)
-        case .idle, .sleepy: return ("Easy oar", preview.isEmpty ? (agent.role ?? "") : preview)
+        case .idle, .sleepy, .happy: return ("Easy oar", preview.isEmpty ? (agent.role ?? "") : preview)
         }
     }
 }
