@@ -52,7 +52,6 @@ import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
 import { setThreads, threadsOf, useThreadState } from '../lib/threads'
 import { openTab } from '../lib/workbench'
-import { WorkItemBand } from './WorkItemBand'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -549,11 +548,10 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
         {agent && !crew && <PluginPanels slot="chat-head" agentId={agent.id} thread={{ entries, sessionId, busy }} />}
-        {agent && !crew && <WorkItemBand agent={agent} sessionId={sessionId} turnStart={turnStart} tick={entries.length} />}
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
-      {((sideOpen && shownSide) || paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => right({ t: 'closePane' })}
+      {((sideOpen && shownSide) || paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} thread={agent && !crew ? { sessionId, turnStart, tick: entries.length } : undefined} onClose={() => right({ t: 'closePane' })}
         viewer={{ state: panel, dispatch, showing: sideOpen && !!shownSide, live: <LiveToolPanel entries={entries} live={live} />, onShow: () => right({ t: 'showSide' }), onPane: (tab) => { if (rview === 'side') right({ t: 'openPane', req: { tab } }) } }} /></Suspense>}
     </div>
   )

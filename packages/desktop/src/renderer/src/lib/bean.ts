@@ -6,6 +6,9 @@ export interface Blade { base: BladeColor; pattern: BladePattern }
 
 export const CALLS = { idle: 'Ready', thinking: 'Thinking', working: 'Working', waiting: 'Needs you' } as const
 
+/** The one word for a run in progress, shared by the work-item band and the plan chip: an approval beats all; Thinking = generating with no tool running; otherwise Working. */
+export const runWord = (needs: boolean, agentStatus: string): 'Needs you' | 'Thinking' | 'Working' => (needs ? CALLS.waiting : agentStatus === 'thinking' ? CALLS.thinking : CALLS.working)
+
 export function lum(hex: string): number {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
