@@ -16,7 +16,11 @@ const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ defau
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
 const FileViewer = lazy(() => import('../plugins/docs/FileViewer'))
 
-export interface ViewerProps extends ViewerHost { item: PanelItem }
+export interface ViewerProps extends ViewerHost {
+  item: PanelItem
+  /** The Bot "Ask about this" / "Ask to change this" goes to, when the host knows it (a workspace tab); else the file's Bot, else the chat's. */
+  agentId?: string
+}
 
 const loading = (item: PanelItem) => <div className="viewer-body"><ViewerLoading name={item.title} /></div>
 
