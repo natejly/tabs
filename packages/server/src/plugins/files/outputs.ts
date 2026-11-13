@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { BotFile, Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { reviewedRoutes, reviewedVersion } from './reviewmark.js'
+import { reviewedVersion } from './review.js'
 import { files, versions } from './tools.js'
 
 export type OutputState = 'new' | 'reviewed' | 'reverted'
@@ -58,7 +58,6 @@ export function threadOutputs(ctx: Ctx, agentId: string, sessionId: string): Fil
 }
 
 export function outputRoutes(app: Hono, ctx: Ctx): void {
-  reviewedRoutes(app, ctx)
   // Static path: mounted before `/api/files/:id`.
   app.get('/api/files/outputs', (c) => {
     const { agentId, sessionId } = z.object({ agentId: z.string().min(1), sessionId: z.string().min(1) }).parse({ agentId: c.req.query('agentId'), sessionId: c.req.query('sessionId') })

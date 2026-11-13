@@ -7,7 +7,7 @@ import type { Shortcut } from '../../lib/mdShortcuts'
 import { Icon } from '../icons'
 
 /** Who "Ask about this" goes to: the file's creating Bot, else the chat's Bot. Null where there is no chat (a pop-out window). */
-function useAskTarget(agentId?: string) {
+export function useAskTarget(agentId?: string) {
   const app = useAppOptional()
   const bot = app?.agents.find((a) => a.id === agentId && a.kind === 'bot') ?? app?.selected ?? undefined
   if (!app || !bot) return null
