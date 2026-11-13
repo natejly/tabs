@@ -1,0 +1,60 @@
+/* Steerable plan card (plugins/steerplan): sits above the transcript of a running thread. Tokens only, so it follows light and dark. */
+.steer-plan { flex: none; margin: var(--s-2) var(--s-4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; max-height: 42vh; display: flex; flex-direction: column; min-width: 0; align-self: center; width: calc(100% - 2 * var(--s-4)); max-width: var(--col-w); box-sizing: border-box; }
+.sp-head { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; padding: 0 var(--s-3) 0 var(--s-2); border-bottom: 1px solid var(--border); flex: none; }
+.sp-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text); padding: 6px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; }
+.sp-toggle:hover { background: var(--surface-hover); }
+.sp-chev { display: inline-flex; color: var(--text-3); transition: transform var(--dur-hover) var(--ease); }
+.sp-chev.open { transform: rotate(90deg); }
+.sp-title { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.sp-prog { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.sp-bar { flex: 1 1 80px; max-width: 200px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.sp-bar > i { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width 200ms var(--ease); }
+.sp-spacer { flex: 1; }
+.sp-chip { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border-strong); }
+.sp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
+.sp-chip.work .sp-dot { animation: sp-pulse 1.4s ease-in-out infinite; }
+.sp-chip.needs { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-soft); }
+.sp-chip.needs .sp-dot { background: var(--warn); }
+.sp-chip.paused .sp-dot { background: var(--text-3); }
+.sp-pause { display: inline-flex; align-items: center; gap: 6px; }
+.sp-rows { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; min-height: 0; }
+.sp-row { padding: 0; }
+.sp-line { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px var(--s-3) 4px var(--s-3); }
+.sp-row:hover .sp-line, .sp-row:focus-within .sp-line { background: var(--surface-hover); }
+.sp-ico { width: 24px; height: 24px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; font-size: 12px; font-weight: 600; }
+.sp-ico.bare { width: 24px; }
+.sp-ico.done { background: var(--ok); color: var(--bg); }
+.sp-ico.needs { border: 2px solid var(--warn); color: var(--warn); font-size: 13px; font-weight: 700; }
+.sp-ico.failed { border: 1.5px solid var(--bad); color: var(--bad); font-size: 14px; }
+.sp-ico.next { border: 1.5px solid var(--border-strong); color: var(--text); }
+.sp-ico.skipped { border: 1.5px dashed var(--border-strong); color: var(--text-3); }
+.sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sp-text { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.sp-row.st-done .sp-text { color: var(--text-3); }
+.sp-row.st-skipped .sp-text { text-decoration: line-through; color: var(--text-3); }
+.sp-sub { font-size: 12.5px; line-height: 1.3; color: var(--text-3); }
+.sp-sub:empty { display: none; }
+.sp-row.st-running .sp-sub { color: var(--info); }
+.sp-row.st-needs .sp-sub { color: var(--warn); }
+.sp-row.st-failed .sp-sub { color: var(--bad); }
+.sp-tag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--info-soft); color: var(--info); vertical-align: 1px; }
+.sp-acts { display: flex; align-items: center; gap: 2px; flex: none; }
+.sp-acts .sp-ib { opacity: 0; }
+.sp-row:hover .sp-ib, .sp-row:focus-within .sp-ib { opacity: 1; }
+.sp-ib { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.sp-ib:hover { background: var(--surface-hover); color: var(--text); }
+.sp-restore { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sp-restore:hover { background: var(--surface-hover); }
+.sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px; padding: 0 10px; outline: none; }
+.sp-need { margin: 2px var(--s-3) 10px 46px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius-md); background: var(--surface-2); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sp-need-k { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--warn); }
+.sp-need-t { font-size: 15px; font-weight: 600; }
+.sp-need-s { font-size: 13.5px; color: var(--text-3); line-height: 1.45; }
+.sp-need-b { display: flex; gap: 10px; }
+.steer-plan[data-paused] .sp-bar > i { opacity: 0.5; }
+@keyframes sp-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot { animation: none; } .sp-chev, .sp-bar > i { transition: none; } }
+/* The chat bar floats over the top of the chat: start below it, and drop the transcript's own bar-sized top padding (the card already sits in that space). */
+.chat-bar ~ .steer-plan { margin-top: 72px; }
+.steer-plan { margin-bottom: var(--s-2); }
+.chat:has(.steer-plan) .transcript.transcript { padding-top: 16px; scroll-padding-top: 16px; }
