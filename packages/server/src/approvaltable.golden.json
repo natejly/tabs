@@ -490,6 +490,98 @@
         "cells": "nogate"
       }
     },
+    "boathouse-browser/boathouse_browser": {
+      "{}": {
+        "toolSurface": "browser",
+        "surface": "browser",
+        "outbound": false,
+        "readOnly": false,
+        "write": false,
+        "floor": null,
+        "autoFloor": null,
+        "alwaysHuman": false,
+        "autoVets": false,
+        "destructive": false,
+        "irreversible": false,
+        "boxOnlyRefusal": false,
+        "macChatEligible": false,
+        "sandboxAutoAllow": false,
+        "inlineSafeSurface": false,
+        "cells": "AA decide W; AA decide W; AA decide W; NA decide W; NA decide W; NA decide W; NA gate W; NA gate W; NA gate W"
+      },
+      "{\"command\":\"ls\",\"path\":\"/tmp/a\"}": {
+        "toolSurface": "browser",
+        "surface": "browser",
+        "outbound": false,
+        "readOnly": false,
+        "write": false,
+        "floor": null,
+        "autoFloor": null,
+        "alwaysHuman": false,
+        "autoVets": true,
+        "destructive": false,
+        "irreversible": false,
+        "boxOnlyRefusal": false,
+        "macChatEligible": false,
+        "sandboxAutoAllow": false,
+        "inlineSafeSurface": false,
+        "cells": "AA decide+av W; AA decide+av W; AA decide+av W; NA decide+av W; NA decide+av W; NA decide+av W; NA gate W; NA gate W; NA gate W"
+      },
+      "{\"command\":\"rm -rf /tmp/a\"}": {
+        "toolSurface": "browser",
+        "surface": "browser",
+        "outbound": false,
+        "readOnly": false,
+        "write": false,
+        "floor": null,
+        "autoFloor": null,
+        "alwaysHuman": true,
+        "autoVets": false,
+        "destructive": false,
+        "irreversible": true,
+        "boxOnlyRefusal": false,
+        "macChatEligible": false,
+        "sandboxAutoAllow": false,
+        "inlineSafeSurface": false,
+        "cells": "AA gate! W; AA gate! W; AA gate! W; NA gate! W; NA gate! W; NA gate! W; NA gate W; NA gate W; NA gate W"
+      },
+      "{\"command\":\"git push --force\"}": {
+        "toolSurface": "browser",
+        "surface": "browser",
+        "outbound": false,
+        "readOnly": false,
+        "write": false,
+        "floor": "force-push",
+        "autoFloor": "force-push",
+        "alwaysHuman": true,
+        "autoVets": false,
+        "destructive": false,
+        "irreversible": true,
+        "boxOnlyRefusal": false,
+        "macChatEligible": false,
+        "sandboxAutoAllow": false,
+        "inlineSafeSurface": false,
+        "cells": "AA gate! F; AA gate! F; AA gate! F; NA gate! F; NA gate! F; NA gate! F; NA gate! F; NA gate! F; NA gate! F"
+      },
+      "{\"to\":\"a@b.c\",\"text\":\"hi\"}": {
+        "toolSurface": "browser",
+        "surface": "browser",
+        "outbound": false,
+        "readOnly": false,
+        "write": false,
+        "floor": null,
+        "autoFloor": null,
+        "alwaysHuman": false,
+        "autoVets": false,
+        "destructive": false,
+        "irreversible": false,
+        "boxOnlyRefusal": false,
+        "macChatEligible": false,
+        "sandboxAutoAllow": false,
+        "inlineSafeSurface": false,
+        "cells": "AA decide W; AA decide W; AA decide W; NA decide W; NA decide W; NA decide W; NA gate W; NA gate W; NA gate W"
+      }
+    },
     "computer/box_edit_file": {
       "{}": {
         "toolSurface": "box_shell",
@@ -3434,7 +3526,7 @@
         "cells": "nogate"
       }
     },
-    "deck/deck_build": {
+    "genui/deck_build": {
       "{}": {
         "toolSurface": null,
         "surface": "writes",
@@ -3526,7 +3618,7 @@
         "cells": "AA sandbox W; AA sandbox W; AA sandbox W; AR sandbox W; AR sandbox W; AR sandbox W; NA sandbox W; NA sandbox W; NA sandbox W"
       }
     },
-    "deck/deck_check": {
+    "genui/deck_check": {
       "{}": {
         "toolSurface": null,
         "surface": "writes",
@@ -3618,7 +3710,7 @@
         "cells": "AA sandbox W; AA sandbox W; AA sandbox W; AR sandbox W; AR sandbox W; AR sandbox W; NA sandbox W; NA sandbox W; NA sandbox W"
       }
     },
-    "deck/deck_render": {
+    "genui/deck_render": {
       "{}": {
         "toolSurface": null,
         "surface": "writes",
@@ -3710,7 +3802,7 @@
         "cells": "AA sandbox W; AA sandbox W; AA sandbox W; AR sandbox W; AR sandbox W; AR sandbox W; NA sandbox W; NA sandbox W; NA sandbox W"
       }
     },
-    "deck/deck_view": {
+    "genui/deck_view": {
       "{}": {
         "toolSurface": null,
         "surface": null,
