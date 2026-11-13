@@ -71,7 +71,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
 
 test('errors are plain in simple mode, raw in Dev mode', () => {
   const raw = '{"type":"error","error":{"message":"overloaded"}}'
-  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong. Try again.')
+  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong.')
   assert.equal(errorView({ kind: 'error', message: raw }, false).retry, true)
   assert.equal(errorView({ kind: 'error', message: raw }, false).detail, undefined)
   assert.equal(errorView({ kind: 'error', message: raw, code: 'x' }, true).detail, `${raw}\n(x)`)
@@ -129,7 +129,7 @@ test('NO_REPLY never shows: hidden entry, stripped text', async () => {
   assert.equal(replyText({ text: 'Done. NO_REPLY' }), 'Done.')
 })
 
-const PLAIN = 'Something went wrong. Try again.'
+const PLAIN = 'Something went wrong.'
 const view = (message: string, code?: string) => errorView({ kind: 'error', message, ...(code ? { code } : {}) }, false)
 
 test('raw model, runtime and OS errors never reach simple mode', () => {

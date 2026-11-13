@@ -53,6 +53,8 @@
 .chat:not(.crew-view) .transcript:not(.bubbles) .bot-item { position: relative; padding-left: 38px; }
 .chat .turn-ava { position: absolute; left: 0; top: 1px; width: 24px; height: 24px; display: grid; place-items: center; }
 .chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside: text starts at the 38px column and the first line meets the character */
+/* crew prose: the sender name sits 12px in, so the reply text starts at the same x and 2px under it (the .md surface padding would add 16px across and 12px down) */
+.chat.crew-view .transcript:not(.bubbles) .sender-body .assistant > .md { padding: 2px 0 0 var(--s-3); }
 .chat .assistant { font-size: 15px; line-height: 1.6; }
 
 /* owner messages: neutral raised bubble, right aligned, capped at 480 */
