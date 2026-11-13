@@ -4,12 +4,11 @@ import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { panelItemOf } from '../lib/library'
 import { setThreads, splitThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
 import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
-import { itemTab, openTab, wbDispatch, type OpenTab, type WbState, type WbTab } from '../lib/workbench'
-import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
+import { openNewTab } from '../lib/newTab'
+import { openTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
 import { AllThreads, PeekCard } from './AllThreads'
 import { Icon } from './icons'
@@ -31,7 +30,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const [peek, setPeek] = useState<Peek | null>(null)
   const [drag, setDrag] = useState<string | null>(null)
   const [all, setAll] = useState(false)
-  const [plus, setPlus] = useState(false)
   const peekTimer = useRef(0)
   const row = useRef<HTMLDivElement>(null)
   const focus = wb.tabs.find((t) => t.id === wb.focus)
@@ -125,88 +123,21 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
         open={all} onToggle={setAll}
         onOpen={(t) => { setAll(false); openTab({ kind: 'thread', ref: t.id, botId: focusBot.id, title: t.title }) }}
         onNew={() => { setAll(false); void newThread(focusBot.id) }} />}
-      <Plus agents={agents} defaultBot={focusBot?.id ?? agents[0]?.id ?? ''} open={plus} onToggle={setPlus} />
+      <div className="thread-more wb-plus">
+        <button type="button" className="thread-new" data-shortcut="thread" aria-label="New tab" onClick={() => { const b = focusBot?.id ?? agents[0]?.id; if (b) openNewTab(b) }}><Icon name="plus" size={14} /></button>
+      </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items(menu.t)} />}
       {peek && createPortal(<PeekCard t={peek.t} x={peek.x} y={peek.y} instant={peek.instant} />, document.body)}
     </div>
   )
 }
 
-/** A fresh thread for `botId`, opened as a tab. */
-export async function newThread(botId: string): Promise<void> {
+/** A fresh thread for `botId`, opened as a tab (or in place of the blank tab `replaceId`). */
+export async function newThread(botId: string, replaceId?: string): Promise<void> {
   try {
     const t = await api.newThread(botId)
     setThreads(botId, [t, ...threadsOf(botId).filter((x) => x.id !== t.id)])
-    openTab({ kind: 'thread', ref: t.id, botId, title: t.title })
+    const tab = { kind: 'thread', ref: t.id, botId, title: t.title }
+    if (replaceId) replaceTab(replaceId, tab); else openTab(tab)
   } catch (e) { notifyError(e) }
-}
-
-type Step = 'menu' | 'file' | 'canvas' | 'preview'
-/** "+": New thread, Open file, Open canvas, Open preview, for a chosen Bot. */
-function Plus({ agents, defaultBot, open, onToggle }: { agents: Agent[]; defaultBot: string; open: boolean; onToggle(v: boolean): void }) {
-  const [bot, setBot] = useState(defaultBot)
-  const [step, setStep] = useState<Step>('menu')
-  const [q, setQ] = useState('')
-  const [rows, setRows] = useState<{ item: import('../lib/panel').PanelItem; at: number }[] | null>(null)
-  const [url, setUrl] = useState('')
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (open) { setBot(defaultBot); setStep('menu'); setQ(''); setUrl(''); setRows(null) } }, [open, defaultBot])
-  useEffect(() => {
-    if (!open) return
-    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) onToggle(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && box.current?.contains(document.activeElement)) { e.preventDefault(); e.stopPropagation(); onToggle(false) } }
-    window.addEventListener('mousedown', down); window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('mousedown', down); window.removeEventListener('keydown', key, true) }
-  }, [open, onToggle])
-  useEffect(() => {
-    if (!open || (step !== 'file' && step !== 'canvas')) return
-    let off = false
-    setRows(null)
-    api.library({ kind: step, agentId: bot, limit: 100 }).then((p) => { if (!off) setRows(p.items.flatMap((i) => { const item = panelItemOf(i); return item ? [{ item, at: i.updatedAt ?? 0 }] : [] })) }).catch((e) => { if (!off) { setRows([]); notifyError(e) } })
-    return () => { off = true }
-  }, [open, step, bot])
-  const done = (t: OpenTab) => { onToggle(false); openTab(t) }
-  const shown = (rows ?? []).filter((r) => !q.trim() || r.item.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 50)
-  const goPreview = () => {
-    const r = parsePreviewUrl(url.trim())
-    if (r.ok) done({ kind: 'preview', ref: r.url, botId: bot, title: previewLabel(r.url) })
-    else notifyError(new Error(r.reason))
-  }
-  return (
-    <div className="thread-more wb-plus" ref={box}>
-      <button type="button" className="thread-new" data-shortcut="thread" aria-label="New tab" aria-haspopup="menu" aria-expanded={open} onClick={() => onToggle(!open)}><Icon name="plus" size={14} /></button>
-      {open && (
-        <div className="thread-menu wb-menu" role="dialog" aria-label="New tab">
-          <label className="wb-for">For
-            <select className="input" value={bot} onChange={(e) => setBot(e.target.value)} aria-label="For Bot">{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-          </label>
-          {step === 'menu' && (
-            <div className="wb-items">
-              <button type="button" className="wb-item-btn" onClick={() => { onToggle(false); void newThread(bot) }}><Icon name="newchat" size={14} />New thread<span className="kbd">⌘T</span></button>
-              <button type="button" className="wb-item-btn" onClick={() => setStep('file')}><Icon name="file" size={14} />Open file</button>
-              <button type="button" className="wb-item-btn" onClick={() => setStep('canvas')}><Icon name="panel" size={14} />Open canvas</button>
-              <button type="button" className="wb-item-btn" onClick={() => setStep('preview')}><Icon name="globe" size={14} />Open preview</button>
-            </div>
-          )}
-          {(step === 'file' || step === 'canvas') && (
-            <div className="wb-pick">
-              <input className="input" type="search" autoFocus placeholder={step === 'file' ? 'Search files' : 'Search canvases'} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-              <div className="wb-list" role="listbox" aria-label={step === 'file' ? 'Files' : 'Canvases'}>
-                {rows === null && <div className="thread-empty" role="presentation">Loading…</div>}
-                {rows && !shown.length && <div className="thread-empty" role="presentation">Nothing here yet.</div>}
-                {shown.map(({ item }) => { const tab = itemTab(item, bot); return tab && <button key={`${item.type}:${item.id}`} type="button" role="option" aria-selected={false} className="wb-item-btn" onClick={() => done(tab)}><Icon name={step === 'file' ? 'file' : 'panel'} size={14} /><span className="truncate">{item.title}</span></button> })}
-              </div>
-              <button type="button" className="btn sm ghost" onClick={() => setStep('menu')}>Back</button>
-            </div>
-          )}
-          {step === 'preview' && (
-            <form className="wb-pick" onSubmit={(e) => { e.preventDefault(); goPreview() }}>
-              <input className="input" autoFocus placeholder="localhost:3000" aria-label="Local address" value={url} onChange={(e) => setUrl(e.target.value)} />
-              <div className="wb-row"><button type="button" className="btn sm ghost" onClick={() => setStep('menu')}>Back</button><button type="submit" className="btn sm primary" disabled={!url.trim()}>Open</button></div>
-            </form>
-          )}
-        </div>
-      )}
-    </div>
-  )
 }
