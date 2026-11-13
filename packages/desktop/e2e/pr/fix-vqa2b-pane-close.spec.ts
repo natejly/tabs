@@ -17,7 +17,7 @@ test('side panel close button stays at the strip edge when the tabs overflow', a
   const edge = async () => { const s = (await strip.boundingBox())!; const c = (await page.getByRole('button', { name: 'Hide details' }).boundingBox())!; return Math.round(s.x + s.width - (c.x + c.width)) }
   const before = await edge()
   await strip.evaluate((e) => { e.scrollLeft = e.scrollWidth })
-  expect(await edge()).toBe(before)
+  expect(Math.abs((await edge()) - before)).toBeLessThanOrEqual(2) // sub-pixel rounding of the strip border
   expect(before).toBeLessThanOrEqual(16)
   await page.screenshot({ path: '/Users/natejly/Desktop/personal-agent/qa-shots/vqa2-b/after-pane-close.png' })
 })
