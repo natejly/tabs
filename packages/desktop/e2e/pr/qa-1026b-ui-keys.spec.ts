@@ -28,14 +28,14 @@ test('Mod+, opens Settings', async ({ page }) => {
   await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
 })
 
-test('Mod+N starts a fresh conversation (also from Settings)', async ({ page }) => {
+test('Mod+T starts a fresh conversation (also from Settings)', async ({ page }) => {
   await composer(page).fill('first conversation marker'); await composer(page).press('Enter')
   await expect(page.locator('.transcript')).toContainText('first conversation marker')
   await page.locator('body').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press(`${MOD}+n`)
+  await page.keyboard.press(`${MOD}+t`)
   await expect(page.locator('.transcript')).not.toContainText('first conversation marker')
   await page.keyboard.press(`${MOD}+,`)
-  await page.keyboard.press(`${MOD}+n`)
+  await page.keyboard.press(`${MOD}+t`)
   await expect(composer(page)).toBeVisible()
 })
 
