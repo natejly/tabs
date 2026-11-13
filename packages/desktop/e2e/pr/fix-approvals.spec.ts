@@ -17,7 +17,7 @@ test('Settings > Autonomy: trusted domains add and remove', async ({ page }) => 
   await expect(sec.getByText('github.com', { exact: true })).toHaveCount(0)
 })
 
-test('Settings > Autonomy: empty "Needs your OK" and a Bot\'s standing permission listed and removable', async ({ page, env }) => {
+test('Settings > Autonomy: empty "Needs you" and a Bot\'s standing permission listed and removable', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')!

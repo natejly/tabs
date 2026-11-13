@@ -52,7 +52,7 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
     await expect(card).toBeVisible({ timeout: 20_000 })
     await b01.click()
     const b02 = row('Bot 02')
-    const dot = b02.getByRole('img', { name: 'Needs your OK' })
+    const dot = b02.getByRole('img', { name: 'Needs you' })
     await expect(dot).toBeVisible()
     await expect(b02.locator('.ava-rail')).toBeVisible()
     expect(onIcon(await boxOf(dot), await boxOf(b02.locator('.ava-rail')))).toBe(true)

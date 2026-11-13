@@ -118,7 +118,7 @@ export function deriveCrew(prev: CrewTrack, i: CrewInput): { crew: NotchCrewMemb
     const fin = ended.get(id)
     const state: NotchCrewState | null = ask ? 'needs' : live ? 'running' : fin ? (fin.error ? 'error' : 'done') : null
     if (!state) continue
-    const phrase = state === 'needs' ? plain(ask!.title) || 'Needs your OK'
+    const phrase = state === 'needs' ? plain(ask!.title) || 'Needs you'
       : state === 'done' ? 'Finished'
       : state === 'error' ? 'Something went wrong'
       : runPhrase(i.activity.get(id), run?.tool ?? null, w?.n ?? 0, !!run)

@@ -16,6 +16,7 @@ import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKe
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
+import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey } from './lib/inEditor'
 import { setThreads } from './lib/threads'
 import { failedAfter, type FailedChat } from './lib/failedChats'
@@ -32,8 +33,8 @@ let toastSink: ((m: string, ms?: number) => void) | null = null
 export function notifyError(e: unknown) { toastSink?.(errText(e), 4000) }
 
 interface AppState {
-  /** Transient bottom toast (4s for errors via notifyError, 2s otherwise). */
-  toast: (msg: string) => void
+  /** Transient bottom toast (4s for errors via notifyError, 2s otherwise). `undo` adds a button; give it a longer `ms`. */
+  toast: (msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }) => void
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
   crews: CrewsState
@@ -168,13 +169,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ text: string; undo?: { label: string; run(): void } } | null>(null)
   const [toastMs, setToastMs] = useState(2000)
   // The toast leaves the way it came: `toastOn` drops first (motion.css slides it out), the text clears once that has played.
   const [toastOn, setToastOn] = useState(false)
   useEffect(() => { if (!toast) return; setToastOn(true); const t = setTimeout(() => setToastOn(false), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
   useEffect(() => { if (toastOn || !toast) return; const t = setTimeout(() => setToast(null), 200); return () => clearTimeout(t) }, [toastOn, toast])
-  useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast(m) }; return () => { toastSink = null } }, [])
+  useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast({ text: m }) }; return () => { toastSink = null } }, [])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
@@ -318,7 +319,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setAdvRef = useRef(setDevMode)
   setAdvRef.current = setDevMode
   // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
-  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => { setToastMs(2000); setToast({ text: on ? 'Dev mode on' : 'Dev mode off' }) }).catch(() => {}) }
   const toggleRef = useRef(toggleDevMode)
   toggleRef.current = toggleDevMode
   useEffect(() => {
@@ -331,11 +332,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘W / ⌘T work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
+      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
       const k = appKey(e, mac)
-      if (!k) return
+      if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && e.key.toLowerCase() === 't')) return
       if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
-      else if (k === 'n') {
+      else if (k === 'n' || e.key.toLowerCase() === 't') { // ⌘T is ⌘N: a new thread in the open Bot
         e.preventDefault()
+        if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
         else emit('new-conversation')
       }
@@ -389,7 +393,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [connected, ready])
 
   const value = useMemo<AppState>(() => ({
-    toast: (m) => { setToastMs(2000); setToast(m) },
+    toast: (m, o) => { setToastMs(o?.ms ?? 2000); setToast({ text: m, undo: o?.undo }) },
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     reloadSettings: refreshSettings,
     patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
@@ -451,7 +455,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
-      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast}</div></div>}
+      {toast && <div className="toast-region" role="status"><div className={toastOn ? 'toast' : 'toast leaving'}>{toast.text}{toast.undo && <button type="button" className="btn sm ghost toast-undo" onClick={() => { const u = toast.undo!; setToastOn(false); u.run() }}>{toast.undo.label}</button>}</div></div>}
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />

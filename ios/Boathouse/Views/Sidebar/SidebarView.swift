@@ -238,7 +238,7 @@ struct NeedsYouCard: View {
     }
 }
 
-/// One Bot on the Home grid: its Crewmate, name and role, the rowing call in its mood and a one-line status.
+/// One Bot on the Home grid: its Crewmate, name and role, its status word and a one-line status.
 struct HomeBotCard: View {
     @Environment(AppState.self) private var state
     let agent: Agent
@@ -278,17 +278,17 @@ struct HomeBotCard: View {
         }
     }
 
-    /// The rowing call for the mood and what the Bot is doing, in the mockups' words.
+    /// The status word for the mood and what the Bot is doing.
     private func status(_ mood: MateMood) -> (String, String) {
         let live = Visibility.presenceLine(state.activity[agent.id])
         let preview = state.previews[agent.id].map(RowTime.plain) ?? ""
         switch mood {
-        case .working: return ("Drive", live ?? "Working")
-        case .thinking: return ("Coming forward", live ?? "Thinking")
-        case .waiting: return ("Hold water", "Needs your OK")
+        case .working: return ("Working", live ?? "")
+        case .thinking: return ("Thinking", live ?? "")
+        case .waiting: return ("Needs you", "")
         case .error: return ("Something broke", "Tap to see what happened")
         case .done: return ("Finished", preview)
-        case .idle, .sleepy, .happy: return ("Easy oar", preview.isEmpty ? (agent.role ?? "") : preview)
+        case .idle, .sleepy, .happy: return ("Ready", preview.isEmpty ? (agent.role ?? "") : preview)
         }
     }
 }
@@ -392,7 +392,7 @@ struct ChatRow<Avatar: View>: View {
                     }
                     HStack(spacing: 8) {
                         if let waiting { StatusDot(status: waiting) } // other states are Dev-only; the chat shows the working mark
-                        Text(needsOK ? "Needs your OK" : subtitle).font(.system(size: 15, weight: needsOK ? .medium : .regular)).foregroundStyle(needsOK ? Theme.accent : Theme.text3).lineLimit(1)
+                        Text(needsOK ? "Needs you" : subtitle).font(.system(size: 15, weight: needsOK ? .medium : .regular)).foregroundStyle(needsOK ? Theme.accent : Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
                         if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
                     }
@@ -425,7 +425,7 @@ struct BotRow: View {
             .botActions(agent)
     }
     private var subtitle: String {
-        if agent.status == .waiting { return "Needs your OK" }
+        if agent.status == .waiting { return "Needs you" }
         if let p = state.previews[agent.id], !p.isEmpty { return RowTime.plain(p) }
         return agent.role ?? ""
     }

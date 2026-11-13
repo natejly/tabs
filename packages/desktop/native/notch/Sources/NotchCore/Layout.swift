@@ -25,7 +25,7 @@ public enum RightIndicator: Equatable, Sendable {
   case needs(Int)
   case voice(level: Double?, live: Bool)
   case meeting(startedAt: Double?)
-  /// "Drive" and how many Bots are working.
+  /// "Working" and how many Bots are working.
   case work(bots: Int)
   /// "Done" (or "Error" when a finished run failed and none succeeded) while a finished card is on show.
   case finished(error: Bool)
@@ -202,7 +202,7 @@ public enum EarLayout {
   public static func words(_ i: RightIndicator) -> String? {
     switch i {
     case .needs: return "Needs you"
-    case .work(let n): return n > 1 ? "Drive \(n)" : "Drive"
+    case .work(let n): return n > 1 ? "Working \(n)" : "Working"
     case .finished(let e): return e ? "Error" : "Done"
     default: return nil
     }
