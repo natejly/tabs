@@ -1,0 +1,209 @@
+import { askPrompt, containBox, keyMsg, pagePoint, type Agent, type PendingApproval, type Presentation } from '@boathouse/protocol'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
+import { api, errText, req } from '../../api'
+import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
+import { Icon } from '../../components/icons'
+import { approvalErr } from '../../components/entries/ApprovalCardView'
+import { useApp } from '../../context'
+import { emit } from '../../lib/bus'
+import { addrParts, allowChip, statusLine, statusWord, stepsTitle, typedUrl, type BrowserState } from '../../lib/browserTab'
+import { useBrowserFeed } from '../../lib/browserFeed'
+import { openAppNext } from '../../lib/tour'
+import { useEvents } from '../../useEvents'
+import { Tip } from '../../ui'
+import './browsertab.css'
+
+const SUGGEST = ['Summarize this page', 'What should I check here?']
+
+/** The pending always-asks card for this Bot's browser, plus the plain-words detail the transcript card carries (never invented here). */
+function useBrowserApproval(agentId: string) {
+  const [pend, setPend] = useState<PendingApproval | null>(null)
+  const [pres, setPres] = useState<Record<string, Presentation | undefined>>({})
+  const load = useCallback(() => { api.pendingApprovals().then((l) => setPend(l.find((a) => a.agentId === agentId && a.toolName === 'boathouse_browser') ?? null)).catch(() => {}) }, [agentId])
+  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
+  useEvents({
+    agentId,
+    onMessage: (m) => {
+      if (m.channel !== 'entry' || m.data.agentId !== agentId || m.data.body.kind !== 'approval') return
+      const b = m.data.body
+      setPres((p) => ({ ...p, [b.approvalId]: b.presentation }))
+      load()
+    },
+  }, [agentId])
+  return { pend, pres: pend ? pres[pend.approvalId] : undefined, load }
+}
+
+function ApprovalPanel({ a, pres, bot, done }: { a: PendingApproval; pres?: Presentation; bot: string; done(): void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const go = (r: 'allow-once' | 'deny') => { setBusy(true); setErr(null); api.resolveApproval(a.approvalId, r, a.actionHash).then(done).catch((e) => setErr(approvalErr(e))).finally(() => setBusy(false)) }
+  const rows = pres?.fields?.length ? pres.fields : [{ label: 'Action', value: a.summary }]
+  return (
+    <div className="bt-approval" role="group" aria-label={`${bot} needs you`}>
+      <div className="bt-kicker warn">NEEDS YOU</div>
+      <div className="bt-approval-title">{pres?.title ?? a.title}</div>
+      <div className="bt-rows">{rows.map((r) => <div key={r.label} className="bt-row"><span>{r.label}</span><span className="truncate" title={r.value}>{r.value}</span></div>)}</div>
+      <div className="bt-note">{pres?.warning ?? 'Sends, payments and sign-ins always ask, even with Skip permissions or on an allowed site.'}</div>
+      {err && <div className="bt-err" role="alert">{err}</div>}
+      <div className="bt-actions">
+        <button type="button" className="bt-btn warn" disabled={busy} onClick={() => go('allow-once')}>Approve</button>
+        <button type="button" className="bt-btn ghost" disabled={busy} onClick={() => go('deny')}>Not now</button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The workbench Browser tab: the Bot's own browser, live. Frames arrive over the plugin's socket; the owner's mouse and keys go back
+ * only while "Take over" is on (the Bot's tool calls are held by the same switch). Mounted by the side panel (PanelItem `browser`) and the
+ * workspace tab strip (kind `browser`). Page text and addresses are page data: drawn as text, never acted on.
+ */
+export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
+  const { agents, toast, navigate } = useApp()
+  const bot: Agent | undefined = agents.find((a) => a.id === agentId)
+  const name = bot?.name ?? 'the Bot'
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  useEffect(() => { let dead = false; api.plugins(agentId).then((l) => { if (!dead) setEnabled(l.find((p) => p.id === 'boathouse-browser')?.state === 'enabled') }).catch(() => { if (!dead) setEnabled(false) }); return () => { dead = true } }, [agentId])
+  const { state, frame, live, send } = useBrowserFeed(agentId, enabled === true)
+  const appr = useBrowserApproval(agentId)
+  const [drawer, setDrawer] = useState(true)
+  const [q, setQ] = useState('')
+  const [asked, setAsked] = useState<string | null>(null)
+  const [addr, setAddr] = useState<string | null>(null)
+  const img = useRef<HTMLImageElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const held = !!state?.held
+  const word = statusWord(bot?.status, state, !!appr.pend)
+
+  const sizeRef = useRef(frame)
+  sizeRef.current = frame
+  const toPage = useCallback((e: { clientX: number; clientY: number }) => {
+    const f = sizeRef.current, el = img.current
+    if (!f || !el || !f.w) return null
+    return pagePoint({ x: e.clientX, y: e.clientY }, containBox(el.getBoundingClientRect(), f), f)
+  }, [])
+  const lastMove = useRef(0)
+  const mouse = (type: 'move' | 'down' | 'up') => (e: RMouseEvent) => {
+    if (!held) return
+    const p = toPage(e)
+    if (!p) return
+    if (type === 'move') { const n = performance.now(); if (n - lastMove.current < 33) return; lastMove.current = n }
+    if (type === 'down') stage.current?.focus()
+    send({ t: 'mouse', type, x: p.x, y: p.y, button: e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left', clicks: Math.max(1, e.detail), mods: (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0) })
+  }
+  useEffect(() => { // wheel must be non-passive to keep the page from scrolling the app
+    const el = img.current
+    if (!el) return
+    const h = (e: WheelEvent) => { if (!held) return; e.preventDefault(); const p = toPage(e); if (p) send({ t: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY }) }
+    el.addEventListener('wheel', h, { passive: false })
+    return () => el.removeEventListener('wheel', h)
+  }, [held, toPage, send, frame?.w])
+  const key = (e: RKeyboardEvent) => {
+    if (!held) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return // the paste event carries the text
+    e.preventDefault()
+    send(keyMsg({ type: e.type, key: e.key, keyCode: e.keyCode, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }))
+  }
+
+  const post = (path: string, body?: unknown) => req('POST', `/api/boathouse-browser/${encodeURIComponent(agentId)}/${path}`, body).catch((e) => toast(errText(e)))
+  const ask = async (text: string) => {
+    const question = text.trim()
+    if (!question) return
+    try {
+      const images = frame ? [{ mediaType: 'image/jpeg', dataBase64: frame.data }] : undefined
+      await api.sendPrompt(agentId, askPrompt({ url: state?.url ?? '', title: state?.title ?? '', question }), images)
+      setAsked(question); setQ('')
+    } catch (e) { toast(errText(e)) }
+  }
+
+  if (enabled === false) return (
+    <div className="bt bt-empty" role="status">
+      <strong>Browser is off</strong>
+      <p>The Boathouse browser is a separate Chrome that only {name} uses, with its own profile. It is off until you turn it on in Apps, and it only opens public sites.</p>
+      <button type="button" className="bt-btn" onClick={() => { openAppNext('boathouse-browser'); emit('apps:open'); navigate('apps') }}>Open Apps</button>
+    </div>
+  )
+  const addrP = addrParts(state?.url ?? '')
+  const chip = state ? allowChip(state) : null
+  const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you to finish a step here. Take over, then hand back.` : `${name} is driving. Your clicks on the page are paused.`
+  return (
+    <div className="bt">
+      <div className="bt-toolbar" role="toolbar" aria-label="Browser">
+        <Tip label={held ? 'Back' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Back" disabled={!held || !state?.canBack} onClick={() => send({ t: 'nav', op: 'back' })}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
+        <Tip label={held ? 'Forward' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Forward" disabled={!held || !state?.canForward} onClick={() => send({ t: 'nav', op: 'forward' })}><Icon name="chevron" size={14} /></button></Tip>
+        <Tip label={held ? 'Reload' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Reload" disabled={!held} onClick={() => send({ t: 'nav', op: 'reload' })}><Icon name="routines" size={14} /></button></Tip>
+        <form className="bt-addr" onSubmit={(e) => { e.preventDefault(); const u = typedUrl(addr ?? ''); if (!u) { toast('That is not a web address'); return } send({ t: 'nav', op: 'go', url: u }); setAddr(null) }}>
+          <span className={`bt-lock${addrP.secure ? ' ok' : ''}`}><Icon name="lock" size={12} /></span>
+          {held
+            ? <input aria-label="Address" value={addr ?? state?.url ?? ''} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setAddr(e.target.value)} onBlur={() => setAddr(null)} spellCheck={false} />
+            : <span className="bt-addr-text truncate" title={state?.url}>{state?.url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running ? 'Blank page' : 'Not open'}</span>}</span>}
+          {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
+          <span className="bt-chip">{name}&apos;s browser</span>
+        </form>
+        <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
+      </div>
+      <div className="bt-body">
+        <div className="bt-main">
+          {state?.running && <div className={`bt-bar${held ? ' you' : ''}`} role="status">{barText}</div>}
+          <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
+            onPaste={(e) => { if (!held) return; const t = e.clipboardData.getData('text/plain'); if (t) { e.preventDefault(); send({ t: 'text', text: t }) } }}>
+            {state?.running && frame
+              ? <img ref={img} alt={`${name}'s browser`} className="bt-frame" draggable={false} src={`data:image/jpeg;base64,${frame.data}`} onMouseMove={mouse('move')} onMouseDown={mouse('down')} onMouseUp={mouse('up')} onContextMenu={(e) => { if (held) e.preventDefault() }} />
+              : <div className="bt-empty inner">
+                {!live || !state ? <p>Connecting…</p> : state.running ? <p>Waiting for the page…</p> : <>
+                  <strong>{name}&apos;s browser is not open</strong>
+                  <p>It opens the first time {name} needs a website. You can also open it now and browse alongside.</p>
+                  <button type="button" className="bt-btn" onClick={() => void post('open')}>Start browser</button>
+                </>}
+              </div>}
+          </div>
+        </div>
+        {drawer && <Drawer name={name} bot={bot} state={state} word={word} held={held} appr={appr} q={q} setQ={setQ} asked={asked} ask={(t) => void ask(t)} canAsk={!!state?.running}
+          onDrive={() => send({ t: 'control', on: !held })} />}
+      </div>
+    </div>
+  )
+}
+
+function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAsk, onDrive }: {
+  name: string; bot?: Agent; state?: BrowserState; word: string; held: boolean; appr: ReturnType<typeof useBrowserApproval>; q: string; setQ(v: string): void; asked: string | null; ask(t: string): void; canAsk: boolean; onDrive(): void
+}) {
+  const steps = state?.steps ?? []
+  const waiting = !!appr.pend
+  return (
+    <aside className="bt-drawer" aria-label={`${name} side panel`}>
+      <div className="bt-dhead">
+        <BotCrewmate agent={{ id: bot?.id, name, avatar: bot?.avatar, isMain: bot?.isMain, status: bot?.status }} size={30} />
+        <div className="grow"><div className="bt-name truncate">{name}</div><div className="bt-sub">{statusLine(word as never, held)}</div></div>
+        <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={onDrive}>{held ? `Hand back to ${name}` : 'Take over'}</button>
+      </div>
+      <div className="bt-dbody">
+        <div className="bt-kicker">{stepsTitle(name, held)}</div>
+        {steps.length === 0
+          ? <p className="bt-muted">No steps yet. They appear as {name} uses the browser.</p>
+          : <ol className="bt-steps">{steps.map((s, i) => {
+            const last = i === steps.length - 1
+            const kind = s.state === 'error' ? 'err' : s.state === 'current' ? (waiting ? 'wait' : held ? 'paused' : 'cur') : 'done'
+            return (
+              <li key={s.id} className={`bt-step ${kind}`}>
+                <span className="bt-dot" /><span className={`bt-rail${last ? ' last' : ''}`} />
+                <div><div className="bt-step-t">{s.text}</div>{s.state === 'current' && (waiting ? <div className="bt-step-s">Waiting for your approval</div> : held ? <div className="bt-step-s">Waiting while you drive</div> : state?.handoff ? <div className="bt-step-s">Waiting for you</div> : null)}</div>
+              </li>
+            )
+          })}</ol>}
+        {appr.pend && <ApprovalPanel a={appr.pend} pres={appr.pres} bot={name} done={appr.load} />}
+        {held && <div className="bt-younote">You are driving. {name} stays quiet and keeps its place, and picks up from the last step when you hand back.</div>}
+        {asked && <div className="bt-asked"><div className="bt-q">{asked}</div><div className="bt-muted">Sent to your chat with {name}. The answer shows there.</div></div>}
+      </div>
+      <div className="bt-dfoot">
+        <div className="bt-sug">{SUGGEST.map((s) => <button key={s} type="button" className="bt-chipbtn" disabled={!canAsk} onClick={() => ask(s)}>{s}</button>)}</div>
+        <form className="bt-ask" onSubmit={(e) => { e.preventDefault(); ask(q) }}>
+          <span className="bt-chip">This page</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Ask ${name} about this page…`} aria-label={`Ask ${name} about this page`} disabled={!canAsk} />
+          <button type="submit" className="bt-send" aria-label="Send" disabled={!canAsk || !q.trim()}><Icon name="send" size={14} /></button>
+        </form>
+        <div className="bt-muted">Your question and this page go to your main chat with {name}.</div>
+      </div>
+    </aside>
+  )
+}
