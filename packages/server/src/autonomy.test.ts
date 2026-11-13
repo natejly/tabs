@@ -265,14 +265,17 @@ test('skipFloor: everyday words are no floor; payments are found past 4000 chars
 
 // ---- E1: destructive calls card at High (decide on, Skip off); Skip waives; read-only runs ----
 
-test('settings migration: message bubbles flip to prose only for owners still on the old default (auto)', () => {
+test('settings migration: Bot replies are bubbles again; stored off/auto restore once, then off sticks', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key='settings_bubbles_prose_migrated'").run(); new SettingsStore(ctx.db); return JSON.parse(kvGet(ctx.db, 'settings')!) }
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key IN ('settings_bubbles_prose_migrated','settings_bubbles_restored_migrated')").run(); new SettingsStore(ctx.db); return JSON.parse(kvGet(ctx.db, 'settings')!) }
   try {
-    assert.equal(run({ messageBubbles: 'auto' }).messageBubbles, 'off')
+    assert.equal(run({ messageBubbles: 'auto' }).messageBubbles, 'on') // old default: prose step, then restored
+    assert.equal(run({ messageBubbles: 'off' }).messageBubbles, 'on') // #737's flip left no marker
     assert.equal(run({ messageBubbles: 'on' }).messageBubbles, 'on')
-    assert.equal(run({ messageBubbles: 'off' }).messageBubbles, 'off')
-    assert.equal(run({ model: 'x' }).messageBubbles, undefined) // never set: the new default applies
-    assert.equal(ctx.settings.get().messageBubbles, 'off')
+    assert.equal(run({ model: 'x' }).messageBubbles, undefined) // never set: the default applies
+    assert.equal(ctx.settings.get().messageBubbles, 'on')
+    kvSet(ctx.db, 'settings', JSON.stringify({ messageBubbles: 'off' })) // chosen after the restore: stays
+    new SettingsStore(ctx.db)
+    assert.equal(JSON.parse(kvGet(ctx.db, 'settings')!).messageBubbles, 'off')
   } finally { cleanup() }
 })
