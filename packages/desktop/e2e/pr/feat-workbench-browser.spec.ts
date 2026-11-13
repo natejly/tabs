@@ -107,7 +107,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await expect(page.locator('.bt')).toHaveCount(0)
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held, { timeout: 15_000 }).toBe(false)
   // The omnibox offers "Open in <Bot>'s browser" for a web address once the kind is registered, and it opens this tab.
-  await page.keyboard.press('ControlOrMeta+t')
+  await page.keyboard.press('ControlOrMeta+n')
   const omni = page.getByRole('dialog', { name: 'Open anything' })
   await expect(omni).toBeVisible()
   await omni.getByRole('combobox').fill('http://93.184.216.34/quote')
