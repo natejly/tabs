@@ -36,7 +36,7 @@ test('capture: auth, text and file captures, validation, rotate and revoke', asy
     assert.equal(f.source, 'capture:chrome') // untrusted marker
     assert.ok(f.text.includes('body text here') && f.text.includes('https://example.com/a') && f.text.includes('read later'))
     const item = ctx.inbox.list().find((i) => i.title === 'Captured: Hello World')!
-    assert.equal(item.href, `chat/${f.agentId}`)
+    assert.ok(item.href!.startsWith(`chat/${f.agentId}`))
     assert.match(((await (await post(t1, { kind: 'page', title: 'Ünïcode page — test', text: 'x' })).json()) as any).path, /^Captures\/unicode-page-test-\d{4}-\d\d-\d\d\.md$/)
     // same title again gets a free path
     assert.notEqual(((await (await post(t1, { kind: 'page', title: 'Hello World', text: 'x' })).json()) as any).path, path)

@@ -44,10 +44,10 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
 
-  await test.step('a. mini Bot is the Ava character, ~24px, hidden from AT', async () => {
+  await test.step('a. mini Bot is the Crewmate character, ~24px, hidden from AT', async () => {
     // poll: a Bot's first-open setup turn can show the row before ours (layout still settling)
     await expect.poll(async () => { const b = await mini.boundingBox(); return !!b && b.width > 20 && b.width < 30 && b.height > 20 && b.height < 30 }).toBe(true)
-    await expect(mini.locator('.ava svg')).toHaveCount(1)
+    await expect(mini.locator('.crewmate')).toHaveCount(1)
     await expect(mini.locator('img, [class*="app-icon"]')).toHaveCount(0)
     await expect(mini).toHaveAttribute('aria-hidden', 'true')
   })
@@ -71,13 +71,12 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
     await expect(page.locator('.typing-row [role="status"]')).toHaveCount(1) // the live region stays one stable element
   })
 
-  await test.step('d. only transform/opacity on HTML elements move inside the mini Bot', async () => {
+  await test.step('d. the Crewmate draws from the shared ticker: no Web Animations on its SVG parts, and any that exist are transform/opacity on HTML elements', async () => {
     const r = await mini.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => {
       const e = a.effect as KeyframeEffect
       const props = new Set(e.getKeyframes().flatMap((k) => Object.keys(k)).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))
       return { html: e.target instanceof HTMLElement, svg: e.target instanceof SVGElement, props: [...props] }
     }))
-    expect(r.length).toBeGreaterThan(0)
     for (const x of r) { expect(x.svg).toBe(false); expect(x.html).toBe(true); expect(x.props.every((p) => ['transform', 'opacity', 'scale', 'translate', 'rotate'].includes(p)), x.props.join()).toBe(true) }
   })
   await shot(page, 'working')
@@ -106,8 +105,8 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
   expect(running).toEqual([])
   const st = await page.locator('.typing-row .activity-line.shimmer').evaluate((el) => ({ img: getComputedStyle(el).backgroundImage, fill: getComputedStyle(el).webkitTextFillColor }))
   expect(st.img).toBe('none'); expect(st.fill).not.toBe('rgba(0, 0, 0, 0)')
-  await expect(mini.locator('.ava svg')).toBeVisible()
-  expect((await mini.locator('.ava svg').boundingBox())!.width).toBeGreaterThan(20)
+  await expect(mini.locator('.crewmate')).toBeVisible()
+  expect((await mini.locator('.crewmate').boundingBox())!.width).toBeGreaterThan(20)
   await shot(page, 'reduced')
 })
 

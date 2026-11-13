@@ -55,7 +55,7 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await page.getByRole('group', { name: 'Add another provider' }).getByRole('button', { name: 'Cancel' }).click()
 
     // the default-model select (and every other model select) offers its models
-    const dflt = page.getByRole('combobox', { name: 'Default model', exact: true }).first()
+    const dflt = page.getByRole('combobox', { name: 'Main model', exact: true }).first()
     await expect(dflt.locator('option', { hasText: 'chat-a' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'chat-b' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'text-embedding-z' })).toHaveCount(0)
@@ -70,7 +70,8 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
     await expect(page.getByLabel('Backup model')).toHaveValue('stub-lab:chat-b')
 
-    // Dev mode: Model details shows what was detected and saves an override
+    // Dev mode: Model details (under Engines & plugins) shows what was detected and saves an override
+    await openSettingsPage(page, 'advanced/engines')
     await page.getByRole('button', { name: 'Edit model details' }).click()
     await page.getByLabel('Model to describe').selectOption('stub-lab:chat-a')
     await expect(page.getByText('64,000 tokens (from the provider')).toBeVisible()
@@ -82,6 +83,7 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await page.locator('[data-setting="models.model-details"]').screenshot({ path: shotPath('any-provider', `details-${theme}-${size.width}.png`) })
     await page.screenshot({ path: shotPath('any-provider', `models-${theme}-${size.width}.png`) })
 
+    await openSettingsPage(page, 'Models')
     // removing a provider that is in use asks first and names what uses it
     await api('PATCH', `/api/agents/${env.throwaway}`, { model: 'stub-lab:chat-a' })
     await card.getByRole('button', { name: 'Remove' }).click()
@@ -94,5 +96,6 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
   } finally {
     await api('DELETE', '/api/providers/custom/stub-lab?confirm=1').catch(() => {})
     await api('PUT', '/api/settings', { modelOverrides: {}, fallbackModel: '' }).catch(() => {})
+    await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): Promise<unknown> } }).desktop.setDevMode(false)).catch(() => {}) // the worker's page is shared: leave Dev mode off
   }
 })

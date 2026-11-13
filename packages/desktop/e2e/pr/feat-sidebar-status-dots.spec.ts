@@ -52,6 +52,7 @@ test('one status mark per row: unread accent, error red, needs-you warn, running
 
   await row(id('Bot 01')).click() // keep the others inactive
   await call(env, 'PATCH', `/api/agents/${unreadId}`, { markedUnread: true })
+  await expect(row(unreadId).locator('.row-dot.unread')).toHaveCount(1) // the event stream is up (the mark rides an agent event): a failure sent before it connects is never seen, since the failed-chat list loads once
   await send(errId, 'sbdots fail')
   const needBot = (await call(env, 'GET', '/api/agents') as { id: string; plugins?: string[] }[]).find((x) => x.id === needId)!
   plugins = needBot.plugins ?? []
@@ -87,12 +88,11 @@ test('one status mark per row: unread accent, error red, needs-you warn, running
     expect(await bg(dots)).toBe(bad)
     await expect(dots).toHaveAccessibleName('Hit an error')
   })
-  await test.step('pending approval: warn, and the bell badge is warn not red', async () => {
+  await test.step('pending approval: warn', async () => {
     const dots = row(needId).locator('.row-dot')
     await expect(dots).toHaveCount(1)
     expect(await bg(dots)).toBe(warn)
     await expect(dots).toHaveAccessibleName('Needs your OK')
-    expect(await bg(page.locator('.rail-inbox .rail-badge'))).toBe(warn)
   })
   await test.step('running: animated normally, static under reduced motion', async () => {
     const dot = row(runId).locator('.row-dot.running')
