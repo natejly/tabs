@@ -11,7 +11,7 @@ import { crewEventView } from '../../lib/floor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
-import { formatRelative } from '../../lib/format'
+import { formatRelative, formatShort } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
@@ -134,13 +134,13 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
   const gone = live.deleted
   const kind = b.type === 'file' ? kindOfName(live.name) : undefined
   const c = docCard(b.type, live.name, kind)
-  const excerpt = live.text?.trim() ? live.text.split('\n').slice(0, 12).join('\n').slice(0, 400) : ''
+  const excerpt = live.text?.trim() ? live.text.split('\n').slice(0, 8).join('\n').slice(0, 400) : ''
   return (
     <DocCard name={live.name} label={c.label} icon={c.icon} gone={gone} flash={flash} onOpen={onOpen}
       thumb={excerpt ? <span className="file-thumb large doc-excerpt" aria-hidden="true"><code className={/\.(md|txt)$/i.test(live.name) ? 'prose' : ''}>{excerpt}</code></span>
         : <FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb && !live.text ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
       actions={gone ? undefined : <>
-        <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+        <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatShort(entry.createdAt, now)}</span>
         <span className="spacer" />
         {history || <button type="button" className="btn sm ghost" onClick={onOpen}>Open</button>}
         <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={history ? [] : ['open']} />

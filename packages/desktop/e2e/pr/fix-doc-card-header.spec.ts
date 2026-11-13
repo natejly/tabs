@@ -46,10 +46,11 @@ test('doc card: one-line header, excerpt preview for .ts and .md', async ({ page
     await card.hover()
     const bar = card.locator('.doc-card-actions')
     await expect(bar).toBeVisible()
-    await expect(bar).toContainText(/v\d/)
+    await expect(bar).toContainText(/v\d · now/)
+    expect(await bar.locator('.hint').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // label never ellipsizes
+    expect(await card.locator('.doc-excerpt code').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(11)
     // single line: every child shares one row and the bar is no taller than a button row
     const rows = await bar.evaluate((el) => new Set([...el.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => Math.round((r.top + r.height / 2) / 3))).size)
-    if (rows !== 1) { await card.screenshot({ path: `${SHOTS}/${testInfo.project.name}-${name}-FAIL.png` }); console.log(await bar.evaluate((el) => [...el.children].map((c) => c.className + ':' + JSON.stringify(c.getBoundingClientRect())).join('\n'))) }
     expect(rows).toBe(1)
     expect((await bar.boundingBox())!.height).toBeLessThan(44)
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
