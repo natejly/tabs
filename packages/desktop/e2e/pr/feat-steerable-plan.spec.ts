@@ -41,7 +41,7 @@ async function ask(page: Page, text: string) {
 }
 const card = (page: Page) => page.locator('.steer-plan')
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
-const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
+const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = page.viewportSize(); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
 
 test('plan card: steps with their states, skip and restore, inline edit, Pause at the boundary, Resume', async ({ page, theme }) => {
   await ask(page, 'steer plan demo')
