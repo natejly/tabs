@@ -1,0 +1,26 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { expect, test } from '../fixtures'
+
+const TSX = `import { Section, Checkbox } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Offsite tasks"><Checkbox id="c1" label="Book coach" /></Section>)\n}\n`
+
+// A canvas's header (Updated status, refresh, pin, Share, Expand, Pop out, Close) overflowed the pane and clipped Pop out and Close.
+test('canvas pane header keeps Pop out and Close inside the pane', async ({ page, env, boot }) => {
+  const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
+  script['ct-create'] = { match: 'make the canvas tools page', tool: 'canvas_create', input: { title: 'Offsite tasks', tsx: TSX } }
+  writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
+  await boot()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  const box = page.locator('.composer textarea')
+  await box.fill('make the canvas tools page'); await box.press('Enter')
+  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await card.getByRole('button', { name: 'Open in panel' }).click()
+  const pane = page.locator('aside[aria-label="Bot panel"]')
+  await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
+  const p = (await pane.boundingBox())!
+  for (const name of ['Pop out', 'Close']) {
+    const b = (await pane.locator('.viewer-head').getByRole('button', { name, exact: true }).boundingBox())!
+    expect(b.x + b.width, `${name} right edge`).toBeLessThanOrEqual(p.x + p.width)
+  }
+  await page.screenshot({ path: '/Users/natejly/Desktop/personal-agent/qa-shots/vqa2-b/after-viewer-header.png' })
+})
