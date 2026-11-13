@@ -15,7 +15,7 @@ test.afterEach(async ({ page, env, size }) => { // the page is shared by the wor
 const railAva = (page: import('@playwright/test').Page, name: string) => page.locator(`.rail .ava-rail .crewmate[aria-label^="${name}:"]`)
 
 test('sidebar: the Settings switch swaps the animated rail Crewmates for still ones and back; the chat has no corner avatar', async ({ page }, info) => {
-  const open = async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
+  const open = async () => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
   await open()
   await expect(page.locator('.chat')).toBeVisible()
   await expect(page.locator('.ava-wrap')).toHaveCount(0)
@@ -37,7 +37,7 @@ test('sidebar: the Settings switch swaps the animated rail Crewmates for still o
   await expect(ava).toBeVisible()
 })
 
-const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator('.composer')).toBeVisible() }
+const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator('.composer')).toBeVisible() }
 const resize = async (env: { app: import('@playwright/test').ElectronApplication }, w: number, h: number) => { await env.app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(a!, b!) }, [w, h]) }
 
 test('live: a pending approval shows the approval mood, the switch never touches the card, and the mood leaves approval after Not now', async ({ page, env }) => {

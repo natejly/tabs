@@ -6,7 +6,7 @@ async function go(page: Page, label: string) {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     return
   }
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(label)
   await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
@@ -14,7 +14,7 @@ async function go(page: Page, label: string) {
 
 async function openPanel(page: Page) {
   // Files opens a file in a fullscreen overlay now; the side-panel viewer is the Library tab of the Bot panel (#290).
-  await page.keyboard.press('ControlOrMeta+k') // Bot 01 owns notes.md
+  await page.keyboard.press('ControlOrMeta+n') // Bot 01 owns notes.md
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const pane = page.getByRole('complementary', { name: 'Bot panel' })

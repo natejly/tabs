@@ -17,7 +17,7 @@ test('voice widget has no always-on label and icon clicks land on the icon', asy
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })

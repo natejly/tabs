@@ -85,8 +85,6 @@ interface AppState {
   /** Transient live line per working Bot (server `activity` events); absent = none yet. */
   activity: Record<string, string>
   markRead(id: string): void
-  switcherOpen: boolean
-  setSwitcherOpen(open: boolean): void
   /** 'chat' | 'chat:<agentId>' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
   navigate(view: string): void
   selectedId: string | null
@@ -174,7 +172,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editor, setEditor] = useState<BotEditorState>(null)
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
-  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
@@ -322,7 +319,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘T new thread, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T new thread, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
@@ -345,8 +342,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tn]$/i.test(e.key))) return
-      if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
-      else if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
+      if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
       else if (e.key.toLowerCase() === 't') { // ⌘T: a new thread in the open Bot
         e.preventDefault()
         if (e.repeat) return
@@ -422,7 +418,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     halted: settings.halted === true,
     stopAll, resume,
     offline, eventAt: (id) => seenAt.current[id],
-    unread, previews, failedChats, markRead, switcherOpen, setSwitcherOpen, navigate,
+    unread, previews, failedChats, markRead, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
@@ -457,7 +453,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead, subscribeCanvas])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

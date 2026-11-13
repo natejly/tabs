@@ -21,7 +21,7 @@ test('Bot replies are bubbles by default: left, character on the first of a turn
   try {
     await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode: tool rows show
     await expect(page.getByText('Dev mode on')).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.press('ControlOrMeta+n')
     await page.locator('.palette input').fill('Bot 07')
     await page.keyboard.press('Enter')
     const box = page.locator('.composer textarea')
@@ -88,7 +88,7 @@ test('prose stays selectable: messageBubbles off drops the bubble layer', async 
   await call(e, 'PUT', '/api/settings', { ...s, messageBubbles: 'off' })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Bot 07')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea')

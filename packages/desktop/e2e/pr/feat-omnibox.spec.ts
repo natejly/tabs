@@ -38,10 +38,10 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   const openBox = async () => { await press('n'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
   const tab = (name: RegExp | string) => strip.getByRole('tab', { name })
 
-  // opens with New thread first, then recents; the footer points at ⌘K
+  // opens with New thread first, then recents; the footer points at > for commands
   await openBox()
   await expect(box.getByRole('option').first()).toContainText('New thread with Kite')
-  await expect(box.getByText('Commands? ')).toContainText(/(⌘|Ctrl\+)K/)
+  await expect(box.locator('.omni-foot')).toContainText('for commands')
   await expect(box.getByText('split right')).toBeVisible()
   await shot('01-empty')
 

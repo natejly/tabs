@@ -152,7 +152,7 @@ export function roleMatch(query: string, role: string | undefined): boolean {
   return q.length > 0 && q.every((t) => words.some((w) => w.startsWith(t)))
 }
 
-/** ⌘K ordering: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
+/** Bot ordering for pickers: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
 export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(query: string, agents: T[]): T[] {
   const indexed = agents.map((a, i) => {
     const s = fuzzyMatch(query, a.name)
