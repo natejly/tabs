@@ -2,7 +2,7 @@ import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
-import { bandStatus, costLine, elapsedText, extOf, firstNew, revertTarget, STATE_LABEL, tokenLine, type FileOutput, type ThreadUsage } from '../lib/workitem'
+import { bandStatus, elapsedText, extOf, firstNew, revertTarget, STATE_LABEL, tokenLine, type FileOutput, type ThreadUsage } from '../lib/workitem'
 import { useThreads } from '../lib/threads'
 import { costLabel } from '../lib/visibility'
 import { Tip, useNow } from '../ui'
@@ -64,7 +64,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
       <div className="wi-head">
         {pill}
         <div className="wi-cost-wrap" ref={popRef}>
-          <button className="wi-cost" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{costLine(model, usage)}</span><span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
+          <button className="wi-cost" aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
           {pop && (
             <div className="wi-pop" role="dialog" aria-label="Thread usage">
               <div className="wi-pop-cap">This thread so far</div>
