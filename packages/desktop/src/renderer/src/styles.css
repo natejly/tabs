@@ -2194,7 +2194,7 @@ button.reaction-pill { cursor: pointer; }
 .call-ring { position: absolute; border-radius: 50%; box-sizing: border-box; border: 3px solid var(--bot, var(--accent)); box-shadow: 0 0 36px var(--bot-ring, transparent); opacity: 0; will-change: transform, opacity; }
 .call-ring2 { border-width: 1px; box-shadow: none; }
 .call-art[data-stage='speaking'] .call-ring:not(.call-ring2) { opacity: 0.5; border-width: 2px; border-color: var(--ok); box-shadow: none; }
-.call-state { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 92px; }
+.call-state { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 92px; margin-top: 28px; } /* the speaking rings scale past the art box and struck through the label */
 .call-label { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3); }
 .call-meter { height: 34px; display: flex; align-items: center; justify-content: center; }
 .call-bars { display: flex; align-items: center; gap: 4px; height: 34px; }
