@@ -63,6 +63,9 @@ export function CodeEditor({ file, agentId, bar, onSaved }: { file: BotFile; age
   const hl = useRef<HTMLPreElement>(null)
   const gut = useRef<HTMLPreElement>(null)
   const dirty = text !== saved
+  // The workbench tab's unsaved dot (components/tabKinds.tsx listens).
+  useEffect(() => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty } })) }, [dirty, file.id])
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: false } })) }, [file.id])
   const body = useHighlighted(file.name, text)
 
   // Opened with unsaved text from an earlier session: same base = restore it; the file moved on since = a conflict to resolve.

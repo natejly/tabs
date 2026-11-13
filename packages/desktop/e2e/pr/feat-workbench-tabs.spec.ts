@@ -162,25 +162,30 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   const kiteIds = new Set(((await call('GET', `/api/agents/${kite.id}/threads`)) as any[]).map((t) => `thread:${t.id}`))
   const dragged = kiteThreadTabs.find((id) => kiteIds.has(id) && id !== `thread:${two.id}`)!
   expect(dragged).toBeTruthy()
-  await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
-  await expect(page.locator('.tile')).toHaveCount(2)
-  const [l, r] = [await pane(page, 'Kite').first().boundingBox(), await pane(page, 'Kite').nth(1).boundingBox()]
-  expect(l!.x).not.toBe(r!.x)
-  await expect(page.locator('.tile.focused')).toHaveCount(1)
-  await shot('03-split')
+  if (info.project.name.startsWith('small')) { // the 900px window is under the split threshold: one pane, drops are refused
+    await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
+    await expect(page.locator('.tile')).toHaveCount(0)
+  } else {
+    await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
+    await expect(page.locator('.tile')).toHaveCount(2)
+    const [l, r] = [await pane(page, 'Kite').first().boundingBox(), await pane(page, 'Kite').nth(1).boundingBox()]
+    expect(l!.x).not.toBe(r!.x)
+    await expect(page.locator('.tile.focused')).toHaveCount(1)
+    await shot('03-split')
 
-  // ⌘1 / ⌘2 focus panes; gutter resizes; Esc leaves split
-  await page.keyboard.press(`${mod}+1`)
-  const first = await page.locator('.tile.focused').getAttribute('data-tab')
-  await page.keyboard.press(`${mod}+2`)
-  expect(await page.locator('.tile.focused').getAttribute('data-tab')).not.toBe(first)
-  const g = page.getByRole('separator', { name: 'Resize panes' })
-  const w0 = (await page.locator('.tile').first().boundingBox())!.width
-  await g.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight')
-  await expect.poll(async () => (await page.locator('.tile').first().boundingBox())!.width).toBeGreaterThan(w0)
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.tile')).toHaveCount(0)
-  await expect(page.locator('.wb-pane.solo')).toHaveCount(1)
+    // ⌘1 / ⌘2 focus panes; gutter resizes; Esc leaves split
+    await page.keyboard.press(`${mod}+1`)
+    const first = await page.locator('.tile.focused').getAttribute('data-tab')
+    await page.keyboard.press(`${mod}+2`)
+    expect(await page.locator('.tile.focused').getAttribute('data-tab')).not.toBe(first)
+    const g = page.getByRole('separator', { name: 'Resize panes' })
+    const w0 = (await page.locator('.tile').first().boundingBox())!.width
+    await g.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight')
+    await expect.poll(async () => (await page.locator('.tile').first().boundingBox())!.width).toBeGreaterThan(w0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.tile')).toHaveCount(0)
+    await expect(page.locator('.wb-pane.solo')).toHaveCount(1)
+  }
 
   // Looks: dark and light at 1440 and 760 wide (760 is under the split threshold: one pane)
   const resize = (w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
