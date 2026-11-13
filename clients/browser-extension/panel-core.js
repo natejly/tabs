@@ -202,7 +202,7 @@ export function workingState({ agent, entries, activity, offline = false, lastEv
 /** The Bot as the header shows it: a reply being drafted before the server's status catches up still reads Thinking (desktop Chat.tsx `presence`). */
 export const livePresence = (a, entries) => (a && (a.status ?? 'idle') === 'idle' && entries.some((e) => e.body.kind === 'assistant_text' && e.body.streaming) ? { ...a, status: 'thinking' } : a);
 
-const STATUS = { thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' };
+const STATUS = { thinking: 'Thinking', working: 'Working', waiting: 'Needs you' };
 /** One-word presence line for a Bot ('' when idle). */
 export const statusLabel = (a) => STATUS[a?.status] ?? '';
 

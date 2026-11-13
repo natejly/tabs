@@ -196,7 +196,7 @@ test('fuzzy matching and agent ranking', () => {
   assert.deepEqual(rankAgents('mail cal', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('al', list).map((a) => a.name), ['Alpha'])
   assert.deepEqual(rankAgents('ZE', list).map((a) => a.name), ['Zed'])
-  assert.equal(agentStatusLabel('waiting'), 'Needs your OK')
+  assert.equal(agentStatusLabel('waiting'), 'Needs you')
 })
 
 test('summarizeUsage', () => {

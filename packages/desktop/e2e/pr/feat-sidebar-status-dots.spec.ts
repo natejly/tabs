@@ -92,11 +92,11 @@ test('one status mark per row: unread accent, error red, needs-you warn, running
     const dots = row(needId).locator('.row-dot')
     await expect(dots).toHaveCount(1)
     expect(await bg(dots)).toBe(warn)
-    await expect(dots).toHaveAccessibleName('Needs your OK')
+    await expect(dots).toHaveAccessibleName('Needs you')
   })
   await test.step('running: animated normally, static under reduced motion', async () => {
     const dot = row(runId).locator('.row-dot.running')
-    await expect(dot).toHaveAccessibleName(/^(Drive|Coming forward)$/)
+    await expect(dot).toHaveAccessibleName(/^(Working|Thinking)$/)
     const anim = () => dot.evaluate((e) => getComputedStyle(e).animationName)
     expect(await anim()).not.toBe('none')
     await page.emulateMedia({ reducedMotion: 'reduce' })

@@ -39,7 +39,7 @@ public enum ApprovalRules {
     /// Badge text (desktop `badgeText`).
     public static func badge(_ a: ApprovalBody, status: ApprovalStatus) -> String {
         switch status {
-        case .pending: return "Needs your OK"
+        case .pending: return "Needs you"
         case .approved: return a.decidedBy == "user" || a.decidedBy == nil ? "Approved by you" : "Approved"
         case .denied: return a.decidedBy == "user" ? "Denied by you" : "Denied"
         case .autoApproved: return "Auto-approved"
