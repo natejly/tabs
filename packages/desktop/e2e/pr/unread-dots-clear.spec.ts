@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
 
 /** Red unread dots must go once the owner has the chat in front of them. Two real causes: a server-set markedUnread that lands while the chat is already open, and a split-screen tile that is visible but not the focused one. */
-const rail = (page: import('@playwright/test').Page, id: string) => page.locator(`.rail [data-id="${id}"] .unread-dot`)
+/** Wide rows wear .unread-dot; the narrow rail's tiles wear the count bubble in its plain-dot form. */
+const rail = (page: import('@playwright/test').Page, id: string) => page.locator(`.rail [data-id="${id}"]`).locator('.unread-dot, .rail-count.dot')
 
 test('markedUnread set while the chat is already open clears, so no dot appears after leaving', async ({ page, env }) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
