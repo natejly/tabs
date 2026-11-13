@@ -1624,8 +1624,9 @@ export class Loop {
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })
+      const notes = !o.child && !quiet ? await this.stepBoundary(t, round, signal, turn.startedAt ?? Date.now()) : [] // plugins may hold here or add notes; the tool round is already over
       const steers = signal.aborted ? [] : (await o.steer?.()) ?? [] // a stopped turn leaves a steered message queued: it runs as the next turn instead of vanishing into this one
-      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...steers] }) // the owner's steers ride in after the tool results
+      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...steers, ...notes] }) // the owner's steers and plugin notes ride in after the tool results
       awaiting = !steers.length && uses.some((u, i) => !results[i]!.is_error && snap.defs.find((d) => d.name === u.name)?.awaitsOwner?.(textOf(results[i]!.content)))
       ctx.msgs.pruneToolImages(t.mSessionId, 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)
       if (!quiet && !o.child) {
@@ -1651,6 +1652,19 @@ export class Loop {
     if (quiet || o.child) return (o.child ? `[partial: stopped at ${maxRounds} rounds] ` : '') + (finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`)
     ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Stopped after ${maxRounds} tool rounds. Say "continue" and I'll pick up from here.` }, t.author)
     return finalText
+  }
+
+  /** Plugins' `stepBoundary` hooks, one after another: each may wait (Stop ends the wait) and add notes for the model. */
+  private async stepBoundary(t: Target, round: number, signal: AbortSignal, since: number): Promise<{ type: 'text'; text: string }[]> {
+    const out: { type: 'text'; text: string }[] = []
+    for (const m of this.ctx.plugins.list()) {
+      if (!m.stepBoundary) continue
+      try {
+        const r = await m.stepBoundary(this.ctx, t, { round, signal, since })
+        for (const text of r?.notes ?? []) out.push({ type: 'text', text })
+      } catch (e) { log.error('plugin', `[plugin ${m.id}] stepBoundary failed: ${errMsg(e)}`) }
+    }
+    return out
   }
 
   /** Run `fn` after earlier holders of `key` finish (one at a time per key); no key = no lock. The key is dropped once its chain drains. */
