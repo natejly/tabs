@@ -194,7 +194,7 @@ The agent box is the device where Bots run their tools. By default it is the hom
 Use Cmd on Mac, Ctrl elsewhere.
 
 - Cmd+N: open anything (a Bot, thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
-- Cmd+T: new thread in the open Bot.
+- Cmd+T: new tab, a blank page to pick a Bot (starts a new thread), browser, file, canvas or local page.
 - Cmd+W: close the open thread. Nothing is deleted: the thread moves to All threads > Archived, the most recently active thread opens, and the toast offers Undo (opening an archived thread also brings it back). If the thread is running or waiting for you, you are asked first; closing never stops the run, and a reply or approval from a closed thread brings its tab back. A Bot's only thread stays open and shows a hint. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the thread. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
 - Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B still widens or narrows the sidebar.
@@ -515,7 +515,7 @@ The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent
 
 - **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in Cmd+N when you type its name; open it and its menu says Show in sidebar.
 
-The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+T for a new chat, or the Edit command in Cmd+N (type >).
+The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+N (type new), or the Edit command in Cmd+N (type >).
 
 ## Editing a file with the Bot
 

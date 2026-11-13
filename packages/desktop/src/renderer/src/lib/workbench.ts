@@ -40,6 +40,7 @@ export const threadTabId = (threadId: string): string => tabId('thread', threadI
 
 export type WbAction =
   | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean }
+  | { t: 'replace'; id: string; tab: OpenTab }
   | { t: 'focus'; id: string }
   | { t: 'close'; id: string }
   | { t: 'closePane'; id: string }
@@ -101,6 +102,17 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
         return { ...next, layout: norm(place(s.layout, s.focus, id, 'right')), focus: id, last: { ...s.last, [botId]: id } }
       }
       return show(next, id)
+    }
+    case 'replace': { // a blank "New tab" becomes what was picked, in the same strip and pane position
+      const at = s.tabs.findIndex((t) => t.id === a.id)
+      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
+      if (at < 0) return wbReducer(s, { t: 'open', tab: a.tab })
+      if (id === a.id) return s
+      if (s.tabs.some((t) => t.id === id)) { const gone = wbReducer(s, { t: 'close', id: a.id }); return show(wbReducer(gone, { t: 'open', tab: a.tab, focus: false }), id) } // already open: focus that one, the blank goes
+      const tabs = [...s.tabs]; tabs[at] = { ...a.tab, id }
+      const last = Object.fromEntries(Object.entries(s.last).filter(([, v]) => v !== a.id))
+      const next: WbState = { ...s, tabs, last, layout: s.layout ? replaceLeaf(s.layout, a.id, id) : null, focus: s.focus === a.id ? id : s.focus }
+      return s.focus === a.id ? show(next, id) : next
     }
     case 'focus': return show(s, a.id)
     case 'close': {
@@ -248,6 +260,8 @@ export const useWorkbench = (): WbState => useSyncExternalStore(subscribe, get)
 export function wbReset(s: WbState = wbInit): void { state = s; subs.forEach((f) => f()) }
 /** Open (or focus) a tab from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
 export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts })
+/** A picked choice replaces the blank tab `id` in place. */
+export const replaceTab = (id: string, tab: OpenTab): void => wbDispatch({ t: 'replace', id, tab })
 
 /** A viewer item as a tab: canvases and docs are 'canvas' tabs, files and attachments 'file' tabs. Meetings, code logs and UI cards stay in the side pane (null). */
 export function itemTab(item: PanelItem, botId: string): OpenTab | null {
