@@ -43,6 +43,21 @@ export function stepThread(strip: ThreadInfo[], id: string, dir: 1 | -1): Thread
   return strip[(i + dir + strip.length) % strip.length]
 }
 
+export type ClosePlan =
+  | { kind: 'none' }
+  | { kind: 'only' }
+  | { kind: 'close'; cur: ThreadInfo; next: ThreadInfo; busy: boolean; empty: boolean }
+
+/** ⌘W on the open thread: it is archived and the most recently active other live thread opens. The Bot's only thread stays ('only'); an unloaded list or an open thread the list lacks does nothing. `busy`: it is running or queued, so ask first (closing never stops a run). `empty`: no owner message yet, so the server drops the row on leaving it and there is nothing to archive or undo. */
+export function planClose(threads: ThreadInfo[] | undefined, currentId: string): ClosePlan {
+  const live = (threads ?? []).filter((t) => !t.archived)
+  const cur = live.find((t) => t.id === currentId)
+  if (!cur) return { kind: 'none' }
+  const next = live.filter((t) => t.id !== currentId).sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]
+  if (!next) return { kind: 'only' }
+  return { kind: 'close', cur, next, busy: cur.state !== 'idle', empty: !cur.title }
+}
+
 // ---- client store: SSE `threads` frames and fetches land here ----
 const lists = new Map<string, ThreadInfo[]>()
 const subs = new Set<() => void>()
