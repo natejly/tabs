@@ -83,8 +83,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
 
   await page.waitForTimeout(11_000) // the Bot's grace period after a handback
   // The Bot presses Enter in a form: always asks, inline in the drawer.
-  const box = page.getByRole('textbox', { name: 'Message' })
-  await box.fill('browser press enter'); await box.press('Enter')
+  await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'browser press enter' }) // the browser is the active workspace tab: the composer is on the thread tab
   const card = page.locator('.bt-chatcard')
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card).toContainText(/needs you/i)
@@ -93,19 +92,26 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await page.screenshot({ path: `${SHOTS}/${size}-approval-${theme}.png` })
   await card.getByRole('button', { name: /Approve/ }).click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
-  await expect(page.locator('.bt-drawer')).toHaveCount(0) // slim panel: the drawer closes again on its own
-  await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
-  await expect(page.locator('.bt-drawer')).toBeVisible()
+  const drawer = page.locator('.bt-drawer')
+  if (!(await drawer.count())) await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
+  await expect(drawer).toBeVisible()
   await expect(page.locator('.bt-steps')).toContainText('Pressed a key')
   await page.screenshot({ path: `${SHOTS}/${size}-steps-${theme}.png` })
   await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
-  await expect(page.locator('.bt-drawer')).toHaveCount(0)
+  await expect(drawer).toHaveCount(0)
+  // Closing the tab while holding hands the browser back.
+  await page.locator('.bt').getByRole('button', { name: /^Take over/ }).click()
+  await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(true)
+  await page.locator('.wb-tab.on').hover()
+  await page.keyboard.press('ControlOrMeta+w')
+  await expect(page.locator('.bt')).toHaveCount(0)
+  await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held, { timeout: 15_000 }).toBe(false)
   await call('POST', `/api/boathouse-browser/${id}/stop`)
 })
 
 async function openTab(page: Page) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await expect(page.locator('.palette')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
 }

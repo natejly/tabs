@@ -156,7 +156,7 @@ export function BrowserTab({ agentId }: { agentId: string; tabId?: string }) {
           {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
           <span className="bt-chip">{name}&apos;s browser</span>
         </form>
-        {narrow && !drawer && <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? 'Hand back' : 'Take over'}</button>}
+        {!drawer && <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? 'Hand back' : 'Take over'}</button>}
         <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
       </div>
       <div className="bt-body">
@@ -212,7 +212,7 @@ function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAs
         {held && <div className="bt-younote">You are driving. {name} stays quiet and keeps its place, and picks up from the last step when you hand back.</div>}
         {asked && <div className="bt-asked"><div className="bt-q">{asked}</div><div className="bt-muted">Sent to your chat with {name}. The answer shows there.</div></div>}
       </div>
-      <div className="bt-dfoot">
+      {!waiting && <div className="bt-dfoot"> {/* a pending card owns the drawer: the Approve buttons must never scroll out of a short window */}
         <div className="bt-sug">{SUGGEST.map((s) => <button key={s} type="button" className="bt-chipbtn" disabled={!canAsk} onClick={() => ask(s)}>{s}</button>)}</div>
         <span className="bt-chip bt-pagechip">About this page</span>
         <form className="bt-ask" onSubmit={(e) => { e.preventDefault(); ask(q) }}>
@@ -220,7 +220,7 @@ function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAs
           <button type="submit" className="bt-send" aria-label="Send" disabled={!canAsk || !q.trim()}><Icon name="send" size={14} /></button>
         </form>
         <div className="bt-muted">Your question and this page go to your main chat with {name}.</div>
-      </div>
+      </div>}
     </aside>
   )
 }
