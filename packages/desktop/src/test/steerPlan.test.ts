@@ -11,7 +11,7 @@ const todos: PlanItem[] = [
   { id: 's5', content: 'Extra', status: 'cancelled', dependsOn: ['s3'] },
   { id: 's6', content: 'Broken', status: 'failed', reason: 'timeout' },
 ]
-const appr = { approvalId: 'a1', actionHash: 'h', title: 'Email Mill Hall', summary: 'A hold only' }
+const appr = { entryId: 'e1', approvalId: 'a1' }
 
 test('rows map plan statuses to the five card states', () => {
   const r = stepRows(todos)
@@ -28,9 +28,15 @@ test('rows map plan statuses to the five card states', () => {
 test('a pending approval turns the first running step into Needs you', () => {
   const r = stepRows(todos, appr)
   assert.equal(r[1]!.status, 'needs')
-  assert.equal(r[1]!.approval?.title, 'Email Mill Hall')
+  assert.equal(r[1]!.approval?.entryId, 'e1')
+  assert.equal(r[1]!.sub, 'Waiting for your approval')
   const two = stepRows([{ id: 'a', content: 'a', status: 'in_progress' }, { id: 'b', content: 'b', status: 'in_progress' }], appr)
   assert.deepEqual(two.map((x) => x.status), ['needs', 'running'])
+})
+
+test('a held pause says so on the running step', () => {
+  assert.equal(stepRows(todos, undefined, true)[1]!.sub, 'Paused after this step')
+  assert.equal(stepRows(todos, undefined, false)[1]!.sub, undefined)
 })
 
 test('head: paused beats needs beats working; pausing names the wait', () => {
@@ -55,6 +61,6 @@ test('latestPlan and pendingApproval read the newest entries', () => {
   const entries = [e({ kind: 'plan', todos: [] }, 'p1'), e({ kind: 'approval', status: 'approved', approvalId: 'x', title: 't', summary: 's' }, 'a0'), e({ kind: 'plan', todos, pause: 'held' }, 'p2'), e({ kind: 'approval', status: 'pending', approvalId: 'a1', title: 'T', summary: 'S', intent: 'Why' }, 'a1')]
   assert.equal(latestPlan(entries)?.entryId, 'p2')
   assert.equal(latestPlan(entries)?.pause, 'held')
-  assert.equal(pendingApproval(entries)?.summary, 'Why')
+  assert.equal(pendingApproval(entries)?.entryId, 'a1')
   assert.equal(pendingApproval(entries.slice(0, 3)), undefined)
 })

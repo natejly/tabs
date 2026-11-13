@@ -1,5 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { latestPlan, pendingApproval, planHead, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
@@ -12,6 +12,15 @@ const PlayIcon = () => <Svg><polygon points="2,0.5 11,6 2,11.5" fill="currentCol
 const PencilIcon = () => <Svg size={13}><polygon points="8.6,0.6 11.4,3.4 4,10.8 0.8,11.2 1.2,8" fill="currentColor" /></Svg>
 const SkipIcon = () => <Svg size={13}><polygon points="0.5,1 6,6 0.5,11" fill="currentColor" /><polygon points="5.5,1 11,6 5.5,11" fill="currentColor" /></Svg>
 
+/** Scroll the real approval card into view and flash it. */
+function showApproval(entryId: string) {
+  const el = document.getElementById(`entry-${entryId}`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.remove('entry-flash'); void el.offsetWidth; el.classList.add('entry-flash')
+  setTimeout(() => el.classList.remove('entry-flash'), 2200)
+}
+
 /** The live plan at the top of a running thread: numbered steps, skip / edit of steps that have not started, Pause at the next step boundary (plugins/steerplan). */
 export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: string; entries: Entry[]; sessionId: string; busy: boolean }) {
   const { agents } = useApp()
@@ -19,7 +28,10 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
   const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null)
   const [wait, setWait] = useState(false)
   const plan = latestPlan(entries)
-  const rows = stepRows(plan?.todos ?? [], pendingApproval(entries))
+  const rows = stepRows(plan?.todos ?? [], pendingApproval(entries), plan?.pause === 'held')
+  const list = useRef<HTMLOListElement>(null)
+  const curId = (rows.find((r) => r.status === 'running' || r.status === 'needs') ?? rows.find((r) => r.status === 'next'))?.id
+  useEffect(() => { list.current?.querySelector(`[data-step="${curId}"]`)?.scrollIntoView({ block: 'nearest' }) }, [curId, collapsed]) // keep the current step in view inside the card's own scroll
   if (!plan || !showCard(rows, busy, plan.pause)) return null
   const bot = agents.find((a) => a.id === agentId) ?? { id: agentId, name: 'Bot' }
   const paused = !!plan.pause
@@ -59,7 +71,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
           {paused ? <PlayIcon /> : <PauseIcon />}{paused ? 'Resume' : 'Pause'}
         </button>
       </header>
-      <ol className="sp-rows">
+      <ol className="sp-rows" ref={list}>
         {shown.map((r) => (
           <li key={r.id} className={`sp-row st-${r.status}`} data-step={r.id} data-status={r.status}>
             <div className="sp-line">
@@ -68,7 +80,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
                 {editing?.id === r.id
                   ? <input className="sp-edit" aria-label="Step text" autoFocus value={editing.draft} maxLength={300} onChange={(e) => setEditing({ id: r.id, draft: e.target.value })} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') setEditing(null) }} />
                   : <span className="sp-text">{r.text}{r.edited && <span className="sp-tag">edited</span>}</span>}
-                <span className="sp-sub">{r.sub ?? (r.status === 'running' ? 'Running now' : '')}</span>
+                <span className="sp-sub">{r.sub ?? (r.status === 'running' ? 'Running now' : '')}{r.status === 'needs' && r.approval && <button type="button" className="sp-show" onClick={() => showApproval(r.approval!.entryId)}>Show</button>}</span>
               </div>
               <span className="sr-only">{LABEL[r.status]}</span>
               <div className="sp-acts">
@@ -79,19 +91,6 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
                 {r.status === 'skipped' && r.byOwner && <button type="button" className="sp-restore" disabled={wait} onClick={() => act(api.steerSkip(agentId, sessionId, r.id, false))}>Restore</button>}
               </div>
             </div>
-            {r.status === 'needs' && r.approval && (
-              <div className="sp-need" role="group" aria-label="Needs you">
-                <div className="sp-need-k">Needs you</div>
-                <div className="sp-need-t">{r.approval.title}</div>
-                {r.approval.summary && <div className="sp-need-s">{r.approval.summary}</div>}
-                <div className="sp-need-b">
-                  {r.approval.actionHash
-                    ? <><button type="button" className="btn sm primary" disabled={wait} onClick={() => act(api.resolveApproval(r.approval!.approvalId, 'allow-once', r.approval!.actionHash!))}>Approve</button>
-                      <button type="button" className="btn sm" disabled={wait} onClick={() => act(api.resolveApproval(r.approval!.approvalId, 'deny', r.approval!.actionHash!))}>Not now</button></>
-                    : <span className="sp-need-s">Answer on the card in the chat below.</span>}
-                </div>
-              </div>
-            )}
           </li>
         ))}
       </ol>
