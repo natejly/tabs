@@ -191,7 +191,7 @@ test.describe('viewer shell', () => {
     await expect(full.getByText('Could not open')).toHaveCount(0)
     await full.getByRole('button', { name: 'Close', exact: true }).click()
     // loading
-    await page.route(new RegExp(`/api/files/${ids.code}$`), async (r) => { await new Promise((x) => setTimeout(x, 2500)); await r.continue() })
+    await page.route(new RegExp(`/api/files/${ids.code}$`), async (r) => { await new Promise((x) => setTimeout(x, 2500)); await r.continue().catch(() => {}) }) // the teardown's unrouteAll may have handled it first
     await openLib(page, 'retry.ts')
     await expect(full.getByText('Opening retry.ts')).toBeVisible()
     await shot(page, theme, 'loading')
