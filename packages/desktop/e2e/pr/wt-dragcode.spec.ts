@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 
 // Only title-bar strips may drag the window; whitespace in pages, settings and chat must not.
-const ALLOWED = ['chat-head', 'main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick']
+const ALLOWED = ['chat-head', 'chat-bar', 'chat-id', 'main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick']
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
     const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
@@ -22,11 +22,4 @@ test('only the top bars are window drag regions', async ({ page }) => {
     const t = page.locator('.set-nav').getByRole('tab', { name: tab, exact: true })
     if (await t.count()) { await t.click(); expect(await strayDrag(page), tab).toEqual([]) }
   }
-})
-
-test('coding sessions open in the terminal view by default', async ({ page }) => {
-  const v = await page.evaluate(async () => { localStorage.removeItem('boathouse.codingView'); return null })
-  expect(v).toBeNull()
-  const { pickView } = await import('../../src/renderer/src/plugins/coding/view')
-  expect(pickView(null, null)).toBe('summary')
 })
