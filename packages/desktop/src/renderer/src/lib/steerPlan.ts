@@ -1,7 +1,7 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
 
 export type StepStatus = 'done' | 'running' | 'needs' | 'next' | 'skipped' | 'failed'
-export type PendingApproval = { approvalId: string; actionHash?: string; title: string; summary: string }
+export type PendingApproval = { /** The approval card's chat entry (the card scrolls to it). */ entryId: string; approvalId: string }
 export interface StepRow {
   n: number
   id: string
@@ -28,7 +28,7 @@ export function latestPlan(entries: Entry[]): { entryId: string; todos: PlanItem
 export function pendingApproval(entries: Entry[]): PendingApproval | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const b = entries[i]!.body
-    if (b.kind === 'approval' && b.status === 'pending') return { approvalId: b.approvalId, ...(b.actionHash ? { actionHash: b.actionHash } : {}), title: b.title, summary: b.intent || b.summary }
+    if (b.kind === 'approval' && b.status === 'pending') return { entryId: entries[i]!.entryId, approvalId: b.approvalId }
   }
   return undefined
 }
@@ -40,7 +40,7 @@ const waitingOn = (t: PlanItem, todos: PlanItem[]): string | undefined => {
 }
 
 /** One row per step, in the Bot's order. Only the first running step carries the owner's pending approval. */
-export function stepRows(todos: PlanItem[], approval?: PendingApproval): StepRow[] {
+export function stepRows(todos: PlanItem[], approval?: PendingApproval, paused = false): StepRow[] {
   let needs = !approval
   return todos.map((t, i) => {
     const id = t.id ?? String(i + 1)
@@ -50,7 +50,7 @@ export function stepRows(todos: PlanItem[], approval?: PendingApproval): StepRow
     if (t.status === 'failed') return { ...base, status: 'failed', ...(t.reason || t.result ? { sub: t.reason ?? t.result } : {}) }
     if (t.status === 'in_progress') {
       if (!needs) { needs = true; return { ...base, status: 'needs', approval, sub: 'Waiting for your approval' } }
-      return { ...base, status: 'running', ...(t.result ? { sub: t.result } : {}) }
+      return { ...base, status: 'running', ...(paused ? { sub: 'Paused after this step' } : t.result ? { sub: t.result } : {}) }
     }
     const w = waitingOn(t, todos)
     return { ...base, status: 'next', ...(w ? { sub: w } : {}) }
