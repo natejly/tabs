@@ -2,6 +2,7 @@ import type { BotExchange, Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
+import { mainThread } from '../botthreads/threads.js'
 import { presentMessage } from './present.js'
 import { conciergeRefusal, confirmRoute, exchanges, refusal, saveExchange } from './exchange.js'
 
@@ -43,7 +44,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const messageId = uid()
   const ex: BotExchange = {
     id: uid(), ...(to.crew ? {} : { toEntryId: messageId }), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
-    status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
+    status: 'delivered', at: Date.now(), fromChat: chat, ...(chat === t.tAgentId && ctx.agents.get(chat) ? { fromSession: t.tSessionId } : {}), fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
   if (no) {
@@ -62,8 +63,10 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
   // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.
   const delegate = c.trusted?.delegate as { messageId?: string } | undefined // only the router (runOwnerTool) sets it; the model cannot
+  const target = to.crew ? undefined : ctx.agents.get(to.id)
+  const main = target && mainThread(ctx, target)?.id // another Bot's message goes to the Main chat, queued behind its run; the open thread is the owner's
   await ctx.loop.sendPrompt({
-    agentId: to.id, messageId, text, initiator: 'agent',
+    agentId: to.id, messageId, text, initiator: 'agent', ...(main ? { sessionId: main } : {}),
     from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
     ...(c.turn.tainted ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
   })

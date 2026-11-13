@@ -23,6 +23,8 @@ export interface Thread {
   pinned?: boolean
   /** Position the owner gave it in the tab order; unset sorts after every placed thread, by creation. */
   order?: number
+  /** The Bot's Main chat: where a message from another Bot lands (see mainThread). */
+  main?: boolean
   /** Set on the two threads of a compare (see compare.ts). */
   compare?: CompareMeta
 }
@@ -56,13 +58,27 @@ export function ensure(ctx: Ctx, agent: Agent, sid = agent.currentSessionId, at 
   return s.get(sid) ?? s.put({ id: sid, agentId: agent.id, title: '', createdAt: at, lastActivityAt: at, lastReplyAt: 0, seenAt: at })
 }
 
+/** The Bot's Main chat: the flagged thread, else its oldest open (non-archived) one, which then gets the flag. undefined when it has no thread rows. */
+export function mainThread(ctx: Ctx, agent: Agent): Thread | undefined {
+  const s = store(ctx)
+  if (!s.list(agent.id).length) ensure(ctx, agent)
+  const all = s.list(agent.id)
+  const cur = all.find((t) => t.main && !t.archived)
+  if (cur) return cur
+  const first = all.filter((t) => !t.archived && !t.compare).sort((a, b) => a.createdAt - b.createdAt)[0]
+  if (!first) return undefined
+  for (const t of all) if (t.main) s.put({ ...t, main: undefined })
+  return s.put({ ...first, main: true })
+}
+
 export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   ensure(ctx, agent)
+  mainThread(ctx, agent)
   const load = ctx.loop.chatLoad(agent.id)
   const asking = new Set(waiting.get(ctx)?.values())
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
-    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, order: t.order ?? UNPLACED + t.createdAt,
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, ...(t.main ? { main: true } : {}), order: t.order ?? UNPLACED + t.createdAt,
     ...(t.compare?.kept && t.compare.model ? { model: t.compare.model } : {}), ...(t.compare ? { compare: { id: t.compare.id, side: t.compare.side, kept: !!t.compare.kept } } : {}), unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))

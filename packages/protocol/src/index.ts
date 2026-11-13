@@ -604,6 +604,8 @@ export interface BotExchange {
   toEntryId?: string
   /** The sender's chat (agent id or crew id). */
   fromChat: string
+  /** The sender's thread when it asked (a Bot's `currentSessionId` then): a reply goes back to it, not to whichever thread is open by then. */
+  fromSession?: string
   taint?: boolean
   note?: string
 }
@@ -1397,6 +1399,8 @@ export interface RecoveryItem {
 }
 /** One conversation of a Bot (a tab in its chat header). `id` is the session id its transcript entries carry. */
 export interface ThreadInfo {
+  /** The Bot's Main chat: messages from other Bots land here. */
+  main?: boolean
   id: string
   agentId: string
   title: string
