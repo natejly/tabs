@@ -612,7 +612,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .chat-title h1 { margin: 0; font-size: var(--fs-3); line-height: var(--lh-2); font-weight: 600; }
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-0); line-height: 16px; }
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) 168px; scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) 168px; /* side padding is the pane edge: 24 narrow, 32 / 40 on wide windows (see the media rules after .transcript-col) */ scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3 } /* above the floating composer (transcript bottom padding) */
 @media (max-width: 900px) { .chat-jump { right: auto; left: 50%; translate: -50% 0; } } /* the column fills the pane here, so a right-hand button sat on code Copy buttons */
@@ -620,6 +620,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
+@media (min-width: 1100px) { .transcript { padding-inline: var(--s-8); } }
+@media (min-width: 1400px) { .transcript { padding-inline: var(--s-10); } }
 .load-earlier { color: var(--text-3); }
 .flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
 @keyframes flash { 0%, 40% { background: var(--accent-soft); } }
@@ -948,7 +950,7 @@ button.sysline:hover { color: var(--text-2); }
   /* The width is fixed here, so the handle would do nothing. */
   .right-pane > .splitter { display: none; }
   .pane-tabs [role='tab'] { padding: 0 var(--s-1); } /* four tabs plus close fit 300 px */
-  .chat-head, .transcript { padding-inline: var(--s-4); }
+  .chat-head { padding-inline: var(--s-4); }
   .composer-wrap { padding-inline: var(--s-4); }
 }
 
@@ -2060,7 +2062,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-user { align-items: flex-end; }
 .bubbles .bub-agent { align-items: flex-start; }
 .bubbles .bub:not(.bub-tail) { margin-bottom: calc(2px - var(--s-4)); }
-.bubbles .bub > div { max-width: 75%; min-width: 0; }
+.bubbles .bub > div { max-width: min(70%, 720px); min-width: 0; text-align: left; }
 .bubbles .bub-user .bubble.user { border-radius: 18px; max-width: none; }
 .bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--s-1); }
 /* owner bubble in the chat's Bot color; vars set inline from bubblePair (fg is AA on bg) */
@@ -2075,7 +2077,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent .assistant > .md { padding: 0; border-radius: 0; }
 .bubbles .assistant .codeblock { max-width: 100%; }
 /* replies fill the column like the full-width layout (the 75% above is for the owner's bubbles); a block-level reply spans it even when narrow, a one-liner stays a left-hugging chip */
-.bubbles .bub-agent > div { max-width: 100%; }
+.bubbles .bub-agent > div { max-width: min(100%, 720px); }
 .bubbles .bub-agent > div:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) { width: 100%; }
 .bubbles .bub-agent:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) .assistant { width: 100%; }
 
