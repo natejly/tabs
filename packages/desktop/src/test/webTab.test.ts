@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hostOf, pageUpload } from '../renderer/src/lib/pageContext'
-import { browserWho, botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
+import { browserTabLabel, browserWho, botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } }
 
@@ -42,4 +42,10 @@ test('browserWho names whose browser and logins', () => {
   assert.equal(browserWho('bot', 'Hex'), 'Hex\u2019s browser \u00b7 its own logins')
   assert.equal(browserWho('you'), 'Your browser \u00b7 your logins')
   assert.equal(browserWho('chrome'), 'Your Chrome \u00b7 your logins')
+})
+
+test('browser tab labels keep browser ownership when the page title is empty or long', () => {
+  assert.equal(browserTabLabel('bot', 'Hex', ''), 'Hex\u2019s browser \u00b7 its own logins')
+  assert.equal(browserTabLabel('bot', 'Hex', 'Quarterly Financial Reconciliation and Audit Assistant'), 'Hex\u2019s browser \u00b7 its own logins \u2014 Quarterly Financial Reconciliation and Audit Assistant')
+  assert.equal(browserTabLabel('you', undefined, ''), 'Your browser \u00b7 your logins')
 })

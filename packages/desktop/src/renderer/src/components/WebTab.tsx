@@ -288,6 +288,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
               )}
             </div>
           )}
+          <span className="web-who" title={browserWho('you')}>{browserWho('you')}</span>
           {editing && rows.length > 0 && (
             <ul id="web-sug" className="web-sug" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
               {rows.map((r, i) => (
