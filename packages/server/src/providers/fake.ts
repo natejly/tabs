@@ -43,7 +43,11 @@ export function createFakeClaude(): ClaudeClient {
           const step = e.steps![rounds]
           if (step?.holdMs) await hold(step.holdMs, req.signal)
           if (!step) { h.start('text'); h.delta('text', 'Done.'); return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1) }
-          return msg(req, [{ type: 'tool_use', id: `toolu_fake_${key.replace(/\W/g, '').slice(0, 20)}_${rounds}_${req.messages.length}`, name: step.tool, input: step.input }], 'tool_use', 50)
+          // Test only: "$snapshotId" in a step's input becomes the snapshotId the previous tool result printed (read_page/find), so a script can click and type.
+          const prev = [...req.messages].reverse().find((m) => m.role === 'user' && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result'))
+          const snap = /snapshotId: (s[a-z0-9]+)/.exec(JSON.stringify(prev?.content ?? ''))?.[1] ?? ''
+          const input = JSON.parse(JSON.stringify(step.input).replaceAll('$snapshotId', snap)) as Record<string, unknown>
+          return msg(req, [{ type: 'tool_use', id: `toolu_fake_${key.replace(/\W/g, '').slice(0, 20)}_${rounds}_${req.messages.length}`, name: step.tool, input }], 'tool_use', 50)
         }
         if (hasToolResult(req.messages)) {
           const said = [...req.messages].reverse().map((m) => (m.role === 'user' ? lastUserText([m]) : '')).find((t) => t.trim())?.toLowerCase() ?? '' // the prompt behind the tool result

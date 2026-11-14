@@ -7,13 +7,17 @@ import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type ShimHost } from '
 const sessions = new Map<string, object>()
 const sess = (id: string) => sessions.get(id) ?? sessions.set(id, { id }).get(id)!
 let nextId = 10
-function wc(session: unknown, over: Partial<BotWc> = {}): BotWc & { sent: [string, object | undefined][]; attached: number; dead: boolean } {
-  const w = { id: nextId++, session, sent: [] as [string, object | undefined][], attached: 0, dead: false, isDestroyed() { return this.dead }, getURL: () => 'http://fixture.test/', getTitle: () => 'Fixture', setBackgroundThrottling() {},
-    debugger: { isAttached() { return w.attached > 0 }, attach() { w.attached++ }, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return { ran: m } } }, ...over }
-  return w as never
+type FakeWc = BotWc & { sent: [string, object | undefined][]; attached: number; dead: boolean }
+function wc(session: unknown): FakeWc {
+  const w: FakeWc = {
+    id: nextId++, session, sent: [], attached: 0, dead: false,
+    isDestroyed: (): boolean => w.dead, getURL: (): string => 'http://fixture.test/', getTitle: (): string => 'Fixture', setBackgroundThrottling() {},
+    debugger: { isAttached: (): boolean => w.attached > 0, attach() { w.attached++ }, async sendCommand(m: string, p?: object) { w.sent.push([m, p]); return { ran: m } } },
+  }
+  return w
 }
 function mk(opts: { openIn?: (agent: string) => unknown } = {}) {
-  const opened: ReturnType<typeof wc>[] = [], closed: unknown[] = [], urls: string[] = [], cookies: unknown[] = []
+  const opened: FakeWc[] = [], closed: unknown[] = [], urls: string[] = [], cookies: unknown[] = []
   const host: ShimHost = {
     sessionOf: sess,
     async openTab(agent, url) { urls.push(url); const w = wc(opts.openIn ? opts.openIn(agent) : sess(agent)); opened.push(w); return w },

@@ -49,6 +49,9 @@ importers:
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
+      ws:
+        specifier: 8.22.0
+        version: 8.22.0
     devDependencies:
       '@boathouse/protocol':
         specifier: workspace:*
@@ -173,9 +176,6 @@ importers:
       vite:
         specifier: ^5
         version: 5.4.21(@types/node@20.19.43)
-      ws:
-        specifier: 8.22.0
-        version: 8.22.0
 
   packages/protocol:
     devDependencies:
