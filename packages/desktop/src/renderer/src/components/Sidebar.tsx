@@ -109,7 +109,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, devMode, failedChats } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, refreshRoutines, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -153,7 +153,7 @@ export function Sidebar() {
     setCrews({ ...st, layout: next })
     api.saveLayout(next).then(setCrews).catch(() => api.crews().then(setCrews).catch(() => {}))
   }
-  const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents() }
+  const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents(); void refreshRoutines() }
   // Warm the transcript cache while the pointer rests on a Bot, so the click renders instantly.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
   const warm = (a: Agent) => (on: boolean) => {
