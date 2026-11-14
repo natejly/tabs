@@ -816,7 +816,9 @@ export interface LibraryItem {
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
-export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
+/** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
+export interface WebPageRef { title: string; url: string; selection?: string; chars?: number }
+export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number; web?: WebPageRef }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
   id: string

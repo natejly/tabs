@@ -15,6 +15,8 @@ import { formatRelative, formatShort } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
+import { pageRefText } from '../../lib/pageContext'
+import { openWebBeside } from '../../lib/webTab'
 import { FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
@@ -250,9 +252,16 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 ))}
               </div>
             )}
-            {b.attachments && b.attachments.length > 0 && (
+            {b.attachments?.some((a) => a.web) && (
+              <div className="page-refs">
+                {b.attachments.filter((a) => a.web).map((a) => (
+                  <button key={a.id} type="button" className="page-ref" title={a.web!.url} onClick={() => openWebBeside(entry.agentId, a.web!.url)}><Icon name="globe" size={12} /><span className="truncate">{pageRefText(a.web!)}</span></button>
+                ))}
+              </div>
+            )}
+            {b.attachments?.some((a) => !a.web) && (
               <div className="doc-cards">
-                {b.attachments.map((a) => (
+                {b.attachments.filter((a) => !a.web).map((a) => (
                   <DocCard key={a.id} name={displayName(a.name)} {...docCard('attachment', a.name, a.kind)} label={`${docCard('attachment', a.name, a.kind).label} · ${a.pages ? `${a.pages} p` : fmtSize(a.size)}`} onOpen={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}
                     thumb={<FileThumb large type="attachment" id={a.id} kind={a.kind} title={a.name} />} />
                 ))}
