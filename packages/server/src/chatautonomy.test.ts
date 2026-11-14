@@ -15,6 +15,8 @@ test('a chat step overrides the global level for that chat only, and never lifts
     assert.equal(ctx.settings.modeFor(ask, 'host_shell'), 'blocked')
     assert.equal(ctx.settings.decideFor(ask), false)
     assert.equal(ctx.settings.reviewFor(ask), false)
+    const perBot = ctx.agents.update(a.id, { approvalModes: { host_shell: 'always-allow' } })
+    assert.equal(ctx.settings.modeFor(perBot, 'host_shell'), 'blocked')
     const review = ctx.agents.update(a.id, chatStepPatch('review'))
     assert.equal(ctx.settings.modeFor(review, 'writes'), 'auto-review')
     assert.equal(ctx.settings.decideFor(review), true)
