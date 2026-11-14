@@ -28,6 +28,7 @@ import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { SystemPromptView } from '../components/SystemPromptView'
 import { Placed } from '../components/PluginSurfaces'
+import { OwnerImport } from '../plugins/chromeimport/OwnerImport'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
@@ -143,6 +144,7 @@ export function Settings() {
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Avatar" place="appearance" />
             <MoreSec><AppearanceMore save={save} /></MoreSec>
+            <Sec title="Browser" setting="general.browser"><OwnerImport /></Sec>
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
