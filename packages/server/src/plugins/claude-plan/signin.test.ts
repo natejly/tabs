@@ -57,6 +57,15 @@ test('sign-in: a failing CLI reports failed and stays signed out', async () => {
   })
 })
 
+test('sign-in: timeout makes the state recoverable even when the CLI ignores SIGTERM', async () => {
+  await session({ hang: true, ignoreTerm: true }, async ({ ctx }) => {
+    startSignin(ctx, FAKE, 20)
+    await waitFor(() => signinState().phase === 'failed')
+    assert.deepEqual(signinState(), { phase: 'failed', error: 'Sign-in timed out. Start again.' })
+    assert.equal(startSignin(ctx, FAKE).phase, 'waiting')
+  })
+})
+
 test('sign-in: only claude.ai and anthropic.com over https are opened', async () => {
   browser.open = async () => {}
   try {
