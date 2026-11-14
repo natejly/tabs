@@ -1,4 +1,4 @@
-import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
+import { PERMISSION_STEPS, SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
@@ -19,10 +19,11 @@ export function currentSettingsPage(page: string, listed: readonly string[]): Se
   return listed.includes(page) && isPage(page) ? page : 'general'
 }
 
+/** Per-surface modes (Dev mode only): the three scale labels from PERMISSION_STEPS, plus Blocked. */
 export const AUTONOMY: { id: Mode; label: string }[] = [
-  { id: 'needs-approval', label: 'Ask me first' },
-  { id: 'auto-review', label: 'Review, then act' },
-  { id: 'always-allow', label: 'Act on its own' },
+  { id: 'needs-approval', label: PERMISSION_STEPS[0].label },
+  { id: 'auto-review', label: PERMISSION_STEPS[1].label },
+  { id: 'always-allow', label: PERMISSION_STEPS[2].label },
   { id: 'blocked', label: "Don't act" },
 ]
 /** One posture when every surface agrees; 'mixed' when Dev mode set them apart. */
@@ -69,7 +70,7 @@ export function parseConnect(rest: string): { id: string; account?: string } {
   return { id: rest.slice(0, i), ...(account ? { account } : {}) }
 }
 
-/** The level shown on Settings > Autonomy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
+/** The level shown on Settings > Privacy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
 export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {
   if (!s.autonomyOverride) return s.autonomy
   const p = autonomyPatch(s.autonomy)

@@ -94,7 +94,7 @@ function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: 
   )
 }
 
-/** Per-Bot approvals: tools this Bot may always use (with Remove) and the Never asks flag (can be turned off here, only on from the message box). Saves at once. */
+/** Per-Bot approvals: tools this Bot may always use (with Remove) and the Act on its own flag (can be turned off here, only on from the message box). Saves at once. */
 function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; name: string; allowTools?: string[]; skipPermissions?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
   const [err, setErr] = useState<string | null>(null)
   const run = (patch: { allowTools?: string[]; skipPermissions?: boolean }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
@@ -112,7 +112,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; name
       ))}
       {agent.skipPermissions && (
         <div className="row gap">
-          <span className="grow">Never asks is on for {agent.name}.</span>
+          <span className="grow">{agent.name} is set to Act on its own.</span>
           <button type="button" className="btn sm ghost" onClick={() => void run({ skipPermissions: false })}>Turn off</button>
         </div>
       )}

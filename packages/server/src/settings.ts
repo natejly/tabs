@@ -407,6 +407,18 @@ export class SettingsStore {
 
   /** Per-Bot override, then global setting. */
   modeFor(agent: Agent, surface: Surface): Mode {
-    return agent.approvalModes?.[surface] ?? this.get().approvalModes[surface]
+    const g = this.get().approvalModes[surface]
+    // A chat's own level (agent.autonomy) replaces the global one, but never lifts a surface the owner blocked.
+    return agent.approvalModes?.[surface] ?? (agent.autonomy && g !== 'blocked' ? autonomyPatch(agent.autonomy).approvalModes[surface] : g)
   }
+  /** Whether the Auto classifier applies: the Bot's flag, but never when the level this chat shows is Ask first (it could allow what that level asks). */
+  autoFor(agent: Agent): boolean {
+    if (!agent.autoMode) return false
+    const s = this.get(), level = agent.autonomy ?? (s.autonomyOverride ? undefined : s.autonomy)
+    return level !== 'careful'
+  }
+  /** Whether the Bot decides reversible calls on its own: this chat's level, else the global one. */
+  decideFor(agent: Agent): boolean { return agent.autonomy ? autonomyPatch(agent.autonomy).assistant.decide : this.get().assistant.decide }
+  /** Whether auto-review runs for this chat: its level, else the global switch. */
+  reviewFor(agent: Agent): boolean { return agent.autonomy ? autonomyPatch(agent.autonomy).autoReview.isEnabled : this.get().autoReview.isEnabled }
 }
