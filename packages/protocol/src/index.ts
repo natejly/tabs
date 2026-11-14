@@ -1795,6 +1795,10 @@ export interface DesktopApi {
   web?: {
     onOpen(cb: (e: { guestId: number; url: string }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
+    /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
+    onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
+    /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */
+    favicon(url: string, probe?: boolean): Promise<string | null>
     onKey(cb: (k: { key: string; code: string; shift: boolean; meta: boolean; control: boolean }) => void): () => void
     /** Hand this page's site login (the site and its subdomains only) to a Bot's browser. */
     share(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }>

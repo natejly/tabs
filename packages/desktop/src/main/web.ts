@@ -1,5 +1,7 @@
 import { app, session, webContents, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
+import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
 import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
@@ -52,6 +54,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
     wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
     wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+    wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
     wc.on('will-navigate', nav)
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
@@ -114,3 +117,37 @@ export async function webPageText(guestId: number): Promise<{ ok: true; title: s
   } catch { return { ok: false, error: 'The page text could not be read.' } }
 }
 const ISOLATED_WORLD = 1011 // any id other than 0 (the page's own world) and Electron's own
+
+// ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
+const FAV_MAX = 150
+let favs: Map<string, string> | null = null
+const favFile = () => join(app.getPath('userData'), 'favicons.json')
+const favCache = (): Map<string, string> => favs ??= new Map(Object.entries(readJsonObject<Record<string, string>>(favFile())).flatMap(([k, v]): [string, string][] => (typeof v === 'string' && v.startsWith('data:image/') && faviconOrigin(k) ? [[k, v]] : [])))
+let favSave: ReturnType<typeof setTimeout> | undefined
+function favRemember(origin: string, dataUrl: string): void {
+  const m = favCache()
+  m.delete(origin); m.set(origin, dataUrl); capCache(m, FAV_MAX)
+  clearTimeout(favSave)
+  favSave = setTimeout(() => { try { writeFileAtomic(favFile(), JSON.stringify(Object.fromEntries(m))) } catch { /* a cache that cannot be written is only slower next launch */ } }, 2000)
+}
+const favFetch = (u: string, init: Parameters<Session['fetch']>[1]) => webSession().fetch(u, init) as ReturnType<Parameters<typeof fetchFavicon>[0]>
+async function faviconUpdated(wc: WebContents, icons: unknown): Promise<void> {
+  const origin = faviconOrigin(wc.getURL()), src = firstFavicon(icons)
+  if (!origin || !src) return
+  const data = await fetchFavicon(favFetch, src)
+  if (data) favRemember(origin, data)
+  const dataUrl = data ?? favCache().get(origin)
+  const host = wc.isDestroyed() ? null : wc.hostWebContents
+  if (dataUrl && host && !host.isDestroyed()) host.send('web:favicon', { origin, dataUrl })
+}
+const favMiss = new Map<string, number>() // origin -> when a probe last found nothing
+/** The cached icon for a page's site. `probe` (a Bot's browser page that no tab here is showing) also tries /favicon.ico once per ten minutes. */
+export async function webFavicon(pageUrl: string, probe: boolean): Promise<string | null> {
+  const origin = faviconOrigin(pageUrl)
+  if (!origin) return null
+  const hit = favCache().get(origin)
+  if (hit || !probe || Date.now() - (favMiss.get(origin) ?? 0) < 600_000) return hit ?? null
+  const data = await fetchFavicon(favFetch, `${origin}/favicon.ico`)
+  if (data) favRemember(origin, data); else favMiss.set(origin, Date.now())
+  return data
+}

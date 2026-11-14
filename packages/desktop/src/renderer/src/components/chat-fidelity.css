@@ -4,15 +4,19 @@
 .chat { --needs: #f4c64e; /* "needs you" amber; the light theme's --warn is the darker AA one */ }
 [data-theme='light'] .chat { --needs: var(--warn); }
 
-/* ---- header: 64px opaque bar, 28px character, 16px name, divider, underline tabs ---- */
-.chat .chat-bar { height: 64px; padding-inline: 24px; gap: 14px; border-bottom: 1px solid var(--border); }
-.chat .chat-bar .chat-id { gap: 14px; height: 64px; padding: 0; min-width: 0; max-width: 36%; }
-.chat .chat-id-name { font-size: 16px; font-weight: 600; line-height: 1.2; }
-.chat .chat-bar .chat-float { margin-left: auto; }
-.chat .chat-bar .chat-float .btn { width: 32px; height: 32px; background: transparent; }
-.chat .chat-bar .chat-float .btn.on { background: var(--surface-hover); }
-/* the transcript starts under the bar: 64px + the column's 28px */
-.chat:has(.chat-bar) .transcript.transcript { padding-top: 92px; scroll-padding-top: 92px; }
+/* ---- pane identity: no header bar. A ~28px Crewmate + chat name (+ muted status word) top-left; pane actions top-right, shown on hover/focus. The transcript starts right below. ---- */
+.chat .chat-bar, .chat .chat-head { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-app-region: no-drag; }
+.chat .chat-bar .chat-id, .chat .chat-head .chat-id { position: absolute; top: 4px; left: 8px; height: 28px; gap: 8px; padding: 0 10px 0 4px; max-width: calc(100% - 156px); min-width: 0; background: var(--bg); /* opaque: scrolled transcript text never runs under the name */ border-radius: var(--radius-md); }
+.chat .chat-id-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.chat .chat-id-status { flex: none; font-size: 12px; color: var(--text-2); }
+.chat .chat-bar .chat-float, .chat .chat-head .chat-float { position: absolute; top: 4px; right: 8px; gap: 2px; pointer-events: auto; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
+.chat:is(:hover, :focus-within) .chat-float { opacity: 1; }
+.chat .chat-float .btn, .chat .chat-float .tile-close { width: 28px; height: 28px; background: transparent; }
+.chat .chat-float .btn.on { background: var(--surface-hover); }
+.chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover { background: var(--surface-hover); }
+/* the transcript starts under the identity: 36px + the column's own padding */
+.chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
+@media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }
 
 /* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */
 .chat { --chat-gap: 12px; }

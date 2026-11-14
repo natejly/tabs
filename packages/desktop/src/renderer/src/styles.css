@@ -2135,8 +2135,7 @@ button.reaction-pill { cursor: pointer; }
 /* M1: long cells wrap; only tables that truly cannot fit scroll. */
 .md table { width: auto; min-width: 0; max-width: 100%; }
 .md th, .md td { overflow-wrap: break-word; min-width: 8ch; }
-/* M1: a cue that more is off to the right (scrollbars are hidden app-wide). */
-.codeblock pre, .md-table { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* Scrollbars are hidden app-wide (including code fences and tables); the B11 edge fade below is the cue that more is off to the side. */
 /* B11: fade the edge that has more content (right until scrolled, left once scrolled). Scroll-driven, so no JS; an inactive timeline (nothing overflows) leaves both at 0px = no fade. */
 @property --fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
@@ -2430,8 +2429,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 
 /* Compact document cards (Claude-style): page picture over title and type. Neutral tokens only, no accent glow. */
 .page-refs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-2); }
-.page-ref { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; padding: var(--s-1) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-2); cursor: pointer; }
-.page-ref:hover { color: var(--text); }
 .doc-cards { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0; align-items: flex-start; }
 .doc-card { position: relative; flex: none; width: 180px; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
 /* No overflow:hidden on the card: History and Changes popovers hang off the bar and are wider than 180px. The corners are rounded on the pieces instead. */
