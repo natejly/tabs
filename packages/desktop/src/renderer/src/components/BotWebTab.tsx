@@ -30,7 +30,7 @@ export function BotWebTab({ tab }: TabViewProps) {
         {!held && !state?.handoff && <span className="bw-pulse" aria-hidden="true" />}
         <span>{text}</span>
         <span className="bw-site truncate" title={state?.url}>{state?.url ? <><strong>{a.host}</strong>{a.rest}</> : ''}</span>
-        <button type="button" className={`bt-btn${held ? '' : ' primary'}`} disabled={!live} onClick={() => send({ t: 'control', on: !held })}>
+        <button type="button" className={`bw-btn${held ? '' : ' primary'}`} disabled={!live} onClick={() => send({ t: 'control', on: !held })}>
           <Icon name="globe" size={13} />{held ? 'Take back' : 'Take over'}
         </button>
       </div>
