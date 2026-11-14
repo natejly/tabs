@@ -107,7 +107,12 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
     case 'open': {
       const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
       const mp = mainPaneId(a.tab.botId)
-      if (a.absorbMain && s.layout && leaves(s.layout).includes(mp) && !leaves(s.layout).includes(id)) s = { ...s, layout: replaceLeaf(s.layout, mp, id), focus: s.focus === mp ? id : s.focus }
+      if (a.absorbMain && s.layout && leaves(s.layout).includes(mp)) {
+        // A stale bare Main pane can coexist with its tab after a restored layout. Keep the existing tab pane; never show the chat twice.
+        s = leaves(s.layout).includes(id)
+          ? { ...s, layout: remove(s.layout, mp), focus: s.focus === mp ? id : s.focus }
+          : { ...s, layout: replaceLeaf(s.layout, mp, id), focus: s.focus === mp ? id : s.focus }
+      }
       const have = s.tabs.find((t) => t.id === id)
       const next: WbState = have
         ? { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, title: a.tab.title || t.title, ...(a.tab.item ? { item: a.tab.item } : {}) } : t)) }
