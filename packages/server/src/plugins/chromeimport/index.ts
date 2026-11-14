@@ -11,6 +11,8 @@ import { hostMatches, inject, liveFor, removeSites } from './cookies.js'
 import { chromeMacos, LoginsError } from './logins.js'
 import { drop, scrubText } from './scrub.js'
 import { persist, prune, restore, SealedUnreadable, wipe } from './sealed.js'
+import { dropAllWeb, dropWeb, forSite, liveWeb, loadWeb, openWeb, sealWeb } from './webshare.js'
+import { feed } from './scrub.js'
 import { sandboxFor } from '../computer/sandbox.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
@@ -34,6 +36,8 @@ const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string()
 const lapsed = (g: ChromeGrant, now = Date.now()) => g.expiresAt !== undefined && g.expiresAt <= now
 /** The sites this Bot is signed in on right now: active and not lapsed. The only source for what the model or an approval card is told. */
 const liveSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.status === 'active' && !lapsed(g)).map((g) => g.site)
+/** The sites shared from a Browser tab that are still live. */
+const webSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.source === 'web-tab' && g.status === 'active' && !lapsed(g)).map((g) => g.site)
 /** The sites whose logins the sealed copy keeps: active and `missing` ones (a failed pass must never shrink the copy), not lapsed or being revoked. */
 const sealSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => (g.status === 'active' || g.status === 'missing') && !lapsed(g)).map((g) => g.site)
 const idBody = z.object({ agentId: z.string().min(1).max(100) })
@@ -96,6 +100,7 @@ function watch(ctx: Ctx, agentId: string): void {
 async function expire(ctx: Ctx, g: ChromeGrant, cdp?: Parameters<typeof removeSites>[0]): Promise<void> {
   grants(ctx).put({ ...g, status: 'expired' })
   ctx.audit.log('chrome_grant_expired', g.agentId, { agentId: g.agentId, sites: [g.site] }) // sites only
+  dropWeb(ctx, g.agentId, [g.site])
   await prune(ctx, g.agentId, () => sealSites(ctx, g.agentId)).catch(() => {}) // the sealed copy loses the site now, browser up or not
   const ok = cdp ? await removeSites(cdp, [g.site]).then(() => true, () => false) : await withBrowser(ctx, g.agentId, (c) => removeSites(c, [g.site])).then((n) => n !== null, () => false)
   if (!ok) watch(ctx, g.agentId) // browser down: reconcile() removes an expired site's cookies at its next start
@@ -113,6 +118,7 @@ export async function reconcile(ctx: Ctx, agentId: string, attempt = 0): Promise
       // A fresh browser has an empty RAM store: put the sealed logins back FIRST, or every grant would look signed out.
       // Couldn't read the sealed copy (box slow, Keychain locked): say nothing about the logins this pass, try again shortly.
       await restore(ctx, agentId, cdp, () => sealSites(ctx, agentId)).catch((e) => { unread = true; if (!(e instanceof SealedUnreadable)) log.warn('chromeimport', '[chromeimport] restore failed') })
+      await loadWeb(ctx, agentId, cdp, webSites(ctx, agentId)).catch(() => log.warn('chromeimport', '[chromeimport] tab logins not restored')) // shared from a Browser tab: sealed rows, not the box file
       for (const g of forBot(ctx, agentId)) {
         if (g.status === 'revoking') { await removeSites(cdp, [g.site]); grants(ctx).del(g.id) }
         else if (g.status === 'active' && lapsed(g)) await expire(ctx, g, cdp)
@@ -145,6 +151,7 @@ function loggedOut(ctx: Ctx, g: ChromeGrant): void {
 /** Remove these grants' cookies from the Bot's browser and forget them. With the browser down they wait (`revoking`) for its next start. */
 async function revoke(ctx: Ctx, agentId: string, list: ChromeGrant[]): Promise<'removed' | 'pending'> {
   if (!list.length) return 'removed'
+  dropWeb(ctx, agentId, list.map((g) => g.site)) // the sealed copy of a tab login goes first, browser up or not
   const ok = await withBrowser(ctx, agentId, (cdp) => removeSites(cdp, list.map((g) => g.site))).catch(() => null)
   if (ok === null) {
     for (const g of list) grants(ctx).put({ ...g, status: 'revoking' })
@@ -165,6 +172,16 @@ function expiryFor(choice: z.infer<typeof body>['expiry'], now: number, cookies:
   const latest = Math.min(cap, dated.length ? Math.max(...dated) : cap)
   const at = choice === 'cookies' ? latest : now + DAYS[choice] * DAY
   return sensitive ? Math.min(at, now + SENSITIVE_CAP) : at
+}
+
+/** Imported logins are the owner's real accounts: whatever the Bot does on its screen, and every shell command it runs (the Bot now browses
+ * logged-in sites, and a shell can reach the network), asks first, whatever the mode was. The owner can set either back per Bot in its settings.
+ * Only on a Bot's first login: an owner who then turns this off for that Bot is not overruled by the next one. Returns the surfaces that were tightened. */
+function tighten(ctx: Ctx, agent: ReturnType<typeof botOf>, first: boolean): (typeof ASKED)[number][] {
+  const loosened = first ? ASKED.filter((surface) => ['always-allow', 'auto-review'].includes(ctx.settings.modeFor(agent, surface))) : []
+  if (loosened.length) rawCtx(ctx).agents.update(agent.id, // kernel write: only ever tightens (modes -> needs-approval), never loosens
+    { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
+  return [...loosened]
 }
 
 async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeImportResult> {
@@ -199,13 +216,8 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
     watch(ctx, agent.id)
     // The sealed copy, so these logins survive the computer stopping (the RAM store does not). The import itself already worked if this fails.
     await persist(ctx, agent.id, cdp, () => sealSites(ctx, agent.id)).catch(() => log.warn('chromeimport', '[chromeimport] sealed copy not written'))
-    // Imported logins are the owner's real accounts: whatever the Bot does on its screen, and every shell command it runs (the Bot now browses
-    // logged-in sites, and a shell can reach the network), asks first, whatever the mode was. The owner can set either back per Bot in its settings.
-    // Only on a Bot's first import: an owner who then turns this off for that Bot is not overruled by the next import.
-    const loosened = have.size ? [] : ASKED.filter((surface) => ['always-allow', 'auto-review'].includes(ctx.settings.modeFor(agent, surface)))
+    const loosened = tighten(ctx, agent, have.size === 0)
     const asking = loosened.length > 0
-    if (asking) rawCtx(ctx).agents.update(agent.id, // kernel write: only ever tightens (modes -> needs-approval), never loosens
-      { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
     const imported = Object.fromEntries(Object.entries(landed).filter(([, n]) => n > 0))
     ctx.audit.log('chrome_import', agent.id, { agentId: agent.id, sites: Object.keys(imported), expiry: input.expiry, ...(risky.length ? { sensitive: risky } : {}), counts: imported, skipped: got.skipped, ...(asking ? { nowAsking: loosened } : {}) }) // sites and counts only
     return { imported, skipped: got.skipped, asking }
@@ -253,7 +265,55 @@ async function signinDone(ctx: Ctx, input: z.infer<typeof signinBody>): Promise<
   return { imported: { [input.site]: mine.length } }
 }
 
+const MAX_COOKIES = 300
+const webCookie = z.object({
+  host: z.string().min(1).max(253), name: z.string().min(1).max(256), value: z.string().max(4096), path: z.string().max(512), secure: z.boolean(), httpOnly: z.boolean(),
+  sameSite: z.enum(['Strict', 'Lax', 'None', 'unspecified']), expires: z.number().optional(),
+})
+const webBody = z.object({ agentId: z.string().min(1).max(100), site, cookies: z.array(webCookie).max(MAX_COOKIES) })
+const takeBody = z.object({ agentId: z.string().min(1).max(100), site })
+
+/** "Hand to <Bot>" with the login: this one site's cookies from a Browser tab go into the Bot's browser and a sealed copy. Counts only in the audit. */
+async function webShare(ctx: Ctx, input: z.infer<typeof webBody>): Promise<{ shared: number }> {
+  const agent = botOf(ctx, input.agentId)
+  const mine = forSite(input.cookies, input.site) // anything outside the site is dropped here, whatever the app sent
+  try {
+    if (isSensitiveSite(input.site)) throw new Fail('bad_request', `${input.site} can move money or reset other accounts, so a login is not shared from a browser tab. Use Import from Chrome and type the site's name.`)
+    if (!mine.length) throw new Fail('no_login', `No login found for ${input.site} in this tab.`)
+    const b = browserFor(ctx, agent)
+    if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')
+    const cdp = await b.cdp(agent.id).catch(() => null)
+    if (!cdp) throw new Fail('no_browser')
+    let landed: Record<string, number>
+    try { landed = await inject(cdp, [input.site], mine) } catch { throw new Fail('failed', "The Bot's browser did not take the login.") } finally { cdp.close() }
+    feed(agent.id, mine.map((c) => c.value))
+    const now = Date.now()
+    const old = forBot(ctx, agent.id).find((g) => g.site === input.site)
+    const first = forBot(ctx, agent.id).length === 0
+    grants(ctx).put({ id: old?.id ?? uid(), agentId: agent.id, site: input.site, importedAt: now, cookieCount: landed[input.site]!, status: 'active', machine: 'a Browser tab', expiresAt: expiryFor('7d', now, mine, false), source: 'web-tab' })
+    watch(ctx, agent.id)
+    if (!sealWeb(ctx, agent.id, input.site, mine)) log.warn('chromeimport', '[chromeimport] no Keychain key: the tab login stays in the Bot\'s browser only')
+    await withBrowser(ctx, agent.id, (c) => persist(ctx, agent.id, c, () => sealSites(ctx, agent.id))).catch(() => {}) // a box browser also keeps its own sealed file; a host one has none
+    const asking = tighten(ctx, agent, first)
+    ctx.audit.log('chrome_web_share', agent.id, { agentId: agent.id, site: input.site, count: landed[input.site], ...(asking.length ? { nowAsking: asking } : {}) }) // site and count only
+    return { shared: landed[input.site]! }
+  } finally { for (const c of input.cookies) c.value = '' }
+}
+
+/** "Take back": the Bot browser's current cookies for a site the owner shared, so a login the Bot refreshed is not lost. Only that site, only if it was shared. */
+async function webTake(ctx: Ctx, input: z.infer<typeof takeBody>): Promise<{ cookies: ChromeCookie[] }> {
+  const agent = botOf(ctx, input.agentId)
+  const g = forBot(ctx, agent.id).find((x) => x.site === input.site && x.source === 'web-tab' && x.status === 'active' && !lapsed(x))
+  if (!g) throw new Fail('no_login', `Nothing was shared for ${input.site}.`)
+  const fromBrowser = await withBrowser(ctx, agent.id, (cdp) => liveWeb(cdp, input.site)).catch(() => null)
+  const cookies = fromBrowser?.length ? fromBrowser : openWeb(ctx, agent.id, input.site) // browser closed: what was sealed
+  ctx.audit.log('chrome_web_take', agent.id, { agentId: agent.id, site: input.site, count: cookies.length }) // site and count only
+  return { cookies }
+}
+
 function routes(app: Hono, ctx: Ctx): void {
+  app.post('/api/chromeimport/web-share', safe('web_share', async (c) => c.json(await webShare(ctx, webBody.parse(await c.req.json())))))
+  app.post('/api/chromeimport/web-take', safe('web_take', async (c) => c.json(await webTake(ctx, takeBody.parse(await c.req.json())))))
   app.post('/api/chromeimport/signin', safe('signin', async (c) => c.json(await signin(ctx, signinBody.parse(await c.req.json())))))
   app.post('/api/chromeimport/signin/done', safe('signin_done', async (c) => c.json(await signinDone(ctx, signinBody.parse(await c.req.json())))))
   // Every Bot's grants for the Settings Logins list: no values, a lapsed one reads expired before the sweep gets to it.
@@ -299,7 +359,7 @@ const chromeimport: PluginManifest = {
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
   provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Boathouse desktop app", platforms: ['darwin'], impl: chromeMacos }],
-  collections: ['chromeimport_grants', 'chromeimport_keys'],
+  collections: ['chromeimport_grants', 'chromeimport_keys', 'chromeimport_websealed'],
   routes,
   // A line naming the sites only; the sites are checked hostnames, never anything from a cookie.
   context(ctx, agent) {
@@ -328,6 +388,7 @@ const chromeimport: PluginManifest = {
     watched.get(ctx)?.get(agentId)?.()
     watched.get(ctx)?.delete(agentId)
     grants(ctx).delByAgent(agentId)
+    dropAllWeb(ctx, agentId)
     drop(agentId)
     void wipe(ctx, agentId, { blob: false }) // key row gone; the blob goes with the box
   },

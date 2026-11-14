@@ -23,14 +23,14 @@ export const BLOB = `${DIR}/logins.sealed`
 interface KeyRow { id: string; agentId: string; k: string; at: number }
 const keys = (ctx: Ctx) => ctx.store<KeyRow>('chromeimport_keys')
 
-interface Cookie { name: string; value: string; domain: string; path: string; secure?: boolean; httpOnly?: boolean; sameSite?: string; expires?: number }
+export interface Cookie { name: string; value: string; domain: string; path: string; secure?: boolean; httpOnly?: boolean; sameSite?: string; expires?: number }
 const SAME_SITE = new Set(['Strict', 'Lax', 'None'])
-const tidy = (c: Cookie): Cookie => ({
+export const tidy = (c: Cookie): Cookie => ({
   name: c.name, value: c.value, domain: c.domain, path: c.path, secure: !!c.secure, httpOnly: !!c.httpOnly,
   ...(c.sameSite && SAME_SITE.has(c.sameSite) ? { sameSite: c.sameSite } : {}),
   ...(typeof c.expires === 'number' && c.expires > 0 ? { expires: c.expires } : {}), // a session cookie has none
 })
-const live = (c: Cookie, sites: string[], now = Date.now()): boolean => sites.some((s) => hostMatches(c.domain, s)) && !(typeof c.expires === 'number' && c.expires > 0 && c.expires * 1000 <= now)
+export const live = (c: Cookie, sites: string[], now = Date.now()): boolean => sites.some((s) => hostMatches(c.domain, s)) && !(typeof c.expires === 'number' && c.expires > 0 && c.expires * 1000 <= now)
 const zero = (cs: Cookie[]): void => { for (const c of cs) c.value = '' }
 
 const box = (ctx: Ctx, agentId: string) => sandboxFor(ctx, agentId)
@@ -62,36 +62,23 @@ async function wipe0(ctx: Ctx, agentId: string, blob = true): Promise<void> {
 /** Delete this Bot's key (and scrub hashes) and, when the computer is running, the blob. `blob: false` when the box is going away anyway. */
 export const wipe = (ctx: Ctx, agentId: string, o: { blob?: boolean } = {}): Promise<void> => lock(agentId, () => wipe0(ctx, agentId, o.blob))
 
-/**
- * Encrypt under a NEW key (rotation). Order: wrap the key (abort before touching the box if that fails), write the blob (the old key is dead from the
- * moment the new blob lands), then store the key row; if that fails the blob is useless, so both go.
- */
-async function seal(ctx: Ctx, agentId: string, cookies: Cookie[]): Promise<void> {
+/** AES-256-GCM under a fresh random key; the key is wrapped by the vault (Keychain). Pure: nothing is written anywhere. Throws if the key cannot be wrapped. */
+export function encrypt(ctx: Ctx, cookies: Cookie[]): { k: string; blob: string } {
   const plain = Buffer.from(JSON.stringify(cookies.map(tidy)))
   const key = crypto.randomBytes(32), iv = crypto.randomBytes(12)
   try {
-    const wrapped = sealV(ctx, key.toString('base64'))
+    const k = sealV(ctx, key.toString('base64'))
     const c = crypto.createCipheriv('aes-256-gcm', key, iv)
     const ct = Buffer.concat([c.update(plain), c.final()])
-    const blob = `b1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64')}`
-    // The ciphertext goes over stdin: never argv, env or a temp name.
-    if ((await run(ctx, agentId, `umask 077; mkdir -p ${DIR} && cat > ${BLOB}.tmp && mv -f ${BLOB}.tmp ${BLOB}`, blob)) === null) throw new Error('The sealed copy was not written')
-    try { keys(ctx).put({ id: agentId, agentId, k: wrapped, at: Date.now() }) } catch (e) { await wipe0(ctx, agentId); throw e }
+    return { k, blob: `b1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64')}` }
   } finally { plain.fill(0); key.fill(0) }
 }
-
-/** The sealed cookies; null when there is none (no key row, or no blob). Throws SealedUnreadable when there should be one and it can't be read. Callers zero the result. */
-async function open(ctx: Ctx, agentId: string): Promise<Cookie[] | null> {
-  const row = keys(ctx).get(agentId)
-  if (!row) return null
+/** The inverse of `encrypt`. Throws SealedUnreadable with fixed text (never an error that could carry bytes). Callers zero the result. */
+export function decrypt(ctx: Ctx, k: string, blob: string): Cookie[] {
   let key: Buffer | undefined, plain: Buffer | undefined
   try {
-    const out = await run(ctx, agentId, `[ -e ${BLOB} ] || { echo none; exit 0; }; cat ${BLOB}`)
-    if (out === null) throw new Error('read failed')
-    const blob = out.trim()
-    if (blob === 'none') return null
     if (!blob.startsWith('b1:')) throw new Error('bad blob')
-    key = Buffer.from(openV(ctx, row.k), 'base64')
+    key = Buffer.from(openV(ctx, k), 'base64')
     const b = Buffer.from(blob.slice(3), 'base64')
     const d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12))
     d.setAuthTag(b.subarray(12, 28))
@@ -99,8 +86,31 @@ async function open(ctx: Ctx, agentId: string): Promise<Cookie[] | null> {
     const parsed = JSON.parse(plain.toString('utf8')) as Cookie[]
     if (!Array.isArray(parsed)) throw new Error('bad blob')
     return parsed
+  } catch { throw new SealedUnreadable('The sealed copy could not be read') } finally { key?.fill(0); plain?.fill(0) }
+}
+
+/**
+ * Encrypt under a NEW key (rotation). Order: wrap the key (abort before touching the box if that fails), write the blob (the old key is dead from the
+ * moment the new blob lands), then store the key row; if that fails the blob is useless, so both go.
+ */
+async function seal(ctx: Ctx, agentId: string, cookies: Cookie[]): Promise<void> {
+  const { k: wrapped, blob } = encrypt(ctx, cookies)
+  // The ciphertext goes over stdin: never argv, env or a temp name.
+  if ((await run(ctx, agentId, `umask 077; mkdir -p ${DIR} && cat > ${BLOB}.tmp && mv -f ${BLOB}.tmp ${BLOB}`, blob)) === null) throw new Error('The sealed copy was not written')
+  try { keys(ctx).put({ id: agentId, agentId, k: wrapped, at: Date.now() }) } catch (e) { await wipe0(ctx, agentId); throw e }
+}
+
+/** The sealed cookies; null when there is none (no key row, or no blob). Throws SealedUnreadable when there should be one and it can't be read. Callers zero the result. */
+async function open(ctx: Ctx, agentId: string): Promise<Cookie[] | null> {
+  const row = keys(ctx).get(agentId)
+  if (!row) return null
+  try {
+    const out = await run(ctx, agentId, `[ -e ${BLOB} ] || { echo none; exit 0; }; cat ${BLOB}`)
+    if (out === null) throw new Error('read failed')
+    const blob = out.trim()
+    if (blob === 'none') return null
+    return decrypt(ctx, row.k, blob)
   } catch { throw new SealedUnreadable('The sealed copy could not be read') } // fixed text: never an error that could carry bytes
-  finally { key?.fill(0); plain?.fill(0) }
 }
 
 const current = async (cdp: CdpClient): Promise<Cookie[]> => ((await cdp.send('Storage.getCookies', {})) as { cookies?: Cookie[] }).cookies ?? []
