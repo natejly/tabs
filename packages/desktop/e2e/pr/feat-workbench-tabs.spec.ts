@@ -106,10 +106,11 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   expect((await tabNames(page))[0]).toBe('plan.md')
   await expect(tab(page, 'plan.md').getByRole('img', { name: 'Pinned' })).toBeVisible()
 
-  // a rail click focuses that Bot's last tab
+  // a rail click focuses that Bot's Main chat, not its last tab
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   await expect(strip.getByRole('tab', { selected: true })).toHaveCount(1)
-  await expect(page.locator('.wb-tab.on')).toHaveAttribute('data-tab', /plan\.md|file:/)
+  await expect(strip.getByRole('tab', { selected: true })).toContainText('Kite')
+  await expect(strip.getByRole('tab', { selected: true })).toContainText('Main')
 
   // persistence: tabs survive a reload
   const names = await tabNames(page)
@@ -133,15 +134,16 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(tab(page, 'draft.txt')).toBeVisible()
 
-  // ⌘W: a thread tab archives its thread; Undo brings it back
+  // ⌘W: a side-thread tab archives its thread; Undo brings it back (the Main chat only closes its tab)
   await page.locator('.rail').getByRole('button', { name: 'Pebble', exact: true }).click()
-  const pebbleThread = { id: (await page.locator('.wb-tab.on').getAttribute('data-tab'))!.replace('thread:', '') }
   const box = page.locator('.wb-pane .composer textarea')
   await box.fill('hello there'); await box.press('Enter')
   await expect(page.locator('.transcript')).toContainText('hello there')
-  await call('POST', `/api/agents/${pebble.id}/threads`) // a second thread, so the first is not the only one
+  const pebbleThread = (await call('POST', `/api/agents/${pebble.id}/threads`)) as { id: string } // a side thread next to Pebble's Main chat
   await expect.poll(async () => (await tabNames(page)).length).toBeGreaterThan(6)
   await page.locator('.wb-tab[data-tab="thread:' + pebbleThread.id + '"] .wb-tab-btn').click()
+  await box.fill('side hello'); await box.press('Enter') // an empty thread would just vanish: give it a message so closing archives it
+  await expect(page.locator('.transcript')).toContainText('side hello')
   await page.locator('.wb-tab[data-tab="thread:' + pebbleThread.id + '"] .wb-tab-btn').focus()
   await page.keyboard.press(`${mod}+w`)
   const busy = page.getByRole('button', { name: 'Close anyway' }) // a thread that is still replying asks first and keeps running

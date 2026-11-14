@@ -51,8 +51,13 @@ export function parsePairLink(link: string): { url: string; code: string } | und
   } catch { /* not a URL */ }
 }
 
+/** boathouse://chat/<agentId>?thread=<sessionId> -> the session (a push for a card in a side thread); undefined without one or when it is odd. */
+export function parseChatThread(link: string): string | undefined {
+  return /^boathouse:\/\/chat\/[\w-]{1,64}\/?\?thread=([\w~.-]{1,100})$/.exec(link)?.[1]
+}
+
 /** boathouse://chat/<agentId> -> the id; junk (other hosts, odd characters, extra path) is undefined. */
 export function parseChatLink(link: string): string | undefined {
-  const m = /^boathouse:\/\/chat\/([\w-]{1,64})\/?$/.exec(link)
+  const m = /^boathouse:\/\/chat\/([\w-]{1,64})\/?(?:\?thread=[\w~.-]{1,100})?$/.exec(link)
   return m?.[1]
 }
