@@ -400,10 +400,11 @@ time.sleep(1)`
 
 test('red team F4: tmp counts against the cap, kills the run and leaves nothing; OSL_PIPE is closed to script jobs', macOnly, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
-  const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-'))
-  const r = await run(root, lock, "import os\nfor i in range(60): open(os.path.join(os.environ['TMPDIR'], f'f{i}'), 'wb').write(b'x' * (1 << 20))\nprint('wrote 60 MB to tmp')", { maxOutputBytes: 8 << 20, maxFileBytes: 4 << 20 })
+  const r = await run(root, lock, "import os\nprint(os.environ['TMPDIR'], flush=True)\nfor i in range(60): open(os.path.join(os.environ['TMPDIR'], f'f{i}'), 'wb').write(b'x' * (1 << 20))\nprint('wrote 60 MB to tmp')", { maxOutputBytes: 8 << 20, maxFileBytes: 4 << 20 })
   assert.ok(r.killedFor === 'size' || r.code !== 0, JSON.stringify(r))
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sandbox-run-')), before, 'the job tmp is gone')
+  const jobTmp = r.stdout.split('\n')[0].trim() // this job's own dir, not a listing of the shared tmpdir that parallel suites also write to
+  assert.match(path.basename(jobTmp), /^sandbox-run-/, r.stdout)
+  assert.ok(!fs.existsSync(jobTmp), 'the job tmp is gone')
   const pipe = `/private/tmp/OSL_PIPE_redteam_${process.pid}`
   const w = results(await run(root, lock, PRELUDE + `
 attempt('mkdir', lambda: os.mkdir(${JSON.stringify(pipe)}))
