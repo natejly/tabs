@@ -1,6 +1,6 @@
 import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
-  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  ACCENTS, SEARCH_ENGINES, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -129,6 +129,15 @@ export function Settings() {
             <>
             <Sec title="Clock">
               <TimezoneSection save={save} />
+            </Sec>
+            <Sec title="Browser">
+              <SettingRow setting="general.search-engine" label="Search engine" desc="Used for words typed in a Browser tab's address bar and in the new-tab page.">
+                {(id) => (
+                  <select id={id} value={settings.searchEngine ?? 'google'} onChange={(e) => save({ searchEngine: e.target.value as SettingsT['searchEngine'] })}>
+                    {SEARCH_ENGINES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                )}
+              </SettingRow>
             </Sec>
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />

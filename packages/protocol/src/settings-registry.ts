@@ -69,6 +69,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Appearance
   e('appearance.theme', 'Theme', 'general', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'] }),
   e('appearance.accent', 'Accent', 'general', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'general', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
   e('appearance.text-size', 'Text size', 'general', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
