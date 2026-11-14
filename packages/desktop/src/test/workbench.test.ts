@@ -290,3 +290,22 @@ test('persistence stores pane sources and reads the old tab-id format', () => {
   assert.equal(loadState(lone).focus, 'main:a')
   assert.deepEqual(sourceOf('main:a'), { kind: 'main', botId: 'a' })
 })
+
+test('persistence migrates legacy Browser ids in panes, focus, and last', () => {
+  const ref = 'https://example.com/report'
+  const legacy = `browser:${ref}`
+  const state = sanitizeState({
+    tabs: [
+      { kind: 'browser', ref, botId: 'a', title: 'Report' },
+      { kind: 'browser', ref, botId: 'b', title: 'Report' },
+      { kind: 'browser', ref, botId: 'a', title: 'Duplicate' },
+    ],
+    focus: legacy,
+    layout: { bot: legacy },
+    last: { a: legacy },
+  })
+  assert.deepEqual(ids(state), [`browser:a:${ref}`, `browser:b:${ref}`])
+  assert.deepEqual(shownTabs(state), [`browser:a:${ref}`])
+  assert.equal(state.focus, `browser:a:${ref}`)
+  assert.deepEqual(state.last, { a: `browser:a:${ref}` })
+})

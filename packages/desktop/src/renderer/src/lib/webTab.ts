@@ -1,7 +1,7 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
 import { devModeOn } from './devMode'
-import { openTab, replaceTab, type OpenTab } from './workbench'
+import { openTab, replaceTab, tabId, type OpenTab } from './workbench'
 
 /**
  * Browser tabs (kind `web`). A tab's `ref` is a unique id, not its address: the page can navigate, and two tabs can show one site. The address
@@ -24,9 +24,19 @@ export function setWebUrl(ref: string, url: string, st?: Store): void {
 export function forgetWeb(ref: string, st?: Store): void { const m = read<Record<string, string>>(URLS, {}, st); if (ref in m) { delete m[ref]; write(URLS, m, st) } }
 
 /** Bot browser tabs that were handed over from a Browser tab (they get "Take back"). */
-export const isHanded = (tabId: string, st?: Store): boolean => read<string[]>(HANDED, [], st).includes(tabId)
+const legacyHandedId = (tabId: string): string => {
+  const rest = tabId.slice('browser:'.length)
+  if (!tabId.startsWith('browser:') || /^https?:\/\//i.test(rest)) return tabId
+  const at = rest.indexOf(':')
+  return at < 0 ? tabId : `browser:${rest.slice(at + 1)}`
+}
+export const isHanded = (tabId: string, st?: Store): boolean => {
+  const legacy = legacyHandedId(tabId)
+  return read<string[]>(HANDED, [], st).some((id) => id === tabId || id === legacy)
+}
 export function markHanded(tabId: string, on: boolean, st?: Store): void {
-  const l = read<string[]>(HANDED, [], st).filter((x) => x !== tabId)
+  const legacy = legacyHandedId(tabId)
+  const l = read<string[]>(HANDED, [], st).filter((x) => x !== tabId && x !== legacy)
   write(HANDED, (on ? [...l, tabId] : l).slice(-100), st)
 }
 
@@ -47,7 +57,7 @@ export const openWebBeside = (botId: string, url: string): void => openTab(devMo
 export const replaceWithWeb = (tabId: string, botId: string, url?: string): void => replaceTab(tabId, newWebTab(botId, url))
 
 /** The tab for the Bot's own browser opened on `url` (Hand to <Bot>). */
-export const botBrowserTab = (botId: string, url: string): OpenTab => ({ kind: 'browser', ref: url, botId, title: 'Browser' })
+export const botBrowserTab = (botId: string, url: string): OpenTab => ({ id: tabId('browser', url, botId), kind: 'browser', ref: url, botId, title: 'Browser' })
 
 /** Whose browser, and so whose logins, a browser surface uses. */
 export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): string =>

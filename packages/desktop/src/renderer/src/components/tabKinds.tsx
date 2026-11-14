@@ -60,7 +60,7 @@ function Preview(p: TabViewProps) {
 }
 
 /** `browser` tab: `tab.botId` is the Bot whose own browser it shows; `tab.ref` is that Bot's id, or an http(s) address to open there (the omnibox).  Closing the tab drops its socket, which hands back any take-over it started (server side). */
-function BrowserKind({ tab }: TabViewProps) {
+function BrowserKind({ tab, setTitle }: TabViewProps) {
   // A tab handed over from a Browser tab can go back: the Bot's browser address (and, if shared, its login for that site) returns to a Browser tab in this place.
   const takeBack = isHanded(tab.id) ? async (url: string) => {
     const at = url || tab.ref
@@ -68,7 +68,7 @@ function BrowserKind({ tab }: TabViewProps) {
     markHanded(tab.id, false)
     replaceTab(tab.id, newWebTab(tab.botId, /^https?:\/\//i.test(at) ? at : undefined))
   } : undefined
-  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} onTakeBack={takeBack} /></Suspense></div>
+  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} onTakeBack={takeBack} onTitle={setTitle} /></Suspense></div>
 }
 
 function Web(p: TabViewProps) {
@@ -121,5 +121,5 @@ registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New tab', component: Web, onClose: (t) => forgetWeb(t.ref) })
 registerTabKind({ kind: 'botweb', icon: 'globe', title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense>, peek: BotBrowserPeek })
-registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind, peek: BotBrowserPeek })
+registerTabKind({ kind: 'browser', icon: 'globe', title: (t) => t.title || 'Browser', component: BrowserKind, peek: BotBrowserPeek })
 registerTabKind({ kind: 'new', icon: 'plus', title: () => 'New tab', component: NewTabPage })
