@@ -102,7 +102,6 @@ export function Workbench() {
     for (const bot of new Set(wb.tabs.filter((t) => t.kind === 'thread' && bots.has(t.botId)).map((t) => t.botId))) {
       if (!threadsLoaded(bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {})
     }
-    wbDispatch({ t: 'mainize', mainOf: (b) => mainOf(threadsOf(b))?.id }) // saved Main-chat tabs become panes
     wbDispatch({
       bots: (b) => bots.has(b),
       t: 'keep', keep: (t) => {
