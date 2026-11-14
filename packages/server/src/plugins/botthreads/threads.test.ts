@@ -29,9 +29,8 @@ test('delete removes the row, its entries and side turns; the open thread moves 
     assert.equal(entries(m, B) + entries(m, `${B}~p1`), 0)
     assert.equal(entries(m, A), 1, 'other threads untouched')
     assert.equal(m.ctx.agents.get(m.agent.id)!.currentSessionId, A)
-    remove(m.ctx, m.agent.id, A) // the only one: a fresh chat opens
-    assert.notEqual(m.ctx.agents.get(m.agent.id)!.currentSessionId, A)
-    assert.equal(entries(m, A), 0)
+    assert.throws(() => remove(m.ctx, m.agent.id, A), (e: { status?: number }) => e.status === 400) // A is the Main chat
+    assert.equal(entries(m, A), 1)
   } finally { m.cleanup() }
 })
 
@@ -40,9 +39,27 @@ test('delete refuses a running thread with 409', () => {
   try {
     const A = m.agent.currentSessionId
     ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
-    m.ctx.loop.chatLoad = () => ({ running: [A], queued: [] })
-    assert.throws(() => remove(m.ctx, m.agent.id, A), (e: { status?: number }) => e.status === 409)
-    assert.equal(entries(m, A), 1)
+    const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B); say(m, B, 'beta')
+    m.ctx.loop.chatLoad = () => ({ running: [B], queued: [] })
+    assert.throws(() => remove(m.ctx, m.agent.id, B), (e: { status?: number }) => e.status === 409)
+    assert.equal(entries(m, B), 1)
+  } finally { m.cleanup() }
+})
+
+test('the Main chat cannot be archived or deleted (400); a side thread can be archived', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
+    const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B); say(m, B, 'beta')
+    const bad = (e: { status?: number; message?: string }) => e.status === 400 && /Main chat/.test(e.message ?? '')
+    assert.throws(() => patch(m.ctx, m.agent.id, A, { archived: true }), bad)
+    assert.throws(() => remove(m.ctx, m.agent.id, A), bad)
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, false)
+    assert.equal(patch(m.ctx, m.agent.id, B, { archived: true }).archived, true)
+    assert.equal(patch(m.ctx, m.agent.id, A, { pinned: true }).pinned, true, 'other edits on Main still work')
   } finally { m.cleanup() }
 })
 
@@ -91,10 +108,10 @@ test('a reply landing in an archived thread brings its tab back', () => {
     ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
     const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
     ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B); say(m, B, 'beta')
-    patch(m.ctx, m.agent.id, A, { archived: true })
-    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, true)
-    onEntry(m.ctx, m.ctx.tx.add(m.agent.id, A, { kind: 'assistant_text', text: 'done', streaming: false } as never))
-    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === A)!.archived, false)
+    patch(m.ctx, m.agent.id, B, { archived: true })
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === B)!.archived, true)
+    onEntry(m.ctx, m.ctx.tx.add(m.agent.id, B, { kind: 'assistant_text', text: 'done', streaming: false } as never))
+    assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!).find((t) => t.id === B)!.archived, false)
   } finally { m.cleanup() }
 })
 

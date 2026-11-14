@@ -46,10 +46,11 @@ export function AllThreads({ agentId, cur, live, archived, hidden, flagged, open
   const needle = q.trim().toLowerCase()
   const hit = (t: ThreadInfo) => (!needle || threadTitle(t).toLowerCase().includes(needle) || t.lastMessage.toLowerCase().includes(needle)) && matchesFilter(t, filter)
   const now = Date.now()
-  const groups = groupThreads(live.filter(hit), now)
+  const main = live.find((t) => t.main && hit(t)) // Main chat first, labeled; side threads follow by recency
+  const groups = groupThreads(live.filter((t) => !t.main && hit(t)), now)
   const arch = filter === 'all' ? archived.filter(hit) : []
   const archOpen = showArchived || (!!needle && arch.length > 0)
-  const rows = [...groups.flatMap((g) => g.rows), ...(archOpen ? arch : [])]
+  const rows = [...(main ? [main] : []), ...groups.flatMap((g) => g.rows), ...(archOpen ? arch : [])]
   const count = (f: ThreadFilter) => live.filter((t) => matchesFilter(t, f)).length
   useEffect(() => { document.getElementById(`${uid}-o${act}`)?.scrollIntoView({ block: 'nearest' }) }, [act, uid, open])
   const close = () => { onToggle(false); trigger.current?.focus() }
@@ -58,7 +59,7 @@ export function AllThreads({ agentId, cur, live, archived, hidden, flagged, open
     if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'search') return // a rename in progress owns its keys
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) setAct((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); if (rows[act]) onOpen(rows[act]!) }
-    else if (e.key === 'F2') { e.preventDefault(); if (rows[act]) setRenaming(rows[act]!.id) }
+    else if (e.key === 'F2') { e.preventDefault(); if (rows[act] && !rows[act]!.main) setRenaming(rows[act]!.id) }
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && (e.target as HTMLElement).tagName !== 'INPUT') panel.current?.querySelector<HTMLElement>('input')?.focus() // typeahead: a letter typed anywhere in the panel lands in search
   }
   const row = (t: ThreadInfo, i: number, isArchived: boolean) => {
@@ -89,10 +90,10 @@ export function AllThreads({ agentId, cur, live, archived, hidden, flagged, open
           <span className="thread-opt-time">{formatRelative(t.lastActivityAt, now)}</span>
         </div>
         <div className="thread-acts">
-          {!isArchived && act1(t.pinned ? 'Unpin' : 'Pin', 'pin', () => void api.patchThread(agentId, t.id, { pinned: !t.pinned }).catch(notifyError))}
-          {act1('Rename', 'edit', () => setRenaming(t.id))}
-          {!isArchived && act1('Archive', 'folder', () => void api.patchThread(agentId, t.id, { archived: true }).catch(notifyError))}
-          {act1('Delete', 'trash', () => setConfirm(t.id))}
+          {!isArchived && !t.main && act1(t.pinned ? 'Unpin' : 'Pin', 'pin', () => void api.patchThread(agentId, t.id, { pinned: !t.pinned }).catch(notifyError))}
+          {!t.main && act1('Rename', 'edit', () => setRenaming(t.id))}
+          {!isArchived && !t.main && act1('Archive', 'folder', () => void api.patchThread(agentId, t.id, { archived: true }).catch(notifyError))}
+          {!t.main && act1('Delete', 'trash', () => setConfirm(t.id))}
         </div>
       </div>
     )
@@ -112,6 +113,7 @@ export function AllThreads({ agentId, cur, live, archived, hidden, flagged, open
             {CHIPS.map((c) => <button key={c.id} type="button" className="thread-chip" aria-pressed={filter === c.id} onClick={() => { setFilter(c.id); setAct(0) }}>{c.label}{c.id !== 'all' && <span className="thread-chip-n">{count(c.id)}</span>}</button>)}
           </div>
           <div id={`${uid}-list`} className="thread-list" role="listbox" aria-label="All threads">
+            {main && <div role="presentation"><div className="thread-group" role="presentation">Main chat</div>{row(main, i0++, false)}</div>}
             {groups.map((g) => <div key={g.label} role="presentation"><div className="thread-group" role="presentation">{g.label}</div>{g.rows.map((t) => row(t, i0++, false))}</div>)}
             {arch.length > 0 && <button type="button" className="thread-group thread-group-btn" aria-expanded={archOpen} onClick={() => setShowArchived((v) => !v)}><Icon name="chevron" size={10} />Archived ({arch.length})</button>}
             {archOpen && arch.map((t) => row(t, i0++, true))}
