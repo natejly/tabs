@@ -54,9 +54,9 @@ for (const dev of [false, true]) {
   test(`Bot row context menu has every action (Dev mode ${dev ? 'on' : 'off'})`, async ({ page }) => {
     await wide(page, dev)
     await rowOf(page, 'Bot 11').click({ button: 'right' })
-    for (const l of ['Edit', 'Mark as unread', 'Pin', ...(dev ? ['Move to crew'] : []), 'New chat', 'Hide from sidebar', 'Archive…', 'Replace…', 'Delete']) await expect(item(page, l).first()).toBeVisible()
+    for (const l of ['Edit', 'Mark as unread', 'Pin', 'Move to crew', 'New chat', 'Hide from sidebar', 'Archive…', 'Replace…', 'Delete']) await expect(item(page, l).first()).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Copy ID' })).toHaveCount(dev ? 1 : 0)
-    await expect(page.getByRole('menuitem', { name: 'Move to crew' })).toHaveCount(dev ? 1 : 0)
+    await expect(page.getByRole('menuitem', { name: 'Move to crew' })).toHaveCount(1)
     await expect(item(page, 'Delete')).toHaveClass(/danger/)
   })
 }
