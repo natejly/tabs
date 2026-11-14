@@ -55,12 +55,13 @@ test('forced: an owner mention chip works without the name in the text; @everyon
   assert.equal(cast.manager().length, 0) // @everyone skips the picker
 }))
 
-test('manager: one call; unknown, duplicate and low-confidence picks are dropped; the top two speak with their focus; the second voice passes the novelty check', run(async ({ cast, a, b, c, owner, said, thread, idle }) => {
+test('manager: one call; unknown, duplicate and low-confidence picks are dropped; handoffs and replies carry the selected focus', run(async ({ cast, a, b, c, owner, said, thread, idle }) => {
   cast.route = () => [{ id: a.id, confidence: 0.3 }, { id: 'ghost', confidence: 0.99 }, { id: b.id, confidence: 0.8, focus: 'visa rules' }, { id: c.id, confidence: 0.7, focus: 'flight prices' }, { id: a.id, confidence: 0.65 }]
   cast.say(b.id, { text: 'B says' }).say(c.id, { text: 'C says' }).say(a.id, { text: 'A says' })
   await owner('who can help with the visa?', 'r2')
   await idle()
   assert.deepEqual(said().sort(), ['Ben: B says', 'Cy: C says'])
+  assert.deepEqual(thread().flatMap((e) => e.body.kind === 'crew_event' && e.body.type === 'handoff' ? [`${e.body.botId}:${e.body.text}`] : []), [`${b.id}:visa rules`, `${c.id}:flight prices`])
   assert.equal(cast.manager().length, 1)
   assert.equal(cast.gate().length, 1) // only the second voice is checked
   assert.match(cast.manager()[0]!.user, /Ann — Ann handles ann things\./)
@@ -474,7 +475,7 @@ test('pass with agrees shows a reaction; a manager-picked Bot that passes sits o
   cast.say(a.id, { pass: true })
   await owner('q1', 'pa1')
   await idle()
-  assert.deepEqual(events(s), ['passed:Ann passed'])
+  assert.deepEqual(events(s).filter((e) => !e.startsWith('handoff:')), ['passed:Ann passed'])
   cast.route = (r) => { assert.doesNotMatch(r.user, new RegExp(`- ${a.id}:`)); return [{ id: b.id, confidence: 0.9 }] }
   cast.say(b.id, { text: 'B1' }, { text: 'B2' })
   await owner('q2', 'pa2')
