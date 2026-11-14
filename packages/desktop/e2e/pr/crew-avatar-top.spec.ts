@@ -10,6 +10,7 @@ test('crew chat: sender name (no avatar) above the first bubble of a run', async
   await box.press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.sender-avatar')).toHaveCount(0) // names only, no characters
+  await expect(page.locator('.sender-run .ava-mini').first()).toBeVisible({ timeout: 30_000 }) // the speaking Bot's character left of its name while the status row shows
   const runs = page.locator('.sender-run')
   const n = await runs.count()
   for (let i = 0; i < n; i++) {
