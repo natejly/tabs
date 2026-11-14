@@ -14,6 +14,7 @@ import { tabKindOf, type TabViewProps } from '../lib/tabKinds'
 import { itemTab, openTab, replaceTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { newWebTab, webUrlOf } from '../lib/webTab'
 import { BotCrewmate } from './crewmate/BotCrewmate'
+import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import { newThread } from './WorkTabs'
 
@@ -107,6 +108,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     const bot = botOf(c.botId)
     if (c.kind === 'thread' && bot) return <BotCrewmate agent={bot} size={size} still />
     if (c.kind === 'file') return <span className="wb-nt-ext">{extOf(c.label)}</span>
+    if (c.url && (c.kind === 'page' || c.kind === 'link')) return <Favicon url={c.url} size={16} />
     return <Icon name={c.kind === 'canvas' ? 'panel' : c.kind === 'tile' ? (TILE_ICON[c.label] ?? 'globe') : c.label.startsWith('Search') ? 'search' : 'globe'} size={16} />
   }
   const row = (c: Choice) => {

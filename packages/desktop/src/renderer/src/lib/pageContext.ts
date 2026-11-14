@@ -36,11 +36,7 @@ export const pageContextOf = (botId: string): PageContext | undefined => ctxs.ge
 export const usePageContext = (botId: string): PageContext | undefined => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => ctxs.get(botId))
 
 const oneLine = (s: string, n: number): string => s.replace(/\s+/g, ' ').trim().slice(0, n)
-/** The chip text. */
-export const pageChipText = (c: PageContext): string => `About this page: ${oneLine(c.title, 80) || 'Untitled'} — ${oneLine(c.url, 120)}`
 /** The chip's size note: "12,340 characters" (cut at the cap). */
 export const pageCharsText = (c: PageContext): string => (c.text ? `${c.text.length.toLocaleString('en-US')} characters${c.truncated ? ' (cut)' : ''}` : '')
 /** Where a page chip leads: the address's host, without "www.". */
 export const hostOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./, '') } catch { return '' } }
-/** The chip in the owner's bubble: "title · host". */
-export const pageRefText = (w: { title: string; url: string }): string => [oneLine(w.title, 60) || 'Untitled', hostOf(w.url)].filter(Boolean).join(' · ')
