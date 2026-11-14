@@ -519,14 +519,14 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   )
 }
 
-/** Read-only roll-up of the Bots that never ask; each Bot's switch is in its editor (Edit). */
+/** Read-only roll-up of Bots acting on their own; each Bot's level is in its editor. */
 function SkipPermissions() {
   const { agents, setEditor } = useApp()
   const rows = agents.filter((a) => a.skipPermissions)
   return (
     <div className="stack gap" data-setting="autonomy.skip-permissions">
       <span className="item-title">Acting on its own</span>
-      <p className="hint desc">Chats set to Act on its own in the message box. Turn one off in its Bot editor.</p>
+      <p className="hint desc">Set each Bot&apos;s permission level in its Bot editor.</p>
       {rows.length === 0 && <span className="hint">None.</span>}
       {rows.map((a) => (
         <div key={a.id} className="row gap">
