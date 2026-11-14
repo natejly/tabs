@@ -6,7 +6,7 @@ import { leaves, MAX_PANES, place, remove, replaceLeaf, sanitize, setRatio, type
 /**
  * The workbench: one strip of tabs per window, any of them tileable. Pure model, reducer and a tiny store (the UI is components/Workbench.tsx).
  *
- * - A tab is { kind, ref } owned by one Bot. `id = kind:ref`, so a tab appears once per window (opening it again focuses it, or its pane).
+ * - A tab is { kind, ref } owned by one Bot. A Browser tab's id also includes its Bot, so two Bots can open one address.
  * - `layout` is the tile tree; its leaves are pane ids (see PaneSource). null = one pane showing `focus`.
  * - A pane's content is a Bot's Main chat (`main:<botId>`, never a tab) or one tab. Closing a pane leaves its tab in the strip, closing the tab closes its pane.
  */
@@ -45,7 +45,7 @@ export const mainBotOf = (id: string | null | undefined): string | undefined => 
 export const sourceOf = (id: string): PaneSource => (isMainPane(id) ? { kind: 'main', botId: id.slice(MAIN.length) } : { kind: 'tab', tabId: id })
 export const paneIdOf = (src: PaneSource): string => (src.kind === 'main' ? mainPaneId(src.botId) : src.tabId)
 
-export const tabId = (kind: string, ref: string): string => `${kind}:${ref}`
+export const tabId = (kind: string, ref: string, botId?: string): string => kind === 'browser' && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`
 export const threadTabId = (threadId: string): string => tabId('thread', threadId)
 
 export type WbAction =
@@ -105,7 +105,7 @@ function neighbourOf(tabs: WbTab[], id: string): string | null {
 export function wbReducer(s: WbState, a: WbAction): WbState {
   switch (a.t) {
     case 'open': {
-      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
+      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref, a.tab.botId)
       const mp = mainPaneId(a.tab.botId)
       if (a.absorbMain && s.layout && leaves(s.layout).includes(mp)) {
         // A stale bare Main pane can coexist with its tab after a restored layout. Keep the existing tab pane; never show the chat twice.
@@ -132,7 +132,7 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
     }
     case 'replace': { // a blank "New tab" becomes what was picked, in the same strip and pane position
       const at = s.tabs.findIndex((t) => t.id === a.id)
-      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
+      const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref, a.tab.botId)
       if (at < 0) return wbReducer(s, { t: 'open', tab: a.tab })
       if (id === a.id) return s
       if (s.tabs.some((t) => t.id === id)) { const gone = wbReducer(s, { t: 'close', id: a.id }); return show(wbReducer(gone, { t: 'open', tab: a.tab, focus: false }), id) } // already open: focus that one, the blank goes
@@ -249,13 +249,16 @@ const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 export function sanitizeState(raw: unknown): WbState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const seen = new Set<string>()
+  const legacyIds = new Map<string, string>()
   const tabs: WbTab[] = []
   for (const v of Array.isArray(r.tabs) ? r.tabs : []) {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
     if (!str(o.kind) || !str(o.ref) || !str(o.botId)) continue
-    const id = tabId(o.kind, o.ref)
+    const id = tabId(o.kind, o.ref, o.botId)
     if (seen.has(id)) continue
     seen.add(id)
+    const legacyId = tabId(o.kind, o.ref)
+    if (!legacyIds.has(legacyId)) legacyIds.set(legacyId, id)
     const t: WbTab = { id, kind: o.kind, ref: o.ref, botId: o.botId, title: typeof o.title === 'string' ? o.title : '' }
     if (o.pinned === true) t.pinned = true
     const it = o.item as Record<string, unknown> | undefined
@@ -265,11 +268,11 @@ export function sanitizeState(raw: unknown): WbState {
   // Panes are saved as sources ({kind:'main',botId} | {kind:'tab',tabId}); the old format's leaves are plain tab ids, which read the same way.
   const known = new Set(seen)
   const idOf = (v: unknown): string | undefined => {
-    if (str(v)) return v
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-    const id = o.kind === 'main' && str(o.botId) ? mainPaneId(o.botId) : o.kind === 'tab' && str(o.tabId) ? o.tabId : undefined
-    if (id && isMainPane(id)) known.add(id)
-    return id
+    const id = str(v) ? v : o.kind === 'main' && str(o.botId) ? mainPaneId(o.botId) : o.kind === 'tab' && str(o.tabId) ? o.tabId : undefined
+    const migrated = id && !known.has(id) ? (legacyIds.get(id) ?? id) : id
+    if (migrated && isMainPane(migrated)) known.add(migrated)
+    return migrated
   }
   const readTree = (v: unknown): unknown => {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -284,7 +287,10 @@ export function sanitizeState(raw: unknown): WbState {
   const focus = fid && known.has(fid) && (!layout || shown.includes(fid)) ? fid : (shown[0] ?? tabs[0]?.id ?? null)
   const last: Record<string, string> = {}
   const lr = (r.last && typeof r.last === 'object' ? r.last : {}) as Record<string, unknown>
-  for (const [bot, id] of Object.entries(lr)) if (str(id) && tabs.some((t) => t.id === id && t.botId === bot)) last[bot] = id
+  for (const [bot, id] of Object.entries(lr)) {
+    const migrated = str(id) && !seen.has(id) ? (legacyIds.get(id) ?? id) : id
+    if (str(migrated) && tabs.some((t) => t.id === migrated && t.botId === bot)) last[bot] = migrated
+  }
   return { tabs, focus, layout, last }
 }
 
