@@ -224,6 +224,9 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     public func crews() async throws -> CrewsState { try await call("GET", "/api/crews") }
     public func createCrew(_ input: CrewCreate) async throws -> Crew { try await call("POST", "/api/crews", body: input) }
+    public func deleteCrew(_ id: String, files: Bool = false) async throws {
+        let _: Empty = try await call("DELETE", "/api/crews/\(id)" + (files ? "?files=delete" : ""))
+    }
     public func stopCrew(_ id: String) async throws -> InterruptResponse { try await call("POST", "/api/crews/\(id)/stop") }
     /// The whole Settings object. The app only reads `halted` from it; PUT sends back what it was given.
     public func settings() async throws -> JSONValue { try await call("GET", "/api/settings") }

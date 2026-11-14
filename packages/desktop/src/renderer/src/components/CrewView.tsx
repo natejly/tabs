@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { roleLine } from '../lib/crew'
 import { memberMood, memberOverlay, styleLabel } from '../lib/floor'
-import { CrewAvatar, Tip } from '../ui'
+import { ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { BotMessages } from './BotMessages'
 import { Chat } from './Chat'
 import { CrewFloorBar } from './CrewFloorBar'
@@ -21,6 +21,7 @@ export function CrewView() {
   const [tab, setTab] = useState<Tab>('thread')
   const [settings, setSettings] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [memberMenu, setMemberMenu] = useState<{ bot: NonNullable<(typeof members)[number]>; x: number; y: number } | null>(null)
   if (!crew) return null
   const members = crew.memberIds.map((id) => agents.find((a) => a.id === id)).filter((a) => !!a)
   const floor = crewFloors[crew.id]
@@ -56,7 +57,8 @@ export function CrewView() {
                 const label = [a.name, o.star && 'lead Bot', o.tag && o.tag !== 'lead' && o.tag, 'open chat'].filter(Boolean).join(', ')
                 return (
                   <Tip key={a.id} label={<><strong>{a.name}</strong>{roleLine(a.instructions) && <><br />{roleLine(a.instructions)}</>}{o.focus && <><br />{o.focus}</>}</>}>
-                    <button type="button" role="listitem" className={`floor-mate bot-scope${o.ring ? ' ring' : ''}${o.dim ? ' dim' : ''}${o.dashed ? ' dashed' : ''}`} style={botStyleOf(a) as React.CSSProperties} aria-label={label} onClick={() => select(a.id)}>
+                    <button type="button" role="listitem" className={`floor-mate bot-scope${o.ring ? ' ring' : ''}${o.dim ? ' dim' : ''}${o.dashed ? ' dashed' : ''}`} style={botStyleOf(a) as React.CSSProperties} aria-label={label} onClick={() => select(a.id)}
+                      onContextMenu={(e) => { e.preventDefault(); setMemberMenu({ bot: a, x: e.clientX, y: e.clientY }) }}>
                       <span className="floor-mate-ava">
                         <BotCrewmate agent={a} mood={memberMood(a.status, thinking)} size={40} />
                         {o.star && <span className="floor-star" aria-hidden="true">★</span>}
@@ -79,6 +81,10 @@ export function CrewView() {
         view={devMode && tab === 'activity' ? <div className="crew-activity"><BotMessages crewId={crew.id} /></div> : undefined}
       />
       {settings && <CrewSettings id={crew.id} onClose={() => setSettings(false)} />}
+      {memberMenu && <ContextMenu x={memberMenu.x} y={memberMenu.y} onClose={() => setMemberMenu(null)} items={[
+        { label: `Open ${memberMenu.bot.name}`, icon: 'info', onSelect: () => select(memberMenu.bot.id) },
+        { label: 'Remove from crew', icon: 'x', danger: true, onSelect: () => api.updateCrew(crew.id, { memberIds: crew.memberIds.filter((id) => id !== memberMenu.bot.id) }).then(() => api.crews().then(setCrews)).catch((e) => setErr(errText(e))) },
+      ] satisfies MenuItem[]} />}
     </>
   )
 }
