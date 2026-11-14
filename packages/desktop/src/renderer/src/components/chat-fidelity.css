@@ -15,22 +15,16 @@
 .chat:has(.chat-bar) .transcript.transcript { padding-top: 92px; scroll-padding-top: 92px; }
 
 /* ---- transcript: 760 column centered, item gap 22 ---- */
-.chat .transcript-col { max-width: none; gap: 22px; } /* spans the pane inside the transcript padding: Bot left, owner right */
-.chat .transcript-col:has(> .greet) { max-width: none; padding: 36px 0 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
+.chat .transcript-col { max-width: var(--chat-col); margin-inline: auto; gap: 22px; } /* spans the pane up to the column cap, centered: Bot left, owner right of the column */
+.chat .transcript-col:has(> .greet) { padding: 36px 0 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
 
-/* Bot turns as prose (messageBubbles off): the 24px character beside the first message, content column from 38px */
-.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item { position: relative; padding-left: 38px; }
-.chat .turn-ava { position: absolute; left: 0; top: 1px; width: 24px; height: 24px; display: grid; place-items: center; }
-.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside: text starts at the 38px column and the first line meets the character */
+/* Bot turns as prose (messageBubbles off): no character, text flush left */
+.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside */
 /* crew prose: the sender name sits 12px in, so the reply text starts at the same x and 2px under it (the .md surface padding would add 16px across and 12px down) */
 .chat.crew-view .transcript:not(.bubbles) .sender-body .assistant > .md { padding: 2px 0 0 var(--s-3); }
 .chat .assistant { font-size: 15px; line-height: 1.6; }
 
-/* Bot turns as bubbles (the default): same 24px character at the first bubble of a turn, bubbles and full-width cards share the 38px column, bubble mirrors the owner's (18/18/18/4) on the raised surface */
-.chat:not(.crew-view) .transcript.bubbles .bot-item { padding-left: 38px; }
-.chat:not(.crew-view) .transcript.bubbles .bub-agent { padding-left: 38px; }
-.chat .transcript.bubbles .bub-agent .bot-item { padding-left: 0; }
-.chat .transcript.bubbles .bub-agent .turn-ava { left: -38px; top: 8px; }
+/* Bot turns as bubbles (the default): no character; bubble mirrors the owner's (18/18/18/4) on the raised surface */
 .chat .transcript.bubbles .bub-agent .assistant { padding: 12px 16px; font-size: 15px; line-height: 1.55; border: 1px solid var(--border); border-radius: 18px; background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
 .chat .transcript.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: 4px; }
 [data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { background: var(--surface-2); }
@@ -38,13 +32,11 @@
 .chat .transcript.bubbles .bub-agent .assistant .md-table { max-width: 100%; overflow-x: auto; } /* wide content scrolls inside the bubble */
 .chat .transcript.bubbles .bub-agent .assistant .md > :first-child { margin-top: 0; }
 .chat .transcript.bubbles .bub-agent .assistant .md > :last-child { margin-bottom: 0; }
-/* crew: the sender column already carries the avatar and name */
-.chat.crew-view .transcript.bubbles .sender-body .bub-agent { padding-left: 0; }
 
 /* owner messages: neutral raised bubble, right aligned, capped at 480 */
 .chat .msg-user { max-width: min(70%, 720px); }
-/* Bot bubbles stop at 70% of the pane (+ the 38px avatar column) / 720; cards and steps keep the wider column cap */
-.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: min(calc(70% + 38px), 758px); }
+/* Bot bubbles stop at 70% of the pane / 720, like the owner's; cards and steps keep the wider column cap */
+.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: min(70%, 720px); }
 .chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 18px 18px 4px 18px; background: var(--surface-2); color: var(--text); font-size: 15px; line-height: 1.5; }
 
 /* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */

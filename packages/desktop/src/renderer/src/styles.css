@@ -620,8 +620,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
-@media (min-width: 1100px) { .transcript { padding-inline: var(--s-8); } }
-@media (min-width: 1400px) { .transcript { padding-inline: var(--s-10); } }
+.chat { --chat-pad: var(--s-6); --chat-col: 1040px; } /* pane edge inset and the conversation column cap, shared by transcript and composer */
+@media (min-width: 1100px) { .chat { --chat-pad: var(--s-8); } }
+@media (min-width: 1400px) { .chat { --chat-pad: var(--s-10); } }
+.chat .transcript { padding-inline: var(--chat-pad); }
+.chat .composer-wrap { box-sizing: content-box; max-width: var(--chat-col); padding-inline: var(--chat-pad); }
 .load-earlier { color: var(--text-3); }
 .flash { animation: flash 1.6s var(--ease); border-radius: var(--radius-md); }
 @keyframes flash { 0%, 40% { background: var(--accent-soft); } }
@@ -2331,11 +2334,9 @@ button.reaction-pill { cursor: pointer; }
 @keyframes typing-dot { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .typing-bubble i { animation: none; opacity: .6; } }
 
-/* Group chats: sender avatar beside the last bubble of a run, name above the first. Owner messages have none. */
-.sender-run { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-2); align-items: start; }
-.sender-avatar { width: 24px; min-height: 1px; display: flex; align-items: flex-start; }
+/* Group chats: the sender's name (in its color) above the first bubble of a run. Owner messages have none. */
 .sender-body { min-width: 0; }
-.sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
+.sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); font-weight: 600; color: var(--bot-strong); }
 .tool-undo { padding: 0 var(--s-2); }
 .tool-undo:empty { display: none; }
 
