@@ -58,7 +58,7 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await expect(img).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
   await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
-  await expect(page.locator('.bt-bar')).toContainText('is driving')
+  await expect(page.locator('.bt-bar')).toContainText('is driving · clicks paused')
   // View only: a click on the page does nothing.
   await clickAt(page, 0.3, 0.15)
   await page.keyboard.type('nope')

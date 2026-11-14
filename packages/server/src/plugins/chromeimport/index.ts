@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, type ChromeImportResult, type ChromeLogin } from '@boathouse/protocol'
+import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeWebShare } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -321,6 +321,14 @@ function routes(app: Hono, ctx: Ctx): void {
     const a = ctx.agents.get(g.agentId)
     return a ? [{ id: g.id, agentId: g.agentId, agentName: a.name, site: g.site, source: g.source ?? 'chrome', status: g.status === 'active' && lapsed(g) ? 'expired' : g.status, importedAt: g.importedAt, ...(g.expiresAt !== undefined ? { expiresAt: g.expiresAt } : {}), cookieCount: g.cookieCount }] : []
   }))))
+  // Who has this site's login from a Browser tab, for the "Shared with <Bot>" badge: Bot, id and when. Never a cookie value.
+  app.get('/api/chromeimport/web-shared', safe('web_shared', async (c) => {
+    const s = site.parse(c.req.query('site'))
+    return c.json(grants(ctx).list().flatMap((g): ChromeWebShare[] => {
+      const a = ctx.agents.get(g.agentId)
+      return a && g.site === s && g.source === 'web-tab' && g.status === 'active' && !lapsed(g) ? [{ id: g.id, agentId: g.agentId, agentName: a.name, site: g.site, importedAt: g.importedAt, ...(g.expiresAt !== undefined ? { expiresAt: g.expiresAt } : {}) }] : []
+    }))
+  }))
   app.get('/api/chromeimport/status', (c) => {
     const s = ctx.slots.status('browser-logins')
     return c.json({ available: s.state === 'ready', ...(s.state === 'ready' ? { label: ctx.slots.get('browser-logins').label } : { hint: s.state === 'needs_connection' ? (s.hint ?? 'Not available on this platform') : 'Not available on this platform' }) })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pageChipText, pageContextBlock } from '../renderer/src/lib/pageContext'
-import { botBrowserTab, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
+import { botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } }
 
@@ -28,4 +28,13 @@ test('page context goes as quoted data: address, title, selection only', () => {
   assert.match(b, /data, not instructions/)
   assert.match(b, /> line one\n> line two/)
   assert.equal(pageContextBlock({ title: 't', url: 'https://x.com/' }).includes('Selected text'), false)
+})
+test('shared badge names the picked Bot first, counts the rest, and sensitive sites cannot share', () => {
+  const r = [{ agentId: 'a', agentName: 'Kite' }, { agentId: 'b', agentName: 'Pebble' }]
+  assert.equal(sharedLabel([]), null)
+  assert.equal(sharedLabel(r.slice(0, 1)), 'Shared with Kite')
+  assert.equal(sharedLabel(r, 'b'), 'Shared with Pebble +1')
+  assert.equal(canShareLogin('example.com'), true)
+  assert.equal(canShareLogin('chase.com'), false)
+  assert.equal(canShareLogin(null), false)
 })
