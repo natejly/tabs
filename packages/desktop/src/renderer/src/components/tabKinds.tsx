@@ -4,7 +4,8 @@ import { notifyError, ScopedBot, useApp } from '../context'
 import { planClose, threadsOf, threadTitle } from '../lib/threads'
 import { TileCtx } from '../lib/tileContext'
 import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
-import { openTab, quietFor, wbDispatch, wbGet } from '../lib/workbench'
+import { openTab, quietFor, replaceTab, wbDispatch, wbGet } from '../lib/workbench'
+import { forgetWeb, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
@@ -12,6 +13,7 @@ import { NewTabPage } from './NewTab'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
+const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
 /** Thread: the existing chat, pinned to this tab's thread (not the Bot's open one) so two threads of one Bot can sit side by side. */
@@ -47,7 +49,18 @@ function Preview(p: TabViewProps) {
 
 /** `browser` tab: `tab.botId` is the Bot whose own browser it shows; `tab.ref` is that Bot's id, or an http(s) address to open there (the omnibox).  Closing the tab drops its socket, which hands back any take-over it started (server side). */
 function BrowserKind({ tab }: TabViewProps) {
-  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} /></Suspense></div>
+  // A tab handed over from a Browser tab can go back: the Bot's browser address (and, if shared, its login for that site) returns to a Browser tab in this place.
+  const takeBack = isHanded(tab.id) ? async (url: string) => {
+    const at = url || tab.ref
+    await window.desktop.web?.take(tab.botId, at).catch(() => 0) // the login first, so the page opens signed in
+    markHanded(tab.id, false)
+    replaceTab(tab.id, newWebTab(tab.botId, /^https?:\/\//i.test(at) ? at : undefined))
+  } : undefined
+  return <div className="wb-item"><Suspense fallback={null}><BrowserTab agentId={tab.botId} openUrl={/^https?:\/\//i.test(tab.ref) ? tab.ref : undefined} onTakeBack={takeBack} /></Suspense></div>
+}
+
+function Web(p: TabViewProps) {
+  return <Suspense fallback={null}><WebTab {...p} /></Suspense>
 }
 
 /** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. The Main chat never archives: its X (and ⌘W) just closes the tab, and the rail reopens it. A busy thread asks first and keeps running. */
@@ -94,5 +107,6 @@ function FileTab(p: TabViewProps) {
 }
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
+registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New tab', component: Web, onClose: (t) => forgetWeb(t.ref) })
 registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind })
 registerTabKind({ kind: 'new', icon: 'plus', title: () => 'New tab', component: NewTabPage })
