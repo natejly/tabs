@@ -95,7 +95,7 @@ test('typing routes: localhost is a Preview, other URLs Browser then Bot browser
   assert.deepEqual(newTabModel('example.com', src).results.map((x) => x.act.do).slice(0, 3), ['web', 'open', 'external'])
   assert.deepEqual(newTabModel('@hex plan lunch', src).all[0]!.act, { do: 'thread', botId: 'h', message: 'plan lunch' })
   const words = newTabModel('best pizza near me', src).all
-  assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://duckduckgo.com/?q=best%20pizza%20near%20me' })
+  assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://www.google.com/search?q=best%20pizza%20near%20me' })
   assert.equal(newTabModel('@hex plan lunch', src).all.some((x) => x.act.do === 'web'), false)
   assert.equal(newTabModel('example.com', { ...src, web: false }).all.some((x) => x.act.do === 'web'), false)
 })

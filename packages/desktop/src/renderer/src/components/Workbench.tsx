@@ -326,10 +326,10 @@ const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, cl
   const box = !solo && rect ? { left: rect.x + G / 2, top: rect.y + G / 2, width: Math.max(0, rect.w - G), height: Math.max(0, rect.h - G) } : undefined
   const name = bot?.name ?? 'Bot'
   return (
-    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
+    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind} data-top={!solo && rect && rect.y < 1 ? '' : undefined}
       role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
-      {!solo && tab.kind !== 'thread' && (
+      {!solo && tab.kind !== 'thread' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
         <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>
           <div className="chat-title">
             {bot && <Avatar agent={bot} size="sm" />}

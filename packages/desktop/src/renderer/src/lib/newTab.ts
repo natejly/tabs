@@ -1,5 +1,6 @@
 import { previewLabel } from '../../../shared/previewUrl'
 import { buildRows, classifyUrl, parseQuery, statusWord, textScore, type Row, type Source } from './omnibox'
+import type { SearchEngineId } from '@boathouse/protocol'
 import { webTarget } from '../../../shared/webUrl'
 import { formatRelative } from './format'
 import { itemTab, openTab, type OpenTab, type WbTab } from './workbench'
@@ -60,6 +61,8 @@ export function pagesOf(tabs: WbTab[], urlOf: (ref: string) => string): OPage[] 
 }
 
 export interface NewTabSource extends Source {
+  /** Search engine for "Search the web" (Settings). */
+  searchEngine?: SearchEngineId
   pages: OPage[]
   /** Thread id -> Ready / Thinking / Working / Needs you. */
   words: Record<string, string>
@@ -85,6 +88,7 @@ function fromRow(r: Row, src: NewTabSource): Choice | null {
     }
     case 'item': { const tab = itemTab(r.i.item, r.i.botId); return tab ? { group: GROUP.files, kind: r.i.kind, label: r.i.item.title, sub: `${r.i.kind === 'canvas' ? 'Canvas' : 'File'}${SEP}${botName(src, r.i.botId)}`, when: formatRelative(r.i.updatedAt, src.now), botId: r.i.botId, verb: 'Open', act: { do: 'open', tab } } : null }
     case 'preview': return r.botId ? { ...start, kind: 'link', label: `Open preview: ${previewLabel(r.url)}`, botId: r.botId, verb: 'Preview', act: { do: 'open', tab: { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } } : null
+    case 'site': return { ...start, group: r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited', kind: 'link', label: r.s.title, sub: `${r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited'}${SEP}${hostOf(r.s.url)}`, botId: r.botId, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.s.url } }
     case 'web': return { ...start, kind: 'link', label: 'Open in Browser', sub: r.url, botId: r.botId, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.url } }
     case 'browser': return { ...start, kind: 'link', label: `Open in ${botName(src, r.botId)}'s browser`, sub: r.url, botId: r.botId, verb: 'Bot browser', act: { do: 'open', tab: { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } }
     case 'external': return { ...start, kind: 'link', label: 'Open in your browser', sub: r.url, verb: 'Default browser', act: { do: 'external', url: r.url } }
@@ -131,7 +135,7 @@ export function newTabModel(query: string, src: NewTabSource): Model {
   const tile = auto ? tiles(src).filter((c) => textScore(q, c.label) >= 80) : []
   const bot = src.focusBot?.id ?? src.bots[0]?.id
   // Plain words (not a Bot, thread or address) can also be searched for in the Browser tab: last, so Enter still opens what was typed for.
-  const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ group: GROUP.search, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q)!.url } }] : []
+  const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ group: GROUP.search, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q, src.searchEngine)!.url } }] : []
   const results = [...strong, ...rows, ...weak, ...tile, ...search]
   return { bots: [], tiles: [], recent: [], results, all: results, best: results.length ? 0 : -1 }
 }

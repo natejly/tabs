@@ -2,11 +2,12 @@ import { app, session, webContents, type Session, type WebContents } from 'elect
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { cookiesForSite, downloadName, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
+import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
+import { visited, visitTitle } from './chromeOwner'
 
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no preload or node, sandboxed,
@@ -15,9 +16,6 @@ import type { ChromeCookie } from '@boathouse/protocol'
  */
 const webSession = (): Session => session.fromPartition(WEB_PARTITION)
 export const isWebSession = (s: Session): boolean => s === webSession()
-
-/** Keys the page would swallow (⌘T, ⌘W, ⌘L, ⌘R, ⌘F...) go to the app window as keydowns instead, so the tab strip and the toolbar keep working while the page has focus. */
-const FORWARD = /^(t|n|w|l|r|f|k|,|\.|\[|\]|\\|[1-9])$/i
 
 export function installWebGuard(appUrls: () => string[]): void {
   let locked = false
@@ -50,11 +48,15 @@ export function installWebGuard(appUrls: () => string[]): void {
       return { action: 'deny' }
     })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
+    // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
+    wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
+    wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
+    wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
     wc.on('will-navigate', nav)
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     wc.on('before-input-event', (e, input) => {
-      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt || !FORWARD.test(input.key)) return
+      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt || !forwardsToApp(input)) return
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
