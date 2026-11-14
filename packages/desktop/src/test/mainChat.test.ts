@@ -5,7 +5,7 @@ import { parseChatLink, parseChatThread } from '../main/remote'
 import type { ThreadInfo } from '@boathouse/protocol'
 import { mainFirst, mainOf, mainTarget, planClose, routeTarget, setThreads, threadTitle } from '../renderer/src/lib/threads'
 import { openMain, wantThread } from '../renderer/src/lib/mainChat'
-import { openTab, paneTab, shownTabs, wbDispatch, wbGet, wbReset } from '../renderer/src/lib/workbench'
+import { openTab, shownTabs, wbDispatch, wbGet, wbReset } from '../renderer/src/lib/workbench'
 
 const mem = new Map<string, string>()
 ;(globalThis as { localStorage?: unknown }).localStorage ??= { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) } // the workbench store saves on every change
@@ -56,34 +56,39 @@ test('notification and push links carry the thread; without one they open Main',
   assert.equal(parseChatThread('boathouse://chat/bot-1'), undefined)
 })
 
-test('rail click: the Main chat shows in the focused pane without a tab; a pane already showing it takes focus', async () => {
+test('rail click: the Main chat opens as a tab; a second click focuses it, no duplicate', async () => {
   setThreads('a', [th('m', { main: true }), th('s')])
   setThreads('b', [th('mb', { main: true, agentId: 'b' })])
   wbReset()
   openTab({ kind: 'thread', ref: 's', botId: 'a', title: 's' })
   await openMain('a', 's')
-  assert.equal(wbGet().focus, 'main:a')
-  assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s']) // no Main tab
-  await openMain('b', 'mb') // replaces the focused pane
-  assert.deepEqual(shownTabs(wbGet()), ['main:b'])
-  wbDispatch({ t: 'main', botId: 'a', beside: true })
-  assert.deepEqual(shownTabs(wbGet()), ['main:b', 'main:a'])
-  await openMain('b', 'mb') // already showing: focus that pane, replace nothing
-  assert.deepEqual(shownTabs(wbGet()), ['main:b', 'main:a'])
-  assert.equal(wbGet().focus, 'main:b')
-  await openMain('a', 'mb', { beside: true }) // beside, but already showing: focus it
-  assert.equal(wbGet().focus, 'main:a')
-  assert.equal(paneTab(wbGet(), 'main:a')?.botId, 'a')
+  assert.equal(wbGet().focus, 'thread:m')
+  assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s', 'thread:m'])
+  openTab({ kind: 'thread', ref: 's', botId: 'a', title: 's' })
+  await openMain('a', 's')
+  assert.equal(wbGet().focus, 'thread:m')
+  assert.equal(wbGet().tabs.length, 2) // focused, not duplicated
+  await openMain('b', 'mb')
+  assert.equal(wbGet().focus, 'thread:mb')
+  await openMain('a', 's', { beside: true }) // beside, already open: focus it
+  assert.equal(wbGet().focus, 'thread:m')
 })
 
-test('a side-thread deep link opens a tab; a link to the Main thread (even as a tab request) shows the pane', async () => {
+test('a Main pane showing (page-tab question, rail drag) is absorbed by the rail click, not left beside its own tab', async () => {
+  setThreads('a', [th('m', { main: true }), th('s')])
+  wbReset()
+  openTab({ kind: 'thread', ref: 's', botId: 'a', title: 's' })
+  wbDispatch({ t: 'main', botId: 'a', beside: true })
+  assert.deepEqual(shownTabs(wbGet()), ['thread:s', 'main:a'])
+  await openMain('a', 's')
+  assert.deepEqual(shownTabs(wbGet()), ['thread:s', 'thread:m'])
+})
+
+test('a side-thread deep link opens that thread as a tab', async () => {
   setThreads('a', [th('m', { main: true }), th('s')])
   wbReset()
   wantThread('a', 's')
   await openMain('a', 'm')
   assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s'])
   assert.equal(wbGet().focus, 'thread:s')
-  openTab({ kind: 'thread', ref: 'm', botId: 'a', title: '' }) // any caller that still names the Main thread
-  assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s'])
-  assert.equal(wbGet().focus, 'main:a')
 })
