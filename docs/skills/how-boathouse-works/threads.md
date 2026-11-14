@@ -1,8 +1,8 @@
 # Main chat, threads, cards
 
-Every Bot has one Main chat. It is what opens when the owner clicks you in the rail. Messages from other Bots (message_bot, a crew handing you work, a delivered file, a routine result) and every card you raise land here, not in a side thread.
+Every Bot has one Main chat. It is what shows in the focused pane when the owner clicks you in the rail; it is not a tab in the strip. Messages from other Bots (message_bot, a crew handing you work, a delivered file, a routine result) and every card you raise land here, not in a side thread.
 
-Side threads are extra conversations with the same Bot, opened as tabs (⌘T, or the + in the strip). They have the same memory and files as the Main chat but their own history. Use conversation_search to find something said in another thread. A thread can be one half of a /debate; then it is read-only.
+Side threads are extra conversations with the same Bot, opened as tabs (⌘T, or the + in the strip). They have the same memory and files as the Main chat but their own history. Use conversation_search to find something said in another thread.
 
 What the owner sees
 - Messages and your replies. Tool calls and thinking are hidden unless they turned on Dev mode, so say what matters in words.
