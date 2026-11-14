@@ -84,6 +84,6 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
   if (!note || seenSet().has(note.key) || !Notification.isSupported() || !ok(getWindow(), !!note.approvalId, entry.agentId)) return
   remember(seenSet(), note.key)
   saveSeen()
-  pending.push({ ...note, agentId: entry.agentId, agentName: agentName(entry.agentId) })
+  pending.push({ ...note, agentId: entry.agentId, sessionId: entry.sessionId.split('~')[0], agentName: agentName(entry.agentId) })
   timer ??= setTimeout(() => flush(getWindow, open), note.approvalId ? 0 : 1200)
 }
