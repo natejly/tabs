@@ -28,7 +28,7 @@ type Mode = 'open' | 'split' | 'bg'
  * Typing swaps all of that for a grouped result list. Choices and matching: lib/newTab.ts (the ⌘N matcher). A pick replaces this tab in place; ⇧↵ opens beside it, ⌥↵ in the background.
  */
 export function NewTabPage({ tab, focused, close }: TabViewProps) {
-  const { agents, navigate } = useApp()
+  const { agents, navigate, settings } = useApp()
   const tick = useThreadsTick()
   const wb = useWorkbench()
   const [query, setQuery] = useState('')
@@ -65,7 +65,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     window.desktop.chromeOwner?.sites(q).then((rows) => { if (!dead) setSites({ q, rows }) }).catch(() => {})
     return () => { dead = true }
   }, [query])
-  const model = useMemo(() => newTabModel(query, { sites: sites.q === query.trim() ? sites.rows : [], bots, threads, words, pages, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web') }), [query, sites, bots, threads, words, pages, lib, tab.botId])
+  const model = useMemo(() => newTabModel(query, { sites: sites.q === query.trim() ? sites.rows : [], bots, threads, words, pages, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), searchEngine: settings.searchEngine }), [query, settings.searchEngine, sites, bots, threads, words, pages, lib, tab.botId])
   const { all } = model
   useEffect(() => setIdx(Math.max(0, model.best)), [query]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])

@@ -1,5 +1,6 @@
 import { previewLabel } from '../../../shared/previewUrl'
 import { buildRows, classifyUrl, parseQuery, statusWord, textScore, type Row, type Source } from './omnibox'
+import type { SearchEngineId } from '@boathouse/protocol'
 import { webTarget } from '../../../shared/webUrl'
 import { formatRelative } from './format'
 import { itemTab, openTab, type OpenTab, type WbTab } from './workbench'
@@ -60,6 +61,8 @@ export function pagesOf(tabs: WbTab[], urlOf: (ref: string) => string): OPage[] 
 }
 
 export interface NewTabSource extends Source {
+  /** Search engine for "Search the web" (Settings). */
+  searchEngine?: SearchEngineId
   pages: OPage[]
   /** Thread id -> Ready / Thinking / Working / Needs you. */
   words: Record<string, string>
@@ -132,7 +135,7 @@ export function newTabModel(query: string, src: NewTabSource): Model {
   const tile = auto ? tiles(src).filter((c) => textScore(q, c.label) >= 80) : []
   const bot = src.focusBot?.id ?? src.bots[0]?.id
   // Plain words (not a Bot, thread or address) can also be searched for in the Browser tab: last, so Enter still opens what was typed for.
-  const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ group: GROUP.search, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q)!.url } }] : []
+  const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ group: GROUP.search, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q, src.searchEngine)!.url } }] : []
   const results = [...strong, ...rows, ...weak, ...tile, ...search]
   return { bots: [], tiles: [], recent: [], results, all: results, best: results.length ? 0 : -1 }
 }
