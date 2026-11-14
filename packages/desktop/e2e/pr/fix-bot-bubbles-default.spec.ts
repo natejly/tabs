@@ -40,10 +40,9 @@ test('Bot replies are bubbles by default: left, character on the first of a turn
     expect(await card.evaluate((n) => !!n.closest('.bub'))).toBe(false) // cards are not bubbles
 
     const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
-    await expect(page.locator('.turn-ava')).toHaveCount(3) // one character per Bot turn (three owner messages sent)
-    const b = (await bub.boundingBox())!, a = (await page.locator('.turn-ava').first().boundingBox())!, col = (await page.locator('.transcript-col').boundingBox())!
-    expect(a.x + a.width).toBeLessThan(b.x) // character sits left of the first bubble
-    expect(b.x - col.x).toBeGreaterThanOrEqual(36) // bubbles share the 38px column
+    await expect(page.locator('.turn-ava')).toHaveCount(0) // no character beside Bot replies
+    const b = (await bub.boundingBox())!, col = (await page.locator('.transcript-col').boundingBox())!
+    expect(Math.abs(b.x - col.x)).toBeLessThanOrEqual(2) // bubbles sit flush left of the column
     expect(await bub.evaluate((n) => getComputedStyle(n).borderTopLeftRadius)).toBe('18px')
     expect(await bub.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     // wide content scrolls inside the bubble, never past it
@@ -96,6 +95,6 @@ test('prose stays selectable: messageBubbles off drops the bubble layer', async 
   await box.press('Enter')
   await expect(page.locator('.assistant .md').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.transcript.bubbles')).toHaveCount(0)
-  await expect(page.locator('.turn-ava').first()).toBeVisible()
+  await expect(page.locator('.turn-ava')).toHaveCount(0)
   await call(e, 'PUT', '/api/settings', { ...(await call(e, 'GET', '/api/settings')), messageBubbles: s.messageBubbles })
 })
