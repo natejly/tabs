@@ -378,7 +378,7 @@ export function BotEditor() {
                   <>
                     <div className="ed-group">
                       <div className="ed-label">Shape</div>
-                      <div className="crew-row ed-shapes" role="radiogroup" aria-label="Crewmate shape">
+                      <div className="crew-row ed-shapes" role="radiogroup" aria-label="Avatar shape">
                         {MATE_SHAPES.map((sh, i) => (
                           <button key={sh} type="button" role="radio" aria-checked={crew.shape === sh} aria-label={MATE_SHAPE_LABELS[sh]} title={MATE_SHAPE_LABELS[sh]} className={crew.shape === sh ? 'crew-opt on' : 'crew-opt'} onClick={() => setCrew({ shape: sh })}>
                             <Crewmate shape={sh} color={crew.color} size={40} seed={i + 3} track={false} label="" />
@@ -388,7 +388,7 @@ export function BotEditor() {
                     </div>
                     <div className="ed-group">
                       <div className="ed-label">Color</div>
-                      <div className="crew-row ed-colors" role="radiogroup" aria-label="Crewmate color">
+                      <div className="crew-row ed-colors" role="radiogroup" aria-label="Avatar color">
                         {MATE_COLOR_IDS.map((c) => <button key={c} type="button" role="radio" aria-checked={crew.color === c} aria-label={c[0].toUpperCase() + c.slice(1)} title={c[0].toUpperCase() + c.slice(1)} className={crew.color === c ? 'crew-swatch on' : 'crew-swatch'} style={{ background: MATE_COLORS[c] }} onClick={() => setCrew({ color: c })} />)}
                       </div>
                     </div>

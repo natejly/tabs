@@ -1,7 +1,7 @@
 import BoathouseKit
 import SwiftUI
 
-/// Home ("Your crew"): a NEEDS YOU strip for pending approvals above a 2-column grid of Bot cards, grouped as the desktop rail is
+/// Home ("Your Bots"): a NEEDS YOU strip for pending approvals above a 2-column grid of Bot cards, grouped as the desktop rail is
 /// (Pinned, each crew, Recent, Hidden), with a New message bar. Search and the list rows still work (search results are the old list rows).
 struct SidebarView: View {
     @Environment(AppState.self) private var state
@@ -48,7 +48,7 @@ struct SidebarView: View {
                 } else {
                     needsYou
                     if let main = state.agents.first(where: { $0.isMain == true }) {
-                        sectionLabel("CREW")
+                        sectionLabel("BOTS")
                         LazyVGrid(columns: columns, spacing: 10) { HomeBotCard(agent: main) }
                     }
                     group("pinned", "PINNED", ids: r.pinned)
@@ -137,7 +137,7 @@ struct SidebarView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Your crew").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text("Your Bots").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.text)
                     Text(subtitle).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                 }
                 Spacer(minLength: 8)
