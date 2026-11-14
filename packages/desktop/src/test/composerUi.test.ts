@@ -5,8 +5,9 @@ import { test } from 'node:test'
 const src = readFileSync(new URL('../renderer/src/components/Composer.tsx', import.meta.url), 'utf8')
 
 test('composer: "+" Attach files button, no mic, no read-aloud control, no attach caps', () => {
-  assert.match(src, /aria-label="Attach files"[^>]*onClick=\{\(\) => fileInput\.current\?\.click\(\)\}>\s*<Icon name="plus" \/>/)
-  assert.match(src, /<Tip label="Attach files"/)
+  // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
+  assert.match(src, /aria-label=\{pages\.length \? 'Attach' : 'Attach files'\}[\s\S]*?if \(!pages\.length\) return fileInput\.current\?\.click\(\)[\s\S]*?<Icon name="plus" \/>/)
+  assert.match(src, /<Tip label=\{pages\.length \? 'Attach' : 'Attach files'\}/)
   assert.doesNotMatch(src, /MicButton|SpeakerToggle|Read replies aloud|insertDictation|stopSpeaking/)
   assert.match(src, /Hands-free voice/)
   assert.doesNotMatch(src, /mic-hint|prominent/)
