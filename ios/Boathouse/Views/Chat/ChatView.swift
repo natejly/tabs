@@ -314,6 +314,23 @@ struct ChatView: View {
                     BotCrewmate(agent: a, size: 22)
                     Text(a.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { state.open(.chat(a.id)) }
+                .contextMenu {
+                    Button { state.open(.chat(a.id)) } label: {
+                        Label("Open \(a.name)", systemImage: "person")
+                    }
+                    Button(role: .destructive) {
+                        Task {
+                            await state.rowAction {
+                                _ = try await $0.updateCrew(id, CrewPatch(memberIds: state.crew(id)?.memberIds.filter { $0 != a.id } ?? []))
+                                return nil
+                            }
+                        }
+                    } label: {
+                        Label("Remove from crew", systemImage: "person.badge.minus")
+                    }
+                }
             }
             if crewMembers.count > 4 { Text("+\(crewMembers.count - 4)").font(.system(size: 13)).foregroundStyle(Theme.text3) }
         }
