@@ -30,3 +30,10 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.deepEqual(searchSettings('   '), [])
   assert.deepEqual(searchSettings('zzzzqq'), [])
 })
+
+test('everyday model rows are Main, Per Bot and Background; backup and spoken-reply models wait for Dev mode', () => {
+  const tier = (id: string) => settingsEntry(id)?.tier
+  assert.deepEqual(['models.default', 'models.reviewer', 'models.per-bot'].map(tier), ['everyday', 'everyday', 'everyday'])
+  assert.deepEqual(['models.fallback', 'voice.model'].map(tier), ['dev', 'dev'])
+  assert.equal(settingsEntry('models.reviewer')?.key, 'reviewerModel') // saved values keep working
+})
