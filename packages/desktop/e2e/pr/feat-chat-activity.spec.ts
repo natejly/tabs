@@ -38,12 +38,18 @@ const ourTurn = (page: Page) => expect.poll(() => row(page).innerText(), { timeo
 const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await row(page).screenshot({ path: `${SHOTS}/${name}-row.png` }); await page.screenshot({ path: `${SHOTS}/${name}-window.png` }) } }
 const prefOff = (page: Page) => page.evaluate(() => localStorage.setItem('boathouse.avatarPresence', '0'))
 
-test('working row: running shimmer, plain phrase, compositor-only, gone with the turn', async ({ page }) => {
+test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gone with the turn', async ({ page }) => {
   await ask(page, 'chat activity hold')
+  const mini = page.locator('.typing-row .ava-mini')
+  await expect(mini).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
 
-  await test.step('a. no character beside the status line (removed from the transcript)', async () => {
-    await expect(page.locator('.typing-row .ava-mini')).toHaveCount(0)
+  await test.step('a. mini Bot is the Crewmate character, ~28px, hidden from AT', async () => {
+    // poll: a Bot's first-open setup turn can show the row before ours (layout still settling)
+    await expect.poll(async () => { const b = await mini.boundingBox(); return !!b && b.width > 25 && b.width < 32 && b.height > 25 && b.height < 32 }).toBe(true)
+    await expect(mini.locator('.crewmate')).toHaveCount(1)
+    await expect(mini.locator('img, [class*="app-icon"]')).toHaveCount(0)
+    await expect(mini).toHaveAttribute('aria-hidden', 'true')
   })
 
   const line = page.locator('.typing-row .activity-line.shimmer')
@@ -88,19 +94,23 @@ test('dev mode: the tool card reads plain too', async ({ page }) => {
   await expect(page.locator('.tool-row').first().locator('.tool-head')).not.toContainText('calendar_list')
 })
 
-test('e. reduced motion: nothing runs in the row, text is plain', async ({ page }) => {
+test('e. reduced motion: nothing runs in the row, text is plain, the pose stays', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await ask(page, 'chat activity hold')
+  const mini = page.locator('.typing-row .ava-mini')
+  await expect(mini).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
   await page.waitForTimeout(500)
   const running = await row(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
   expect(running).toEqual([])
   const st = await page.locator('.typing-row .activity-line.shimmer').evaluate((el) => ({ img: getComputedStyle(el).backgroundImage, fill: getComputedStyle(el).webkitTextFillColor }))
   expect(st.img).toBe('none'); expect(st.fill).not.toBe('rgba(0, 0, 0, 0)')
+  await expect(mini.locator('.crewmate')).toBeVisible()
+  expect((await mini.locator('.crewmate').boundingBox())!.width).toBeGreaterThan(20)
   await shot(page, 'reduced')
 })
 
-test('f. Settings > Appearance > Animated avatar off and on: the status text stays, no mini Bot either way', async ({ page }) => {
+test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stays; back on restores it', async ({ page }) => {
   const toggle = async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await openSettingsPage(page, 'Appearance')
@@ -115,8 +125,8 @@ test('f. Settings > Appearance > Animated avatar off and on: the status text sta
   await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
   await toggle()
   await ask(page, 'chat activity hold', bot())
+  await expect(page.locator('.typing-row .ava-mini')).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
-  await expect(page.locator('.typing-row .ava-mini')).toHaveCount(0) // the transcript no longer draws a character, pref on or off
 })
 
 test('g. the child-work status link keeps its shimmer (it once lost the gradient to a background shorthand)', async ({ page }) => {
@@ -148,7 +158,7 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
     if (scenario === 'idle') await openBot(page, bot()); else await ask(page, 'chat activity long')
     if (scenario !== 'idle') {
       await ourTurn(page)
-      expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(0)
+      expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(scenario === 'working-off' ? 0 : 1)
       if (scenario === 'working-nomini') { // pref stays on, so the sidebar Bot is mounted: only the mini is removed
         await page.addStyleTag({ content: '.ava-mini{display:none}' })
         await expect(page.locator('.rail .ava-rail .ava').first()).toBeVisible()
