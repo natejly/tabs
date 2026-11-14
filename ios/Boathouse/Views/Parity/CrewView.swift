@@ -25,7 +25,7 @@ struct CrewSettingsView: View {
     @State private var name = ""
     @State private var instructions = ""
     @State private var memberIds: Set<String> = []
-    @State private var fileCount = 0
+    @State private var fileCount: Int?
     @State private var busy = false
     @State private var deleting = false
 
@@ -58,12 +58,14 @@ struct CrewSettingsView: View {
                         }
                     }
                     Section {
-                        Button("Delete crew", role: .destructive) { deleting = true }
+                        Button(fileCount == nil ? "Loading files…" : "Delete crew", role: .destructive) { deleting = true }
+                            .disabled(fileCount == nil)
                     }
                     .disabled(busy)
                     .confirmationDialog("Delete \(crew.name)?", isPresented: $deleting, titleVisibility: .visible) {
                         Button("Delete crew", role: .destructive) {
                             Task {
+                                guard fileCount != nil else { return }
                                 if await state.rowAction({ try await $0.deleteCrew(id, files: true); return nil }) {
                                     dismiss()
                                     state.path = []
@@ -72,7 +74,7 @@ struct CrewSettingsView: View {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text(fileCount == 0 ? "This can't be undone." : "This deletes \(fileCount) \(fileCount == 1 ? "file" : "files"). This can't be undone.")
+                        Text(fileCount == 0 ? "This can't be undone." : "This deletes \(fileCount ?? 0) \(fileCount == 1 ? "file" : "files"). This can't be undone.")
                     }
                 }
             }
@@ -82,7 +84,7 @@ struct CrewSettingsView: View {
                 name = crew.name
                 instructions = crew.instructions ?? ""
                 memberIds = Set(crew.memberIds)
-                fileCount = ((try? await state.api?.fileTree(agentId: id, ownerKind: "crew"))?.files.count) ?? 0
+                fileCount = (try? await state.api?.fileTree(agentId: id, ownerKind: "crew"))?.files.count
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -90,7 +92,7 @@ struct CrewSettingsView: View {
                     Button("Save") {
                         busy = true
                         Task {
-                            let saved = await state.rowAction { try await $0.updateCrew(id, CrewPatch(name: name.trimmingCharacters(in: .whitespacesAndNewlines), instructions: instructions, memberIds: Array(memberIds))); return nil }
+                            let saved = await state.rowAction { try await $0.updateCrew(id, CrewPatch(name: name.trimmingCharacters(in: .whitespacesAndNewlines), instructions: instructions, memberIds: crew.orderedMembers(selected: memberIds))); return nil }
                             busy = false
                             if saved { dismiss() }
                         }
