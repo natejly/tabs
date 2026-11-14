@@ -88,6 +88,7 @@ function fromRow(r: Row, src: NewTabSource): Choice | null {
     }
     case 'item': { const tab = itemTab(r.i.item, r.i.botId); return tab ? { group: GROUP.files, kind: r.i.kind, label: r.i.item.title, sub: `${r.i.kind === 'canvas' ? 'Canvas' : 'File'}${SEP}${botName(src, r.i.botId)}`, when: formatRelative(r.i.updatedAt, src.now), botId: r.i.botId, verb: 'Open', act: { do: 'open', tab } } : null }
     case 'preview': return r.botId ? { ...start, kind: 'link', label: `Open preview: ${previewLabel(r.url)}`, botId: r.botId, verb: 'Preview', act: { do: 'open', tab: { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } } : null
+    case 'site': return { ...start, group: r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited', kind: 'link', label: r.s.title, sub: `${r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited'}${SEP}${hostOf(r.s.url)}`, botId: r.botId, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.s.url } }
     case 'web': return { ...start, kind: 'link', label: 'Open in Browser', sub: r.url, botId: r.botId, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.url } }
     case 'browser': return { ...start, kind: 'link', label: `Open in ${botName(src, r.botId)}'s browser`, sub: r.url, botId: r.botId, verb: 'Bot browser', act: { do: 'open', tab: { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } }
     case 'external': return { ...start, kind: 'link', label: 'Open in your browser', sub: r.url, verb: 'Default browser', act: { do: 'external', url: r.url } }
