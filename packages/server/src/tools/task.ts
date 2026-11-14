@@ -4,6 +4,8 @@ import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
 import { contextLine } from '../prompt.js'
 import { describeApiError } from '../claude.js'
+import { normModel } from '../providers/models.js'
+import { usableModels } from '../providers/keys.js'
 import { errMsg, regexTest } from '../util.js'
 import { checkOutput, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
@@ -12,7 +14,7 @@ import { S, str, type ToolCtx, type ToolDef } from './types.js'
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Explicit model id for this run; checked against the usable models. */ model?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
 
 export function parseTools(v: unknown): string[] | undefined {
   if (v === undefined) return undefined
@@ -27,6 +29,15 @@ const CONFIG_REJECT = /^Unknown tool "|is not available to background workers/
 
 /** A worker's failure as the same readable text the main loop shows; plain errors keep their own message. */
 const failText = (e: unknown): string => { const d = describeApiError(e); return d.code === 'internal' ? errMsg(e) : d.message }
+
+/** An explicit model id, checked against the models the picker offers; the error names a few valid ones. */
+export async function resolveModel(ctx: ToolCtx['ctx'], raw: string): Promise<string> {
+  const want = normModel(raw.trim())
+  const ok = await usableModels(ctx)
+  const hit = ok.find((m) => normModel(m) === want)
+  if (!hit) throw new Error(`task failed because model "${raw}" is not an enabled model. Use one of: ${ok.slice(0, 6).join(', ') || 'none are enabled'}${ok.length > 6 ? ', ...' : ''}, or omit model.`)
+  return hit
+}
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -64,6 +75,11 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     persona = hits[0]
   }
+  let pick = i.model ? await resolveModel(ctx, i.model) : undefined
+  if (!pick && workerId) { // a follow-up keeps the worker's model while it is still usable
+    const prev = subs.filter((x) => (x.worker ?? x.id) === workerId && x.model).at(-1)?.model
+    if (prev) pick = (await usableModels(ctx)).find((m) => normModel(m) === normModel(prev))
+  }
   const tools = resolveChildTools(ctx, persona, i.tools) // validated against the Bot that runs it; before any task exists
   const asked = persona.id !== t.agent.id
   if (asked) {
@@ -78,7 +94,10 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (late) throw new Error(`ask_bot failed because ${late}`)
   }
   if (asked) ctx.agents.touch(persona.id)
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id })
+  // A plain worker (not ask_bot, which is another Bot) runs on the Background model: workers were 47% of spend. A local Bot keeps its own model. An explicit model beats all of it, for this run only (the Bot's own setting is never written).
+  const dflt = pick ?? (asked || i.route ? undefined : ctx.settings.lowModel(persona))
+  const shown = dflt ?? (i.route ? routeJob({ job: i.route.job, validated: !!i.route.check, botModel: ctx.settings.modelFor(persona), low: ctx.settings.lowModel(persona) })[0]!.model : ctx.settings.modelFor(persona))
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id, model: shown })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
@@ -135,7 +154,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   }
   // Routed job: attempts in order on fixed tiers; a validated one retries once on the next tier when the check fails.
   const routed = async (sig: AbortSignal, r: NonNullable<TaskInput['route']>): Promise<string> => {
-    const attempts = routeJob({ job: r.job, validated: !!r.check, botModel: ctx.settings.modelFor(persona), low: ctx.settings.lowModel(persona) })
+    const attempts = routeJob({ job: r.job, validated: !!r.check, botModel: ctx.settings.modelFor(persona), low: ctx.settings.lowModel(persona), model: pick })
     let text = '', why: string | undefined
     for (const [n, a] of attempts.entries()) {
       ctx.audit.log('route', t.agent.id, { job: r.job, tier: a.tier, model: a.model, attempt: n + 1, retry: n > 0, validated: !!r.check })
@@ -148,8 +167,6 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     return `[check FAILED${why ? ` (${why})` : ''} on every tier tried; treat the output as unverified]\n${text}`
   }
-  // A plain worker (not ask_bot, which is another Bot) runs on the Background model: workers were 47% of spend. A local Bot keeps its own model.
-  const dflt = asked || i.route ? undefined : ctx.settings.lowModel(persona)
   if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: asked ? 'high' : 'low', model: dflt ?? ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
@@ -241,6 +258,7 @@ export const taskTools: ToolDef[] = [
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
+      model: S('Optional model id from the enabled models; omit to use the default for this job'),
       tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
     },
     required: [],
@@ -258,7 +276,7 @@ export const taskTools: ToolDef[] = [
         }
         return stopWorker(c, i.worker)
       }
-      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
+      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, model: typeof i.model === 'string' && i.model ? i.model : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
     },
   },
   {
@@ -282,6 +300,7 @@ export const taskTools: ToolDef[] = [
       title: S('Short title for the job'),
       instructions: S('Complete, self-contained instructions and the expected result'),
       job: { type: 'string', enum: [...JOB_TYPES], description: 'Job type (default general)' },
+      model: S('Optional model id from the enabled models; overrides the job type default'),
       check: { type: 'object', description: 'Optional deterministic check of the output', properties: { json: { type: 'boolean', description: 'Output must be valid JSON' }, contains: { type: 'array', items: { type: 'string' }, description: 'Strings the output must contain' }, pattern: { type: 'string', description: 'Regex the output must match' } } },
     },
     required: ['title', 'instructions'],
@@ -299,7 +318,7 @@ export const taskTools: ToolDef[] = [
         if (check.pattern) try { regexTest(check.pattern, '', '') } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
         if (!Object.keys(check).length) check = undefined
       }
-      return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check }, retry: { tool: 'run_in_background', input: i } })
+      return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, model: typeof i.model === 'string' && i.model ? i.model : undefined, route: { job, check }, retry: { tool: 'run_in_background', input: i } })
     },
   },
 ]
