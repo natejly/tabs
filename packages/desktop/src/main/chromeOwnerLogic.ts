@@ -1,6 +1,6 @@
 // The owner's own Chrome import, pure half (Electron-free: tests load it directly). Everything here runs in the desktop main process only.
 // A saved password exists as plaintext in main's memory for one fill and nowhere else: never in a return value that crosses IPC, never in a log.
-import { registrableDomain, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite } from '@boathouse/protocol'
+import { isPublicSuffix, registrableDomain, type ChromeCookie, type OwnerLoginInfo, type OwnerProfile, type OwnerSite, type OwnerSuggest } from '@boathouse/protocol'
 import { PROFILE_RE, WIN_EPOCH_S, decryptValue } from '@boathouse/protocol/chromecrypto'
 import { randomUUID } from 'node:crypto'
 import { isWebUrl } from '../shared/webUrl'
@@ -8,10 +8,12 @@ import { jarDetails } from './webGuard'
 
 export interface OwnerLogin { id: string; origin: string; username: string; password: string }
 /** What main keeps, sealed with Electron safeStorage in one file. `cookies` are names and addresses only (no values), kept so "Remove imported Chrome data" can take them back out. */
-export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: OwnerSite[] }
+/** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
+export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
+export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[] }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [] })
 export const HISTORY_DAYS = 90
-export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000 }
+export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }
 
 type Row = Record<string, unknown>
 const num = (v: unknown): number => Number(v) || 0
@@ -33,6 +35,7 @@ export function cookieToDetails(c: ChromeCookie, nowS: number): Details | null {
   if (c.expires !== undefined && c.expires <= nowS) return null
   const host = c.host.replace(/^\./, '').toLowerCase()
   if (!host || !/^[a-z0-9.-]+$/.test(host) && !/^\[[0-9a-f:]+\]$/.test(host)) return null
+  if (isPublicSuffix(host)) return null // a cookie on github.io itself belongs to no one site
   const d = jarDetails(c, registrableDomain(host))
   if (!d) return null
   if (d.sameSite === 'no_restriction' && !d.secure) d.sameSite = 'unspecified' // SameSite=None needs Secure, or the jar refuses it
@@ -86,13 +89,13 @@ export function bookmarksOf(json: string): OwnerSite[] {
 }
 
 /** `urls` rows (newest first) to history rows: the last 90 days, web addresses only. */
-export function historyOf(rows: Row[], nowMs: number): OwnerSite[] {
-  const out: OwnerSite[] = []
+export function historyOf(rows: Row[], nowMs: number): HistoryRow[] {
+  const out: HistoryRow[] = []
   for (const r of rows) {
     const url = str(r.url, 2000)
     const at = Math.round(num(r.last_visit_time) / 1000 - WIN_EPOCH_S * 1000)
     if (!isWebUrl(url) || at < nowMs - HISTORY_DAYS * 86_400_000) continue
-    out.push({ kind: 'visited', title: str(r.title || url, 200), url, at })
+    out.push({ kind: 'visited', title: str(r.title || url, 200), url, at, visits: Math.max(1, num(r.visit_count)), imported: true })
     if (out.length >= CAPS.history) break
   }
   return out
@@ -128,14 +131,70 @@ export function fillScript(username: string, password: string): string {
 })()`
 }
 
-/** Bookmarks and visited pages for a typed query, bookmarks first, then newest. Substring on title and address, one row per address. */
-export function searchSites(store: Pick<OwnerStore, 'bookmarks' | 'history'>, query: string, limit = 5): OwnerSite[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return []
-  const hit = (s: OwnerSite) => `${s.title}\n${s.url}`.toLowerCase().includes(q)
-  const seen = new Set<string>()
-  return [...store.bookmarks.filter(hit).sort((a, b) => b.at - a.at), ...store.history.filter(hit).sort((a, b) => b.at - a.at)].filter((s) => !seen.has(s.url) && !!seen.add(s.url)).slice(0, limit)
+const urlKey = (u: string): string => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').toLowerCase()
+
+/** Records one visit of the owner's own Browser tab: web addresses only (no credentials, no other scheme), the fragment dropped, one row per address with a count. Returns false when nothing was recorded. */
+export function recordVisit(history: HistoryRow[], url: string, title: string, nowMs: number): boolean {
+  if (!isWebUrl(url)) return false
+  const u = new URL(url)
+  u.hash = ''
+  const key = u.href
+  const row = history.find((h) => h.url === key)
+  if (row) { row.visits++; row.at = nowMs; if (title) row.title = str(title, 200) }
+  else {
+    history.push({ kind: 'visited', title: str(title || key, 200), url: key, at: nowMs, visits: 1 })
+    if (history.length > CAPS.recorded) { history.sort((a, b) => b.at - a.at); history.length = CAPS.recorded }
+  }
+  return true
 }
+/** The title of the page just visited (it arrives after the navigation). */
+export function setVisitTitle(history: HistoryRow[], url: string, title: string): void {
+  if (!title || !isWebUrl(url)) return
+  const u = new URL(url); u.hash = ''
+  const row = history.find((h) => h.url === u.href)
+  if (row) row.title = str(title, 200)
+}
+
+/** How well `s` answers typed text `q`, 0 = not at all. Host-prefix matches lead, then word starts in the title, then substrings; visits (log) and recency (week half-life) order the rest; a bookmark gets a lift. */
+export function siteScore(s: OwnerSite, q: string, nowMs: number): number {
+  const key = urlKey(s.url), host = key.split(/[/?#]/)[0]!, title = s.title.toLowerCase()
+  const t = urlKey(q)
+  const match = host.startsWith(t) ? 100 : key.startsWith(t) ? 80 : host.includes(t) ? 40 : title.split(/\s+/).some((w) => w.startsWith(q.toLowerCase())) ? 30 : key.includes(t) ? 20 : title.includes(q.toLowerCase()) ? 10 : 0
+  if (!match) return 0
+  return match + Math.log2(1 + (s.visits ?? 1)) * 5 + (s.kind === 'bookmark' ? 15 : 0) + (s.at > 0 ? 10 * Math.pow(0.5, Math.max(0, nowMs - s.at) / (7 * 86_400_000)) : 0)
+}
+
+/** Bookmarks and visited pages for typed text, best first, one row per address (the bookmark wins a tie). */
+export function rankSites(store: Pick<OwnerStore, 'bookmarks' | 'history'>, query: string, nowMs: number, limit = 5): OwnerSite[] {
+  const q = query.trim()
+  if (!q) return []
+  const best = new Map<string, { s: OwnerSite; score: number }>()
+  for (const s of [...store.bookmarks, ...store.history]) {
+    const score = siteScore(s, q, nowMs)
+    const k = urlKey(s.url), cur = best.get(k)
+    if (score > 0 && (!cur || score > cur.score)) best.set(k, { s, score })
+  }
+  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit).map((x) => ({ kind: x.s.kind, title: x.s.title, url: x.s.url, at: x.s.at, ...(x.s.visits ? { visits: x.s.visits } : {}) }))
+}
+
+/** Chrome's inline completion: the top row whose address (no scheme, no www) starts with what was typed completes it, the typed text kept as typed. Nothing when typing already is the whole address or an address has a space. */
+export function inlineComplete(typed: string, rows: OwnerSite[]): string | undefined {
+  const t = typed.replace(/^https?:\/\//i, '').replace(/^www\./i, '')
+  if (!t || /\s/.test(typed)) return undefined
+  const top = rows.map((r) => urlKey(r.url)).find((k) => k.startsWith(t.toLowerCase()))
+  const rest = top && top.length > t.length ? top.slice(t.length) : ''
+  return rest ? typed + rest : undefined
+}
+
+/** Address-bar suggestions: at most `limit` local rows and the inline completion of the best one. */
+export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: string, nowMs: number, limit = 6): OwnerSuggest {
+  const rows = rankSites(store, text, nowMs, limit)
+  const inline = inlineComplete(text, rows)
+  return { rows, ...(inline ? { inline } : {}) }
+}
+
+/** Bookmarks and visited pages for a typed query (the ⌘T / ⌘K rows). */
+export const searchSites = (store: Pick<OwnerStore, 'bookmarks' | 'history'>, query: string, limit = 5, nowMs = Date.now()): OwnerSite[] => rankSites(store, query, nowMs, limit)
 
 export const importSummary = (c: { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }, want: { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }): string =>
   [want.cookies && `${c.cookies} cookies for ${c.sites} sites`, want.passwords && `${c.passwords} passwords`, want.bookmarks && `${c.bookmarks} bookmarks`, want.history && `${c.history} pages of history`].filter(Boolean).join(', ')
