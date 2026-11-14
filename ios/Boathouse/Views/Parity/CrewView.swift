@@ -90,13 +90,14 @@ struct CrewSettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard let crew else { return }
                         busy = true
                         Task {
                             let saved = await state.rowAction { try await $0.updateCrew(id, CrewPatch(name: name.trimmingCharacters(in: .whitespacesAndNewlines), instructions: instructions, memberIds: crew.orderedMembers(selected: memberIds))); return nil }
                             busy = false
                             if saved { dismiss() }
                         }
-                    }.disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(busy || crew == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
