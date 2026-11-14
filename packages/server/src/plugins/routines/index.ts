@@ -70,7 +70,7 @@ const routines: PluginManifest = {
         agentId: z.string(), name: z.string().min(1).max(100), prompt: z.string().min(1).max(20_000).optional(), reminder: z.string().min(1).max(500).optional(),
         trigger: triggerSchema, until: z.boolean().optional(), timezone: z.string().optional(),
       }).parse(await c.req.json())
-      if (ctx.agents.get(b.agentId)?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
+      if (ctx.agents.get(b.agentId)?.kind !== 'bot' && !ctx.plugins.threadDriver(b.agentId)) throw new HttpError(404, 'No such Bot or crew')
       if (!b.prompt && !b.reminder) throw new HttpError(400, 'A routine needs a prompt or a reminder')
       return c.json(pub(ctx, ctx.scheduler.create(b.agentId, { ...b, prompt: b.reminder ? 'Reminder' : b.prompt! }, actorOf(c)) as Stored), 201)
     })
