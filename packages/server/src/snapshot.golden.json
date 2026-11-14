@@ -71,6 +71,10 @@
               "type": "boolean",
               "description": "Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)"
             },
+            "model": {
+              "type": "string",
+              "description": "Optional model id from the enabled models; omit to use the default for this job"
+            },
             "tools": {
               "type": "array",
               "items": {
@@ -478,7 +482,6 @@
       {
         "name": "react",
         "description": "React to one of the owner's messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
-        "strict": true,
         "input_schema": {
           "type": "object",
           "properties": {
@@ -505,8 +508,7 @@
           },
           "required": [
             "emoji"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       {
@@ -865,6 +867,10 @@
             "background": {
               "type": "boolean",
               "description": "Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)"
+            },
+            "model": {
+              "type": "string",
+              "description": "Optional model id from the enabled models; omit to use the default for this job"
             },
             "tools": {
               "type": "array",
