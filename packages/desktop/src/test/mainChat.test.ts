@@ -95,3 +95,13 @@ test('a side-thread deep link opens that thread as a tab', async () => {
   assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s'])
   assert.equal(wbGet().focus, 'thread:s')
 })
+
+test('a rail click after a deep link opens Main', async () => {
+  setThreads('a', [th('m', { main: true }), th('s')])
+  wbReset()
+  wantThread('a', 's')
+  await openMain('a', 'm')
+  await openMain('a', 'm')
+  assert.deepEqual(wbGet().tabs.map((t) => t.id), ['thread:s', 'thread:m'])
+  assert.equal(wbGet().focus, 'thread:m')
+})
