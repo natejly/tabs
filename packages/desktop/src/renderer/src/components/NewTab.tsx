@@ -4,13 +4,14 @@ import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { panelItemOf } from '../lib/library'
+import { emit } from '../lib/bus'
 import { openMain, restoreThread } from '../lib/mainChat'
 import { newTabModel, pagesOf, type Choice } from '../lib/newTab'
 import { classifyUrl, type OBot, type OItem, type OThread } from '../lib/omnibox'
 import { previewLabel } from '../../../shared/previewUrl'
 import { setThreads, threadsLoaded, threadsOf, threadStatus, useThreadsTick } from '../lib/threads'
 import { tabKindOf, type TabViewProps } from '../lib/tabKinds'
-import { openTab, replaceTab, useWorkbench, type OpenTab } from '../lib/workbench'
+import { itemTab, openTab, replaceTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { newWebTab, webUrlOf } from '../lib/webTab'
 import { openSetup } from '../plugins/compare/store'
 import { BotCrewmate } from './crewmate/BotCrewmate'
@@ -36,6 +37,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
   const [lib, setLib] = useState<OItem[]>([])
   const [archivedOnly, setArchivedOnly] = useState(false)
   const [previewing, setPreviewing] = useState(false)
+  const [canvasOpen, setCanvasOpen] = useState(false)
   const [local, setLocal] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
@@ -72,11 +74,12 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
       case 'library': close(); return navigate('library')
       case 'debate': return openSetup(a.botId)
       case 'previewField': return setPreviewing(true)
+      case 'canvases': return setCanvasOpen((o) => !o)
       case 'web': return go(newWebTab(a.botId, a.url))
       case 'open': return go(a.tab)
       case 'restore': return void restoreThread(a.tab.botId, a.tab.ref).then(() => go(a.tab)).catch(notifyError)
       case 'main': return void openMain(a.botId, bots.find((b) => b.id === a.botId)?.currentSessionId ?? '').then(close).catch(notifyError)
-      case 'thread': return void newThread(a.botId, side ? undefined : tab.id, side ?? {}).then(() => (a.message ? api.sendPrompt(a.botId, a.message) : undefined)).catch(notifyError)
+      case 'thread': return void newThread(a.botId, side ? undefined : tab.id, side ?? {}).then(() => { if (a.prefill) setTimeout(() => emit('prefill', a.prefill), 300); return a.message ? api.sendPrompt(a.botId, a.message) : undefined }).catch(notifyError) // the composer mounts a beat after the tab; the owner finishes and sends
     }
   }
   const openLocal = () => {
@@ -86,7 +89,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
   }
   const onKey = (e: React.KeyboardEvent) => {
     const n = all.length
-    if (e.key === 'Escape') { e.preventDefault(); if (previewing) { setPreviewing(false); input.current?.focus() } else close(); return }
+    if (e.key === 'Escape') { e.preventDefault(); if (previewing || canvasOpen) { setPreviewing(false); setCanvasOpen(false); input.current?.focus() } else close(); return }
     if ((e.target as HTMLElement).closest('.wb-nt-local, .wb-nt-main')) return // their own Enter and Tab
     if (e.key === 'ArrowDown' || (e.key === 'ArrowRight' && !query)) { e.preventDefault(); setIdx((i) => (n ? (i + 1) % n : 0)) }
     else if (e.key === 'ArrowUp' || (e.key === 'ArrowLeft' && !query)) { e.preventDefault(); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }
@@ -167,6 +170,12 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
                 {rows.map((c) => (
                   <div key={all.indexOf(c)} role="presentation">
                     {row(c)}
+                    {canvasOpen && c.act.do === 'canvases' && (
+                      <div className="wb-nt-sub-list" role="presentation">
+                        {lib.filter((i) => i.kind === 'canvas' && bots.some((b) => b.id === i.botId)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4).flatMap((i) => { const t = itemTab(i.item, i.botId); return t ? [<button key={i.item.id} type="button" className="wb-nt-item" onClick={() => replaceTab(tab.id, t)}><span className="wb-nt-ico"><Icon name="panel" size={16} /></span><span className="wb-nt-text truncate">{i.item.title}</span></button>] : [] })}
+                        <button type="button" className="wb-nt-item" onClick={() => pick({ ...c, act: { do: 'thread', botId: tab.botId, prefill: 'Start a new canvas: ' } })}><span className="wb-nt-ico"><Icon name="plus" size={16} /></span><span className="wb-nt-text truncate">New canvas</span></button>
+                      </div>
+                    )}
                     {previewing && c.act.do === 'previewField' && (
                       <form className="wb-nt-local" onSubmit={(e) => { e.preventDefault(); openLocal() }}>
                         <input autoFocus value={local} onChange={(e) => setLocal(e.target.value)} placeholder="localhost:3000" aria-label="Local address" spellCheck={false} autoComplete="off" />

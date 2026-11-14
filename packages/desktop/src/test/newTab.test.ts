@@ -75,6 +75,12 @@ test('typing filters both columns and pre-selects the best match', () => {
   assert.equal(newTabModel('debate', src).start[0]!.label, 'Debate')
 })
 
+test('Canvas tile opens recent canvases and New canvas; nothing is sent', () => {
+  const t = newTabModel('', src).start.find((x) => x.label === 'Canvas')!
+  assert.deepEqual(t.act, { do: 'canvases' })
+  assert.equal(newTabModel('', src).start.some((x) => x.act.do === 'thread' && (x.act as { message?: string }).message), false)
+})
+
 test('archived threads: found by search and labeled, restore on pick; the link lists only them', () => {
   const c = newTabModel('old lisbon', src).all[0]!
   assert.equal(c.sub, 'Kite · Archived')

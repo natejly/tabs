@@ -55,6 +55,7 @@
 .wb-nt-name { max-width: 100%; font-size: var(--fs-1); font-weight: 600; }
 .wb-nt-main { margin: 0 var(--s-2) var(--s-2); height: 24px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-0); cursor: pointer; }
 .wb-nt-main:hover, .wb-nt-main:focus-visible { background: var(--surface-hover); color: var(--text); }
+.wb-nt-sub-list { display: flex; flex-direction: column; gap: 2px; padding-left: var(--s-6); }
 .wb-nt-local { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-3) var(--s-2) 52px; }
 .wb-nt-local input { flex: 1; min-width: 0; height: 32px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-1); }
 .wb-nt-link { align-self: flex-start; margin: var(--s-1) var(--s-3); padding: 0; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-0); cursor: pointer; text-decoration: underline; }
