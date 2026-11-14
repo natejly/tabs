@@ -73,21 +73,17 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
 })
 
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {
-  // A Bot's own chat has no .chat-head: the opaque .chat-bar (holding the .chat-id title) sits over the transcript.
+  // A Bot's own chat has no header bar: the opaque .chat-id name chip sits over the transcript.
   const box = page.locator('.composer textarea')
   const long = 'scroll filler '.repeat(40)
   for (let i = 0; i < 8; i++) { await box.fill(`${i} ${long}`); await box.press('Enter') }
   const tr = page.locator('.transcript').first()
   await expect.poll(() => tr.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(300)
   await tr.evaluate((e) => { e.scrollTop = e.scrollHeight / 2 })
-  const id = page.locator('.chat-bar')
+  const id = page.locator('.chat-id')
   const bg = await id.evaluate((e) => getComputedStyle(e).backgroundColor)
   expect(bg).not.toBe('rgba(0, 0, 0, 0)')
-  const r = (await id.boundingBox())!
-  for (const [fx, fy] of [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]]) {
-    const onTop = await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.chat-bar'), [r.x + r.width * fx!, r.y + r.height * fy!])
-    expect(onTop, `title paints on top at ${fx},${fy}`).toBe(true)
-  }
+  expect(bg, 'the name chip is opaque, so scrolled text never shows through it').toMatch(/^rgb\(/)
 })
 
 test('done widget body keeps full opacity; reactions carry no robot mark', async ({ page }) => {

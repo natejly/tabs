@@ -78,7 +78,10 @@
 .tile.wb-pane, .tile.wb-pane.focused { border: 0; border-radius: 0; box-shadow: none; } /* no card border, ring or shadow on any pane: focus shows only in the header (focused full colour, others muted) */ /* panes are flush: no gaps, square corners */
 .tile.wb-pane::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset -1px 0 0 var(--border), inset 0 -1px 0 var(--border); } /* a 1px divider on each pane's right and bottom (the strip's own line is the top); drawn over the content so a Browser view cannot hide it */
 .wb-pane-head { border: 0; border-radius: 0; }
-.wb-pane-head { flex: none; height: 40px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-3); cursor: grab; }
+.wb-pane .wb-pane-head { flex: none; height: 28px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-2); cursor: grab; background: none; min-height: 0; } /* compact identity, no bar: the close shows on pane hover/focus */
+.wb-pane-head .chat-title h1 { font-size: 13px; }
+.wb-pane-head .tile-close { opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
+.wb-pane:is(:hover, :focus-within) .wb-pane-head .tile-close { opacity: 1; }
 .tile.wb-pane:not(.focused) .wb-pane-head { opacity: .6; }
 .chat-head-thread { min-width: 0; color: var(--text-2); font-size: 13px; }
 .wb-item { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -164,11 +167,25 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-view { flex: 1; min-width: 0; border: 0; background: #fff; }
 .web-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); background: var(--bg); color: var(--text); text-align: center; padding: var(--s-6); }
 .web-hand-login { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; font-weight: 500; }
-.page-chip .truncate { color: var(--text); font-weight: 600; }
-.composer .page-chip { background: var(--bot-tint); border: 1px solid var(--bot-ring); border-radius: 14px; }
 
 /* Dragging a tab or Bot over the workbench: pages that live in their own process (a Browser tab's webview, canvas and file iframes) would swallow the drag events, so every pane edge works only if they let them through. */
 html.dnd .wb-stage webview, html.dnd .wb-stage iframe, html.dnd .wb-stage embed, html.dnd .wb-stage object { pointer-events: none; }
 .tile-drop-preview[data-zone='attach'] { border-style: solid; display: flex; align-items: center; justify-content: center; }
 .tile-drop-label { padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-2); }
 .wb-drop-note { position: absolute; z-index: 21; left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text); font-size: 13px; box-shadow: var(--shadow-2); pointer-events: none; }
+
+/* The page chip (composer and sent bubble): one compact pill, like the other attachment chips. */
+.page-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: 28px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-1); }
+.page-chip-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; cursor: pointer; }
+.page-chip-main:hover { color: var(--text); background: var(--surface-hover); }
+.page-chip-label { flex: none; color: var(--text); font-weight: 600; }
+.page-chip-host { min-width: 0; color: var(--text-2); }
+.page-chip-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 2px; padding: 0; border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); cursor: pointer; }
+.page-chip-x:hover { color: var(--text); background: var(--surface-hover); }
+.page-chip-main + .page-chip-x { margin-left: -4px; }
+.favicon { flex: none; border-radius: 3px; object-fit: contain; }
+.page-chip-wrap { position: relative; display: inline-flex; align-self: flex-start; max-width: 100%; margin: 0 var(--s-1) var(--s-1); }
+.page-chip-pop { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 6px); width: 280px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-2); color: var(--text); font-size: var(--fs-2); }
+.page-chip-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.page-text-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.page-text-toggle .hint { margin-left: auto; }
