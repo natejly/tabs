@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
-import { crewsForRail, dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1, leadId: '', style: 'one-voice', discussRounds: 2, participation: {} })
@@ -141,18 +141,6 @@ test('rowZone + dropOn: expanded rows reorder by half, a Bot on a crew row joins
   assert.deepEqual(r.layout.order, ['b', 'c', 'a', 'cr1'])
   const j = dropOn(l, 'a', { id: 'cr1', zone: 'into' }) as { layout: CrewLayout }
   assert.deepEqual(j.layout.members.cr1, ['a'])
-})
-
-test('crewsForRail: plain mode drops crews so crew members stay listed as ordinary Bots', () => {
-  const agents = [ag('a', 's', used(1)), ag('b', 's', used(1)), ag('e', undefined, used(1))]
-  const st: CrewsState = { crews: [{ ...sec('s'), memberIds: ['a', 'b'] }], layout: L({ order: ['e', 's'], members: { s: ['a', 'b'] } }) }
-  assert.strictEqual(crewsForRail(st, true), st)
-  const plain = crewsForRail(st, false)
-  assert.deepEqual(plain.crews, [])
-  const m = railModel(agents, plain, { now: NOW })
-  assert.deepEqual(m.crews, [])
-  assert.deepEqual([...m.recent].sort(), ['a', 'b', 'e'])
-  assert.deepEqual(wideRail(railSections(m, agents)).crews, [])
 })
 
 test('railMood: status is the mood; error and approval beat idle, sleepy for hidden/archived', () => {

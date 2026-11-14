@@ -70,8 +70,8 @@ test('empty thread: the Bot greets first with a Crewmate and a suggestion list, 
 test('Bot editor: shape, color and mood pickers drive the live preview and persist as owner-chosen', async ({ page, env, theme: project }) => {
   const dlg = await openNewBot(page)
   await dlg.getByLabel('Name', { exact: true }).fill('Crew Tester')
-  await expect(dlg.getByRole('radiogroup', { name: 'Crewmate shape' }).getByRole('radio')).toHaveCount(8)
-  await expect(dlg.getByRole('radiogroup', { name: 'Crewmate color' }).getByRole('radio')).toHaveCount(6)
+  await expect(dlg.getByRole('radiogroup', { name: 'Avatar shape' }).getByRole('radio')).toHaveCount(8)
+  await expect(dlg.getByRole('radiogroup', { name: 'Avatar color' }).getByRole('radio')).toHaveCount(6)
   await dlg.getByRole('radio', { name: 'Hex', exact: true }).click()
   await dlg.getByRole('radio', { name: 'Coral', exact: true }).click()
   await expect(dlg.getByRole('radio', { name: 'Hex', exact: true })).toHaveAttribute('aria-checked', 'true')
