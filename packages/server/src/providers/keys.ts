@@ -82,7 +82,7 @@ async function lockedModels(ctx: Ctx, p: ProviderId, have: Set<string>): Promise
 let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
 export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
 const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-const CLI_WHY = { off: 'Turn on Claude plan in Settings → Models', not_installed: 'Install the claude CLI', signed_out: 'Run claude auth login in your terminal', expired: 'Claude sign-in expired: run claude auth login' }
+const CLI_WHY = { off: 'Turn on Claude plan in Settings → Bots & Models → Providers', not_installed: 'Install the claude CLI', signed_out: 'Go to Settings → Bots & Models → Providers → Sign in with Claude', expired: 'Claude sign-in expired: go to Settings → Bots & Models → Providers → Sign in with Claude' }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
 let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
 export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => { planModels = fn }

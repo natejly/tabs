@@ -4,6 +4,7 @@ import { setCliClient } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
+import { startSignin, submitCode, cancelSignin, signinState, openSigninPage } from './signin.js'
 import { cachedStatus, claudeStatus, defaultBin, noteAuth, planConfig, setPlanConfig } from './status.js'
 
 /** The model backend that drives the owner's own `claude` CLI on their plan. No tools, no UI of its own: Settings → Models reads the routes. */
@@ -22,12 +23,12 @@ const claudePlan: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
-  halt: () => stop(),
+  halt: () => { cancelSignin(); return stop() },
   start: (ctx) => {
     client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth })
     setCliClient(client)
     setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: (await claudeStatus(c)).state }))
-    return () => { stop(); setCliClient(undefined) }
+    return () => { stop(); cancelSignin(); setCliClient(undefined) }
   },
   // From the cache only: /health must never wait on a process. Nothing is reported while the backend is off.
   health: (ctx) => {
@@ -39,6 +40,30 @@ const claudePlan: PluginManifest = {
     app.get('/api/claude-plan/status', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       return c.json(await claudeStatus(ctx))
+    })
+    // In-app `claude auth login`. Owner only: it signs a Claude account in on this machine.
+    app.post('/api/claude-plan/signin', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json(startSignin(ctx))
+    })
+    app.get('/api/claude-plan/signin', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      return c.json(signinState())
+    })
+    app.post('/api/claude-plan/signin/open', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      try { await openSigninPage(); return c.json(signinState()) } catch (e) { return c.json({ error: (e as Error).message }, 400) }
+    })
+    app.post('/api/claude-plan/signin/code', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const b = z.object({ code: z.string().min(1).max(2000) }).parse(await c.req.json())
+      const ok = submitCode(b.code)
+      return c.json(ok ? signinState() : { ...signinState(), error: 'Not waiting for a code.' })
+    })
+    app.delete('/api/claude-plan/signin', (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      cancelSignin()
+      return c.json(signinState())
     })
     app.put('/api/claude-plan/config', async (c) => {
       const no = denyNonOwner(c); if (no) return no // turning on a billing route is the owner's call

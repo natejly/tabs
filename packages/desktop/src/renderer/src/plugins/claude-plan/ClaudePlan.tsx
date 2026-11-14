@@ -6,7 +6,8 @@ import { providersChanged } from '../../components/ModelSelect'
 import { useApp } from '../../context'
 import { SettingRow } from '../../pages/settingRow'
 import { Skeleton, Switch } from '../../ui'
-import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, CLAUDE_LOGIN, claudeState } from './state'
+import { ClaudeSignIn } from './ClaudeSignIn'
+import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, claudeState } from './state'
 
 /** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. */
 export function ClaudePlan() {
@@ -14,16 +15,15 @@ export function ClaudePlan() {
   const [st, setSt] = useState<ClaudePlanStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const [hidden, setHidden] = useState(false) // the routes are owner-only: anyone else sees nothing, not an error
   const run = useCallback(async (fn: () => Promise<ClaudePlanStatus>, changed = false) => {
     setBusy(true); setNote(null)
     try { setSt(await fn()); if (changed) providersChanged() } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void run(api.claudePlan) }, [run])
+  const refresh = useCallback(() => void run(api.claudePlan, true), [run])
   if (hidden) return null
   const s = st ? claudeState(st) : null
-  const copy = () => { void navigator.clipboard?.writeText(CLAUDE_LOGIN).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }
   return (
     <div className="card" role="group" aria-label="Claude plan" data-setting="models.claude-plan">
       <div className="row gap">
@@ -35,12 +35,9 @@ export function ClaudePlan() {
       {s && s.steps.length > 0 && (
         <ol className="hint" style={{ margin: 0, paddingLeft: 'var(--s-5)' }}>
           {s.steps.includes('install') && <li><ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink></li>}
-          <li>
-            Sign in: open Terminal and run <span className="mono">{CLAUDE_LOGIN}</span>{' '}
-            <button type="button" className="btn sm ghost" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-          </li>
         </ol>
       )}
+      {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
       {s?.planLine && <p className="hint">{s.planLine}</p>}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
       {s && (
