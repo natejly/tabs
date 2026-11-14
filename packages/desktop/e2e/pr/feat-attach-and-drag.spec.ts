@@ -45,6 +45,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   const agents = await call('GET', '/api/agents')
   const main = agents.find((b: { isMain: boolean }) => b.isMain)
   const bot = agents.find((b: { name: string }) => b.name === 'Bot 02')
+  const T = `.wb-pane[data-kind="thread"][data-bot="${bot.id}"]`
   const page_ = (tabPrefix: string) => `.wb-pane[data-tab^="${tabPrefix}"]`
 
   // A Browser tab on the local page, beside Bot 02's chat.
@@ -62,16 +63,16 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   expect(await page.locator(chatTabSel).count()).toBeGreaterThan(0)
 
   // B: a web tab dragged from the strip to the right edge of a chat splits (the webview must not swallow the drag).
-  await page.locator('.wb-strip').getByRole('tab', { name: /./ }).first().click() // focus the chat tab(s) first
-  const chat = page.locator('.wb-pane[data-kind="thread"]').first()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 02', exact: true }).click() // back to its chat
+  const chat = page.locator(T)
   await expect(chat).toBeVisible()
-  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, '.wb-pane[data-kind="thread"]', { fx: 0.95, fy: 0.5 }, false)
+  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, T, { fx: 0.95, fy: 0.5 }, false)
   await expect(page.locator('.tile-drop-preview')).toBeVisible() // the highlight shows during the drag
   await shot('web-edge-highlight')
-  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, '.wb-pane[data-kind="thread"]', { fx: 0.95, fy: 0.5 })
+  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, T, { fx: 0.95, fy: 0.5 })
   await expect(page.locator('.wb-pane')).toHaveCount(2)
   await expect(page.locator(page_(webId))).toBeVisible()
-  await expect(page.locator('.wb-pane[data-kind="thread"]').first()).toBeVisible()
+  await expect(page.locator(T).first()).toBeVisible()
   await page.locator(`${page_(webId)} .web-addr-show strong`).waitFor()
 
   // Select a sentence in the page so the chip carries it.
@@ -80,10 +81,11 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await view.evaluate((el: any) => el.executeJavaScript(`(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('sel')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return String(s) })()`))
 
   // A: drag the Browser tab onto the chat's composer: a page chip appears with the text count.
-  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, '.wb-pane[data-kind="thread"] .composer', { fx: 0.5, fy: 0.5 }, false)
+  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, `${T} .composer`, { fx: 0.5, fy: 0.5 }, false)
   await expect(page.locator('.tile-drop-preview[data-zone="attach"]')).toBeVisible()
   await shot('attach-highlight')
-  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, '.wb-pane[data-kind="thread"] .composer', { fx: 0.5, fy: 0.5 })
+  await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, `${T} .composer`, { fx: 0.5, fy: 0.5 })
+  const chatBot = (await page.locator(T).first().getAttribute('data-bot'))!
   const chip = page.locator('.page-chip')
   await expect(chip).toContainText('About this page: Attach Fixture')
   await expect(chip).toContainText('(selection)')
@@ -94,20 +96,20 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await shot('page-chip')
 
   // The "+" menu lists open pages too.
-  await page.locator('.wb-pane[data-kind="thread"]').first().getByRole('button', { name: 'Attach', exact: true }).click()
+  await page.locator(T).first().getByRole('button', { name: 'Attach', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Attach files…' })).toBeVisible()
-  await page.getByRole('menuitem', { name: 'Open pages' }).hover()
-  await expect(page.getByRole('menuitem', { name: /Attach Fixture/ })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Open pages' }).click()
+  await expect(page.getByRole('menuitemcheckbox', { name: /Attach Fixture/ })).toBeVisible()
   await shot('plus-menu')
   await page.keyboard.press('Escape')
 
   // Sending uploads the text as an attachment marked as web content, and the message holds no page text.
-  await page.getByRole('textbox', { name: 'Message' }).first().fill('what does this page say?')
+  await page.locator(T).getByRole('textbox', { name: 'Message' }).fill('what does this page say?')
   await page.keyboard.press('Enter')
   await expect(chip).toHaveCount(0)
   let att: { id: string }
   await expect.poll(async () => {
-    const t = await call('GET', `/api/agents/${bot.id}/transcript?limit=50`)
+    const t = await call('GET', `/api/agents/${chatBot}/transcript?limit=50`)
     const um = (t.entries ?? t.items ?? []).map((e: any) => e.body ?? e).find((b: any) => b.kind === 'user_message' && b.attachments?.length)
     if (um) att = um.attachments[0]
     return !!um
@@ -123,10 +125,10 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   // B: the main Bot, dragged from the rail to the right edge of the chat, opens its Main chat as a tile.
   const mainTile = page.locator(`.rail [data-id="${main.id}"]`)
   await expect(mainTile).toHaveAttribute('draggable', 'true')
-  await drag(page, `.rail [data-id="${main.id}"]`, '.wb-pane[data-kind="thread"]', { fx: 0.97, fy: 0.5 }, false)
+  await drag(page, `.rail [data-id="${main.id}"]`, T, { fx: 0.97, fy: 0.5 }, false)
   await expect(page.locator('.tile-drop-preview')).toBeVisible()
   await shot('rail-edge-highlight')
-  await drag(page, `.rail [data-id="${main.id}"]`, '.wb-pane[data-kind="thread"]', { fx: 0.97, fy: 0.5 })
+  await drag(page, `.rail [data-id="${main.id}"]`, T, { fx: 0.97, fy: 0.5 })
   await expect(page.locator(`.wb-pane[data-bot="${main.id}"][data-kind="thread"]`)).toBeVisible()
   await expect(page.locator('.wb-pane')).toHaveCount(3)
   await shot('main-tiled')
