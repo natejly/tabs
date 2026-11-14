@@ -72,8 +72,10 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
   useEffect(() => {
     if (!isBot) return
     let live = true
-    api.box(id).then((b) => { if (live) setBoxState({ id, state: b.state }) }).catch(() => { if (live) setBoxState({ id, state: 'unavailable' }) })
-    return () => { live = false }
+    const load = () => api.box(id).then((b) => { if (live) setBoxState({ id, state: b.state }) }).catch(() => { if (live) setBoxState({ id, state: 'unavailable' }) })
+    void load()
+    const poll = setInterval(load, 1000)
+    return () => { live = false; clearInterval(poll) }
   }, [id, isBot, recheck, shells])
   const loading = boxState.id !== id
   const TABS = useMemo(() => paneTabs({
@@ -82,7 +84,7 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
     computer: (!agent?.plugins || agent.plugins.includes('computer')) // pre-v3 Bots have no list: keep the tab
-      && (boxExists(boxState.state) && !loading || tabRef.current === 'Computer' || (loading && loadTab(id, PANE_TABS) === 'Computer')), // never yank the open tab
+      && (boxExists(boxState.state) && !loading || (loading && loadTab(id, PANE_TABS) === 'Computer')),
   }), [devMode, crew, agent?.plugins, boxState, loading, rec.meeting, rec.phase, id, tasks])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   // A file opened from Files fills the whole pane, with a back arrow to the list.
