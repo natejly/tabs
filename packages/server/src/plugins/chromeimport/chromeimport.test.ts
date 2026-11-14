@@ -1050,3 +1050,88 @@ test('halt is a no-op: Stop all never pauses the expiry sweep', () => {
   assert.equal(typeof chromeimport.halt, 'function')
   assert.equal(chromeimport.halt!(makeCtx(new FakeClaude([])).ctx), 0)
 })
+
+// ---- tab logins: "Hand to <Bot>" shares one site's cookies from a desktop Browser tab ----
+import { forSite, openWeb, sealWeb } from './webshare.js'
+const tabCk = (host: string, name: string, over: Partial<ChromeCookie> = {}): ChromeCookie => ck(host, name, over)
+const EX = [tabCk('.example.com', 'sess'), tabCk('app.example.com', 'app'), tabCk('evil-example.com', 'near'), tabCk('example.com.evil.net', 'near2'), tabCk('notexample.com', 'near3')]
+const webRows = (s: ReturnType<typeof setup>) => s.ctx.store<{ id: string; k: string; blob: string }>('chromeimport_websealed').list()
+const share = (s: ReturnType<typeof setup>, site: string, cookies: ChromeCookie[]) => s.post('/api/chromeimport/web-share', { agentId: s.bot.id, site, cookies })
+
+test('tab login scoping: the site and its subdomains only, never a lookalike or an expired cookie', () => {
+  assert.deepEqual(forSite(EX, 'example.com').map((c) => c.name), ['sess', 'app'])
+  assert.deepEqual(forSite([tabCk('.example.com', 'old', { expires: 1_000 })], 'example.com'), [])
+})
+
+test('web-share loads only the site into the Bot browser, grants it as web-tab, and no value reaches the audit, the grant, logs or the response', async () => {
+  const s = setup()
+  const { r, logged } = await captured(async () => share(s, 'example.com', EX))
+  try {
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { shared: 2 })
+    assert.deepEqual(s.cookies.map((c) => c.name).sort(), ['app', 'sess'])
+    const rows = await s.grants()
+    assert.deepEqual(rows.map((g) => [g.site, g.source, g.cookieCount, g.status]), [['example.com', 'web-tab', 2, 'active']])
+    const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_web_share')!
+    assert.deepEqual(audit.data, { agentId: s.bot.id, site: 'example.com', count: 2, nowAsking: ['box_shell'] })
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes(SENTINEL))
+    assert.ok(!logged.join('\n').includes(SENTINEL))
+    assert.deepEqual(leaks(s, logged), []) // the whole database too: the sealed row is ciphertext
+    assert.equal(webRows(s).length, 1)
+  } finally { s.cleanup() }
+})
+
+test('web-share: sealed round trip uses the chromeimport envelope and survives a browser that lost its cookies', async () => {
+  const s = setup()
+  try {
+    assert.equal(sealWeb(s.ctx, s.bot.id, 'example.com', forSite(EX, 'example.com')), true)
+    const back = openWeb(s.ctx, s.bot.id, 'example.com')
+    assert.deepEqual(back.map((c) => [c.host, c.name, c.value]).sort(), forSite(EX, 'example.com').map((c) => [c.host, c.name, c.value]).sort())
+    const row = webRows(s)[0]!
+    assert.ok(row.blob.startsWith('b1:') && !row.blob.includes(SENTINEL) && row.k !== '')
+    // a fresh (empty) Bot browser gets the sealed cookies back at its next start
+    assert.equal((await share(s, 'example.com', EX)).status, 200)
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies.map((c) => c.name).sort(), ['app', 'sess'])
+  } finally { s.cleanup() }
+})
+
+test('web-share: removal clears the Bot browser and the sealed copy together', async () => {
+  const s = setup()
+  try {
+    assert.equal((await share(s, 'example.com', EX)).status, 200)
+    const g = (await s.grants())[0]!
+    assert.equal(webRows(s).length, 1)
+    const r = await s.app.request(`/api/chromeimport/grants/${g.id}`, { method: 'DELETE', headers: H })
+    assert.equal(r.status, 200)
+    assert.equal(s.cookies.length, 0)
+    assert.equal(webRows(s).length, 0)
+    assert.deepEqual(await s.grants(), [])
+  } finally { s.cleanup() }
+})
+
+test('web-share refuses a sensitive site and an empty site, and nothing is stored', async () => {
+  const s = setup()
+  try {
+    assert.equal((await share(s, 'paypal.com', [tabCk('.paypal.com', 'x')])).status, 400)
+    assert.equal((await share(s, 'example.com', [tabCk('evil-example.com', 'near')])).status, 409)
+    assert.equal(s.cookies.length, 0)
+    assert.equal(webRows(s).length, 0)
+    assert.deepEqual(await s.grants(), [])
+  } finally { s.cleanup() }
+})
+
+test('web-take returns the Bot browser cookies for the shared site only, and refuses a site that was never shared', async () => {
+  const s = setup()
+  try {
+    assert.equal((await s.post('/api/chromeimport/web-take', { agentId: s.bot.id, site: 'example.com' })).status, 409)
+    assert.equal((await share(s, 'example.com', EX)).status, 200)
+    s.cookies.push({ name: 'other', value: 'v', domain: '.other.com', path: '/' }) // the Bot browsed elsewhere too
+    const r = await s.post('/api/chromeimport/web-take', { agentId: s.bot.id, site: 'example.com' })
+    assert.equal(r.status, 200)
+    assert.deepEqual(((await r.json()) as { cookies: ChromeCookie[] }).cookies.map((c) => c.name).sort(), ['app', 'sess'])
+    const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_web_take')!
+    assert.deepEqual(audit.data, { agentId: s.bot.id, site: 'example.com', count: 2 })
+  } finally { s.cleanup() }
+})
