@@ -6,7 +6,7 @@ import type { ChromeCookie, OwnerProfile, OwnerSite } from '@boathouse/protocol'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bookmarksOf, cookiesFromRows, historyOf, loginsFromRows, profilesOf, HISTORY_DAYS, type OwnerLogin } from './chromeOwnerLogic'
+import { bookmarksOf, cookiesFromRows, historyOf, loginsFromRows, profilesOf, HISTORY_DAYS, type HistoryRow, type OwnerLogin } from './chromeOwnerLogic'
 
 type Row = Record<string, unknown>
 export interface ReadOpts {
@@ -18,7 +18,7 @@ export interface ReadOpts {
   now?: () => number
 }
 export interface Want { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
-export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: OwnerSite[] }
+export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[] }
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
 
 export const chromeRoot = (): string => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
@@ -74,7 +74,7 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
   if (want.history) {
     onStep('history')
     const since = Math.round((nowMs / 1000 - HISTORY_DAYS * 86_400 + 11_644_473_600) * 1_000_000) // WebKit microseconds
-    const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`))
+    const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, visit_count, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`))
     if (rows) out.history = historyOf(rows, nowMs)
   }
   return out

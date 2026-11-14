@@ -2,6 +2,7 @@
   "off": {
     "General": [
       "autonomy.resume",
+      "general.browser",
       "general.dev-mode",
       "general.setup",
       "general.timezone",
@@ -133,6 +134,7 @@
   "on": {
     "General": [
       "autonomy.resume",
+      "general.browser",
       "general.dev-mode",
       "general.setup",
       "general.timezone",
