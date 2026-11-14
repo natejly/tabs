@@ -45,7 +45,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   const agents = await call('GET', '/api/agents')
   const main = agents.find((b: { isMain: boolean }) => b.isMain)
   const bot = agents.find((b: { name: string }) => b.name === 'Bot 02')
-  const T = `.wb-pane[data-kind="main"][data-bot="${bot.id}"]` // a Bot's Main chat is a pane, not a tab
+  const T = `.wb-pane[data-kind="thread"][data-bot="${bot.id}"]` // the rail click opened Bot 02's Main chat as a thread tab
   const page_ = (tabPrefix: string) => `.wb-pane[data-tab^="${tabPrefix}"]`
 
   // A Browser tab on the local page, beside Bot 02's chat.
@@ -59,7 +59,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await expect(page.locator('.wb-tab.on')).toContainText('Attach Fixture')
   const webTab = page.locator('.wb-tab[data-tab^="web:"]')
   const webId = (await webTab.getAttribute('data-tab'))!
-  await expect(page.locator('.wb-tab[data-tab^="main:"]')).toHaveCount(0) // the strip holds the Browser tab only
+  await expect(page.locator('.wb-tab[data-tab^="main:"]')).toHaveCount(0) // a rail click makes thread tabs; a Main pane (rail drag below) is not one
 
   // B: a web tab dragged from the strip to the right edge of a chat splits (the webview must not swallow the drag).
   await page.locator('.rail').getByRole('button', { name: 'Bot 02', exact: true }).click() // back to its chat
@@ -131,6 +131,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await shot('after-send')
 
   // B: the main Bot, dragged from the rail to the right edge of the chat, opens its Main chat as a tile.
+  const panesBefore = await page.locator('.wb-pane').count()
   const mainTile = page.locator(`.rail [data-id="${main.id}"]`)
   await expect(mainTile).toHaveAttribute('draggable', 'true')
   await drag(page, `.rail [data-id="${main.id}"]`, T, { fx: 0.97, fy: 0.5 }, false)
@@ -138,7 +139,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await shot('rail-edge-highlight')
   await drag(page, `.rail [data-id="${main.id}"]`, T, { fx: 0.97, fy: 0.5 })
   await expect(page.locator(`.wb-pane[data-bot="${main.id}"][data-kind="main"]`)).toBeVisible()
-  await expect(page.locator('.wb-pane')).toHaveCount(3)
+  await expect(page.locator('.wb-pane')).toHaveCount(panesBefore + 1) // the rail drag adds one pane
   await shot('main-tiled')
 
   // A narrow window refuses a split and says why; an attach still works there.

@@ -49,9 +49,8 @@ export const tabId = (kind: string, ref: string): string => `${kind}:${ref}`
 export const threadTabId = (threadId: string): string => tabId('thread', threadId)
 
 export type WbAction =
-  | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean }
+  | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean; /** The Bot's Main chat: a pane already showing it becomes this tab, so one chat is never in two panes. */ absorbMain?: boolean }
   | { t: 'main'; botId: string; beside?: boolean }
-  | { t: 'mainize'; mainOf(botId: string): string | undefined }
   | { t: 'replace'; id: string; tab: OpenTab }
   | { t: 'focus'; id: string }
   | { t: 'close'; id: string }
@@ -85,19 +84,6 @@ function unshow(s: WbState, id: string): WbState {
   return s.focus === id ? { ...s, focus: s.tabs[0]?.id ?? null } : s
 }
 
-/** Saved Main-chat tabs (and any thread tab that turns out to be a Bot's Main chat) leave the strip and become pane sources in place. */
-export function migrateMainTabs(s: WbState, mainThread: (botId: string) => string | undefined): WbState {
-  let out = s
-  for (const t of s.tabs) {
-    if (t.kind !== 'thread' || mainThread(t.botId) !== t.ref) continue
-    const mid = mainPaneId(t.botId)
-    let layout = out.layout
-    if (layout && leaves(layout).includes(t.id)) layout = leaves(layout).includes(mid) ? norm(remove(layout, t.id)) : replaceLeaf(layout, t.id, mid)
-    out = { ...out, tabs: out.tabs.filter((x) => x.id !== t.id), layout, focus: out.focus === t.id ? mid : out.focus, last: Object.fromEntries(Object.entries(out.last).filter(([, v]) => v !== t.id)) }
-  }
-  return out
-}
-
 /** Where a new tab goes: after its Bot's last tab, so a Bot's tabs stay together; else at the end. */
 function insertAt(tabs: WbTab[], tab: WbTab): WbTab[] {
   let at = -1
@@ -120,6 +106,8 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
   switch (a.t) {
     case 'open': {
       const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
+      const mp = mainPaneId(a.tab.botId)
+      if (a.absorbMain && s.layout && leaves(s.layout).includes(mp) && !leaves(s.layout).includes(id)) s = { ...s, layout: replaceLeaf(s.layout, mp, id), focus: s.focus === mp ? id : s.focus }
       const have = s.tabs.find((t) => t.id === id)
       const next: WbState = have
         ? { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, title: a.tab.title || t.title, ...(a.tab.item ? { item: a.tab.item } : {}) } : t)) }
@@ -137,7 +125,6 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
       if (a.beside && s.focus && s.focus !== id && !paneIds(s).includes(id) && paneIds(s).length < MAX_PANES) return { ...s, layout: norm(place(s.layout, s.focus, id, 'right')), focus: id }
       return show(s, id)
     }
-    case 'mainize': return migrateMainTabs(s, a.mainOf)
     case 'replace': { // a blank "New tab" becomes what was picked, in the same strip and pane position
       const at = s.tabs.findIndex((t) => t.id === a.id)
       const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
@@ -325,15 +312,11 @@ export const useWorkbench = (): WbState => useSyncExternalStore(subscribe, get)
 export function wbReset(s: WbState = wbInit): void { state = s; subs.forEach((f) => f()) }
 /** Open (or focus) a tab from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
 const isMainThread = (tab: OpenTab): boolean => tab.kind === 'thread' && mainOf(threadsOf(tab.botId))?.id === tab.ref
-export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => {
-  if (isMainThread(tab)) { if (opts.focus !== false) showMain(tab.botId, opts); return } // a Main chat is never a tab
-  wbDispatch({ t: 'open', tab, ...opts })
-}
-/** Show a Bot's Main chat in a pane: the focused one, or beside it. Never makes a tab. */
+export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts, ...(isMainThread(tab) ? { absorbMain: true } : {}) })
+/** Show a Bot's Main chat as a bare pane (no tab): a question from a page tab, a rail drag. A rail click opens its tab instead (lib/mainChat openMain). */
 export const showMain = (botId: string, opts: { beside?: boolean } = {}): void => wbDispatch({ t: 'main', botId, ...opts })
 /** A picked choice replaces the blank tab `id` in place. */
 export const replaceTab = (id: string, tab: OpenTab): void => {
-  if (isMainThread(tab)) { wbDispatch({ t: 'close', id }); showMain(tab.botId); return }
   wbDispatch({ t: 'replace', id, tab })
 }
 
