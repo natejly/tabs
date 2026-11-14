@@ -65,7 +65,7 @@ test('open pages: Browser tabs with an address, and Bot browser tabs; blank tabs
   ]
   const s = run(tabs.map((tab) => ({ t: 'open', tab }) as WbAction))
   const pages = openPages(s, st)
-  assert.deepEqual(pages.map((p) => [p.tabId, p.kind, p.host]), [['web:w1', 'web', 'example.com'], ['browser:b', 'browser', '']])
+  assert.deepEqual(pages.map((p) => [p.tabId, p.kind, p.host]), [['web:w1', 'web', 'example.com'], ['browser:b:b', 'browser', '']])
   assert.equal(pageLabel(pages[0]!), 'Example A · example.com')
 })
 
@@ -75,11 +75,12 @@ test('every kind of tab can be dropped on every pane zone; the target pane keeps
   const zones: DropZone[] = ['left', 'right', 'top', 'bottom', 'center']
   for (const kind of kinds) for (const zone of zones) {
     const base = run([{ t: 'open', tab: { kind: 'thread', ref: 'host', botId: 'a', title: 'h' } }, { t: 'open', tab: { kind, ref: 'x', botId: 'a', title: 'x' }, focus: false }])
-    const s = run([{ t: 'drop', id: `${kind}:x`, target: 'thread:host', zone }], base)
-    assert.equal(s.focus, `${kind}:x`, `${kind} ${zone}`)
-    assert.deepEqual(shownTabs(s).includes(`${kind}:x`), true, `${kind} ${zone}`)
-    if (zone === 'center') assert.deepEqual(shownTabs(s), [`${kind}:x`], `${kind} replaces the pane`)
-    else assert.deepEqual(new Set(shownTabs(s)), new Set(['thread:host', `${kind}:x`]), `${kind} ${zone} splits`)
+    const id = kind === 'browser' ? 'browser:a:x' : `${kind}:x`
+    const s = run([{ t: 'drop', id, target: 'thread:host', zone }], base)
+    assert.equal(s.focus, id, `${kind} ${zone}`)
+    assert.deepEqual(shownTabs(s).includes(id), true, `${kind} ${zone}`)
+    if (zone === 'center') assert.deepEqual(shownTabs(s), [id], `${kind} replaces the pane`)
+    else assert.deepEqual(new Set(shownTabs(s)), new Set(['thread:host', id]), `${kind} ${zone} splits`)
   }
 })
 

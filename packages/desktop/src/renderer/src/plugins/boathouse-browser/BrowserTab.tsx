@@ -67,13 +67,14 @@ function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApprov
  * only while "Take over" is on (the Bot's tool calls are held by the same switch). Mounted by the side panel (PanelItem `browser`) and the
  * workspace tab strip (kind `browser`). Page text and addresses are page data: drawn as text, never acted on.
  */
-export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; tabId?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string; /** Set for a tab that came from a Browser tab: replaces it with a Browser tab at the Bot's current address. */ onTakeBack?: (url: string) => void | Promise<void> }) {
+export function BrowserTab({ agentId, openUrl, onTakeBack, onTitle }: { agentId: string; tabId?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string; /** Set for a tab that came from a Browser tab: replaces it with a Browser tab at the Bot's current address. */ onTakeBack?: (url: string) => void | Promise<void>; onTitle?: (title: string) => void }) {
   const { agents, toast, navigate } = useApp()
   const bot: Agent | undefined = agents.find((a) => a.id === agentId)
   const name = bot?.name ?? 'the Bot'
   const [enabled, setEnabled] = useState<boolean | null>(null)
   useEffect(() => { let dead = false; api.plugins(agentId).then((l) => { if (!dead) setEnabled(l.find((p) => p.id === 'boathouse-browser')?.state === 'enabled') }).catch(() => { if (!dead) setEnabled(false) }); return () => { dead = true } }, [agentId])
   const { state, frame, live, send } = useBrowserFeed(agentId, enabled === true)
+  useEffect(() => { onTitle?.(state?.title || 'Browser') }, [state?.title, onTitle])
   const opened = useRef(false)
   useEffect(() => {
     if (!openUrl || enabled !== true || opened.current) return
