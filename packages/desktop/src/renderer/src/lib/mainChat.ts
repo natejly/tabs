@@ -19,3 +19,9 @@ export async function openMain(botId: string, fallbackSession: string): Promise<
 
 /** The thread an entry lives in (for chat links that name an entry); undefined when unknown. */
 export const threadOfEntry = (botId: string, entryId: string): Promise<string | undefined> => api.threadOfEntry(botId, entryId).then((r) => r.sessionId ?? undefined).catch(() => undefined)
+
+/** Bring an archived thread back (the existing switch path) before its tab opens; a live thread is left alone. */
+export async function restoreThread(botId: string, id: string): Promise<void> {
+  if (!threadsOf(botId).find((t) => t.id === id)?.archived) return
+  setThreads(botId, [await api.openThread(botId, id), ...threadsOf(botId).filter((t) => t.id !== id)])
+}
