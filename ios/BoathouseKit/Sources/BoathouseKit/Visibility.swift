@@ -25,7 +25,7 @@ public enum Visibility {
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
             return isDecisionWidget(w.type) // any other widget is a tool line
-        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
+        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine, .crewEvent:
             return true
         case .taskEvent(let t):
             return t.event == "failed" // only so a retryable failure can offer Retry
