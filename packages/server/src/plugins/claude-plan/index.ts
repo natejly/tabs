@@ -4,7 +4,7 @@ import { setCliClient } from '../../providers/cliclient.js'
 import { setCliProvider } from '../../providers/keys.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
-import { startSignin, submitCode, cancelSignin, signinState } from './signin.js'
+import { startSignin, submitCode, cancelSignin, signinState, openSigninPage } from './signin.js'
 import { cachedStatus, claudeStatus, defaultBin, noteAuth, planConfig, setPlanConfig } from './status.js'
 
 /** The model backend that drives the owner's own `claude` CLI on their plan. No tools, no UI of its own: Settings → Models reads the routes. */
@@ -49,6 +49,10 @@ const claudePlan: PluginManifest = {
     app.get('/api/claude-plan/signin', (c) => {
       const no = denyNonOwner(c); if (no) return no
       return c.json(signinState())
+    })
+    app.post('/api/claude-plan/signin/open', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      try { await openSigninPage(); return c.json(signinState()) } catch (e) { return c.json({ error: (e as Error).message }, 400) }
     })
     app.post('/api/claude-plan/signin/code', async (c) => {
       const no = denyNonOwner(c); if (no) return no

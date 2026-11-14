@@ -6,6 +6,7 @@ import { CLAUDE_LOGIN } from './state'
 export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { onDone(): void; primary?: boolean; disabled?: boolean }) {
   const [active, setActive] = useState(false)
   const [needsCode, setNeedsCode] = useState(false)
+  const [url, setUrl] = useState(false)
   const [code, setCode] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -15,7 +16,7 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
       try {
         const s = await api.claudeSigninState()
         if (stop) return
-        setNeedsCode(!!s.needsCode)
+        setNeedsCode(!!s.needsCode); setUrl(!!s.url)
         if (s.phase === 'done') { setActive(false); onDone() } else if (s.phase === 'failed') { setActive(false); setErr(s.error ?? 'Sign-in failed.') } else if (s.phase === 'idle') setActive(false)
       } catch (e) { if (!stop) { setActive(false); setErr(errText(e)) } }
     }
@@ -33,9 +34,10 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
         <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? 'Waiting for your browser' : 'Sign in with Claude'}</button>
         {active && <button type="button" className="btn sm ghost" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }}>Cancel</button>}
       </div>
+      {active && url && <p className="hint">Browser didn't open? <button type="button" className="btn sm ghost" onClick={() => void api.claudeSigninOpen().catch((e) => setErr(errText(e)))}>Open sign-in page</button></p>}
       {active && needsCode && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); send() }}>
-          <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code from your browser" value={code} onChange={(e) => setCode(e.target.value)} />
+          <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />
           <button type="submit" className="btn sm" disabled={!code.trim()}>Continue</button>
         </form>
       )}
