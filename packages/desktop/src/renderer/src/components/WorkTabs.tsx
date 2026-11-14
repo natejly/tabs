@@ -6,9 +6,10 @@ import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { setThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
+import { Favicon } from './Favicon'
+import { webUrlOf } from '../lib/webTab'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
-import { isHanded } from '../lib/webTab'
 import { openTab, paneTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
 import { PeekCard } from './AllThreads'
@@ -101,7 +102,9 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 onDragEnd={() => { dragging = null; setDrag(null); document.documentElement.classList.remove('dnd') }}
                 onDragOver={(e) => { if (dragging && dragging !== t.id) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move' } }}
                 onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (dragging) wbDispatch({ t: 'move', id: dragging, before: t.id }); dragging = null; setDrag(null) }}>
-                {(t.kind === 'thread' || (t.kind === 'browser' && isHanded(t.id))) && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
+                {t.kind === 'web' || t.kind === 'browser'
+                  ? <span className="wb-glyph" aria-hidden="true"><Favicon url={t.kind === 'web' ? webUrlOf(t.ref) : t.ref} size={14} probe={t.kind === 'browser'} fallback={t.kind === 'browser' && bot ? <Avatar agent={bot} size={16} /> : <Icon name={tabIcon(t)} size={14} />} /></span>
+                  : t.kind === 'thread' && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
                 <span className="thread-label truncate">{title}</span>
                 {st && <span className={`thread-state ${st}`} role="img" aria-label={st === 'working' ? 'Working' : STATUS_LABEL[st]} />}
