@@ -275,8 +275,3 @@ test('reply bubble sits inside the pane, no avatar, column capped at 1040', asyn
   expect(a.x + a.width).toBeLessThanOrEqual(t.x + t.width)
   expect(c.width).toBeLessThanOrEqual(1040)
 })
-  await page.waitForTimeout(500) // the enter animation
-  const a = (await ava.boundingBox())!, t = (await page.locator('.transcript').first().boundingBox())!
-  expect(a.x, 'avatar clears the pane edge').toBeGreaterThanOrEqual(t.x)
-  expect(a.x + a.width).toBeLessThanOrEqual(t.x + t.width)
-})
