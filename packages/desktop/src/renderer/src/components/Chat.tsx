@@ -490,6 +490,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
             // Group chats: the sender's name, in its color, above the first bubble of a run.
             return (
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
+                <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
                   {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}{it.entry.body.kind === 'assistant_text' && it.entry.body.focus && <span className="focus-cap"> · {it.entry.body.focus}</span>}</div>}
                   {out}

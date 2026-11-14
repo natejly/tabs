@@ -265,6 +265,7 @@ public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var
 public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
+public struct CrewEventBody: Codable, Equatable, Hashable, Sendable { public var type: String; public var botId: String; public var text: String }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
     public var suggestionId: String
     public var suggestionKind: String?
@@ -295,6 +296,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
     case notice(NoticeBody)
     case digest(DigestBody)
     case plan(PlanBody)
+    case crewEvent(CrewEventBody)
     case suggestion(SuggestionBody)
     /// A kind this build does not know, or a known kind whose fields did not decode. Never an error.
     case unknown(kind: String)
@@ -320,6 +322,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .notice: return "notice"
         case .digest: return "digest"
         case .plan: return "plan"
+        case .crewEvent: return "crew_event"
         case .suggestion: return "suggestion"
         case .unknown(let k): return k
         }
@@ -346,6 +349,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
             case "notice": self = .notice(try NoticeBody(from: decoder))
             case "digest": self = .digest(try DigestBody(from: decoder))
             case "plan": self = .plan(try PlanBody(from: decoder))
+            case "crew_event": self = .crewEvent(try CrewEventBody(from: decoder))
             case "suggestion": self = .suggestion(try SuggestionBody(from: decoder))
             default: self = .unknown(kind: kind)
             }
@@ -375,6 +379,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .notice(let b): try b.encode(to: encoder)
         case .digest(let b): try b.encode(to: encoder)
         case .plan(let b): try b.encode(to: encoder)
+        case .crewEvent(let b): try b.encode(to: encoder)
         case .suggestion(let b): try b.encode(to: encoder)
         case .unknown: break
         }
