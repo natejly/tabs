@@ -31,6 +31,7 @@
     "@types/node": "^20",
     "@types/qrcode": "1.5.5",
     "@types/react": "^18",
+    "@types/ws": "8.18.1",
     "@types/react-dom": "^18",
     "@types/three": "0.170.0",
     "@vitejs/plugin-react": "^4",
@@ -56,7 +57,8 @@
     "tsx": "^4",
     "typescript": "^5.6.0",
     "unified": "11.0.5",
-    "vite": "^5"
+    "vite": "^5",
+    "ws": "8.22.0"
   },
   "description": "Boathouse",
   "author": "natejly",
