@@ -19,7 +19,7 @@ public enum Rail {
         let crewIds = Set(st.crews.map(\.id))
         let tiles: [RailModel.CrewTile] = st.layout.order.compactMap { id in
             guard let crew = st.crews.first(where: { $0.id == id }) else { return nil }
-            return .init(crew: crew, homeMembers: (st.layout.members[id] ?? []).filter { bots[$0] != nil })
+            return .init(crew: crew, homeMembers: (st.layout.members[id] ?? []).filter { bots[$0]?.archived != true })
         }
         func last(_ a: Agent) -> Double { max(a.lastActiveAt ?? 0, a.createdAt ?? 0) }
         let loose = bots.values.filter { !pinSet.contains($0.id) && !($0.homeCrewId.map(crewIds.contains) ?? false) }
