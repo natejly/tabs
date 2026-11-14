@@ -58,6 +58,14 @@ struct CrewSettingsView: View {
                         }
                     }
                     Section {
+                        Button("Ungroup") {
+                            Task {
+                                if await state.rowAction({ try await $0.deleteCrew(id); return nil }) {
+                                    dismiss()
+                                    state.path = []
+                                }
+                            }
+                        }
                         Button(fileCount == nil ? "Loading files…" : "Delete crew", role: .destructive) { deleting = true }
                             .disabled(fileCount == nil)
                     }

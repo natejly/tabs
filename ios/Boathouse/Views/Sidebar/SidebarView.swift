@@ -534,6 +534,15 @@ struct CrewRow: View {
                 Button { showSettings = true } label: {
                     Label("Crew settings", systemImage: "gearshape")
                 }
+                Button {
+                    Task {
+                        if await state.rowAction({ try await $0.deleteCrew(crew.id); return nil }) {
+                            state.path = []
+                        }
+                    }
+                } label: {
+                    Label("Ungroup", systemImage: "rectangle.3.group.bubble")
+                }
                 Button(role: .destructive) { deleting = true } label: { Label(fileCount == nil ? "Loading files…" : "Delete crew", systemImage: "trash") }
                     .disabled(fileCount == nil)
             }

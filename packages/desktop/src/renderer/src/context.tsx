@@ -29,6 +29,7 @@ export type { View }
 /** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
 export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: 'general' | 'proactivity' | 'context'; /** New Bot created inside this crew. */ homeCrewId?: string }
+export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
 
 // Set by AppProvider so non-component code can `.catch(notifyError)`.
 let toastSink: ((m: string, ms?: number) => void) | null = null
@@ -112,6 +113,7 @@ interface AppState {
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
+  refreshRoutines(): Promise<void>
   removeAgent(id: string): void
   agentName(id?: string): string
 }
@@ -458,8 +460,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     subscribeCanvas,
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
+    refreshRoutines: async () => setRoutines(await api.routines()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
-    agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
+    agentName: (id) => nameForId(agents, crews.crews, id),
   }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
