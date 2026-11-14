@@ -3,13 +3,17 @@ import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, 
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
-import { setModelConfig } from './providers/registry.js'
+import { isBuiltin, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+const knownModelProvider = (model: string): boolean => {
+  const provider = providerOf(model)
+  return isBuiltin(provider) || !!configuredCustomProvider(provider)
+}
 /** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
@@ -363,7 +367,10 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return this.turnModels.get(agent.id)?.model ?? (agent.model ? normModel(agent.model) : this.globalModel())
+    const turn = this.turnModels.get(agent.id)?.model
+    if (turn) return turn
+    const own = agent.model ? normModel(agent.model) : ''
+    return own && knownModelProvider(own) ? own : this.globalModel()
   }
 
   /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
@@ -375,13 +382,14 @@ export class SettingsStore {
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
-    return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    const chosen = m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    return knownModelProvider(chosen) ? chosen : DEFAULT_MODEL
   }
 
   /** The ONE background model (stored as `reviewerModel`; the default value means "unset"): the owner's pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
-    if (r !== REVIEWER_MODEL) return r
+    if (r !== REVIEWER_MODEL && knownModelProvider(r)) return r
     const m = agent ? this.modelFor(agent) : this.globalModel()
     const p = providerOf(m)
     return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low', m)
