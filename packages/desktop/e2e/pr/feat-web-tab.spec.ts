@@ -2,6 +2,7 @@ import http from 'node:http'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
+// Redesign markup: the address is a pill (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
 test('⌘T Browser row opens a web tab; links with target=_blank open beside; Ask and Hand to Bot', async ({ page }) => {
   const srv = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html')
@@ -18,10 +19,20 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await addr.fill(url)
     await addr.press('Enter')
     await expect(page.locator('.wb-tab.on')).toContainText('Fixture')
+    await expect(page.locator('.web-addr-show strong')).toHaveText('127.0.0.1:' + new URL(url).port) // site in bold; the full address shows when the pill is focused
+    await page.locator('.web-addr-show').click()
+    await expect(page.getByLabel('Address')).toHaveValue(url)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Find in page' }).click()
+    await expect(page.getByRole('search')).toBeVisible()
+    await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
     await expect(page.locator('.page-chip')).toContainText('About this page: Fixture')
-    await page.getByRole('button', { name: /^Hand to / }).click()
-    await expect(page.getByRole('dialog')).toContainText("opens this address in its own browser")
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: /^Hand this tab to / }).click()
+    const sheet = page.getByRole('dialog', { name: /^Hand this tab to / })
+    await expect(sheet).toContainText('opens this address in its own browser')
+    await expect(sheet.getByRole('checkbox')).toBeChecked() // sharing the login is on by default
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toHaveCount(0)
   } finally { srv.close() }
 })
