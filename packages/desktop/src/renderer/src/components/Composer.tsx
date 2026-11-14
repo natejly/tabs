@@ -5,13 +5,15 @@ import { notifyError, useActivePanelItem, useApp } from '../context'
 import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
-import { pageChipText, pageContextBlock, setPageContext, usePageContext } from '../lib/pageContext'
+import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
+import { pageAttachment, pageCharsText, pageChipText, pageContextBlock, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
+import { useWorkbench } from '../lib/workbench'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
+import { askConfirm, Avatar, Banner, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ContextBar } from './ContextBar'
 import { PluginPanels } from './PluginSurfaces'
 import { ComposerModel } from './ComposerModel'
@@ -36,7 +38,7 @@ const skipOk = new Set<string>()
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
-type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean; /** The page chip as sent: its text goes up as one more attachment at send time (marked as untrusted web content). */ page?: PageContext }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
@@ -68,6 +70,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
   const viewing = useActivePanelItem(agentId)
   const pageCtx = usePageContext(agentId)
+  const wb = useWorkbench()
+  const pages = openPages(wb)
+  const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ImageInput[]>([])
   const [docs, setDocs] = useState<Doc[]>([])
@@ -285,7 +290,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setError(null)
     last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
+      // The page's text is one more attachment, marked as web content on the server: the Bot reads it with attachment_read, which taints its turn like any page it reads.
+      const pageFile = payload.page ? pageAttachment(payload.page) : null
+      const pageRef = pageFile ? await api.uploadAttachment(agentId, new File([pageFile.body], pageFile.name, { type: 'text/plain' }), undefined, 'web') : undefined
+      await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -294,9 +302,15 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       setImages((cur) => (cur.length ? cur : payload.images))
       setDocs((cur) => (cur.length ? cur : payload.docs))
       setChips((cur) => (cur.length ? cur : payload.mentions))
+      if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
     } finally { onPending?.(false); setSending(false) }
   }
 
+  const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That tab has no page to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
+  const attachItems: MenuItem[] = [
+    { label: 'Attach files…', icon: 'file', onSelect: () => fileInput.current?.click() },
+    { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
+  ]
   const ready = docs.filter((d) => d.ref)
   const { uploading, failed } = chipState(docs)
   /** Enter steers the running turn; Alt+Enter queues for after it. A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead. */
@@ -310,7 +324,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
-    const payload = { text: pageCtx ? pageContextBlock(pageCtx) + t : t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
+    const payload = { text: pageCtx ? pageContextBlock(pageCtx) + t : t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     setReply(null)
     setPageContext(agentId, null)
     setText('')
@@ -371,6 +385,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <div className="reply-chip page-chip" role="status">
             <Icon name="globe" size={12} />
             <span className="truncate" title={pageCtx.url}>{pageChipText(pageCtx)}{pageCtx.selection ? ' (selection)' : ''}</span>
+            {pageCtx.text
+              ? <label className="page-text-toggle hint tnum"><input type="checkbox" checked={pageCtx.include !== false} onChange={(e) => setPageContext(agentId, { ...pageCtx, include: e.target.checked })} /> Include page text · {pageCharsText(pageCtx)}</label>
+              : pageCtx.note && <span className="hint truncate" title={pageCtx.note}>{pageCtx.note}</span>}
             <button type="button" aria-label="Remove page context" onClick={() => setPageContext(agentId, null)}><Icon name="x" size={10} /></button>
           </div>
         )}
@@ -407,7 +424,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         )}
         {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
         <div className="composer-row">
-          <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
+          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+            onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
             <Icon name="plus" />
           </button></Tip>
           <textarea
@@ -433,6 +451,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               else if (e.key === 'Escape' && !e.nativeEvent.isComposing) area.current?.blur() // nothing above consumed it: leave the box (⌘L comes back)
             }}
           />
+          {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           {voiceOn && !isCrew && (

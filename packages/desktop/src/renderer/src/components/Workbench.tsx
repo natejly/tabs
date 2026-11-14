@@ -7,10 +7,13 @@ import { closeTarget } from '../lib/closeKey'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
+import type { Agent } from '@boathouse/protocol'
 import { openMain } from '../lib/mainChat'
-import { threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
+import { dropKind } from '../lib/dropPlan'
+import { attachPage } from '../lib/pageAttach'
+import { mainTarget, threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
 import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, neighbor, place, ratioBounds, type DropZone, type Gutter, type Rect } from '../lib/tiles'
-import { isQuiet, lastTabOf, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
+import { isQuiet, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
 import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
@@ -20,6 +23,14 @@ import './tabKinds'
 import './workbench.css'
 
 const BOT_MIME = 'application/x-boathouse-bot'
+const NARROW_NOTE = `Tiling needs a window at least ${NARROW}px wide. Widen the window to split.`
+/** What a drag over the workbench would do. 'open': a Bot's Main chat opens as the one pane; 'attach': a page tab goes onto a chat's composer; 'narrow': refused, with the reason. */
+type Plan = { c: { id?: string; bot?: string }; id: string; target: string; zone: DropZone; r: Rect } & (
+  | { kind: 'tile'; bot?: Agent; main?: string }
+  | { kind: 'open'; bot: Agent; main: string }
+  | { kind: 'attach'; host: WbTab }
+  | { kind: 'narrow' }
+)
 const MAC = /Mac/.test(navigator.platform)
 const ARROWS: Record<string, 'left' | 'right' | 'top' | 'bottom'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
@@ -42,7 +53,7 @@ export function Workbench() {
   const wb = useWorkbench()
   const tick = useThreadsTick()
   const [stage, { w, h }] = useSize<HTMLDivElement>()
-  const [drop, setDrop] = useState<{ zone: DropZone; target: string; rect: Rect } | null>(null)
+  const [drop, setDrop] = useState<{ zone: DropZone | 'attach'; target: string; rect: Rect } | null>(null)
   const railBot = useRef<string | null>(null)
   const A = useRef(agents); A.current = agents
   const W = useRef(wb); W.current = wb
@@ -204,47 +215,72 @@ export function Workbench() {
   }, [activate, closeTab])
 
   // ---- drop targets: a tab from the strip, or a Bot from the rail ----
+  const [note, setNote] = useState<string | null>(null) // why a drop is refused (a window too narrow to tile)
   useEffect(() => {
-    const start = (e: globalThis.DragEvent) => { railBot.current = (e.target as Element | null)?.closest?.('[data-id]')?.getAttribute('data-id') ?? null; document.documentElement.classList.add('dnd') }
-    const end = () => { railBot.current = null; setDrop(null); document.documentElement.classList.remove('dnd') }
+    const start = (e: globalThis.DragEvent) => {
+      const bot = (e.target as Element | null)?.closest?.('[data-id]')?.getAttribute('data-id') ?? null
+      railBot.current = bot
+      document.documentElement.classList.add('dnd')
+      if (bot && !threadsLoaded(bot) && A.current.some((a) => a.id === bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {}) // so the Main chat is known by the time it lands
+    }
+    const end = () => { railBot.current = null; setDrop(null); setNote(null); document.documentElement.classList.remove('dnd') }
     window.addEventListener('dragstart', start); window.addEventListener('dragend', end)
     return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', end) }
   }, [])
-  /** What is being dragged, as a tab id (a rail Bot becomes its last tab, or a thread tab for its open thread, made on drop). */
+  /** What is being dragged: a tab id from the strip or a pane header, or a Bot from the rail (its Main chat opens as the tile). */
   const carried = (e: DragEvent): { id?: string; bot?: string } | null => {
     if (e.dataTransfer.types.includes(TAB_MIME)) { const id = draggedTab(); return id ? { id } : null }
     const bot = railBot.current
     return bot && e.dataTransfer.types.includes(BOT_MIME) && agents.some((a) => a.id === bot) ? { bot } : null
   }
-  const plan = (e: DragEvent<HTMLDivElement>) => {
+  const plan = (e: DragEvent<HTMLDivElement>): Plan | null => {
     const c = carried(e)
-    if (!c || narrow || !wb.focus) return null
-    const id = c.id ?? lastTabOf(wb, c.bot!)?.id ?? threadTabId(agents.find((a) => a.id === c.bot)!.currentSessionId)
+    if (!c) return null
+    const bot = c.bot ? agents.find((a) => a.id === c.bot)! : undefined
+    const main = bot ? mainTarget(threadsOf(bot.id), bot.currentSessionId) : undefined
+    const id = c.id ?? threadTabId(main!)
     const pane = (e.target as Element).closest?.('.wb-pane') as HTMLElement | null
     const target = pane?.dataset.tab ?? wb.focus
     const box = (pane ?? e.currentTarget).getBoundingClientRect()
     const r = { x: box.left, y: box.top, w: box.width, h: box.height }
     const zone = dropZoneAt(e.clientX, e.clientY, r)
+    const dragged = c.id ? wb.tabs.find((t) => t.id === c.id) : undefined
+    const host = wb.tabs.find((t) => t.id === target)
+    const composer = (e.target as Element).closest?.('.composer, .composer-wrap')?.getBoundingClientRect()
+    const kind = dropKind({ dragged, host, fromRail: !!bot, inComposer: !!composer, zone, narrow, empty: !wb.focus || !target })
+    if (kind === 'open') return { kind, c, id, bot: bot!, main: main!, target: target ?? '', zone: 'center', r }
+    if (kind === 'attach') { const q = composer ?? box; return { kind, c, id, target: target!, zone: 'center', r: { x: q.left, y: q.top, w: q.width, h: q.height }, host: host! } }
+    if (kind === 'narrow') return { kind, c, id, target: target!, zone, r }
+    if (!target) return null
     const base = wb.layout
     if (place(base, target, id, zone, MAX_PANES) === base && !(zone === 'center' && !base && id !== target)) return null
-    return { c, id, target, zone, r }
+    return { kind: 'tile', c, id, bot, main, target, zone, r }
   }
   const over = (e: DragEvent<HTMLDivElement>) => {
     const p = plan(e)
-    if (!p) return setDrop(null)
-    e.preventDefault(); e.dataTransfer.dropEffect = 'move'
+    if (!p) { setDrop(null); setNote(null); return }
+    e.preventDefault()
+    if (p.kind === 'narrow') { e.dataTransfer.dropEffect = 'none'; setDrop(null); setNote(NARROW_NOTE); return }
+    setNote(null)
+    e.dataTransfer.dropEffect = p.kind === 'attach' ? 'copy' : 'move'
     const host = e.currentTarget.getBoundingClientRect()
-    const z = dropRect(p.zone, p.r)
+    const z = p.kind === 'open' ? { x: host.left, y: host.top, w: host.width, h: host.height } : dropRect(p.zone, p.r)
     const rect = { x: z.x - host.left, y: z.y - host.top, w: z.w, h: z.h }
-    setDrop((d) => (d && d.target === p.target && d.zone === p.zone && d.rect.x === rect.x && d.rect.y === rect.y && d.rect.w === rect.w && d.rect.h === rect.h ? d : { zone: p.zone, target: p.target, rect }))
+    const zone = p.kind === 'attach' ? 'attach' : p.zone
+    setDrop((d) => (d && d.target === p.target && d.zone === zone && d.rect.x === rect.x && d.rect.y === rect.y && d.rect.w === rect.w && d.rect.h === rect.h ? d : { zone, target: p.target, rect }))
   }
   const dropped = (e: DragEvent<HTMLDivElement>) => {
     const p = plan(e)
-    setDrop(null)
+    setDrop(null); setNote(null)
     if (!p) return
     e.preventDefault()
-    const bot = p.c.bot && agents.find((a) => a.id === p.c.bot)
-    if (bot && !wb.tabs.some((t) => t.id === p.id)) openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: '' }, { focus: false })
+    if (p.kind === 'narrow') return void S.current.toast(NARROW_NOTE)
+    if (p.kind === 'attach') {
+      void attachPage(p.host.botId, p.id).then((ok) => { if (!ok) S.current.toast('That tab has no page to attach yet.') }).catch(notifyError)
+      return
+    }
+    if (p.kind === 'open') { void openMain(p.bot.id, p.bot.currentSessionId); S.current.select(p.bot.id); return }
+    if (p.bot && !wb.tabs.some((t) => t.id === p.id)) openTab({ kind: 'thread', ref: p.main!, botId: p.bot.id, title: threadsOf(p.bot.id).find((t) => t.id === p.main)?.title ?? '' }, { focus: false })
     withMotion(() => { wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }); activate(p.id) }) // one callback: the transition may run it a frame later
   }
 
@@ -266,7 +302,8 @@ export function Workbench() {
           return tab ? <Pane key={id} tab={tab} solo={!tiled} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
         })}
         {tiled && w > 0 && gutters(wb.layout!, w, h).map((g) => <GutterBar key={g.path.join('') || 'root'} g={g} layout={wb} w={w} h={h} />)}
-        {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true" />}
+        {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true">{drop.zone === 'attach' && <span className="tile-drop-label">Attach page to this chat</span>}</div>}
+        {note && <div className="wb-drop-note" role="status">{note}</div>}
       </div>
     </div>
   )
