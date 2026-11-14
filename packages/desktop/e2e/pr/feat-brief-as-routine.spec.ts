@@ -64,7 +64,8 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   const id = bots.find((a) => a.name === 'Bot 07')!.id
   const r = await call('POST', '/api/routines', { agentId: id, name: 'Pane edit', prompt: 'old words', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail-tile[aria-label="Bot 07"]').click()
+  await page.keyboard.press('ControlOrMeta+n')
+  await page.getByRole('option', { name: 'Bot 07', exact: true }).click()
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()

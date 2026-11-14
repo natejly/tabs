@@ -68,13 +68,10 @@ export function CrewView() {
                 )
               })}
             </div>
-            {devMode && (
-              <div className="tabs crew-tabs" role="tablist">
-                {(['thread', 'activity'] as const).map((t) => (
-                  <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === 'thread' ? 'Thread' : 'Activity'}</button>
-                ))}
-              </div>
-            )}
+            <div className="tabs crew-tabs" role="tablist">
+              <button type="button" role="tab" className="tab" aria-selected={tab === 'thread'} onClick={() => setTab('thread')}>Thread</button>
+              {devMode && <button type="button" role="tab" className="tab" aria-selected={tab === 'activity'} onClick={() => setTab('activity')}>Activity</button>}
+            </div>
             {err && <div className="error-text crew-err" role="alert">{err}</div>}
           </>
         )}
