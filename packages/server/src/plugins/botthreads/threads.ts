@@ -215,6 +215,14 @@ export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: strin
   return info(ctx, ctx.agents.get(agentId)!, tid)
 }
 
+/** The thread an entry (an approval or card a notification points at) lives in; undefined when it is unknown or in no thread of this Bot. Side turns (`<tid>~..`) belong to their thread. */
+export function threadOfEntry(ctx: Ctx, agentId: string, entryId: string): string | undefined {
+  const agent = bot(ctx, agentId)
+  const row = ctx.db.prepare('SELECT session_id AS sid FROM entries WHERE agent_id=? AND entry_id=?').get(agent.id, entryId) as { sid: string } | undefined
+  const sid = row?.sid.split('~')[0]
+  return sid && store(ctx).get(sid)?.agentId === agent.id ? sid : undefined
+}
+
 /** The owner's tab order: `ids` (this Bot's threads) take positions 1..n in that order; unlisted threads keep theirs. */
 export function reorder(ctx: Ctx, agentId: string, ids: string[]): void {
   const agent = bot(ctx, agentId)

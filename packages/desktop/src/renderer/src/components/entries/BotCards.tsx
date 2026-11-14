@@ -66,9 +66,9 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
 }
 
 function OpenChat({ target, slim, entryId }: { target?: Target; slim?: boolean; entryId?: string }) {
-  const { select, setFocusEntry } = useApp()
+  const { select, setFocusEntry, openHref } = useApp()
   if (!target) return null
-  return <button type="button" className="btn sm ghost" onClick={() => { select(target.id); if (entryId && target.kind === 'bot') setFocusEntry({ agentId: target.id, entryId }) }}>{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</button>
+  return <button type="button" className="btn sm ghost" onClick={() => { if (entryId && target.kind === 'bot') openHref(`chat/${target.id}?entry=${entryId}`); else select(target.id) }}>{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</button>
 }
 
 /** "→ Planner messaged Budget": text, live status, the reply threaded under it. The main Bot's routing gets the slim one-liner. */

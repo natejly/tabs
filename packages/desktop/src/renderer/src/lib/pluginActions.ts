@@ -4,7 +4,7 @@ import type { PanelItem } from './panel'
 export interface PaletteEnv {
   /** The Bot whose chat is open (undefined outside a chat). */
   agentId?: string
-  select(id: string): void
+  select(id: string, o?: { sessionId?: string }): void
   navigate(to: string): void
   openBeside(item: PanelItem, agentId?: string): void
   toast(msg: string): void
