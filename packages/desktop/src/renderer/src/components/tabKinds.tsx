@@ -98,7 +98,6 @@ async function closeThreadTab(tab: { botId: string; ref: string }, env: TabClose
 
 registerTabKind({
   kind: 'thread', icon: 'chat', component: ThreadView, title: (t) => t.title || 'New thread',
-  badge: (t) => (threadsOf(t.botId).find((x) => x.id === t.ref)?.compare ? 'vs' : undefined),
   async canClose(tab) {
     const plan = planClose(threadsOf(tab.botId), tab.ref)
     return plan.kind !== 'close' || !plan.busy || askConfirm({ title: `Close "${threadTitle(plan.cur)}"?`, body: 'It is still working in this thread and keeps running in the background.', confirmLabel: 'Close anyway' })

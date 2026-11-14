@@ -89,14 +89,3 @@ test('P14: the Skip dialog names the four floors and says routines still ask', (
   for (const floor of ['sending as you', 'payments', 'force pushes / hard resets', 'saved secrets', 'Routines and background runs still ask']) assert.ok(SKIP_COPY.includes(floor), floor)
 })
 
-test('/debate (compare plugin) opens the dialog with the typed prompt', async () => {
-  const { commands } = await import('../renderer/src/plugins/compare/slash')
-  const { getSetup } = await import('../renderer/src/plugins/compare/store')
-  const cmd = commands[0]!
-  assert.equal(cmd.name, 'debate')
-  assert.ok(cmd.description)
-  await cmd.run('  hello there ', { agentId: 'a1' } as never)
-  assert.deepEqual(getSetup(), { agentId: 'a1', prompt: 'hello there' })
-  await cmd.run('', { agentId: 'a2' } as never)
-  assert.deepEqual(getSetup(), { agentId: 'a2', prompt: '' })
-})
