@@ -33,7 +33,7 @@ export interface CliDeps {
 
 const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
-const SIGNED_OUT = 'Claude sign-in expired or missing. Run `claude auth login` in your terminal, then try again.'
+const SIGNED_OUT = 'Claude sign-in expired or missing. Go to Settings → Bots & Models → Providers → Sign in with Claude, then try again.'
 const OFF = 'Turn on Claude plan in Settings → Models first.'
 /** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])

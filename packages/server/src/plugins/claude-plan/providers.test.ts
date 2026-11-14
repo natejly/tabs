@@ -58,7 +58,7 @@ test('14. allProviders lists claude-cli gated, and API-key providers keep workin
     } finally { stop(); r.cleanup() }
 
     // signed out / not installed / expired give their own reason and no usable rows
-    for (const [auth, bin, why] of [[{ loggedIn: false, authMethod: 'none' }, FAKE, 'Run claude auth login in your terminal'], [{}, '/not/here/claude', 'Install the claude CLI']] as const) {
+    for (const [auth, bin, why] of [[{ loggedIn: false, authMethod: 'none' }, FAKE, 'Go to Settings → Bots & Models → Providers → Sign in with Claude'], [{}, '/not/here/claude', 'Install the claude CLI']] as const) {
       resetStatus()
       const r2 = rig({ auth, turns: [[]] })
       await claudeStatus(m.ctx, bin)
