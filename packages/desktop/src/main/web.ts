@@ -1,9 +1,10 @@
-import { app, session, type Session, type WebContents } from 'electron'
+import { app, session, webContents, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
 import { cookiesForSite, downloadName, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
 
@@ -93,3 +94,21 @@ export async function webTake(agentId: string, url: string): Promise<number> {
   }
   return n
 }
+
+/**
+ * The readable text of a Browser tab as the owner sees it (logged-in content included), for "Include page text". Read here, in main, from the tab's own
+ * webContents in an isolated world: no cookie, storage value or form value is read, and the renderer only receives capped text. The page is untrusted, so the
+ * text travels as an attachment marked as web content (see shared/pageText.ts); the Bot reading it taints its turn like any page it reads.
+ */
+export async function webPageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }> {
+  const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !isWebSession(wc.session)) return { ok: false, error: 'That page is not open.' }
+  const url = wc.getURL()
+  if (!isWebUrl(url)) return { ok: false, error: 'There is no page to read yet.' }
+  try {
+    const r = (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: PAGE_TEXT_JS }])) as { text?: unknown; selection?: unknown } | undefined
+    const cut = capPageText(typeof r?.text === 'string' ? r.text : '')
+    return { ok: true, title: wc.getTitle(), url, selection: typeof r?.selection === 'string' ? r.selection.trim().slice(0, 2000) : '', ...cut }
+  } catch { return { ok: false, error: 'The page text could not be read.' } }
+}
+const ISOLATED_WORLD = 1011 // any id other than 0 (the page's own world) and Electron's own

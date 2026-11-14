@@ -27,7 +27,7 @@ import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
-import { webShare, webTake } from './web'
+import { webPageText, webShare, webTake } from './web'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
@@ -223,6 +223,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('desktop:webShare', (agentId, url) => webShare(String(agentId), String(url)))
   handle('desktop:webTake', (agentId, url) => webTake(String(agentId), String(url)))
+  handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
   handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
   handle('plugins:refresh', () => deps.syncPlugins())
