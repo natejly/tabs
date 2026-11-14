@@ -11,7 +11,7 @@ export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 
 export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
 
 export interface OBot { id: string; name: string; status: AgentStatus; role?: string; currentSessionId?: string }
-export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string }
+export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string; /** Closed: found by search only, picking restores it. */ archived?: boolean; /** Running or waiting on the owner: ranks first. */ hot?: boolean }
 /** A command (⌘K's old Actions, Apps, Settings jumps, Crews, plugin actions, creating things). `run` is what the box does; `create` ones rank high on "new". */
 export interface OCommand { id: string; label: string; run: string; detail?: string; shortcut?: string; keywords?: string; create?: boolean; strict?: boolean; always?: boolean }
 export interface OItem { kind: 'file' | 'canvas'; item: PanelItem; botId: string; updatedAt: number }
@@ -99,7 +99,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   if (p.mode === 'empty') {
     // Recent real things across kinds; a thread still called "New thread" is noise.
     const pool: { r: Row; at: number }[] = [
-      ...src.threads.filter((t) => t.title && t.title !== 'New thread').map((t) => ({ r: { k: 'thread', t } as Row, at: t.lastActivityAt })),
+      ...src.threads.filter((t) => t.title && t.title !== 'New thread' && !t.archived).map((t) => ({ r: { k: 'thread', t } as Row, at: t.lastActivityAt })),
       ...src.items.map((i) => ({ r: { k: 'item', i } as Row, at: i.updatedAt })),
     ].filter((x) => filter === 'all' || filter === groupOf(x.r))
     const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
@@ -122,7 +122,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     if (p.mode !== 'path' && p.mode !== 'thread' && show('bot')) for (const b of src.bots) add({ k: 'bot', bot: b, message: p.mode === 'bot' ? p.message : '' }, blank ? 1 : botRank(text, b.name))
     // A Bot's name also surfaces its threads and canvases, at 60%.
     const via = (id: string) => (p.mode === 'auto' ? textScore(text, botName(id)) * 0.6 : 0)
-    if (p.mode !== 'path' && p.mode !== 'bot' && show('thread')) for (const t of src.threads) { const b = blank ? 1 : Math.max(textScore(text, t.title || 'New thread'), via(t.botId)); add({ k: 'thread', t }, b ? b + recency(t.lastActivityAt, now) : 0) }
+    if (p.mode !== 'path' && p.mode !== 'bot' && show('thread')) for (const t of src.threads) { const b = blank ? 1 : Math.max(textScore(text, t.title || 'New thread'), via(t.botId)); add({ k: 'thread', t }, b ? b + recency(t.lastActivityAt, now) + (t.hot ? 15 : 0) : 0) }
     for (const i of src.items) {
       if (p.mode === 'thread' || p.mode === 'bot' || !show(i.kind)) continue
       const b = blank ? 1 : Math.max(textScore(text, i.item.title), via(i.botId))

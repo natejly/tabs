@@ -1,17 +1,17 @@
 import type { Agent, ThreadInfo } from '@boathouse/protocol'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { mainFirst, setThreads, splitThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
+import { setThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
 import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
 import { isHanded } from '../lib/webTab'
 import { openTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
-import { AllThreads, PeekCard } from './AllThreads'
+import { PeekCard } from './AllThreads'
 import { Icon } from './icons'
 
 /** The tab being dragged (dragover cannot read dataTransfer). Panes read it to offer the five-way drop target. */
@@ -30,7 +30,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const [renaming, setRenaming] = useState<string | null>(null)
   const [peek, setPeek] = useState<Peek | null>(null)
   const [drag, setDrag] = useState<string | null>(null)
-  const [all, setAll] = useState(false)
   const peekTimer = useRef(0)
   const row = useRef<HTMLDivElement>(null)
   const focus = wb.tabs.find((t) => t.id === wb.focus)
@@ -73,12 +72,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
     else if (e.key === 'F2') { e.preventDefault(); const t = wb.tabs[i]; if (t?.kind === 'thread' && !threadOf(t)?.main) setRenaming(t.id) }
   }
 
-  // The All threads panel is scoped to the focused tab's Bot.
-  const list = focusBot ? threadsOf(focusBot.id) : []
-  const openSession = focusBot?.currentSessionId ?? ''
-  const { all: liveAll, archived, more } = useMemo(() => splitThreads(list, focus?.kind === 'thread' ? focus.ref : openSession, 99), [list, focus, openSession])
-  const live = useMemo(() => mainFirst(liveAll), [liveAll])
-
   return (
     <div className="wb-strip" data-wb-strip
       onDragOver={(e) => { if (dragging && tiled.has(dragging)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
@@ -111,7 +104,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 {(t.kind === 'thread' || (t.kind === 'browser' && isHanded(t.id))) && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
                 <span className="thread-label truncate">{title}</span>
-                {th?.main && <span className="wb-main">Main</span>}
                 {tabBadge(t) && <span className="wb-badge" title="Part of a compare">{tabBadge(t)}</span>}
                 {st && <span className={`thread-state ${st}`} role="img" aria-label={st === 'working' ? 'Working' : STATUS_LABEL[st]} />}
                 {t.kind === 'canvas' && <span className="wb-live" role="img" aria-label="Live" />}
@@ -122,10 +114,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
           )
         })}
       </div>
-      {focusBot && list.length > 1 && <AllThreads agentId={focusBot.id} cur={openSession} live={live} archived={archived} hidden={more.length} flagged={live.some((t) => threadStatus(t) === 'needs')}
-        open={all} onToggle={setAll}
-        onOpen={(t) => { setAll(false); openTab({ kind: 'thread', ref: t.id, botId: focusBot.id, title: t.title }) }}
-        onNew={() => { setAll(false); void newThread(focusBot.id) }} />}
       <div className="thread-more wb-plus">
         <button type="button" className="thread-new" data-shortcut="thread" aria-label="New tab" onClick={() => { const b = focusBot?.id ?? agents[0]?.id; if (b) openNewTab(b) }}><Icon name="plus" size={14} /></button>
       </div>
@@ -136,11 +124,11 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
 }
 
 /** A fresh thread for `botId`, opened as a tab (or in place of the blank tab `replaceId`). */
-export async function newThread(botId: string, replaceId?: string): Promise<void> {
+export async function newThread(botId: string, replaceId?: string, opts: { beside?: boolean; focus?: boolean } = {}): Promise<void> {
   try {
     const t = await api.newThread(botId)
     setThreads(botId, [t, ...threadsOf(botId).filter((x) => x.id !== t.id)])
     const tab = { kind: 'thread', ref: t.id, botId, title: t.title }
-    if (replaceId) replaceTab(replaceId, tab); else openTab(tab)
+    if (replaceId) replaceTab(replaceId, tab); else openTab(tab, opts)
   } catch (e) { notifyError(e) }
 }

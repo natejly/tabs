@@ -34,12 +34,12 @@ test('Mod+T opens a blank tab; picking a Bot there starts a fresh conversation (
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   const choices = page.getByRole('listbox', { name: 'New tab choices' })
   await page.keyboard.press(`${MOD}+t`)
-  await choices.getByRole('option').first().click() // the blank tab: pick the Bot
+  await choices.getByRole('option').filter({ has: page.locator('.wb-nt-name') }).first().click() // the blank tab: pick a Bot card
   await expect(page.locator('.transcript')).not.toContainText('first conversation marker')
   await page.keyboard.press(`${MOD}+,`)
   await page.keyboard.press(`${MOD}+t`)
   await expect(choices).toBeVisible()
-  await choices.getByRole('option').first().click()
+  await choices.getByRole('option').filter({ has: page.locator('.wb-nt-name') }).first().click()
   await expect(composer(page)).toBeVisible()
 })
 

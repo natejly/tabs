@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newTabChoices } from '../renderer/src/lib/newTab'
-import type { OBot, Source } from '../renderer/src/lib/omnibox'
-import { wbInit, wbReducer, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
+import { newTabModel, pagesOf, type NewTabSource } from '../renderer/src/lib/newTab'
+import type { OBot } from '../renderer/src/lib/omnibox'
+import { wbInit, wbReducer, type OpenTab, type WbTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
 
 const NOW = 1_000_000_000_000, DAY = 86_400_000
 const bots: OBot[] = [{ id: 'k', name: 'Kite', status: 'idle' }, { id: 'h', name: 'Hex', status: 'working' }]
-const src: Source = {
-  bots, focusBot: bots[0], now: NOW, browser: true,
-  threads: [{ id: 't1', botId: 'k', title: 'Plan the Lisbon trip', lastActivityAt: NOW - 3_600_000 }, { id: 't2', botId: 'k', title: 'New thread', lastActivityAt: NOW }],
+const tabs: WbTab[] = [
+  { id: 'web:w1', kind: 'web', botId: 'k', ref: 'w1', title: 'Rate limits - Linden Docs' },
+  { id: 'browser:https://harbor.example.com/', kind: 'browser', botId: 'k', ref: 'https://harbor.example.com/', title: 'Browser' },
+  { id: 'web:w2', kind: 'web', botId: 'k', ref: 'w2', title: 'New tab' }, // blank: not a page
+]
+const urls: Record<string, string> = { w1: 'https://docs.example.dev/rate', w2: '' }
+const pages = pagesOf(tabs, (r) => urls[r] ?? '')
+const src: NewTabSource = {
+  bots, focusBot: bots[0], now: NOW, browser: true, pages, words: { t1: 'Ready' }, debate: true, web: true,
+  threads: [{ id: 't1', botId: 'k', title: 'Plan the Lisbon trip', lastActivityAt: NOW - 3_600_000 }, { id: 't2', botId: 'k', title: 'New thread', lastActivityAt: NOW }, { id: 't3', botId: 'h', title: 'Fix auth test', lastActivityAt: NOW - 2 * DAY, hot: true }, { id: 't4', botId: 'k', title: 'Old lisbon notes', lastActivityAt: NOW - 9 * DAY, archived: true }],
   items: [
     { kind: 'file', item: { type: 'file', id: 'f1', title: 'notes.md' }, botId: 'k', updatedAt: NOW - DAY },
     { kind: 'canvas', item: { type: 'canvas', id: 'c1', title: 'Venue shortlist' }, botId: 'k', updatedAt: NOW - DAY },
@@ -18,24 +25,80 @@ const run = (acts: WbAction[], s: WbState = wbInit): WbState => acts.reduce(wbRe
 const th = (ref: string, botId = 'k'): OpenTab => ({ kind: 'thread', ref, botId, title: ref })
 const blank = (ref = 'n1', botId = 'k'): OpenTab => ({ kind: 'new', ref, botId, title: 'New tab' })
 
-test('empty query: Bots first, then browser, files, canvases, recent threads, Library', () => {
-  const c = newTabChoices('', src)
-  assert.deepEqual(c.map((x) => x.section), ['bot', 'bot', 'browser', 'file', 'canvas', 'thread', 'library'])
-  assert.deepEqual(c.filter((x) => x.section === 'bot').map((x) => x.act), [{ do: 'thread', botId: 'k', message: undefined }, { do: 'thread', botId: 'h', message: undefined }])
-  assert.equal(c.find((x) => x.section === 'browser')!.act.do, 'open')
-  assert.equal(c.filter((x) => x.section === 'thread').length, 1) // an untitled "New thread" is noise
-  assert.equal(newTabChoices('', { ...src, browser: false }).some((x) => x.section === 'browser'), false)
+const sec = (m: ReturnType<typeof newTabModel>) => m.all.map((x) => x.kind)
+
+test('empty: Continue has hot threads first, files, canvases and open pages; Start has Bots then tiles', () => {
+  const m = newTabModel('', src)
+  assert.deepEqual(m.cont.map((x) => x.label), ['Fix auth test', 'Plan the Lisbon trip', 'notes.md', 'Venue shortlist', 'Rate limits - Linden Docs', 'harbor.example.com'])
+  assert.deepEqual(m.start.map((x) => x.label), ['Kite', 'Hex', 'Browser', 'File', 'Canvas', 'Preview', 'Debate'])
+  assert.equal(m.archived, 1)
+  assert.equal(m.all[m.best]!.label, 'Kite') // the focus Bot is pre-selected
+  assert.deepEqual(m.start[0]!.main, { do: 'main', botId: 'k' })
+  assert.equal(newTabModel('', { ...src, debate: false }).start.some((x) => x.label === 'Debate'), false)
+  assert.equal(newTabModel('', { ...src, web: false }).start.some((x) => x.label === 'Browser'), false)
+  assert.equal(m.cont.find((x) => x.label === 'Fix auth test')!.status, undefined) // words come from `words`
+  assert.equal(m.cont.find((x) => x.label === 'Plan the Lisbon trip')!.status, 'Ready')
 })
 
-test('typing filters with the ⌘N matcher; no ask or new-thread rows', () => {
-  assert.deepEqual(newTabChoices('hex', src).map((x) => [x.section, x.label]), [['bot', 'Hex']])
-  assert.ok(newTabChoices('lisbon', src).every((x) => x.section === 'thread'))
-  assert.equal(newTabChoices('zzzz nothing', src).length, 0)
-  const links = newTabChoices('localhost:3000', src)
-  assert.equal(links[0]!.section, 'link')
-  assert.deepEqual((links[0]!.act as { tab: OpenTab }).tab.kind, 'preview')
-  assert.deepEqual(newTabChoices('example.com', src).map((x) => x.act.do), ['open', 'external']) // the Bot's browser, then the owner's
-  assert.deepEqual(newTabChoices('@hex plan lunch', src)[0]!.act, { do: 'thread', botId: 'h', message: 'plan lunch' })
+test('open pages: from web and Bot-browser tabs, a blank Browser tab is not one; a Bot-driven page says so', () => {
+  assert.deepEqual(pages.map((p) => [p.tabId, p.host, p.driven]), [['web:w1', 'docs.example.dev', false], ['browser:https://harbor.example.com/', 'harbor.example.com', true]])
+  const m = newTabModel('', src)
+  assert.equal(m.cont.find((x) => x.label === 'harbor.example.com')!.sub, 'harbor.example.com · Kite is driving')
+})
+
+test('open pages: picking one focuses the tab that is open, never a second copy', () => {
+  const pick = newTabModel('rate limits', src).all[0]!
+  assert.equal(pick.kind, 'page')
+  const act = pick.act as { tab: OpenTab }
+  assert.equal(act.tab.id, 'web:w1')
+  const s0 = run([{ t: 'open', tab: th('t1') }, { t: 'open', tab: { kind: 'web', ref: 'w1', botId: 'k', title: 'Rate limits' } }, { t: 'open', tab: blank() }])
+  const s = run([{ t: 'replace', id: 'new:n1', tab: act.tab }], s0)
+  assert.deepEqual(s.tabs.map((t) => t.id), ['thread:t1', 'web:w1'])
+  assert.equal(s.focus, 'web:w1')
+  // a typed address of an open page finds it first, before "Open in Browser"
+  const url = newTabModel('docs.example.dev/rate', src)
+  assert.equal(url.all[0]!.kind, 'page')
+  assert.equal(url.all[url.best]!.kind, 'page')
+})
+
+test('typing filters both columns and pre-selects the best match', () => {
+  const m = newTabModel('lisbon', src)
+  assert.ok(m.cont.some((x) => x.label === 'Plan the Lisbon trip') && m.cont.some((x) => x.label === 'Old lisbon notes'))
+  assert.equal(m.all[m.best]!.label, 'Plan the Lisbon trip') // active beats archived
+  const hex = newTabModel('hex', src)
+  assert.equal(hex.start[0]!.label, 'Hex')
+  assert.equal(hex.all[hex.best]!.label, 'Hex') // Bot name first
+  assert.ok(hex.cont.every((x) => x.botId === 'h')) // its threads follow
+  const both = newTabModel('browser', src)
+  assert.deepEqual(both.start.map((x) => x.label).slice(0, 1), ['Browser']) // a Start tile
+  assert.equal(newTabModel('zzzz nothing', { ...src, web: false }).all.length, 0)
+  assert.equal(newTabModel('debate', src).start[0]!.label, 'Debate')
+})
+
+test('Canvas tile opens recent canvases and New canvas; nothing is sent', () => {
+  const t = newTabModel('', src).start.find((x) => x.label === 'Canvas')!
+  assert.deepEqual(t.act, { do: 'canvases' })
+  assert.equal(newTabModel('', src).start.some((x) => x.act.do === 'thread' && (x.act as { message?: string }).message), false)
+})
+
+test('archived threads: found by search and labeled, restore on pick; the link lists only them', () => {
+  const c = newTabModel('old lisbon', src).all[0]!
+  assert.equal(c.sub, 'Kite · Archived')
+  assert.equal(c.act.do, 'restore')
+  const only = newTabModel('', { ...src, archivedOnly: true })
+  assert.deepEqual(only.cont.map((x) => x.label), ['Old lisbon notes'])
+  assert.equal(newTabModel('', src).cont.some((x) => x.label === 'Old lisbon notes'), false)
+})
+
+test('typing routes: localhost is a Preview, other URLs Browser then Bot browser then external, @bot messages, words search', () => {
+  assert.deepEqual((newTabModel('localhost:3000', src).all[0]!.act as { tab: OpenTab }).tab.kind, 'preview')
+  assert.deepEqual(newTabModel('example.com', src).start.map((x) => x.act.do), ['web', 'open', 'external'])
+  assert.deepEqual(newTabModel('@hex plan lunch', src).all[0]!.act, { do: 'thread', botId: 'h', message: 'plan lunch' })
+  const words = newTabModel('best pizza near me', src).all
+  assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://duckduckgo.com/?q=best%20pizza%20near%20me' })
+  assert.equal(newTabModel('@hex plan lunch', src).all.some((x) => x.act.do === 'web'), false)
+  assert.equal(newTabModel('example.com', { ...src, web: false }).all.some((x) => x.act.do === 'web'), false)
+  void sec
 })
 
 test('replace: the blank tab becomes the pick, same strip and pane position', () => {
@@ -55,20 +118,4 @@ test('replace: a pick that is already open focuses it and the blank goes; a gone
   assert.deepEqual(s.tabs.map((t) => t.id), ['thread:t1'])
   assert.equal(s.focus, 'thread:t1')
   assert.deepEqual(run([{ t: 'replace', id: 'new:zzz', tab: th('t5') }], s0).tabs.map((t) => t.id), ['thread:t1', 'new:n1', 'thread:t5'])
-})
-
-test('Browser tab: the Browser row and typed addresses or words open a web tab first, Bot browser and external below', () => {
-  const w: Source = { ...src, web: true }
-  const empty = newTabChoices('', w)
-  assert.deepEqual(empty.filter((x) => x.section === 'browser').map((x) => [x.label, x.act.do]), [['Browser', 'web'], ["Kite's browser", 'open']])
-  assert.deepEqual(empty.find((x) => x.label === 'Browser')!.act, { do: 'web', botId: 'k' }) // blank start
-  const url = newTabChoices('example.com', w)
-  assert.deepEqual(url.map((x) => x.act.do), ['web', 'open', 'external'])
-  assert.deepEqual(url[0]!.act, { do: 'web', botId: 'k', url: 'https://example.com/' })
-  const words = newTabChoices('best pizza near me', w)
-  assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://duckduckgo.com/?q=best%20pizza%20near%20me' })
-  assert.equal(newTabChoices('hex', w).at(-1)!.act.do, 'web') // a Bot match stays first
-  assert.equal(newTabChoices('hex', w)[0]!.section, 'bot')
-  assert.equal(newTabChoices('@hex plan lunch', w).some((x) => x.act.do === 'web'), false)
-  assert.equal(newTabChoices('example.com', src).some((x) => x.act.do === 'web'), false) // kind not registered
 })
