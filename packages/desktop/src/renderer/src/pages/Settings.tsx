@@ -1,5 +1,5 @@
 import {
-  AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, PERMISSION_STEPS, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
+  ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
   ACCENTS, SEARCH_ENGINES, THEMES, autonomyOfStep, autonomyPatch, stepOfAutonomy, themeById, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
@@ -477,6 +477,11 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   const waiting = waitingBots.length
   const shown = displayedAutonomy(settings)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
+  const setAutonomy = async (step: PermissionStep) => {
+    if (needsActConfirmation(stepOfAutonomy(settings.autonomy), step) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    const p = autonomyPatch(autonomyOfStep(step))
+    await save({ ...p, autonomyOverride: false, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
+  }
   const link = (label: string, run: () => void) => <button type="button" className="btn sm" onClick={run}>{label}</button>
   return (
     <>
@@ -486,10 +491,7 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
       </div>
       <Sec title="Autonomy">
         <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some areas are set by hand in Dev mode. Pick a step to reset them.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
-          <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => {
-            const p = autonomyPatch(autonomyOfStep(v as PermissionStep))
-            void save({ ...p, autonomyOverride: false, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
-          }} />
+          <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
         </SettingRow>
         <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id, { sessionId: threadsOf(waitingBots[0]!.id).find((t) => t.approval)?.id }))}</SettingRow>
       </Sec>
