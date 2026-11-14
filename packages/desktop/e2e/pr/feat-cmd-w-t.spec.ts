@@ -53,7 +53,7 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   // Cmd+W: the open thread leaves the strip (kept, archived), the other one opens, and Undo brings it back.
   await press('w')
   await expect(page.getByRole('tab', { name: /Weekly review/ })).toHaveCount(0)
-  await expect(page.getByRole('tab', { name: /Kite Main/, selected: true })).toBeVisible() // the Main chat wears the Bot's name
+  await expect(page.getByRole('tab', { name: /^Kite$/, selected: true })).toBeVisible() // the Main chat wears the Bot's name
   await expect(toast).toContainText('Closed "Weekly review"')
   const kept = (await threads()).find((t) => t.title === 'Weekly review')
   expect(kept?.archived).toBe(true)
@@ -86,10 +86,10 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   const after = (await threads()).find((t) => t.id === running.id)!
   expect(after.state).toBe('working')
 
-  // A menu or popover that is open takes Cmd+W instead of the thread.
+  // A menu, popover or the open box that is open takes Cmd+W instead of the thread.
   const open = tabs.count()
-  await page.getByRole('button', { name: 'All threads' }).click()
-  const list = page.getByRole('listbox', { name: 'All threads' })
+  await press('n') // the ⌘N box (it replaced the All threads popover)
+  const list = page.getByRole('dialog', { name: 'Open anything' })
   await expect(list).toBeVisible()
   await press('w')
   await expect(list).toHaveCount(0)
@@ -140,15 +140,15 @@ test('Cmd+W on the Main chat only closes its tab: nothing is archived, the rail 
   const call = async (path: string, body?: unknown) => (await fetch(env.url + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json() as Promise<any>
   const bot = await call('/api/agents', { name: 'Kite' })
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /Kite Main/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Kite$/ })).toBeVisible()
   await page.locator('.composer textarea').click()
   await page.mouse.move(1, 1)
   await page.keyboard.press(`${KEY}+w`)
   expect(page.isClosed()).toBe(false)
-  await expect(page.getByRole('tab', { name: /Kite Main/ })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: /^Kite$/ })).toHaveCount(0)
   const list = (await call(`/api/agents/${bot.id}/threads`)) as any[]
   expect(list.filter((t) => t.archived)).toEqual([])
   expect(list.filter((t) => t.main)).toHaveLength(1)
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /Kite Main/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /^Kite$/ })).toBeVisible()
 })
