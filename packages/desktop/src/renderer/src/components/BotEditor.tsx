@@ -1,4 +1,4 @@
-import { chatStep, chatStepPatch, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 
@@ -101,10 +101,14 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
   const run = (patch: { allowTools?: string[] } | ReturnType<typeof chatStepPatch>) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
   const tools = agent.allowTools ?? []
   const step = chatStep(agent, settings.autonomy)
+  const setStep = async (next: typeof step) => {
+    if (needsActConfirmation(step, next) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return
+    await run(chatStepPatch(next))
+  }
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <Field label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void run(chatStepPatch(e.target.value as typeof step))}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
+      <Field label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void setStep(e.target.value as typeof step)}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
       <fieldset>
         <legend>Always allowed</legend>
         {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}

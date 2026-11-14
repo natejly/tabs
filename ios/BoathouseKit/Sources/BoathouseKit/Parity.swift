@@ -317,6 +317,8 @@ public enum PermissionSteps {
         return step(ofAutonomy: global)
     }
     public static func next(_ id: String) -> String { steps[((steps.firstIndex { $0.id == id } ?? 0) + 1) % steps.count].id }
+    public static let actConfirmationCopy = "The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask."
+    public static func needsActConfirmation(from: String, to: String) -> Bool { from != "act" && to == "act" }
     /// Agent patch for a chat step: the override plus the flags it drives (act = Skip behaviour, review = the Auto classifier).
     public static func patch(_ id: String) -> AgentPatch {
         AgentPatch(skipPermissions: id == "act", autoMode: id == "review", autonomy: steps.first { $0.id == id }?.autonomy)
