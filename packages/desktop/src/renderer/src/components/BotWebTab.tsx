@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { addrParts } from '../lib/browserTab'
 import { useBrowserFeed } from '../lib/browserFeed'
 import { botStyleOf } from '../lib/botColor'
+import { browserWho } from '../lib/webTab'
 import { setBotWebHeld, setBotWebSlot } from '../lib/botWeb'
 import { type TabViewProps } from '../lib/tabKinds'
 import { useApp } from '../context'
@@ -29,6 +30,7 @@ export function BotWebTab({ tab }: TabViewProps) {
       <div className={`bw-bar${held ? ' you' : ''}`} role="status">
         {!held && !state?.handoff && <span className="bw-pulse" aria-hidden="true" />}
         <span>{text}</span>
+        <span className="bw-who" title={browserWho('bot', name)}>{browserWho('bot', name)}</span>
         <span className="bw-site truncate" title={state?.url}>{state?.url ? <><strong>{a.host}</strong>{a.rest}</> : ''}</span>
         <button type="button" className={`bw-btn${held ? '' : ' primary'}`} disabled={!live} onClick={() => send({ t: 'control', on: !held })}>
           <Icon name="globe" size={13} />{held ? 'Take back' : 'Take over'}

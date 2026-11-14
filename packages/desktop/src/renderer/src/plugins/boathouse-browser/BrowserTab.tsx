@@ -6,6 +6,7 @@ import { Icon } from '../../components/icons'
 import { approvalErr } from '../../components/entries/ApprovalCardView'
 import { ApprovalCard } from '../../components/entries/ApprovalCard'
 import { useApp } from '../../context'
+import { browserWho } from '../../lib/webTab'
 import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
 import { singleFlight } from '../../lib/singleFlight'
@@ -175,7 +176,7 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
             ? <input aria-label="Address" value={addr ?? state?.url ?? ''} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setAddr(e.target.value)} onBlur={() => setAddr(null)} spellCheck={false} />
             : <span className="bt-addr-text truncate" title={state?.url}>{state?.url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running ? 'Blank page' : 'Not open'}</span>}</span>}
           {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
-          <span className="bt-chip bot"><span className="bt-dotc" aria-hidden="true" />{name}&apos;s browser</span>
+          <span className="bt-chip bot"><span className="bt-dotc" aria-hidden="true" />{browserWho('bot', name)}</span>
         </form>
         {!drawer && drive}
         <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
