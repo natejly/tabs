@@ -42,7 +42,7 @@ test('Models: Connect before Models; no Routines or Usage. Bots: Routines. Usage
   await expect(s.getByRole('heading', { name: 'Daily limits' })).toBeVisible()
 })
 
-for (const [target, label] of [['settings:voice', 'Voice & shortcuts'], ['settings:usage', 'Usage'], ['settings:providers', 'Models & accounts'], ['settings:routines', 'Bots'], ['settings:models', 'Models & accounts']] as const) {
+for (const [target, label] of [['settings:voice', 'Voice & shortcuts'], ['settings:usage', 'Usage'], ['settings:models', 'Models & accounts']] as const) {
   test(`navigate ${target} opens ${label}`, async ({ page, env }) => {
     await open(page)
     await nav(env as never, target)

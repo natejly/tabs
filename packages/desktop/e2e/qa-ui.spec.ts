@@ -200,7 +200,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // Coding appears only while a session is active
   await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'Context' })).toHaveCount(0) // Dev mode only
   await pane.getByRole('tab', { name: 'Library' }).click()
   await expect(pane.getByRole('heading', { name: 'Files' })).toBeVisible()
   await pane.getByRole('tab', { name: 'Computer' }).click()

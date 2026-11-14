@@ -39,5 +39,5 @@ export function ModelPicker({ id, label, value, options, groups, onChange, nameO
     </select>
   )
   if (!empty) return select
-  return <span className="row gap">{select}<button type="button" className="link-btn" onClick={() => emit('navigate', 'settings:providers')}>Connect a model provider</button></span>
+  return <span className="row gap">{select}<button type="button" className="link-btn" onClick={() => emit('navigate', 'settings:models')}>Connect a model provider</button></span>
 }

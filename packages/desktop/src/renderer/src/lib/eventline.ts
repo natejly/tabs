@@ -18,7 +18,7 @@ export function revealId(id: string): void {
 export function openEventLine(open: Open, go: (target: string) => void, reveal: (id: string) => void = revealId, openCode?: (id: string) => void): void {
   switch (open.kind) {
     case 'routine':
-      go('settings:routines')
+      go('settings:bots')
       if (open.id) reveal(`routine-${open.id}`)
       return
     case 'memory':
