@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { findCommand, matchCommands } from '../renderer/src/lib/commands'
 import { helpLine } from '../renderer/src/lib/helpme'
-import { resolvePage, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN } from '../renderer/src/lib/plain'
 import { startersFor } from '../renderer/src/lib/starters'
 import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
@@ -28,8 +28,8 @@ test('everyday: one welcome line, and settings lists the task pages', () => {
 })
 
 test('everyday and coder: activity tabs show only while that work is on', () => {
-  const idle = { dev: false, meeting: false, subagents: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer', 'Context'])
+  const idle = { dev: false, meeting: false, subagents: false, computer: true }
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer'])
   assert.deepEqual(paneTabs({ ...idle, dev: true }), ['Details', 'Library', 'Computer', 'Context'])
   assert.equal((paneTabs({ ...idle, dev: true }) as string[]).includes('Coding'), false) // coding work is a chat card, not a tab
   assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
@@ -38,7 +38,7 @@ test('everyday and coder: activity tabs show only while that work is on', () => 
 test('productivity: Routines live under Bots in both modes', () => {
   assert.equal(visibleSettingsPages(true).includes('bots'), true)
   assert.equal(visibleSettingsPages(false).includes('bots'), true)
-  assert.equal(resolvePage('routines'), 'bots')
+  assert.equal(settingsPage(viewTarget('routines')), 'bots')
   assert.deepEqual(startersFor({ name: 'Inbox', role: 'Inbox helper', plugins: ['google'] }).slice(0, 2), [
     'Summarize unread email', 'Draft a reply I can send',
   ])

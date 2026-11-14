@@ -183,7 +183,7 @@ export function Omnibox() {
     const anyBot = selected ?? agents.find((a) => !a.archived)
     if (run === 'new-bot') setEditor({})
     else if (run === 'new-crew') emit('new-crew')
-    else if (run === 'new-routine' || run === 'more:routines') navigate('settings:routines')
+    else if (run === 'new-routine' || run === 'more:routines') navigate('settings:bots')
     else if (run === 'new-note') {
       if (anyBot) api.saveToLibrary({ agentId: anyBot.id, text: '# Untitled note\n\n', format: 'md', name: 'Untitled note' }).then((f) => openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, anyBot.id)).catch(notifyError)
     }

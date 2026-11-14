@@ -10,7 +10,7 @@ test('event line clicks open Settings or the side panel', () => {
   const see = (id: string) => reveal.push(id)
   openEventLine({ kind: 'routine', id: 'r1' }, nav, see)
   openEventLine({ kind: 'memory' }, nav, see)
-  assert.deepEqual(go, ['settings:routines', 'settings:memory'])
+  assert.deepEqual(go, ['settings:bots', 'settings:memory'])
   assert.deepEqual(reveal, ['routine-r1'])
   openEventLine({ kind: 'todo' }, nav, see)
   assert.deepEqual(consumePane(), { tab: 'Details', focus: undefined })
