@@ -1081,6 +1081,25 @@ test('web-share loads only the site into the Bot browser, grants it as web-tab, 
   } finally { s.cleanup() }
 })
 
+test('web-shared lists the live tab shares of one site (Bot, id, when) and never a value', async () => {
+  const s = setup()
+  try {
+    assert.equal((await share(s, 'example.com', EX)).status, 200)
+    const g = s.ctx.store<ChromeGrant>('chromeimport_grants')
+    g.put({ id: 'imp', agentId: s.bot.id, site: 'example.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'x', source: 'chrome' }) // same site, not from a tab: not listed
+    const r = await s.get('/api/chromeimport/web-shared?site=example.com')
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.ok(!text.includes(SENTINEL))
+    const rows = JSON.parse(text) as Record<string, unknown>[]
+    assert.equal(rows.length, 1)
+    assert.deepEqual([rows[0]!.agentName, rows[0]!.site, typeof rows[0]!.importedAt], ['Bot', 'example.com', 'number'])
+    assert.ok(Object.keys(rows[0]!).every((k) => ['id', 'agentId', 'agentName', 'site', 'importedAt', 'expiresAt'].includes(k)))
+    assert.deepEqual(await (await s.get('/api/chromeimport/web-shared?site=other.com')).json(), [])
+    assert.equal((await s.get('/api/chromeimport/web-shared')).status, 400)
+  } finally { s.cleanup() }
+})
+
 test('web-share: sealed round trip uses the chromeimport envelope and survives a browser that lost its cookies', async () => {
   const s = setup()
   try {
