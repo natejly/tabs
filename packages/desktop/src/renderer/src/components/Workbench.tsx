@@ -315,7 +315,7 @@ export function Workbench() {
   )
 }
 
-const G = 8 // gap between panes
+const G = 8 // width of the draggable gutter centred on each pane boundary
 
 const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, close }: {
   tab: WbTab; solo: boolean; focused: boolean; target: boolean; rect?: Rect; activate(id: string): void; close(t: WbTab): Promise<void>
@@ -329,10 +329,10 @@ const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, cl
     setTitle: (title) => wbDispatch({ t: 'patch', id: tab.id, patch: { title } }),
     setDirty: (dirty) => wbDispatch({ t: 'patch', id: tab.id, patch: { dirty } }),
   }), [tab, focused, solo, close])
-  const box = !solo && rect ? { left: rect.x + G / 2, top: rect.y + G / 2, width: Math.max(0, rect.w - G), height: Math.max(0, rect.h - G) } : undefined
+  const box = !solo && rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined // panes tile the stage edge to edge; the 1px dividers are drawn by .tile.wb-pane
   const name = bot?.name ?? 'Bot'
   return (
-    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind} data-top={!solo && rect && rect.y < 1 ? '' : undefined}
+    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
       role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
       {!solo && tab.kind !== 'thread' && tab.kind !== 'main' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
