@@ -63,7 +63,7 @@ function Web(p: TabViewProps) {
   return <Suspense fallback={null}><WebTab {...p} /></Suspense>
 }
 
-/** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. A Bot's only thread just closes its tab. A busy thread asks first and keeps running. */
+/** Closing a thread tab archives the thread (kept under All threads, Undo in the toast), as ⌘W always has. The Main chat never archives: its X (and ⌘W) just closes the tab, and the rail reopens it. A busy thread asks first and keeps running. */
 async function closeThreadTab(tab: { botId: string; ref: string }, env: TabCloseEnv): Promise<void> {
   const plan = planClose(threadsOf(tab.botId), tab.ref)
   if (plan.kind !== 'close') return

@@ -60,7 +60,7 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
+export interface DeskNote { agentId: string; /** The thread (not a side turn) the entry is in; a click opens it, no session means the Main chat. */ sessionId?: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
 
 /** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
 export function handledKeys(entry: Entry): string[] {
@@ -95,19 +95,19 @@ export function dropKeys<T extends { keys: Set<string> }>(groups: T[], dead: str
 const keysOf = (g: DeskNote[]): string[] => g.flatMap((x) => (x.key ? [x.key] : []))
 
 /** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. `keys` are what the notification covers, so a handled item can close it. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
+export function groupNotes(notes: DeskNote[]): { agentId: string; sessionId?: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
   const groups = new Map<string, DeskNote[]>()
   for (const n of notes) if (!n.approvalId) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
   return [
-    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
+    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, ...(n.sessionId ? { sessionId: n.sessionId } : {}), title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
     ...[...groups].map(([agentId, g]) => g.length === 1
-      ? { agentId, title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
-      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
+      ? { agentId, ...(g[0]!.sessionId ? { sessionId: g[0]!.sessionId } : {}), title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
+      : { agentId, ...(g.every((x) => x.sessionId === g[0]!.sessionId) && g[0]!.sessionId ? { sessionId: g[0]!.sessionId } : {}), title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
   ]
 }
 
 /** Where clicking a notification goes: the chat that holds the card. */
-export const clickTarget = (n: { agentId: string }): string => `chat:${n.agentId}`
+export const clickTarget = (n: { agentId: string; sessionId?: string }): string => `chat:${n.agentId}${n.sessionId ? `?thread=${n.sessionId}` : ''}`
 
 /** Approvals notify unless the owner is already looking at that exact chat; everything else only while unfocused. */
 export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused: boolean; visible: boolean; visibleChat: string | null; agentId: string }): boolean {

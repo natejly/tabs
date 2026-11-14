@@ -5,6 +5,7 @@ import {
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
+import { threadsOf } from '../lib/threads'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -492,7 +493,7 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
             </select>
           )}
         </SettingRow>
-        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id))}</SettingRow>
+        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id, { sessionId: threadsOf(waitingBots[0]!.id).find((t) => t.approval)?.id }))}</SettingRow>
       </Sec>
       <Sec title="Always asks"><DangerList save={save} /></Sec>
       <Sec title="Fine-tune by area">

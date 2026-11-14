@@ -7,6 +7,7 @@ import { closeTarget } from '../lib/closeKey'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
+import { openMain } from '../lib/mainChat'
 import { threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
 import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, neighbor, place, ratioBounds, type DropZone, type Gutter, type Rect } from '../lib/tiles'
 import { isQuiet, lastTabOf, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
@@ -106,13 +107,11 @@ export function Workbench() {
     const p = prev.current
     prev.current = { sel: selectedId, bot: focusBot }
     if (!selectedId || focusBot === selectedId) return
-    if (!p || p.sel !== selectedId) { // a rail click (or the first mount): that Bot's last tab, or its open thread
-      const last = lastTabOf(W.current, selectedId)
-      if (last) return activate(last.id)
+    if (!p || p.sel !== selectedId) { // a rail click (or the first mount): that Bot's Main chat
       const bot = A.current.find((a) => a.id === selectedId)
-      if (bot) openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === bot.currentSessionId)?.title ?? '' })
+      if (bot) void openMain(bot.id, bot.currentSessionId)
     } else if (focusBot) S.current.select(focusBot) // a tab was focused: its Bot is the selected one
-  }, [selectedId, focusBot, activate])
+  }, [selectedId, focusBot])
 
   // A thread tab in focus is its Bot's open thread; and a thread that becomes the open one with no tab (⌘T, a switch from elsewhere) gets one.
   const asked = useRef('')

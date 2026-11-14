@@ -12,6 +12,7 @@ import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
+import { openMain, threadOfEntry, wantThread } from './lib/mainChat'
 import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
@@ -92,7 +93,8 @@ interface AppState {
   selected: Agent | null
   /** The open crew, when `selectedId` is a crew id. */
   selectedCrew: Crew | undefined
-  select(id: string): void
+  /** Open a Bot (or crew). `sessionId`: the thread an item belongs to (a side thread's approval or card); without it a Bot opens on its Main chat. */
+  select(id: string, o?: { sessionId?: string }): void
   view: View
   setView(v: View): void
   /** Side-panel tab state per Bot; survives leaving the chat view. */
@@ -255,7 +257,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
     if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
-  const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
+  const select = useCallback((id: string, o?: { sessionId?: string }) => {
+    const bot = agentsRef.current.find((a) => a.id === id)
+    if (o?.sessionId && bot) { wantThread(id, o.sessionId); void openMain(id, bot.currentSessionId) } // also when the Bot is already selected, where no rail change would fire
+    setSelectedId(id); setView('chat'); markRead(id)
+  }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
   useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
 
@@ -281,13 +287,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const openHref = useCallback((href: string) => {
     const t = parseHref(href)
     if (!t) return
-    if (t.entryId) setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
-    select(t.agentId)
+    if (!t.entryId) return select(t.agentId)
+    setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
+    void threadOfEntry(t.agentId, t.entryId).then((sessionId) => select(t.agentId, { sessionId }))
   }, [select])
 
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
-    if (target.startsWith('chat:')) return select(target.slice(5))
+    if (target.startsWith('chat:')) { const [id, q] = target.slice(5).split('?thread='); return select(id!, q ? { sessionId: q } : undefined) } // chat:<id> or chat:<id>?thread=<session>
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
       const a = agentsRef.current
