@@ -1,5 +1,5 @@
 import type { ThreadInfo } from '@boathouse/protocol'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -13,7 +13,6 @@ import { setThreads, threadsLoaded, threadsOf, threadStatus, useThreadsTick } fr
 import { tabKindOf, type TabViewProps } from '../lib/tabKinds'
 import { itemTab, openTab, replaceTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { newWebTab, webUrlOf } from '../lib/webTab'
-import { openSetup } from '../plugins/compare/store'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { Icon, type IconName } from './icons'
 import { newThread } from './WorkTabs'
@@ -21,12 +20,12 @@ import { newThread } from './WorkTabs'
 /** Ready / Thinking / Working / Needs you: one plain word per thread. */
 const wordOf = (t: ThreadInfo, bot?: OBot): string => (threadStatus(t) === 'needs' ? 'Needs you' : t.state === 'working' ? (t.main && bot?.status === 'thinking' ? 'Thinking' : 'Working') : 'Ready')
 const extOf = (title: string): string => (/\.([a-z0-9]{1,4})$/i.exec(title)?.[1] ?? 'doc').toUpperCase()
-const TILE_ICON: Record<string, IconName> = { Browser: 'globe', File: 'file', Canvas: 'panel', Preview: 'globe', Debate: 'sparkle' }
+const TILE_ICON: Record<string, IconName> = { Browser: 'globe', File: 'file', Canvas: 'panel', Preview: 'globe' }
 type Mode = 'open' | 'split' | 'bg'
 
 /**
- * The blank tab (⌘T, "+"): "Continue" (threads that run or need you, recent files and canvases, open browser pages) beside "Start" (Bots, Browser, File, Canvas, Preview, Debate).
- * One search box filters both. Choices and matching: lib/newTab.ts (the ⌘N matcher). A pick replaces this tab in place; ⇧↵ opens beside it, ⌥↵ in the background.
+ * The blank tab (⌘T, "+"), the launcher: one big search, and below it Bots, four Start tiles (Browser, File, Canvas, Preview) and a short Recent list.
+ * Typing swaps all of that for a grouped result list. Choices and matching: lib/newTab.ts (the ⌘N matcher). A pick replaces this tab in place; ⇧↵ opens beside it, ⌥↵ in the background.
  */
 export function NewTabPage({ tab, focused, close }: TabViewProps) {
   const { agents, navigate, settings } = useApp()
@@ -35,7 +34,6 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
   const [query, setQuery] = useState('')
   const [idx, setIdx] = useState(0)
   const [lib, setLib] = useState<OItem[]>([])
-  const [archivedOnly, setArchivedOnly] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [canvasOpen, setCanvasOpen] = useState(false)
   const [local, setLocal] = useState('')
@@ -59,9 +57,9 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     return { threads, words }
   }, [live, bots, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const pages = useMemo(() => pagesOf(wb.tabs, webUrlOf).filter((p) => bots.some((b) => b.id === p.botId)), [wb.tabs, bots])
-  const model = useMemo(() => newTabModel(query, { bots, threads, words, pages, archivedOnly, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), debate: true, searchEngine: settings.searchEngine }), [query, settings.searchEngine, bots, threads, words, pages, archivedOnly, lib, tab.botId])
-  const { all, cont, start } = model
-  useEffect(() => setIdx(Math.max(0, model.best)), [query, archivedOnly]) // eslint-disable-line react-hooks/exhaustive-deps
+  const model = useMemo(() => newTabModel(query, { bots, threads, words, pages, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), searchEngine: settings.searchEngine }), [query, settings.searchEngine, bots, threads, words, pages, lib, tab.botId])
+  const { all } = model
+  useEffect(() => setIdx(Math.max(0, model.best)), [query]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
 
   const pick = (c: Choice | undefined, mode: Mode = 'open') => {
@@ -72,9 +70,8 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     switch (a.do) {
       case 'external': return void window.desktop.openExternal(a.url).catch(notifyError)
       case 'library': close(); return navigate('library')
-      case 'debate': return openSetup(a.botId)
-      case 'previewField': return setPreviewing(true)
-      case 'canvases': return setCanvasOpen((o) => !o)
+      case 'previewField': setQuery(''); return setPreviewing((o) => !o)
+      case 'canvases': setQuery(''); return setCanvasOpen((o) => !o)
       case 'web': return go(newWebTab(a.botId, a.url))
       case 'open': return go(a.tab)
       case 'restore': return void restoreThread(a.tab.botId, a.tab.ref).then(() => go(a.tab)).catch(notifyError)
@@ -115,45 +112,31 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
       </button>
     )
   }
-  const groups = (list: Choice[]) => [...new Set(list.map((c) => c.group))].map((g) => ({ g, rows: list.filter((c) => c.group === g) }))
   const empty = !query.trim()
-  const grid = empty ? start.filter((c) => c.kind === 'bot') : []
-  const startRows = start.filter((c) => !grid.includes(c))
+  const { bots: botCh, tiles, recent, results } = model
+  const canvases = lib.filter((i) => i.kind === 'canvas' && bots.some((b) => b.id === i.botId)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4)
 
   return (
     <div className="wb-newtab" onKeyDown={onKey}>
       <div className="wb-nt-in">
+        <p className="wb-nt-lede">Open something, or ask a Bot</p>
         <div className="wb-nt-search">
-          <Icon name="search" size={16} />
-          <input ref={input} value={query} onChange={(e) => { setQuery(e.target.value); setArchivedOnly(false) }} placeholder="Search your work, open a site, or @ a Bot" aria-label="Search" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
-          <span className="wb-nt-scope">Filters Continue and Start</span>
+          <Icon name="search" size={18} />
+          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search, type a site, or @ a Bot" aria-label="Search" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
           <kbd className="kbd">esc</kbd>
         </div>
-        <div id={listId} role="listbox" aria-label="New tab choices" className="wb-nt-cols">
-          <section className="wb-nt-col wb-nt-cont" aria-label="Continue">
-            <h2 className="wb-nt-h">{archivedOnly ? 'Archived threads' : 'Continue'}</h2>
-            {!cont.length && <p className="wb-nt-none" role="presentation">{archivedOnly ? 'No archived threads.' : 'Nothing here matches. The Start side has the next step.'}</p>}
-            {groups(cont).map(({ g, rows }) => (
-              <div key={g} className="wb-nt-grp" role="presentation">
-                <h3 className="wb-nt-gh" role="presentation">{g}</h3>
-                {rows.map(row)}
-                {g === 'Threads' && !query.trim() && !archivedOnly && model.archived > 0 && <button type="button" className="wb-nt-link" onClick={() => setArchivedOnly(true)}>Archived ({model.archived})</button>}
-              </div>
-            ))}
-            {archivedOnly && <button type="button" className="wb-nt-link" onClick={() => setArchivedOnly(false)}>Back to Continue</button>}
-          </section>
-          <section className="wb-nt-col wb-nt-start" aria-label="Start">
-            <h2 className="wb-nt-h">Start</h2>
-            {!!grid.length && (
-              <div className="wb-nt-grp" role="presentation">
-                <h3 className="wb-nt-gh" role="presentation">Chat with a Bot</h3>
+        <div id={listId} role="listbox" aria-label="New tab choices" className="wb-nt-body">
+          {empty ? (
+            <>
+              <section className="wb-nt-grp" aria-label="Bots" role="presentation">
+                <h2 className="wb-nt-gh" role="presentation">Chat with a Bot</h2>
                 <div className="wb-nt-bots" role="presentation">
-                  {grid.map((c) => {
+                  {botCh.map((c) => {
                     const i = all.indexOf(c), on = i === idx, bot = botOf(c.botId)
                     return (
-                      <div key={i} className={`wb-nt-card bot-scope${on ? ' sel' : ''}`} style={bot ? botStyleOf(bot) : undefined} role="presentation">
-                        <button id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={on} className="wb-nt-cardbtn" onMouseMove={() => setIdx(i)} onClick={click(c)}>
-                          <BotCrewmate agent={bot ?? { id: c.botId }} size={40} still />
+                      <div key={i} className={`wb-nt-bot bot-scope${on ? ' sel' : ''}`} style={bot ? botStyleOf(bot) : undefined} role="presentation" onContextMenu={(e) => { e.preventDefault(); pick({ ...c, act: c.main! }) }}>
+                        <button id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={on} className="wb-nt-botbtn" onMouseMove={() => setIdx(i)} onClick={click(c)}>
+                          <BotCrewmate agent={bot ?? { id: c.botId }} size={48} still />
                           <span className="wb-nt-name truncate">{c.label}</span>
                           <span className={`wb-nt-st st-${(c.status ?? '').replace(' ', '-').toLowerCase()}`}>{c.status}</span>
                         </button>
@@ -162,34 +145,54 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
                     )
                   })}
                 </div>
-              </div>
-            )}
-            {groups(startRows).map(({ g, rows }) => (
-              <div key={g} className="wb-nt-grp" role="presentation">
-                <h3 className="wb-nt-gh" role="presentation">{empty ? 'Open or make' : g}</h3>
-                {rows.map((c) => (
-                  <div key={all.indexOf(c)} role="presentation">
-                    {row(c)}
-                    {canvasOpen && c.act.do === 'canvases' && (
-                      <div className="wb-nt-sub-list" role="presentation">
-                        {lib.filter((i) => i.kind === 'canvas' && bots.some((b) => b.id === i.botId)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 4).flatMap((i) => { const t = itemTab(i.item, i.botId); return t ? [<button key={i.item.id} type="button" className="wb-nt-item" onClick={() => replaceTab(tab.id, t)}><span className="wb-nt-ico"><Icon name="panel" size={16} /></span><span className="wb-nt-text truncate">{i.item.title}</span></button>] : [] })}
-                        <button type="button" className="wb-nt-item" onClick={() => pick({ ...c, act: { do: 'thread', botId: tab.botId, prefill: 'Start a new canvas: ' } })}><span className="wb-nt-ico"><Icon name="plus" size={16} /></span><span className="wb-nt-text truncate">New canvas</span></button>
-                      </div>
-                    )}
-                    {previewing && c.act.do === 'previewField' && (
-                      <form className="wb-nt-local" onSubmit={(e) => { e.preventDefault(); openLocal() }}>
-                        <input autoFocus value={local} onChange={(e) => setLocal(e.target.value)} placeholder="localhost:3000" aria-label="Local address" spellCheck={false} autoComplete="off" />
-                        <button type="submit" className="btn" disabled={classifyUrl(local)?.kind !== 'local'}>Open</button>
-                      </form>
-                    )}
+              </section>
+              <section className="wb-nt-grp" aria-label="Start" role="presentation">
+                <h2 className="wb-nt-gh" role="presentation">Start</h2>
+                <div className="wb-nt-tiles" role="presentation">
+                  {tiles.map((c) => {
+                    const i = all.indexOf(c), on = i === idx, bot = botOf(c.botId)
+                    return (
+                      <button key={i} id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={on} className={`wb-nt-tile bot-scope${on ? ' sel' : ''}`} style={bot ? botStyleOf(bot) : undefined} onMouseMove={() => setIdx(i)} onClick={click(c)}>
+                        <span className="wb-nt-tico"><Icon name={TILE_ICON[c.label] ?? 'globe'} size={18} /></span>
+                        <span className="wb-nt-tlabel">{c.label}</span>
+                        <span className="wb-nt-sub truncate">{c.sub}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                {canvasOpen && (
+                  <div className="wb-nt-pop" role="presentation">
+                    {canvases.flatMap((i) => { const t = itemTab(i.item, i.botId); return t ? [<button key={i.item.id} type="button" className="wb-nt-item" onClick={() => replaceTab(tab.id, t)}><span className="wb-nt-ico"><Icon name="panel" size={16} /></span><span className="wb-nt-text truncate">{i.item.title}</span></button>] : [] })}
+                    <button type="button" className="wb-nt-item" onClick={() => pick({ ...tiles[0]!, act: { do: 'thread', botId: tab.botId, prefill: 'Start a new canvas: ' } })}><span className="wb-nt-ico"><Icon name="plus" size={16} /></span><span className="wb-nt-text truncate">New canvas</span></button>
                   </div>
-                ))}
-              </div>
-            ))}
-            {!start.length && <p className="wb-nt-none" role="presentation">Nothing matches.</p>}
-          </section>
+                )}
+                {previewing && (
+                  <form className="wb-nt-local" onSubmit={(e) => { e.preventDefault(); openLocal() }}>
+                    <input autoFocus value={local} onChange={(e) => setLocal(e.target.value)} placeholder="localhost:3000" aria-label="Local address" spellCheck={false} autoComplete="off" />
+                    <button type="submit" className="btn" disabled={classifyUrl(local)?.kind !== 'local'}>Open</button>
+                  </form>
+                )}
+              </section>
+              {!!recent.length && (
+                <section className="wb-nt-grp" aria-label="Recent" role="presentation">
+                  <h2 className="wb-nt-gh" role="presentation">Recent</h2>
+                  {recent.map(row)}
+                </section>
+              )}
+            </>
+          ) : (
+            <>
+              {results.map((c, i) => (
+                <Fragment key={i}>
+                  {results[i - 1]?.group !== c.group && <h2 className="wb-nt-gh" role="presentation">{c.group}</h2>}
+                  {row(c)}
+                </Fragment>
+              ))}
+              {!results.length && <p className="wb-nt-none" role="presentation">Nothing matches.</p>}
+            </>
+          )}
         </div>
-        <p className="wb-nt-hint">↵ opens here · ⇧↵ beside · ⌥↵ in the background · New thread with a Bot also lives in the open box, {/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}N.</p>
+        <p className="wb-nt-hint"><span><kbd className="kbd">↑ ↓</kbd> move</span><span><kbd className="kbd">↵</kbd> open here</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span><kbd className="kbd">@</kbd> Bot</span><span><kbd className="kbd">esc</kbd> close tab</span></p>
       </div>
     </div>
   )
