@@ -76,6 +76,12 @@ test('typing swaps the page for one result list and pre-selects the best match',
   assert.equal(newTabModel('', { ...src, bots: [bots[1]!], focusBot: bots[1] }).tiles.every((x) => x.botId === 'h'), true)
 })
 
+test('without the owner Browser (outside Dev mode) the Browser tile becomes the Bot browser', () => {
+  const t = newTabModel('', { ...src, web: false }).tiles[0]!
+  assert.equal(t.label, 'Bot browser')
+  assert.deepEqual(t.act, { do: 'open', tab: { kind: 'browser', ref: 'k', botId: 'k', title: 'Browser' } })
+})
+
 test('Canvas tile opens recent canvases and New canvas; nothing is sent', () => {
   const t = newTabModel('', src).tiles.find((x) => x.label === 'Canvas')!
   assert.deepEqual(t.act, { do: 'canvases' })
