@@ -14,7 +14,7 @@ const tabs: WbTab[] = [
 const urls: Record<string, string> = { w1: 'https://docs.example.dev/rate', w2: '' }
 const pages = pagesOf(tabs, (r) => urls[r] ?? '')
 const src: NewTabSource = {
-  bots, focusBot: bots[0], now: NOW, browser: true, pages, words: { t1: 'Ready' }, debate: true, web: true,
+  bots, focusBot: bots[0], now: NOW, browser: true, pages, words: { t1: 'Ready' }, web: true,
   threads: [{ id: 't1', botId: 'k', title: 'Plan the Lisbon trip', lastActivityAt: NOW - 3_600_000 }, { id: 't2', botId: 'k', title: 'New thread', lastActivityAt: NOW }, { id: 't3', botId: 'h', title: 'Fix auth test', lastActivityAt: NOW - 2 * DAY, hot: true }, { id: 't4', botId: 'k', title: 'Old lisbon notes', lastActivityAt: NOW - 9 * DAY, archived: true }],
   items: [
     { kind: 'file', item: { type: 'file', id: 'f1', title: 'notes.md' }, botId: 'k', updatedAt: NOW - DAY },
@@ -25,25 +25,27 @@ const run = (acts: WbAction[], s: WbState = wbInit): WbState => acts.reduce(wbRe
 const th = (ref: string, botId = 'k'): OpenTab => ({ kind: 'thread', ref, botId, title: ref })
 const blank = (ref = 'n1', botId = 'k'): OpenTab => ({ kind: 'new', ref, botId, title: 'New tab' })
 
-const sec = (m: ReturnType<typeof newTabModel>) => m.all.map((x) => x.kind)
-
-test('empty: Continue has hot threads first, files, canvases and open pages; Start has Bots then tiles', () => {
+test('empty: Bots, then four tiles (no Debate), then a short Recent list mixing threads, files, canvases and open pages', () => {
   const m = newTabModel('', src)
-  assert.deepEqual(m.cont.map((x) => x.label), ['Fix auth test', 'Plan the Lisbon trip', 'notes.md', 'Venue shortlist', 'Rate limits - Linden Docs', 'harbor.example.com'])
-  assert.deepEqual(m.start.map((x) => x.label), ['Kite', 'Hex', 'Browser', 'File', 'Canvas', 'Preview', 'Debate'])
-  assert.equal(m.archived, 1)
+  assert.deepEqual(m.bots.map((x) => x.label), ['Kite', 'Hex'])
+  assert.deepEqual(m.tiles.map((x) => x.label), ['Browser', 'File', 'Canvas', 'Preview'])
+  // open pages first, then hot and recent threads, files, canvases; capped at five; "New thread" is not listed
+  assert.deepEqual(m.recent.map((x) => x.label), ['Rate limits - Linden Docs', 'harbor.example.com', 'Fix auth test', 'Plan the Lisbon trip', 'notes.md'])
+  assert.deepEqual(m.all.map((x) => x.label), [...m.bots, ...m.tiles, ...m.recent].map((x) => x.label))
   assert.equal(m.all[m.best]!.label, 'Kite') // the focus Bot is pre-selected
-  assert.deepEqual(m.start[0]!.main, { do: 'main', botId: 'k' })
-  assert.equal(newTabModel('', { ...src, debate: false }).start.some((x) => x.label === 'Debate'), false)
-  assert.equal(newTabModel('', { ...src, web: false }).start.some((x) => x.label === 'Browser'), false)
-  assert.equal(m.cont.find((x) => x.label === 'Fix auth test')!.status, undefined) // words come from `words`
-  assert.equal(m.cont.find((x) => x.label === 'Plan the Lisbon trip')!.status, 'Ready')
+  assert.deepEqual(m.bots[0]!.main, { do: 'main', botId: 'k' })
+  assert.equal(newTabModel('', { ...src, web: false }).tiles.some((x) => x.label === 'Browser'), false)
+  assert.equal(m.recent.find((x) => x.label === 'Plan the Lisbon trip')!.status, 'Ready')
+  assert.equal(m.recent.some((x) => x.sub?.includes('Archived')), false)
+  assert.deepEqual(m.tiles[0]!.act, { do: 'web', botId: 'k' }) // blank Browser tab, address bar focused
+  assert.deepEqual(m.tiles[1]!.act, { do: 'library' })
+  assert.equal(m.results.length, 0)
 })
 
 test('open pages: from web and Bot-browser tabs, a blank Browser tab is not one; a Bot-driven page says so', () => {
   assert.deepEqual(pages.map((p) => [p.tabId, p.host, p.driven]), [['web:w1', 'docs.example.dev', false], ['browser:https://harbor.example.com/', 'harbor.example.com', true]])
   const m = newTabModel('', src)
-  assert.equal(m.cont.find((x) => x.label === 'harbor.example.com')!.sub, 'harbor.example.com · Kite is driving')
+  assert.equal(m.recent.find((x) => x.label === 'harbor.example.com')!.sub, 'harbor.example.com · Kite is driving')
 })
 
 test('open pages: picking one focuses the tab that is open, never a second copy', () => {
@@ -61,44 +63,41 @@ test('open pages: picking one focuses the tab that is open, never a second copy'
   assert.equal(url.all[url.best]!.kind, 'page')
 })
 
-test('typing filters both columns and pre-selects the best match', () => {
+test('typing swaps the page for one result list and pre-selects the best match', () => {
   const m = newTabModel('lisbon', src)
-  assert.ok(m.cont.some((x) => x.label === 'Plan the Lisbon trip') && m.cont.some((x) => x.label === 'Old lisbon notes'))
+  assert.ok(m.results.some((x) => x.label === 'Plan the Lisbon trip') && m.results.some((x) => x.label === 'Old lisbon notes'))
   assert.equal(m.all[m.best]!.label, 'Plan the Lisbon trip') // active beats archived
+  assert.equal(m.bots.length + m.tiles.length + m.recent.length, 0)
   const hex = newTabModel('hex', src)
-  assert.equal(hex.start[0]!.label, 'Hex')
   assert.equal(hex.all[hex.best]!.label, 'Hex') // Bot name first
-  assert.ok(hex.cont.every((x) => x.botId === 'h')) // its threads follow
-  const both = newTabModel('browser', src)
-  assert.deepEqual(both.start.map((x) => x.label).slice(0, 1), ['Browser']) // a Start tile
+  assert.ok(hex.results.filter((x) => x.kind === 'thread').every((x) => x.botId === 'h')) // its threads follow
+  assert.deepEqual(newTabModel('browser', src).results.map((x) => x.label).slice(0, 1), ['Browser']) // a Start tile
   assert.equal(newTabModel('zzzz nothing', { ...src, web: false }).all.length, 0)
-  assert.equal(newTabModel('debate', src).start[0]!.label, 'Debate')
+  assert.equal(newTabModel('debate', src).results.some((x) => x.label === 'Debate'), false) // no tile: /debate and the open box
+  assert.equal(newTabModel('', { ...src, bots: [bots[1]!], focusBot: bots[1] }).tiles.every((x) => x.botId === 'h'), true)
 })
 
 test('Canvas tile opens recent canvases and New canvas; nothing is sent', () => {
-  const t = newTabModel('', src).start.find((x) => x.label === 'Canvas')!
+  const t = newTabModel('', src).tiles.find((x) => x.label === 'Canvas')!
   assert.deepEqual(t.act, { do: 'canvases' })
-  assert.equal(newTabModel('', src).start.some((x) => x.act.do === 'thread' && (x.act as { message?: string }).message), false)
+  assert.equal(newTabModel('', src).all.some((x) => x.act.do === 'thread' && (x.act as { message?: string }).message), false)
 })
 
-test('archived threads: found by search and labeled, restore on pick; the link lists only them', () => {
+test('archived threads: found by search and labeled, restore on pick; the page does not list them', () => {
   const c = newTabModel('old lisbon', src).all[0]!
   assert.equal(c.sub, 'Kite · Archived')
   assert.equal(c.act.do, 'restore')
-  const only = newTabModel('', { ...src, archivedOnly: true })
-  assert.deepEqual(only.cont.map((x) => x.label), ['Old lisbon notes'])
-  assert.equal(newTabModel('', src).cont.some((x) => x.label === 'Old lisbon notes'), false)
+  assert.equal(newTabModel('', src).all.some((x) => x.label === 'Old lisbon notes'), false)
 })
 
 test('typing routes: localhost is a Preview, other URLs Browser then Bot browser then external, @bot messages, words search', () => {
   assert.deepEqual((newTabModel('localhost:3000', src).all[0]!.act as { tab: OpenTab }).tab.kind, 'preview')
-  assert.deepEqual(newTabModel('example.com', src).start.map((x) => x.act.do), ['web', 'open', 'external'])
+  assert.deepEqual(newTabModel('example.com', src).results.map((x) => x.act.do).slice(0, 3), ['web', 'open', 'external'])
   assert.deepEqual(newTabModel('@hex plan lunch', src).all[0]!.act, { do: 'thread', botId: 'h', message: 'plan lunch' })
   const words = newTabModel('best pizza near me', src).all
   assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://duckduckgo.com/?q=best%20pizza%20near%20me' })
   assert.equal(newTabModel('@hex plan lunch', src).all.some((x) => x.act.do === 'web'), false)
   assert.equal(newTabModel('example.com', { ...src, web: false }).all.some((x) => x.act.do === 'web'), false)
-  void sec
 })
 
 test('replace: the blank tab becomes the pick, same strip and pane position', () => {
