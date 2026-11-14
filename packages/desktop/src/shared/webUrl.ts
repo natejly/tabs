@@ -1,9 +1,9 @@
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain, SEARCH_ENGINES, type SearchEngineId } from '@boathouse/protocol'
 // The Browser tab's address rules, shared by main (the guard) and the renderer (address bar, ⌘T). Electron-free: tests load it directly.
 /** One session for every Browser tab: logins stick, and it is not the Preview partition (in-memory per Bot) nor the Bot's own browser profile. */
 export const WEB_PARTITION = 'persist:boathouse-web'
-/** The default search engine, as a prefix for the encoded query. */
-export const SEARCH_URL = 'https://duckduckgo.com/?q='
+/** The search URL for `query` on `engine` (Google when unknown). */
+export const searchUrl = (query: string, engine?: SearchEngineId): string => ((SEARCH_ENGINES.find((e) => e.id === engine) ?? SEARCH_ENGINES[1]).url) + encodeURIComponent(query)
 
 /** http(s), no credentials in the address. Everything else (file:, chrome:, devtools:, javascript:, data:, blob:, an app protocol) is refused. */
 export function isWebUrl(raw: string): boolean {
@@ -21,10 +21,10 @@ const LOCAL = /^(localhost|(\d{1,3}\.){3}\d{1,3}|\[::1\])(:|\/|\?|#|$)/i
  * What the address bar means by `input`: a web address (bare hosts get https, local ones http) or else a search. Text that names a refused
  * scheme (javascript:, file:, data:...) is searched for, never loaded. Empty text is null.
  */
-export function webTarget(input: string): { url: string; search: boolean } | null {
+export function webTarget(input: string, engine?: SearchEngineId): { url: string; search: boolean } | null {
   const t = input.trim()
   if (!t) return null
-  const search = { url: SEARCH_URL + encodeURIComponent(t), search: true }
+  const search = { url: searchUrl(t, engine), search: true }
   if (/\s/.test(t)) return search
   if (/^https?:\/\//i.test(t)) { try { const u = new URL(t); return isWebUrl(u.href) ? { url: u.href, search: false } : search } catch { return search } }
   if (HOSTLIKE.test(t)) { try { return { url: new URL(`${LOCAL.test(t) ? 'http' : 'https'}://${t}`).href, search: false } } catch { return search } }

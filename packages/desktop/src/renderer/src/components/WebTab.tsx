@@ -44,11 +44,13 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, navigate } = useApp()
+  const { agents, toast, navigate, settings } = useApp()
   const wv = useRef<Webview | null>(null)
   const addr = useRef<HTMLInputElement>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
+  const setTitleRef = useRef(setTitle) // Workbench passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
+  setTitleRef.current = setTitle
   const pending = useRef<string | null>(null)
   const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [url, setUrl] = useState(start)
@@ -69,11 +71,19 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [shared, setShared] = useState<ChromeWebShare[]>([])
   const popRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false) // the overflow menu
+  const [pickOpen, setPickOpen] = useState(false) // the Bot menu on the split button
+  const moreRef = useRef<HTMLDivElement>(null)
+  const botsRef = useRef<HTMLDivElement>(null)
   const site = siteOfUrl(url)
   const closePop = useCallback(() => setPop(false), [])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
   useDismiss(sheet, sheetRef, closeSheet)
+  const closeMore = useCallback(() => setMore(false), [])
+  const closePick = useCallback(() => setPickOpen(false), [])
+  useDismiss(more, moreRef, closeMore)
+  useDismiss(pickOpen, botsRef, closePick)
   const loadShared = useCallback(() => {
     if (!site) { setShared([]); return }
     api.chromeWebShared(site).then(setShared).catch(() => setShared([])) // no badge when the lookup fails
@@ -103,13 +113,14 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['did-start-loading', () => setLoading(true)],
       ['did-stop-loading', () => { setLoading(false); sync() }],
       ['did-navigate', sync], ['did-navigate-in-page', sync],
-      ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitle(t || webLabel(el.getURL())) }],
+      ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
       ['did-fail-load', (e) => { const f = e as Event & { errorCode: number; errorDescription: string; isMainFrame: boolean }; if (f.isMainFrame && f.errorCode !== -3) setFail(f.errorDescription || 'The page failed to load.') }],
       ['found-in-page', (e) => { const r = (e as Event & { result: { activeMatchOrdinal: number; matches: number } }).result; setFinding((f) => (f ? { ...f, at: r.activeMatchOrdinal, n: r.matches } : f)) }],
     ]
     for (const [n, h] of on) el.addEventListener(n, h)
-    return () => { for (const [n, h] of on) el.removeEventListener(n, h); ready.current = false }
-  }, [sync, setTitle])
+    try { el.getURL(); ready.current = true; sync() } catch { /* not attached yet: dom-ready sets it */ }
+    return () => { for (const [n, h] of on) el.removeEventListener(n, h) }
+  }, [sync])
 
   // A link that wanted a new window arrives from main with this page's id: it opens as another Browser tab beside this one.
   useEffect(() => window.desktop.web?.onOpen((e) => {
@@ -139,7 +150,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    const t = webTarget(text ?? url)
+    const t = webTarget(text ?? url, settings.searchEngine)
     if (!t) return
     go(t.url); setText(null); addr.current?.blur()
   }
@@ -182,16 +193,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   const editing = text !== null || !url
   const beginEdit = () => { setText(url); setTimeout(() => { addr.current?.focus(); addr.current?.select() }, 0) }
+  const lead = !url || (editing && !(text ?? url)) ? 'search' : secure ? 'lock' : url.startsWith('http:') ? 'info' : 'globe'
   return (
     <div className="wb-item web">
       <div className="web-bar" role="toolbar" aria-label="Browser">
-        <Tip label="Back"><button type="button" className="btn sm ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span className="web-flip"><Icon name="chevron" size={14} /></span></button></Tip>
-        <Tip label="Forward"><button type="button" className="btn sm ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
-        <Tip label={loading ? 'Stop' : 'Reload'}><button type="button" className="btn sm ghost icon" aria-label={loading ? 'Stop' : 'Reload'} onClick={() => (loading ? wv.current?.stop() : wv.current?.reload())}><Icon name={loading ? 'x' : 'routines'} size={14} /></button></Tip>
+        <Tip label="Back"><button type="button" className="btn ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span className="web-flip"><Icon name="chevron" size={14} /></span></button></Tip>
+        <Tip label="Forward"><button type="button" className="btn ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
+        <Tip label={loading ? 'Stop' : 'Reload'}><button type="button" className="btn ghost icon" aria-label={loading ? 'Stop' : 'Reload'} onClick={() => (loading ? wv.current?.stop() : wv.current?.reload())}><Icon name={loading ? 'x' : 'routines'} size={14} /></button></Tip>
         <form className="web-addr" onSubmit={submit}>
-          <span className={`web-lock${secure ? ' ok' : ''}`} aria-hidden="true"><Icon name={url ? 'lock' : 'search'} size={12} /></span>
+          <span className={`web-lock${secure ? ' ok' : ''}`} aria-hidden="true"><Icon name={lead} size={14} /></span>
           {editing
-            ? <input ref={addr} aria-label="Address" placeholder="Search or enter an address" value={text ?? url} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.target.value)} onBlur={() => setText(null)} spellCheck={false} autoComplete="off" />
+            ? <input ref={addr} aria-label="Address" placeholder="Search Google or type a URL" value={text ?? url} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.target.value)} onBlur={() => setText(null)} spellCheck={false} autoComplete="off" />
             : <button type="button" className="web-addr-show truncate" aria-label={`Address: ${url}`} title={url} onClick={beginEdit}><strong>{shown.host}</strong><span>{shown.rest}</span></button>}
           {label && !editing && (
             <div className="web-share-wrap" ref={popRef}>
@@ -213,18 +225,34 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
             </div>
           )}
         </form>
-        <Tip label="Find in page"><button type="button" className={`btn sm ghost icon${finding ? ' on' : ''}`} aria-label="Find in page" aria-pressed={!!finding} onClick={() => (finding ? closeFind() : openFind())}><Icon name="search" size={14} /></button></Tip>
+        {/* Slot for page actions (a password-fill key button) that sit before the overflow menu. */}
+        <div className="web-slot" data-slot="web-actions" />
+        <div className="web-menu-wrap" ref={moreRef}>
+          <Tip label="More"><button type="button" className={`btn ghost icon${finding ? ' on' : ''}`} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}><Icon name="moreH" size={16} /></button></Tip>
+          {more && (
+            <div className="web-menu" role="menu" aria-label="More">
+              <button type="button" role="menuitem" className="web-menu-item" onClick={() => { setMore(false); finding ? closeFind() : openFind() }}>
+                <span>Find in page</span><kbd>{mac ? '\u2318F' : 'Ctrl+F'}</kbd>
+              </button>
+            </div>
+          )}
+        </div>
         {bot && (
           <div className="web-bot bot-scope" style={botStyleOf(bot)}>
-            <button type="button" className="btn sm web-ask" onClick={() => void ask()}>Ask {name}</button>
-            <div className="web-split">
-              <Tip label={`Your logins in this tab don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn sm web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to {name}</button></Tip>
+            <button type="button" className="btn web-ask" aria-label={`Ask ${name}`} onClick={() => void ask()}>Ask<span className="web-name">&nbsp;{name}</span></button>
+            <div className="web-split" ref={botsRef}>
+              <Tip label={`Your logins in this tab don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">&nbsp;{name}</span></button></Tip>
               {bots.length > 1 && (
-                // ponytail: a native select laid over the caret, so the owner's Bots are a real select; swap for a listbox with characters if the names alone are not enough.
-                <span className="web-caret" title="Choose which Bot to work with">
-                  <Icon name="chevron" size={12} />
-                  <select aria-label="Choose which Bot to work with" value={bot.id} onChange={(e) => pickBot(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-                </span>
+                <button type="button" className="btn web-caret" aria-label="Choose which Bot to work with" aria-haspopup="menu" aria-expanded={pickOpen} disabled={!url} onClick={() => setPickOpen((v) => !v)}><span className="web-down"><Icon name="chevron" size={12} /></span></button>
+              )}
+              {pickOpen && (
+                <div className="web-menu right" role="menu" aria-label="Choose which Bot to work with">
+                  {bots.map((a) => (
+                    <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === bot.id} className="web-menu-item" onClick={() => { pickBot(a.id); setPickOpen(false) }}>
+                      <Avatar agent={a} size={18} /><span className="web-menu-name">{a.name}</span>{a.id === bot.id && <Icon name="check" size={12} />}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           </div>
