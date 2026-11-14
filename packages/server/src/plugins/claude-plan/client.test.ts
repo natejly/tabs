@@ -424,7 +424,7 @@ test('11. authentication_failed raises ConfigError and marks the sign-in expired
   const r = rig({ auth: { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' }, turns: [[{ authFail: true }], [T('fine again')]] }, { onAuth: noteAuth })
   try {
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'signed_in')
-    await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError && /claude auth login/.test((e as Error).message))
+    await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError && /Sign in with Claude/.test((e as Error).message))
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'expired')
     await r.client.stream(req(), handlers().h)
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'signed_in')
