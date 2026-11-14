@@ -1812,9 +1812,9 @@ export class Loop {
         const pFloor = pluginFloor(ctx, snap.owner.get(u.name), u.name)
         const floor = kFloor ?? pFloor
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
-        const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
+        const gd = gateDecision({ decide: ctx.settings.decideFor(ctx.agents.get(t.agent.id) ?? t.agent), hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
-        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
+        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan' && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })

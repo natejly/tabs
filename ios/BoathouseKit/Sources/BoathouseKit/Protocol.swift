@@ -513,11 +513,13 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var skipPermissions: Bool?
     /// Auto mode: a classifier allows, asks or denies each gated call; floors (sends, payments, force-push, secrets, deletes) always ask.
     public var autoMode: Bool?
+    /// This chat's permission step as an autonomy level ("careful" / "balanced" / "high"); overrides the global level for this chat. Cleared by a new chat.
+    public var autonomy: String?
     /// Tools the Bot may use without asking (set by "Always allow" on an approval card).
     public var allowTools: [String]?
 
     private enum CodingKeys: String, CodingKey {
-        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode
+        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode, autonomy
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
         case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
@@ -552,6 +554,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         planMode = try? c.decodeIfPresent(Bool.self, forKey: .planMode)
         skipPermissions = try? c.decodeIfPresent(Bool.self, forKey: .skipPermissions)
         autoMode = try? c.decodeIfPresent(Bool.self, forKey: .autoMode)
+        autonomy = try? c.decodeIfPresent(String.self, forKey: .autonomy)
         allowTools = try? c.decodeIfPresent([String].self, forKey: .allowTools)
     }
 }
@@ -575,9 +578,10 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var planMode: Bool?
     public var skipPermissions: Bool?
     public var autoMode: Bool?
+    public var autonomy: String?
     public var allowTools: [String]?
-    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, autoMode: Bool? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
-        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions; self.autoMode = autoMode
+    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, autoMode: Bool? = nil, autonomy: String? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
+        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions; self.autoMode = autoMode; self.autonomy = autonomy
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }

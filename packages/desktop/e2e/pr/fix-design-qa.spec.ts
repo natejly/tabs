@@ -19,59 +19,6 @@ test.beforeEach(async ({ page }) => {
 
 const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01'); return [!!a.planMode, !!a.skipPermissions, !!a.autoMode] }
 
-test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (asks first) -> Normal -> Auto', async ({ page, env }) => {
-  const box = page.locator('.composer textarea')
-  const label = page.locator('.composer-meta .mode-label')
-  await box.click()
-  await expect(label).toHaveText('Auto') // new chats start in Auto
-  expect(await flags(env)).toEqual([false, false, true])
-  await box.press('Shift+Tab')
-  await expect(label).toHaveText('Plan')
-  await expect(box).toBeFocused()
-  expect(await flags(env)).toEqual([true, false, false])
-  await box.press('Shift+Tab')
-  await confirmSkip(page)
-  await expect(label).toHaveText('Skip permissions')
-  await expect(box).toBeFocused()
-  expect(await flags(env)).toEqual([false, true, false])
-  await box.press('Shift+Tab')
-  await expect(label).toHaveText('Ask')
-  expect(await flags(env)).toEqual([false, false, false])
-  await box.press('Shift+Tab')
-  await expect(label).toHaveText('Auto')
-  expect(await flags(env)).toEqual([false, false, true])
-})
-
-test('Shift+Tab outside the composer still moves focus backwards', async ({ page, env }) => {
-  const attach = page.getByRole('button', { name: 'Attach files' })
-  await attach.focus()
-  await page.keyboard.press('Shift+Tab')
-  await expect(attach).not.toBeFocused()
-  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Auto') // unchanged
-  expect(await flags(env)).toEqual([false, false, true])
-})
-
-test('Mod+Shift+M also cycles; composer border never changes color', async ({ page, env }) => {
-  const box = page.locator('.composer textarea')
-  const composer = page.locator('.composer').first()
-  const border = () => composer.evaluate((e) => getComputedStyle(e).borderTopColor)
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await box.click()
-  await expect.poll(border).not.toBe(await composer.evaluate((e) => getComputedStyle(e).getPropertyValue('--control-border'))) // focus takes the Bot's colour (composer-fidelity.css); settle the 120ms transition
-  await page.waitForTimeout(400)
-  const idle = await border() // the focused border; no mode may change it
-  await box.press(CHORD)
-  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Plan')
-  await expect.poll(border).toBe(idle) // plan (polled: a dialog returning focus re-runs the 120ms transition)
-  await box.press(CHORD)
-  await confirmSkip(page)
-  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Skip permissions')
-  await expect.poll(border).toBe(idle) // skip (polled: a dialog returning focus re-runs the 120ms transition)
-  await box.press(CHORD)
-  await expect(page.locator('.composer-meta .mode-label')).toHaveText('Ask')
-  expect(await flags(env)).toEqual([false, false, false])
-})
-
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {
   // A Bot's own chat has no header bar: the opaque .chat-id name chip sits over the transcript.
   const box = page.locator('.composer textarea')

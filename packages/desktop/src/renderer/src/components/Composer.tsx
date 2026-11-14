@@ -2,8 +2,8 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { displayedAutonomy } from '../lib/nav'
-import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
+import { chatStep, chatStepPatch, nextPermissionStep, PERMISSION_STEPS, type PermissionStep } from '@boathouse/protocol'
+import { COMMANDS, findCommand, isModeCycleKey, isPlanKey, matchCommands, modelChoices, parseCommand, SKIP_COPY, STEP_LABEL, stepTitle, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
@@ -166,13 +166,17 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
   const listId = 'slash-list'
-  const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
-  const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
-  const setMode = async (m: ComposerMode, confirm = true) => {
-    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: SKIP_COPY, confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
-    await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+  const me = agents.find((x) => x.id === agentId)
+  const step = chatStep(me, settings.autonomy)
+  const plan = !isCrew && !!me?.planMode
+  const sessionId = me?.currentSessionId ?? ''
+  const setStep = async (m: PermissionStep) => {
+    if (m === 'act' && step !== 'act' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Act on its own?', body: SKIP_COPY, confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
+    await api.updateAgent(agentId, chatStepPatch(m)); await refreshAgents()
   }
-  const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
+  const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
+  const cycleStep = () => { setStep(nextPermissionStep(step)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
+  const togglePlan = () => { setPlan(!plan).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
@@ -182,12 +186,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
           if (isCrew) return setToast('Plan mode works in a Bot chat')
-          await setMode('plan')
+          await setPlan(true)
           if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
           else setToast('Plan mode on')
         },
-        skip: async () => { if (isCrew) return setToast('Skip permissions works in a Bot chat'); await setMode('skip') },
-        auto: async () => { if (isCrew) return setToast('Auto works in a Bot chat'); await setMode('auto') },
+        setStep: async (m) => { if (isCrew) return setToast('Permissions are set in a Bot chat'); await setStep(m) },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -378,7 +381,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
       {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       <form
-        className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
+        className={`composer${dragging ? ' dragging' : ''}${plan ? ' mode-plan' : ''}${step === 'act' ? ' mode-skip' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
         {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
@@ -432,7 +435,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             onKeyDown={(e) => {
               const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
-              if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
+              if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleStep(); return }
+              if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
@@ -472,9 +476,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {!isCrew && (
-        <div className={`composer-meta${mode !== 'normal' ? ` mode-${mode}` : ''}`} role="group" aria-label="Model and permissions">
+        <div className={`composer-meta${plan ? ' mode-plan' : ''}${step === 'act' ? ' mode-skip' : ''}`} role="group" aria-label="Model and permissions">
           <ComposerModel agentId={agentId} />
-          <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>
+          <select className="mode-label mode-step" aria-label="Permissions" value={step} title={stepTitle(step, mac)} onChange={(e) => { setStep(e.target.value as PermissionStep).catch((er) => setError(errText(er))).finally(() => area.current?.focus()) }}>
+            {PERMISSION_STEPS.map((o) => <option key={o.id} value={o.id}>{STEP_LABEL[o.id]}</option>)}
+          </select>
+          <button type="button" className="mode-label mode-plan-btn" aria-pressed={plan} title={`Plan first, then approve (${mac ? '⌘⇧P' : 'Ctrl+Shift+P'})`} onClick={togglePlan}>Plan</button>
           {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
         </div>
       )}

@@ -83,7 +83,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.avatar', 'Animated avatar', 'general', { scope: 'mac', cond: true, kw: ['presence', 'motion'] }),
 
   // Autonomy
-  e('autonomy.level', 'How much the Bot does on its own', 'privacy', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask me first', 'balanced', 'high'], was: ['Approvals', 'Permissions'] }),
+  e('autonomy.level', 'How much the Bot does on its own', 'privacy', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask first', 'review then act', 'act on its own', 'permissions'], was: ['Approvals', 'Permissions'] }),
   e('autonomy.override', 'Custom settings', 'privacy', { key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
   e('autonomy.waiting', 'Waiting on you', 'privacy', { ios: true, kw: ['inbox', 'requests'] }),
   e('autonomy.danger', 'Always ask me before', 'privacy', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
@@ -91,7 +91,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('autonomy.block-rules', 'Never allow', 'privacy', { tier: 'more', key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
   e('autonomy.standing', 'Standing permissions', 'privacy', { scope: 'bot', ios: true, kw: ['always allow', 'tools'] }),
   e('autonomy.trusted-domains', 'Trusted sites', 'privacy', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),
-  e('autonomy.skip-permissions', 'Bots that never ask', 'privacy', { tier: 'more', scope: 'bot', kw: ['bypass'], was: ['Skip permissions by Bot'] }),
+  e('autonomy.skip-permissions', 'Chats acting on their own', 'privacy', { tier: 'more', scope: 'bot', kw: ['bypass', 'skip permissions', 'never asks'], was: ['Skip permissions by Bot', 'Bots that never ask'] }),
   e('autonomy.resume', 'Unfinished work', 'bots', { scope: 'mac', kw: ['crash', 'recovery', 'restart'], was: ['Resume interrupted work on launch'] }),
   ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'privacy', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 

@@ -52,7 +52,7 @@ function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApprov
       <div className="bt-kicker warn">NEEDS YOU</div>
       <div className="bt-approval-title">{pres?.title ?? a.title}</div>
       <div className="bt-rows">{rows.map((r) => <div key={r.label} className="bt-row"><span>{r.label}</span><span className="truncate" title={r.value}>{r.value}</span></div>)}</div>
-      <div className="bt-note">{pres?.warning ?? 'Sends, payments and sign-ins always ask, even with Skip permissions or on an allowed site.'}</div>
+      <div className="bt-note">{pres?.warning ?? 'Sends, payments and sign-ins always ask, even on Act on its own or on an allowed site.'}</div>
       {err && <div className="bt-err" role="alert">{err}</div>}
       <div className="bt-actions">
         <button type="button" className="bt-btn warn" disabled={busy} onClick={() => go('allow-once')}>Approve</button>

@@ -33,6 +33,8 @@ final class AppState {
     var entries: [String: [Entry]] = [:]
     var activity: [String: String] = [:]
     var halted = false
+    /// Global autonomy level ("careful" / "balanced" / "high"); a chat without its own step shows this one.
+    var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
     var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
@@ -405,6 +407,7 @@ final class AppState {
             self.agents = agents; self.crews = crews
             for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
+            autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             cache.saveAgents(agents); cache.saveCrews(crews)
             Task { await refreshApprovals() }

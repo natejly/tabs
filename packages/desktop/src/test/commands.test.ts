@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SKIP_COPY, COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { SKIP_COPY, COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -64,25 +64,12 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   assert.deepEqual(got, ['', 'add dark mode'])
 })
 
-test('composer mode: precedence plan > skip > auto > normal, cycle keeps Normal reachable, patch is exclusive', () => {
-  assert.equal(composerMode(undefined), 'normal')
-  assert.equal(composerMode({ autoMode: true }), 'auto')
-  assert.equal(composerMode({ planMode: true }), 'plan')
-  assert.equal(composerMode({ skipPermissions: true }), 'skip')
-  assert.equal(composerMode({ skipPermissions: true, autoMode: true }), 'skip')
-  assert.equal(composerMode({ planMode: true, skipPermissions: true, autoMode: true }), 'plan')
-  assert.deepEqual((['auto', 'plan', 'skip', 'normal'] as const).map(nextComposerMode), ['plan', 'skip', 'normal', 'auto'])
-  assert.deepEqual(modePatch('auto'), { planMode: false, skipPermissions: false, autoMode: true })
-  assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false, autoMode: false })
-  assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true, autoMode: false })
-  assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false, autoMode: false })
-})
-
-test('/auto is a listed command and calls env.auto', () => {
-  assert.ok(matchCommands('au', false).some((c) => c.name === 'auto'))
-  let n = 0
-  void findCommand('auto', false)!.run('', { auto: () => { n++ } } as never)
-  assert.equal(n, 1)
+test('/ask, /review, /act set the step; /auto and /skip are aliases', () => {
+  const got: string[] = []
+  const env = { setStep: (x: string) => { got.push(x) } } as never
+  for (const n of ['ask', 'review', 'act', 'auto', 'skip']) void findCommand(n, false)!.run('', env)
+  assert.deepEqual(got, ['ask', 'review', 'act', 'review', 'act'])
+  assert.ok(matchCommands('re', false).some((c) => c.name === 'review'))
 })
 
 test('P14: the Skip dialog names the four floors and says routines still ask', () => {

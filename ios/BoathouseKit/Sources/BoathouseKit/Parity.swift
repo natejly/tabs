@@ -301,13 +301,31 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// Trusted-domains list and voice-ack choices (`settings.trustedDomains`, `settings.voiceAckMs`).
-public enum AutonomyModel {
-    /// Autonomy levels, labels and descriptions as on desktop Settings > Autonomy (`LEVELS`).
-    public static let levels: [(id: String, label: String, desc: String)] = [
-        ("high", "High autonomy", "Acts on anything reversible and tells you after, with Undo."),
-        ("balanced", "Balanced", "A reviewer model checks writes and sends."),
-        ("careful", "Ask me first", "Asks before every write."),
+/// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch`. Plan is a separate toggle.
+public enum PermissionSteps {
+    public static let steps: [(id: String, label: String, autonomy: String, desc: String)] = [
+        ("ask", "Ask first", "careful", "Asks before every write or send."),
+        ("review", "Review, then act", "balanced", "A reviewer checks writes and sends."),
+        ("act", "Act on its own", "high", "Runs without asking, except sending as you, payments, force pushes and saved secrets."),
     ]
+    public static func step(ofAutonomy l: String) -> String { steps.first { $0.autonomy == l }?.id ?? "act" }
+    public static func label(_ id: String) -> String { steps.first { $0.id == id }?.label ?? id }
+    /// Act when Skip is on, else the chat's override, else the global level (`autoMode` never defines the step).
+    public static func chatStep(_ a: Agent?, global: String) -> String {
+        if a?.skipPermissions == true { return "act" }
+        if let l = a?.autonomy { return step(ofAutonomy: l) }
+        return step(ofAutonomy: global)
+    }
+    public static func next(_ id: String) -> String { steps[((steps.firstIndex { $0.id == id } ?? 0) + 1) % steps.count].id }
+    /// Agent patch for a chat step: the override plus the flags it drives (act = Skip behaviour, review = the Auto classifier).
+    public static func patch(_ id: String) -> AgentPatch {
+        AgentPatch(skipPermissions: id == "act", autoMode: id == "review", autonomy: steps.first { $0.id == id }?.autonomy)
+    }
+}
+
+public enum AutonomyModel {
+    /// Autonomy levels, labels and descriptions as on desktop Settings > Privacy (the permission scale, least autonomous first).
+    public static let levels: [(id: String, label: String, desc: String)] = PermissionSteps.steps.map { (id: $0.autonomy, label: $0.label, desc: $0.desc) }
     /// The level to show: "custom" when the owner set the switches by hand (`autonomyOverride`), else the stored level.
     public static func shown(_ settings: JSONValue) -> String {
         guard case .object(let o) = settings else { return "high" }
