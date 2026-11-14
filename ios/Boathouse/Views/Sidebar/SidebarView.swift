@@ -12,6 +12,7 @@ struct SidebarView: View {
     @State private var showSearch = false
     @FocusState private var searching: Bool
     @State private var showHidden = false
+    @State private var editMode: EditMode = .inactive
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rail-collapsed") ?? [])
     /// What the owner just answered on a NEEDS YOU card (shown for a few seconds in its place).
     @State private var answered: String?
@@ -37,24 +38,28 @@ struct SidebarView: View {
         @Bindable var s = state
         let r = rail
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !q.isEmpty {
+        List {
+            if !q.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     let agentHits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
                     let crewHits = state.crews.crews.filter { $0.name.lowercased().contains(q) }
                     ForEach(agentHits) { BotRow(agent: $0) }
                     ForEach(crewHits) { CrewRow(crew: $0) }
                     if agentHits.isEmpty && crewHits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
-                } else {
+                }
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     needsYou
                     if let main = state.agents.first(where: { $0.isMain == true }) {
                         sectionLabel("BOTS")
                         LazyVGrid(columns: columns, spacing: 10) { HomeBotCard(agent: main) }
                     }
                     group("pinned", "PINNED", ids: r.pinned)
-                    ForEach(r.crews, id: \.crew.id) { t in
-                        group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: t.homeMembers, crew: t.crew.id)
-                    }
+                }
+                ForEach(r.crews, id: \.crew.id) { t in
+                    group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: t.homeMembers, crew: t.crew.id)
+                }.onMove(perform: moveCrews)
+                LazyVStack(alignment: .leading, spacing: 0) {
                     group("recent", "RECENT", ids: r.recent) // the Bench is Dev-only
                     let un = Rail.unlisted(agents: state.agents)
                     if !un.isEmpty {
@@ -68,8 +73,10 @@ struct SidebarView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
+        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
+        .listStyle(.plain)
+        .environment(\.editMode, $editMode)
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.page)
         .safeAreaInset(edge: .top, spacing: 0) { top }
@@ -84,6 +91,12 @@ struct SidebarView: View {
 
     private func sectionLabel(_ t: String) -> some View {
         Text(t).font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3).padding(.bottom, 8)
+    }
+
+    private func moveCrews(from offsets: IndexSet, to destination: Int) {
+        let crewIds = rail.crews.map(\.crew.id)
+        let layout = state.crews.layout.movingCrew(from: offsets, to: destination, crewIds: crewIds)
+        Task { await state.rowAction { _ = try await $0.saveLayout(layout); return nil } }
     }
 
     /// Pending approvals, one card each (the newest three); answering one swaps in a one-line result.
@@ -145,6 +158,7 @@ struct SidebarView: View {
                 Menu {
                     Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                     Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
+                    Button { editMode = editMode == .active ? .inactive : .active } label: { Label(editMode == .active ? "Done reordering" : "Reorder crews", systemImage: "arrow.up.arrow.down") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
                         .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
@@ -500,6 +514,10 @@ struct BotActions: ViewModifier {
 struct CrewRow: View {
     @Environment(AppState.self) private var state
     let crew: Crew
+    @State private var showSettings = false
+    @State private var deleting = false
+    @State private var fileCount = 0
+
     var body: some View {
         let members = crew.memberIds.compactMap { state.agent($0) }
         let p = state.previews[crew.id] ?? ""
@@ -510,6 +528,31 @@ struct CrewRow: View {
                 Button { state.path.append(.crewDetails(crew.id)) } label: {
                     Label("Details", systemImage: "info.circle")
                 }
+                Button { showSettings = true } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                Button { showSettings = true } label: {
+                    Label("Crew settings", systemImage: "gearshape")
+                }
+                Button(role: .destructive) { deleting = true } label: {
+                    Label("Delete crew", systemImage: "trash")
+                }
+            }
+            .sheet(isPresented: $showSettings) { CrewSettingsView(id: crew.id) }
+            .confirmationDialog("Delete \(crew.name)?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete crew", role: .destructive) {
+                    Task {
+                        if await state.rowAction({ try await $0.deleteCrew(crew.id, files: true); return nil }) {
+                            state.path = []
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(fileCount == 0 ? "This can't be undone." : "This deletes \(fileCount) \(fileCount == 1 ? "file" : "files"). This can't be undone.")
+            }
+            .task(id: crew.id) {
+                fileCount = ((try? await state.api?.fileTree(agentId: crew.id, ownerKind: "crew"))?.files.count) ?? 0
             }
     }
 }
