@@ -69,7 +69,7 @@ export async function pickBot(ctx: Ctx, bots: Agent[], text: string, signal?: Ab
  */
 export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string; readOnly?: boolean }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
   const { t, signal } = m
-  if (m.readOnly || !t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
+  if (!t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
   const t0 = Date.now()
   const log = (decision: 'self' | 'route' | 'override' | 'skipped', reason: string, extra: Record<string, unknown> = {}) => ctx.audit.log('main_route', main.id, { decision, reason, ms: Date.now() - t0, ...extra })
   const mode = ctx.settings.get().crew.concierge

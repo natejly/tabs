@@ -542,7 +542,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     <div className="chat-layout">
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
-        {agent && !crew && <PluginPanels slot="chat-head" agentId={agent.id} thread={{ entries, sessionId, busy }} />}
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>

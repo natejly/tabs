@@ -5,7 +5,7 @@ import { api } from '../api'
 import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { setThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
-import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
+import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
 import { isHanded } from '../lib/webTab'
@@ -104,7 +104,6 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 {(t.kind === 'thread' || (t.kind === 'browser' && isHanded(t.id))) && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
                 <span className="thread-label truncate">{title}</span>
-                {tabBadge(t) && <span className="wb-badge" title="Part of a compare">{tabBadge(t)}</span>}
                 {st && <span className={`thread-state ${st}`} role="img" aria-label={st === 'working' ? 'Working' : STATUS_LABEL[st]} />}
                 {t.kind === 'canvas' && <span className="wb-live" role="img" aria-label="Live" />}
                 {t.dirty && <span className="wb-dirty" role="img" aria-label="Unsaved changes" />}
