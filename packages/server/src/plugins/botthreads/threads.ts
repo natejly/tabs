@@ -25,11 +25,8 @@ export interface Thread {
   order?: number
   /** The Bot's Main chat: where a message from another Bot lands (see mainThread). */
   main?: boolean
-  /** Set on the two threads of a compare (see compare.ts). */
-  compare?: CompareMeta
+  // Rows written by the removed /debate may still carry a `compare` field: never read, so those threads are plain side threads.
 }
-/** `id` links the two threads; `model` pins every turn of this thread to it; `kept` lifts the read-only hold; `dropped` marks the archived loser (a late reply must not bring it back). */
-export interface CompareMeta { id: string; side: 'a' | 'b'; model?: string; kept?: boolean; dropped?: boolean }
 
 export const COLL = 'bot_threads'
 export const MAX_TITLE = 40
@@ -65,7 +62,7 @@ export function mainThread(ctx: Ctx, agent: Agent): Thread | undefined {
   const all = s.list(agent.id)
   const cur = all.find((t) => t.main && !t.archived)
   if (cur) return cur
-  const first = all.filter((t) => !t.archived && !t.compare).sort((a, b) => a.createdAt - b.createdAt)[0]
+  const first = all.filter((t) => !t.archived).sort((a, b) => a.createdAt - b.createdAt)[0]
   if (!first) return undefined
   for (const t of all) if (t.main) s.put({ ...t, main: undefined })
   return s.put({ ...first, main: true })
@@ -79,7 +76,7 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
     id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
     approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, ...(t.main ? { main: true } : {}), order: t.order ?? UNPLACED + t.createdAt,
-    ...(t.compare?.kept && t.compare.model ? { model: t.compare.model } : {}), ...(t.compare ? { compare: { id: t.compare.id, side: t.compare.side, kept: !!t.compare.kept } } : {}), unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
+    unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
 }
@@ -100,7 +97,7 @@ export function push(ctx: Ctx, agentId: string): void {
 /** An empty thread (no owner message, nothing the Bot said) is not worth a tab once the owner has left it. */
 const prune = (ctx: Ctx, sid: string): void => {
   const t = store(ctx).get(sid)
-  if (t && !t.title && !t.lastReplyAt && !t.compare) store(ctx).del(sid)
+  if (t && !t.title && !t.lastReplyAt) store(ctx).del(sid)
 }
 
 const lastOpen = new CtxWeakMap<Map<string, string>>()
@@ -141,7 +138,7 @@ export function onEntry(ctx: Ctx, e: Entry): void {
   const naming = owner && !t.title && b.kind === 'user_message'
   if (naming) next.title = titleFrom(b.text)
   if (reply) next.lastReplyAt = e.createdAt
-  if (reply && t.archived && !t.compare?.dropped) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
+  if (reply && t.archived) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
   if (e.sessionId === agent.currentSessionId) next.seenAt = Math.max(t.seenAt, e.createdAt) // read as it lands
   s.put(next)
   push(ctx, e.agentId)
@@ -199,7 +196,7 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
   return info(ctx, a, tid)
 }
 
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; /** '' drops the model a kept compare thread stays on. */ model?: '' }): ThreadInfo {
+export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
   if (p.archived && mainThread(ctx, agent)?.id === tid) throw new HttpError(400, "The Main chat can't be archived")
@@ -207,7 +204,6 @@ export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: strin
   if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
   if (p.archived !== undefined) next.archived = p.archived || undefined
   if (p.pinned !== undefined) next.pinned = p.pinned || undefined
-  if (p.model === '' && t.compare?.kept) next.compare = { ...t.compare, model: undefined }
   store(ctx).put(next)
   // Archiving the open thread leaves nothing open: move to a fresh one.
   if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
