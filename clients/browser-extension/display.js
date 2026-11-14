@@ -307,9 +307,15 @@ function textStateMap(entries, sessionId) {
             state.clear();
             continue;
         }
+        const id = e.authorAgentId ?? e.agentId;
+        // Work after a finished reply ("I'll build X…" then minutes of tools) brings the status row back until the next text streams.
+        if (e.body.kind === 'tool_call' || e.body.kind === 'thinking') {
+            if (state.get(id) === 'done')
+                state.delete(id);
+            continue;
+        }
         if (e.body.kind !== 'assistant_text')
             continue;
-        const id = e.authorAgentId ?? e.agentId;
         if (e.body.streaming) {
             state.set(id, e.body.text ? 'streaming' : 'empty');
         }
