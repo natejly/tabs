@@ -206,7 +206,7 @@ test('Approvals & privacy: Stop all, Commands on this Mac, Always asks, Your rul
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toHaveCount(0)
   const rules = page.getByRole('region', { name: 'Your rules', exact: true })
-  await expect(rules.getByText('Never asks')).toBeVisible()
+  await expect(rules.getByText('Acting on its own')).toBeVisible()
   await expect(rules.getByText('None.')).toBeVisible()
   await expect(rules.getByRole('button', { name: /Turn on/ })).toHaveCount(0)
   // The other-app switch moved to the Bots page's More group.

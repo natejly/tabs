@@ -181,7 +181,7 @@ async function actRun(ctx: Ctx, input: Record<string, unknown>, o: { signal?: Ab
 }
 
 const note = (i: Record<string, unknown>): string | undefined => [
-  i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even with Skip permissions or on a trusted site.`,
+  i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even on Act on its own or on a trusted site.`,
   i._allowed === false && canTrust(i._site as string) && `Trusting ${String(i._site)} for good covers only that site in Chrome, plus its subdomains in web fetch and search. Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
 

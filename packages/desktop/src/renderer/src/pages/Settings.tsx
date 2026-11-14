@@ -1,6 +1,6 @@
 import {
-  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
-  ACCENTS, SEARCH_ENGINES, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, PERMISSION_STEPS, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
+  ACCENTS, SEARCH_ENGINES, THEMES, autonomyOfStep, autonomyPatch, stepOfAutonomy, themeById, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -10,7 +10,7 @@ import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
-import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
+import { askConfirm, Banner, Combobox, EmptyState, Segmented, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, AUTONOMY, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -465,18 +465,12 @@ function LocalExecution() {
   )
 }
 
-const LEVELS: Record<Autonomy, { label: string; desc: string }> = {
-  high: { label: 'High autonomy', desc: 'Acts on anything reversible and tells you after, with Undo.' },
-  balanced: { label: 'Balanced', desc: 'A second check runs on writes and sends.' },
-  careful: { label: 'Ask me first', desc: 'Asks before every write.' },
-}
-
 function goto(target: string, app?: string) {
   if (app) { openAppNext(app); emit('apps:open') }
   emit('navigate', target === 'connections' ? 'settings:connections' : target)
 }
 
-/** Approvals & privacy: the autonomy level, what always asks, per-area fine-tuning, your rules, trusted sites, logins and secrets, backups, the activity log. Stop all is in the header. */
+/** Approvals & privacy: the autonomy level, what always asks, per-area fine-tuning (Dev mode), your rules, trusted sites, logins and secrets, backups, the activity log. Stop all is in the header. */
 function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   const { settings, agents, select } = useApp()
   const waitingBots = agents.filter((b) => b.status === 'waiting')
@@ -491,25 +485,18 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <div className="page-actions"><KillSwitch /></div>
       </div>
       <Sec title="Autonomy">
-        <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some areas below are set by hand. Pick a level to reset them.' : LEVELS[shown].desc}>
-          {(id) => (
-            <select id={id} aria-label="Autonomy level" value={shown} onChange={(e) => {
-              const l = e.target.value as Autonomy
-              if (!(AUTONOMY_LEVELS as readonly string[]).includes(l)) return
-              const p = autonomyPatch(l)
-              void save({ ...p, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
-            }}>
-              {shown === 'custom' && <option value="custom">Custom</option>}
-              {AUTONOMY_LEVELS.map((l) => <option key={l} value={l}>{LEVELS[l].label}</option>)}
-            </select>
-          )}
+        <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some areas are set by hand in Dev mode. Pick a step to reset them.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
+          <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => {
+            const p = autonomyPatch(autonomyOfStep(v as PermissionStep))
+            void save({ ...p, autonomyOverride: false, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
+          }} />
         </SettingRow>
         <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id, { sessionId: threadsOf(waitingBots[0]!.id).find((t) => t.approval)?.id }))}</SettingRow>
       </Sec>
       <Sec title="Always asks"><DangerList save={save} /></Sec>
       <Sec title="Fine-tune by area">
-        <ApprovalSection save={save} />
-        {settings.autonomyOverride && (
+        {devMode && <ApprovalSection save={save} />}
+        {devMode && settings.autonomyOverride && (
           <SettingRow setting="autonomy.override" label="Custom settings" desc="You changed an area by hand, so the level reads Custom. Turn off to return to the level.">
             <Switch checked label="Custom settings" onChange={(v) => save({ autonomyOverride: v })} />
           </SettingRow>
@@ -538,8 +525,8 @@ function SkipPermissions() {
   const rows = agents.filter((a) => a.skipPermissions)
   return (
     <div className="stack gap" data-setting="autonomy.skip-permissions">
-      <span className="item-title">Never asks</span>
-      <p className="hint desc">Bots that run without asking, set in the message box. Turn one off in its Bot editor.</p>
+      <span className="item-title">Acting on its own</span>
+      <p className="hint desc">Chats set to Act on its own in the message box. Turn one off in its Bot editor.</p>
       {rows.length === 0 && <span className="hint">None.</span>}
       {rows.map((a) => (
         <div key={a.id} className="row gap">

@@ -2355,13 +2355,15 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
 .mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
-.composer-meta.mode-plan .mode-label { color: var(--warn); }
-.composer-meta.mode-skip .mode-label { color: var(--bad); }
+.composer-meta.mode-plan .mode-plan-btn { color: var(--warn); }
+.composer-meta.mode-skip .mode-step { color: var(--bad); }
+select.mode-step { appearance: none; field-sizing: content; text-align: center; }
+.mode-plan-btn[aria-pressed='true'] { font-weight: 600; }
 /* Quiet row under the composer: model, effort, permission mode, context. Plain text, no pills. The model name gives way first. */
 .composer-meta { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); min-width: 0; padding-inline: var(--s-2); margin-top: calc(var(--s-1) * -1); }
 .composer-meta .mode-label { height: 28px; font-size: 13px; color: var(--text-3); }
 .composer-meta .mode-label:hover { text-decoration: none; }
-.composer-meta:not(.mode-plan):not(.mode-skip) .mode-label:hover { color: var(--text); } /* warning colors stay put on hover */
+.composer-meta:not(.mode-skip) .mode-step:hover, .composer-meta:not(.mode-plan) .mode-plan-btn:hover { color: var(--text); } /* warning colors stay put on hover */
 .composer-meta .mode-label:focus-visible, .mp-trigger:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
 .composer-meta .ctx { align-self: auto; margin: 0; flex: none; }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
