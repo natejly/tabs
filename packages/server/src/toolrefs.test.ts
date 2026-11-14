@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ToolParam } from './claude.js'
+import { appSkillFiles } from './plugins/core/appskill.js'
 import { PRODUCT_PROMPT } from './prompt.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
@@ -23,6 +24,7 @@ function known() {
     const tools = new Set<string>(SYNTHESIZED)
     const words = new Set<string>()
     const texts: { where: string; text: string }[] = [{ where: 'PRODUCT_PROMPT', text: PRODUCT_PROMPT }]
+    for (const [f, text] of Object.entries(appSkillFiles())) texts.push({ where: `skill how-boathouse-works/${f}`, text })
     const walk = (n: unknown): void => {
       if (Array.isArray(n)) return n.forEach(walk)
       if (!n || typeof n !== 'object') return

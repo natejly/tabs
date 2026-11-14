@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, speechSpeed, type CompareEstimate, type CompareSide, type CompareView, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type FloorOverride, type FloorTestRequest, type FloorTestResponse, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type FloorOverride, type FloorTestRequest, type FloorTestResponse, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
 import type { HealthSummary } from './lib/health'
@@ -174,13 +174,17 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, source?: 'web'): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, web?: WebPageRef): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
   if (ownerKind) body.set('ownerKind', ownerKind)
   if (folder) body.set('folder', folder)
-  if (source) body.set('source', source) // untrusted content (a Browser tab's page text): the server marks the attachment so reading it taints the turn
+  if (web) { // a Browser tab's page: the server marks the attachment untrusted (reading it taints the turn) and keeps the page fields for the chip and the model's data block
+    body.set('source', 'web'); body.set('pageTitle', web.title); body.set('pageUrl', web.url)
+    if (web.selection) body.set('pageSelection', web.selection)
+    if (web.chars) body.set('pageChars', String(web.chars))
+  }
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -243,12 +247,7 @@ export const api = {
   openThread: (id: string, threadId: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${threadId}/switch`),
   reorderThreads: (id: string, ids: string[]) => req<{ ok: true }>('PUT', `/api/agents/${id}/threads/order`, { ids }),
   deleteThread: (id: string, threadId: string) => req<{ ok: true }>('DELETE', `/api/agents/${id}/threads/${threadId}`),
-  patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean; pinned?: boolean; model?: '' }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
-  compareEstimate: (left: CompareSide, right: CompareSide) => req<CompareEstimate>('POST', '/api/compare/estimate', { left, right }),
-  compareStart: (b: { prompt: string; left: CompareSide; right: CompareSide }) => req<CompareView>('POST', '/api/compare', b),
-  compareView: (id: string) => req<CompareView>('GET', `/api/compare/${id}`),
-  compareKeep: (id: string, threadId: string) => req<CompareView>('POST', `/api/compare/${id}/keep`, { threadId }),
-  compareUndo: (id: string) => req<CompareView>('POST', `/api/compare/${id}/undo`),
+  patchThread: (id: string, threadId: string, b: { title?: string; archived?: boolean; pinned?: boolean }) => req<import('@boathouse/protocol').ThreadInfo>('PATCH', `/api/agents/${id}/threads/${threadId}`, b),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
   systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
@@ -270,9 +269,15 @@ export const api = {
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
-  /** Steerable plan (plugins/steerplan): skip / edit a step that has not started, pause at the next step boundary. */
+  /** Steerable plan (plugins/steerplan): skip, edit, retry, add, remove and move steps, ask for a replan, pause at the next step boundary. */
   steerSkip: (agentId: string, sessionId: string, id: string, skip: boolean) => req<unknown>('POST', '/api/steerplan/skip', { agentId, sessionId, id, skip }),
   steerEdit: (agentId: string, sessionId: string, id: string, text: string) => req<unknown>('POST', '/api/steerplan/edit', { agentId, sessionId, id, text }),
+  steerRetry: (agentId: string, sessionId: string, id: string, o: { text?: string; confirm?: boolean } = {}) => req<{ ok: true; confirm?: string }>('POST', '/api/steerplan/retry', { agentId, sessionId, id, ...o }),
+  steerAdd: (agentId: string, sessionId: string, text: string, after?: string, chain?: boolean) => req<unknown>('POST', '/api/steerplan/add', { agentId, sessionId, text, ...(after ? { after } : {}), ...(chain !== undefined ? { chain } : {}) }),
+  steerRemove: (agentId: string, sessionId: string, id: string) => req<unknown>('POST', '/api/steerplan/remove', { agentId, sessionId, id }),
+  steerMove: (agentId: string, sessionId: string, id: string, dir: 'up' | 'down') => req<unknown>('POST', '/api/steerplan/move', { agentId, sessionId, id, dir }),
+  steerReplan: (agentId: string, sessionId: string, text?: string) => req<unknown>('POST', '/api/steerplan/replan', { agentId, sessionId, ...(text ? { text } : {}) }),
+  steerReplanAnswer: (agentId: string, sessionId: string, accept: boolean) => req<unknown>('POST', '/api/steerplan/replan/answer', { agentId, sessionId, accept }),
   steerPause: (agentId: string, sessionId: string, paused: boolean) => req<unknown>('POST', '/api/steerplan/pause', { agentId, sessionId, paused }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
@@ -475,7 +480,7 @@ export const api = {
   emptyTrash: (agentId: string, tid?: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/trash${q({ agentId, tid, ownerKind })}`),
   fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${id}/location`),
   filesRoot: (agentId: string, ownerKind?: 'crew') => req<{ dir: string }>('GET', `/api/files/root${q({ agentId, ownerKind })}`),
-  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void, source?: 'web') => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress, undefined, undefined, source)),
+  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void, web?: WebPageRef) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress, undefined, undefined, web)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),

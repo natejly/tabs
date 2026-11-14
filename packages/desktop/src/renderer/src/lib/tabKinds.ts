@@ -32,8 +32,6 @@ export interface TabKind {
   kind: string
   icon: IconName | ((tab: WbTab) => IconName)
   title?(tab: WbTab): string
-  /** A few characters drawn on the strip tab (a compare thread wears "vs"). */
-  badge?(tab: WbTab): string | undefined
   component: ComponentType<TabViewProps>
   canClose?(tab: WbTab, env: TabCloseEnv): boolean | Promise<boolean>
   onClose?(tab: WbTab, env: TabCloseEnv): void | Promise<void>
@@ -44,5 +42,4 @@ export const registerTabKind = (k: TabKind): void => void kinds.set(k.kind, k)
 export const tabKindOf = (kind: string): TabKind | undefined => kinds.get(kind)
 export const tabKinds = (): TabKind[] => [...kinds.values()]
 export const tabIcon = (tab: WbTab): IconName => { const i = kinds.get(tab.kind)?.icon; return typeof i === 'function' ? i(tab) : (i ?? 'file') }
-export const tabBadge = (tab: WbTab): string | undefined => kinds.get(tab.kind)?.badge?.(tab)
 export const tabTitle = (tab: WbTab): string => kinds.get(tab.kind)?.title?.(tab) || tab.title || tab.kind
