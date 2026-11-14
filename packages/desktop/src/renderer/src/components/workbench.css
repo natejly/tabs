@@ -100,8 +100,6 @@
 html[data-rail-hidden] .wb-strip { padding-left: calc(var(--rail-btn-x) + 27px); }
 html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 
-.wb-badge { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 1; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }
-
 /* Browser tab (WebTab.tsx) */
 .wb-item.web { display: flex; flex-direction: column; min-height: 0; position: relative; }
 .web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 48px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
