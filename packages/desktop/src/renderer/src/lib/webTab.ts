@@ -1,3 +1,4 @@
+import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
 import { openTab, replaceTab, type OpenTab } from './workbench'
 
@@ -50,3 +51,18 @@ export const botBrowserTab = (botId: string, url: string): OpenTab => ({ kind: '
 export const HAND_TITLE = (bot: string): string => `Hand this tab to ${bot}?`
 export const HAND_LIMIT = (bot: string): string => `${bot} opens this address in its own browser, not in this tab. Sends, payments and sign-ins there still ask you first.`
 export const LOGIN_LABEL = (bot: string, site: string): string => `Let ${bot} use your login for ${site}`
+
+/** Why a bank or identity site cannot share its login from a tab (the server refuses it with the same words). */
+export const SENSITIVE_REASON = (site: string): string => `${site} can move money or reset other accounts, so a login is not shared from a browser tab. Use Import from Chrome and type the site's name.`
+/** Whether the hand-over sheet may offer to share this site's login. */
+export const canShareLogin = (site: string | null): site is string => !!site && !isSensitiveSite(site)
+export const HAND_LINES = (bot: string): string[] => [`The tab becomes ${bot}\u2019s browser view, with the steps beside it.`, 'You can take it back at any time. Nothing is closed.']
+export const LOGIN_HINT = (bot: string, site: string): string => `Only cookies for ${site} are copied, kept sealed on this Mac, and never shown to ${bot}. Remove them any time in Settings, Logins.`
+export const SHARE_NOTE = (bot: string): string => `Cookies for this site are sealed on this Mac. ${bot} never sees them, and sends still ask you first.`
+
+/** The badge text: the picked Bot first when it is one of the sharers, then "+N" for the rest. Null when nobody has the login. */
+export function sharedLabel(rows: Pick<ChromeWebShare, 'agentId' | 'agentName'>[], prefer?: string): string | null {
+  if (!rows.length) return null
+  const first = rows.find((r) => r.agentId === prefer) ?? rows[0]!
+  return `Shared with ${first.agentName}${rows.length > 1 ? ` +${rows.length - 1}` : ''}`
+}
