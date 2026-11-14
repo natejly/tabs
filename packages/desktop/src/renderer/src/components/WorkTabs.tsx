@@ -7,7 +7,7 @@ import { botStyleOf } from '../lib/botColor'
 import { setThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
 import { tabIcon, tabKindOf, tabTitle } from '../lib/tabKinds'
 import { Favicon } from './Favicon'
-import { webUrlOf } from '../lib/webTab'
+import { browserTabLabel, webUrlOf } from '../lib/webTab'
 import { leaves } from '../lib/tiles'
 import { groupedTabs } from '../lib/tabGroup'
 import { openNewTab } from '../lib/newTab'
@@ -92,6 +92,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
           const th = t.kind === 'thread' ? threadOf(t) : undefined
           const st = th && threadStatus(th)
           const title = th?.main && bot ? bot.name : th ? threadTitle(th) : tabTitle(t)
+          const label = t.kind === 'web' ? browserTabLabel('you', undefined, title) : t.kind === 'browser' || t.kind === 'botweb' ? browserTabLabel('bot', bot?.name, title) : title
           const prev = order[n - 1], next = order[n + 1]
           const g = grouped.has(t.id), inPrev = g && !!prev && grouped.has(prev.id), inNext = g && !!next && grouped.has(next.id)
           const gap = n > 0 && (inPrev ? false : g || grouped.has(prev!.id) || prev!.botId !== t.botId)
@@ -103,7 +104,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
           return (
             <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${g ? ' grouped' : ''}${inPrev ? ' g-mid' : ''}${inNext ? ' g-join' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
               <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className="wb-tab-btn" draggable
-                title={title}
+                aria-label={label} title={label}
                 onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t) } }}
                 onContextMenu={(e) => { e.preventDefault(); hidePeek(); setMenu({ x: e.clientX, y: e.clientY, t }) }}
                 onPointerEnter={(e) => { if (drag || e.pointerType === 'touch') return; if (th) showPeek({ t: th }, e.currentTarget, false); else if (tabKindOf(t.kind)?.peek) showPeek({ tab: t }, e.currentTarget, false) }} onPointerLeave={hidePeek}
@@ -116,12 +117,12 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                   ? <span className="wb-glyph" aria-hidden="true"><Favicon url={t.kind === 'web' ? webUrlOf(t.ref) : t.ref} size={14} probe={t.kind === 'browser'} fallback={t.kind === 'browser' && bot ? <Avatar agent={bot} size={16} /> : <Icon name={tabIcon(t)} size={14} />} /></span>
                   : t.kind === 'thread' && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
-                <span className="thread-label truncate">{title}</span>
+                <span className="thread-label truncate">{label}</span>
                 {st && <span className={`thread-state ${st}`} role="img" aria-label={st === 'working' ? 'Working' : STATUS_LABEL[st]} />}
                 {t.kind === 'canvas' && <span className="wb-live" role="img" aria-label="Live" />}
                 {t.dirty && <span className="wb-dirty" role="img" aria-label="Unsaved changes" />}
               </button>
-              <button type="button" className="wb-x" aria-label={`Close ${title}`} tabIndex={-1} onClick={() => closeTab(t)}><Icon name="x" size={10} /></button>
+              <button type="button" className="wb-x" aria-label={`Close ${label}`} tabIndex={-1} onClick={() => closeTab(t)}><Icon name="x" size={10} /></button>
             </div>
           )
         })}

@@ -120,6 +120,7 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-lock.ok { color: var(--text-2); }
 .web-addr-show { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-2); text-align: left; cursor: text; }
 .web-addr-show strong { color: var(--text); font-weight: 600; }
+.web-who { flex: none; color: var(--text-3); font-size: var(--fs-0); white-space: nowrap; }
 .web-share-wrap { position: relative; flex: none; }
 .web-share { height: 22px; padding: 0 9px; border-radius: 11px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--bot-ring); background: var(--bot-tint); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .web-share-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--bot); flex: none; }
