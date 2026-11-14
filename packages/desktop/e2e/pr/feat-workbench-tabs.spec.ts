@@ -62,8 +62,8 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   const strip = page.locator('.wb-strip')
   await expect(strip).toBeVisible()
-  await expect(strip.getByRole('tab')).toHaveCount(2) // the Bot the app opened on, and Kite's open thread
-  await expect(strip.getByRole('tab', { selected: true })).toHaveCount(1)
+  await expect(strip.getByRole('tab')).toHaveCount(0) // Main chats live on the rail: the strip holds work only
+  await expect(page.locator(`.wb-pane[data-tab="main:${kite.id}"]`)).toBeVisible() // a rail click shows the Bot's Main chat in the pane
   await expect(page.locator('.chat-bar .thread-tabs')).toHaveCount(0) // the per-Bot header thread tabs are gone
 
   // "+" opens a blank tab; picking a file, canvas or local page turns it into that tab, in place
@@ -84,16 +84,16 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await page.getByRole('combobox', { name: 'Search' }).fill(`localhost:${port}`)
   await page.keyboard.press('Enter')
   await expect(tab(page, new RegExp(`localhost:${port}`))).toHaveAttribute('aria-selected', 'true')
-  await expect(strip.getByRole('tab')).toHaveCount(5)
+  await expect(strip.getByRole('tab')).toHaveCount(3)
   // opening the same file again focuses its tab
   await tab(page, 'plan.md').click()
-  await expect(strip.getByRole('tab')).toHaveCount(5)
+  await expect(strip.getByRole('tab')).toHaveCount(3)
   await shot('01-four-kinds')
 
   // a new thread for another Bot adds a group with a gap and its own colour
   await plus.click()
   await choices.getByRole('option', { name: /^Pebble/ }).click()
-  await expect(strip.getByRole('tab')).toHaveCount(6)
+  await expect(strip.getByRole('tab')).toHaveCount(4)
   await expect.poll(async () => (await page.locator('.wb-tab.gap').count())).toBeGreaterThan(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'Pebble', exact: true })).toHaveAttribute('aria-current', 'page')
 
@@ -110,9 +110,9 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
 
   // a rail click focuses that Bot's Main chat, not its last tab
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(strip.getByRole('tab', { selected: true })).toHaveCount(1)
-  await expect(strip.getByRole('tab', { selected: true })).toContainText('Kite')
-  await expect(strip.getByRole('tab', { selected: true })).toHaveText('Kite') // the Main chat tab is just the Bot, no pill
+  await expect(strip.getByRole('tab', { selected: true })).toHaveCount(0) // no tab is made or selected for a Main chat
+  await expect(page.locator(`.wb-pane[data-tab="main:${kite.id}"]`)).toBeVisible()
+  await expect(strip.getByRole('tab', { name: 'Kite', exact: true })).toHaveCount(0)
 
   // persistence: tabs survive a reload
   const names = await tabNames(page)
@@ -142,7 +142,7 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await box.fill('hello there'); await box.press('Enter')
   await expect(page.locator('.transcript')).toContainText('hello there')
   const pebbleThread = (await call('POST', `/api/agents/${pebble.id}/threads`)) as { id: string } // a side thread next to Pebble's Main chat
-  await expect.poll(async () => (await tabNames(page)).length).toBeGreaterThan(6)
+  await expect.poll(async () => (await tabNames(page)).length).toBeGreaterThan(5)
   await page.locator('.wb-tab[data-tab="thread:' + pebbleThread.id + '"] .wb-tab-btn').click()
   await box.fill('side hello'); await box.press('Enter') // an empty thread would just vanish: give it a message so closing archives it
   await expect(page.locator('.transcript')).toContainText('side hello')
@@ -157,15 +157,16 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
 
   // split: drag a tab onto the pane's right edge; two threads of the same Bot side by side
   const two = await call('POST', `/api/agents/${kite.id}/threads`)
+  const three = await call('POST', `/api/agents/${kite.id}/threads`)
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   await expect(page.locator(`[data-tab="thread:${two.id}"]`).first()).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator(`[data-tab="thread:${three.id}"]`).first()).toBeVisible({ timeout: 10_000 })
   const stage = page.locator('.wb-stage')
   const sb = (await stage.boundingBox())!
   await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
-  const kiteThreadTabs = await page.locator('.wb-tab[data-tab^="thread:"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')!))
-  const kiteIds = new Set(((await call('GET', `/api/agents/${kite.id}/threads`)) as any[]).map((t) => `thread:${t.id}`))
-  const dragged = kiteThreadTabs.find((id) => kiteIds.has(id) && id !== `thread:${two.id}`)!
-  expect(dragged).toBeTruthy()
+  const dragged = `thread:${three.id}` // a second side thread: Main chats are not tabs, so there is no Main tab to drag
+  await page.locator(`[data-tab="${dragged}"] .wb-tab-btn`).click()
+  await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
   if (info.project.name.startsWith('small')) { // the 900px window is under the split threshold: one pane, drops are refused
     await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
     await expect(page.locator('.tile')).toHaveCount(0)

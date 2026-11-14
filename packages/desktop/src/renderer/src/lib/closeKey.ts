@@ -11,6 +11,9 @@ export type CloseTarget = 'layer' | 'tile' | 'tab'
 /** What ⌘W acts on, given what is open. */
 export const closeTarget = (s: { layer: boolean; tiled: boolean }): CloseTarget => (s.layer ? 'layer' : s.tiled ? 'tile' : 'tab')
 
+/** ⌘W on the focused pane (after any layer): a Main chat is never archived or closed alone, so it only closes its pane when split and does nothing as the only pane; any other pane is a tile when split, else a tab. */
+export const closePlan = (s: { main: boolean; tiled: boolean }): 'pane' | 'tab' | 'none' => (s.main ? (s.tiled ? 'pane' : 'none') : closeTarget({ layer: false, tiled: s.tiled }) === 'tile' ? 'pane' : 'tab')
+
 export const isCloseKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac: boolean): boolean =>
   (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w'
 
