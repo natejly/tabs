@@ -5,11 +5,10 @@ import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { pageFromTab, registerWebView } from '../lib/pageAttach'
 import { setPageContext } from '../lib/pageContext'
-import { mainTarget, threadsOf } from '../lib/threads'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
 import { botBrowserTab, canShareLogin, HAND_LIMIT, HAND_LINES, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, lastWebBot, markHanded, openWebBeside, rememberWebBot, SENSITIVE_REASON, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
-import { openTab, replaceTab, useWorkbench, wbDispatch } from '../lib/workbench'
+import { replaceTab, showMain, useWorkbench, wbDispatch } from '../lib/workbench'
 import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/addrSuggest'
 import { pagesOf } from '../lib/newTab'
 import { Avatar, Tip } from '../ui'
@@ -195,8 +194,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     rememberWebBot(bot.id)
     const page = await pageFromTab(tab.id) // title, address, selection and (switchable on the chip) the page text
     setPageContext(bot.id, page ?? { title: title || webLabel(url), url })
-    const main = mainTarget(threadsOf(bot.id), bot.currentSessionId) // a question to the Bot goes to its Main chat
-    openTab({ kind: 'thread', ref: main, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === main)?.title ?? '' }, { beside: true })
+    showMain(bot.id, { beside: true }) // a question to the Bot goes to its Main chat, in a pane beside the page
   }
   const openHand = () => { setShareOn(true); setPop(false); setSheet(true) }
   const hand = async () => {

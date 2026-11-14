@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gutters, leafRects, leaves, place, ratioBounds, dropZoneAt, PANE_MIN_W, type TileNode } from '../renderer/src/lib/tiles'
 import { registerTabKind, tabIcon, tabKindOf, tabTitle } from '../renderer/src/lib/tabKinds'
-import { itemTab, lastTabOf, loadState, sanitizeState, saveState, shownTabs, viewingItem, wbInit, wbReducer, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
+import { itemTab, lastTabOf, mainPaneId, migrateMainTabs, paneTab, sourceOf, loadState, sanitizeState, saveState, shownTabs, viewingItem, wbInit, wbReducer, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
 
 const th = (ref: string, botId = 'a', title = ref): OpenTab => ({ kind: 'thread', ref, botId, title })
 const run = (acts: WbAction[], s: WbState = wbInit): WbState => acts.reduce(wbReducer, s)
@@ -71,7 +71,7 @@ test('close: focus moves to a neighbour of the same Bot; the pane closes with it
   s = run([{ t: 'close', id: 'thread:b1' }], s)
   assert.equal(s.layout, null)
   assert.equal(s.focus, 'thread:a1')
-  assert.equal(run([{ t: 'close', id: 'thread:a1' }], s).focus, null) // the last tab: nothing open
+  assert.equal(run([{ t: 'close', id: 'thread:a1' }], s).focus, 'main:a') // the last tab: the Bot's Main chat
 })
 
 test('closePane leaves the tab in the strip; exitSplit keeps the focused pane', () => {
@@ -183,4 +183,107 @@ test('tiles: place, gutters, ratioBounds, dropZoneAt', () => {
   assert.equal(dropZoneAt(150, 150, box), 'center')
   assert.equal(dropZoneAt(10, 150, box), 'left')
   assert.equal(dropZoneAt(150, 290, box), 'bottom')
+})
+
+const memStore = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
+// ---- the people-left, work-top model: Main chats are pane sources, never tabs ----
+const main = (botId: string, beside = false): WbAction => ({ t: 'main', botId, ...(beside ? { beside } : {}) })
+
+test('main: replaces the focused pane without making a tab; a Bot already showing is focused instead', () => {
+  let s = run([open(th('t1', 'a')), main('a')])
+  assert.equal(s.focus, 'main:a')
+  assert.deepEqual(ids(s), ['thread:t1']) // the strip only holds work
+  s = run([open(th('t2', 'b')), main('b'), { t: 'drop', id: mainPaneId('c'), target: 'main:b', zone: 'right' }], s) // two panes: b | c
+  assert.deepEqual(shownTabs(s), ['main:b', 'main:c'])
+  s = run([main('b'), main('a')], s) // b is showing: focus it; a replaces the focused pane (b)
+  assert.deepEqual(shownTabs(s), ['main:a', 'main:c'])
+  const before = run([main('c')], s)
+  assert.equal(before.focus, 'main:c')
+  assert.deepEqual(shownTabs(before), ['main:a', 'main:c']) // focused the existing pane, replaced nothing
+})
+
+test('main beside: its own pane to the right; refused at the cap falls back to replacing', () => {
+  let s = run([open(th('t1', 'a')), main('b', true)])
+  assert.deepEqual(shownTabs(s), ['thread:t1', 'main:b'])
+  assert.equal(s.focus, 'main:b')
+  s = run([main('c', true), main('d', true), main('e', true)], s)
+  assert.equal(shownTabs(s).length, 4)
+  assert.ok(shownTabs(s).includes('main:e')) // at the cap it took the focused pane
+})
+
+test('closePane on a Main pane drops it when split; alone it does nothing', () => {
+  let s = run([open(th('t1', 'a')), main('a')])
+  assert.equal(run([{ t: 'closePane', id: 'main:a' }], s), s) // the only pane: nothing
+  s = run([main('b', true)], s)
+  s = run([{ t: 'closePane', id: 'main:b' }], s)
+  assert.equal(s.layout, null)
+  assert.equal(s.tabs.length, 1)
+})
+
+test('closing a tab returns its pane to the Bot: a neighbour tab, else its Main chat', () => {
+  let s = run([open(th('t1', 'a')), open(th('t2', 'b'))])
+  s = run([{ t: 'close', id: 'thread:t2' }], s)
+  assert.equal(s.focus, 'main:b')
+  assert.equal(paneTab(s, s.focus)?.botId, 'b')
+})
+
+test('a Main pane can be dropped on an edge or the center of any pane', () => {
+  let s = run([open(th('t1', 'a')), open(th('t2', 'a'))])
+  s = run([{ t: 'drop', id: 'main:b', target: 'thread:t2', zone: 'right' }], s)
+  assert.deepEqual(shownTabs(s), ['thread:t2', 'main:b'])
+  s = run([{ t: 'drop', id: 'main:c', target: 'thread:t2', zone: 'center' }], s) // center swaps the pane's content
+  assert.deepEqual(shownTabs(s), ['main:c', 'main:b'])
+  assert.equal(s.tabs.length, 2) // the swapped-out tab stays in the strip
+})
+
+test('step from a Main pane goes to the first or last tab', () => {
+  const s = run([open(th('t1', 'a')), open(th('t2', 'a')), main('a')])
+  assert.equal(run([{ t: 'step', dir: 1 }], s).focus, 'thread:t1')
+  assert.equal(run([{ t: 'step', dir: -1 }], s).focus, 'thread:t2')
+})
+
+test('keep with bots: Main panes of deleted Bots go', () => {
+  let s = run([open(th('t1', 'a')), main('b', true)])
+  s = run([{ t: 'keep', keep: () => true, bots: (b) => b === 'a' }], s)
+  assert.deepEqual(shownTabs(s), ['thread:t1'])
+  assert.equal(run([main('x'), { t: 'keep', keep: () => true, bots: () => false }]).focus, null)
+})
+
+test('migration: saved Main-chat tabs become pane sources and leave the strip', () => {
+  const m = (b: string) => (b === 'a' ? 'main1' : undefined)
+  const old = run([open(th('main1', 'a')), open(th('side', 'a')), open(th('b1', 'b'), { beside: true })])
+  const s = migrateMainTabs(old, m)
+  assert.deepEqual(ids(s), ['thread:side', 'thread:b1'])
+  assert.deepEqual(shownTabs(s), ['thread:side', 'thread:b1']) // the main tab was not tiled: the panes stay
+  // focused and tiled Main tabs keep their place as panes
+  const tiled = run([open(th('side', 'a')), open(th('main1', 'a'), { beside: true })])
+  const t = migrateMainTabs(tiled, m)
+  assert.deepEqual(shownTabs(t), ['thread:side', 'main:a'])
+  assert.equal(t.focus, 'main:a')
+  assert.deepEqual(ids(t), ['thread:side'])
+  assert.equal(migrateMainTabs(t, m), t) // idempotent
+  // the reducer runs it, and the sources round-trip through persistence
+  const r = run([{ t: 'mainize', mainOf: m }], tiled)
+  assert.deepEqual(shownTabs(r), ['thread:side', 'main:a'])
+})
+
+test('persistence stores pane sources and reads the old tab-id format', () => {
+  const st = memStore()
+  const s = run([open(th('t1', 'a')), main('b', true)])
+  saveState(s, st)
+  const raw = JSON.parse(st.getItem('boathouse.workbench')!)
+  assert.deepEqual(raw.focus, { kind: 'main', botId: 'b' })
+  assert.deepEqual(raw.layout.b, { src: { kind: 'main', botId: 'b' } })
+  assert.deepEqual(raw.layout.a, { src: { kind: 'tab', tabId: 'thread:t1' } })
+  const back = loadState(st)
+  assert.deepEqual(shownTabs(back), ['thread:t1', 'main:b'])
+  assert.equal(back.focus, 'main:b')
+  // old format: leaves are plain tab ids, focus a string
+  const old = sanitizeState({ tabs: [{ kind: 'thread', ref: 'x', botId: 'a' }, { kind: 'thread', ref: 'y', botId: 'a' }], focus: 'thread:y', layout: { dir: 'row', ratio: 0.5, a: { bot: 'thread:x' }, b: { bot: 'thread:y' } }, last: {} })
+  assert.deepEqual(shownTabs(old), ['thread:x', 'thread:y'])
+  // a lone Main pane with no tabs is saved too
+  const lone = memStore()
+  saveState(run([main('a')]), lone)
+  assert.equal(loadState(lone).focus, 'main:a')
+  assert.deepEqual(sourceOf('main:a'), { kind: 'main', botId: 'a' })
 })
