@@ -24,7 +24,7 @@ test('permission matrix incl. ceiling', () => {
 test('ask refusal message', () => {
   const d = decide('run-command', 'standing', { localToolPermission: 'ask' })
   assert.equal(d.allow, false)
-  assert.match((d as { reason: string }).reason, /Ask every time.*Skip permissions/)
+  assert.match((d as { reason: string }).reason, /Ask every time.*Act on its own/)
 })
 
 test('ceiling never beats always+approval', () => {

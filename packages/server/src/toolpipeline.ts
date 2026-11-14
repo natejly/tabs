@@ -200,7 +200,7 @@ export const taskGrantLimits = (f: { tainted: boolean; hit: boolean; floor: bool
 export function taskGrantOk(ctx: Ctx, o: { t: Target; owner: string; names: string[]; surface: Surface; input: Record<string, unknown>; source?: Initiator; tainted: boolean }): boolean {
   const agent = ctx.agents.get(o.t.agent.id) ?? o.t.agent
   const mode = ctx.settings.modeFor(agent, o.surface), danger = ctx.settings.get().assistant.danger
-  if (agent.autoMode || mode === 'auto-review') return false
+  if (ctx.settings.autoFor(agent) || mode === 'auto-review') return false
   return o.names.every((n) => taskGrantLimits({ tainted: o.tainted, hit: !!dangerHit(n, o.input, danger), floor: !!(skipFloor(n, o.input) ?? pluginFloor(ctx, o.owner, n)), policy: ctx.plugins.policy(o.owner, n), blocked: mode === 'blocked', vault: false, source: o.source }))
 }
 
