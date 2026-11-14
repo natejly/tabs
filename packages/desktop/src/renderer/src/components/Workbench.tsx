@@ -17,6 +17,9 @@ import { isQuiet, mainPaneId, openTab, paneTab, showMain, threadTabId, wbDispatc
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
 import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
+import { BotWebHost } from './BotWebHost'
+import { KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
+import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { Icon } from './icons'
 import { TileClose } from './TileClose'
 import './tabKinds'
@@ -290,6 +293,12 @@ export function Workbench() {
     withMotion(() => { wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }); activate(p.id) }) // one callback: the transition may run it a frame later
   }
 
+  // Browser tabs that are not shown stay mounted (never display:none), so a page keeps its state; the least recently viewed past the cap are discarded.
+  const mru = useRef<string[]>([])
+  const shownKey = ids.join('|')
+  const kept = useMemo(() => { mru.current = touchMru(mru.current, ids); return keptTabs({ tabs: wb.tabs, shown: ids, mru: mru.current }) }, [shownKey, wb.tabs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const order = wb.tabs.map((t) => t.id) // a stable order: React never moves a mounted page's node (that would reload it)
+  const mounted = [...order.filter((id) => ids.includes(id) || kept.includes(id)), ...ids.filter((id) => !order.includes(id))]
   const empty = !focusTab
   return (
     <div className="chat-area workbench">
@@ -303,10 +312,11 @@ export function Workbench() {
             <button type="button" className="btn primary" onClick={() => { const b = agents.find((a) => a.id === selectedId) ?? agents[0]; if (b) openNewTab(b.id) }}>New tab</button>
           </div>
         )}
-        {ids.map((id) => {
+        {mounted.map((id) => {
           const tab = paneTab(wb, id)
-          return tab ? <Pane key={id} tab={tab} solo={!tiled} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
+          return tab ? <Pane key={id} tab={tab} solo={!tiled || !ids.includes(id)} hidden={!ids.includes(id)} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
         })}
+        <BotWebHost />
         {tiled && w > 0 && gutters(wb.layout!, w, h).map((g) => <GutterBar key={g.path.join('') || 'root'} g={g} layout={wb} w={w} h={h} />)}
         {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true">{drop.zone === 'attach' && <span className="tile-drop-label">Attach page to this chat</span>}</div>}
         {note && <div className="wb-drop-note" role="status">{note}</div>}
@@ -317,8 +327,8 @@ export function Workbench() {
 
 const G = 8 // width of the draggable gutter centred on each pane boundary
 
-const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, close }: {
-  tab: WbTab; solo: boolean; focused: boolean; target: boolean; rect?: Rect; activate(id: string): void; close(t: WbTab): Promise<void>
+const Pane = memo(function Pane({ tab, solo, hidden, focused, target, rect, activate, close }: {
+  tab: WbTab; solo: boolean; hidden?: boolean; focused: boolean; target: boolean; rect?: Rect; activate(id: string): void; close(t: WbTab): Promise<void>
 }) {
   const { agents } = useApp()
   const bot = agents.find((a) => a.id === tab.botId)
@@ -331,9 +341,16 @@ const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, cl
   }), [tab, focused, solo, close])
   const box = !solo && rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined // panes tile the stage edge to edge; the 1px dividers are drawn by .tile.wb-pane
   const name = bot?.name ?? 'Bot'
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { // a pane that unmounts when its tab is hidden gets its scroll back (Browser tabs stay mounted instead)
+    const el = root.current
+    if (!el || KEEP_KINDS.has(tab.kind)) return
+    const stop = restoreScroll(tab.id, el)
+    return () => { stop(); saveScroll(tab.id, el) }
+  }, [tab.id, tab.kind])
   return (
-    <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
-      role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
+    <div ref={root} className={hidden ? 'wb-kept' : solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
+      role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} aria-hidden={hidden || undefined} {...(hidden ? { inert: '' } : {})} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
       {!solo && tab.kind !== 'thread' && tab.kind !== 'main' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
         <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>

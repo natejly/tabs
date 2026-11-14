@@ -14,6 +14,7 @@ import { ExpandableViewer } from './viewer/ExpandableViewer'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
+const BotWebTab = lazy(() => import('./BotWebTab').then((m) => ({ default: m.BotWebTab })))
 const PreviewTab = lazy(() => import('./PreviewTab').then((m) => ({ default: m.PreviewTab })))
 
 /** Thread: the existing chat, pinned to this tab's thread (not the Bot's open one) so two threads of one Bot can sit side by side. */
@@ -118,5 +119,6 @@ function FileTab(p: TabViewProps) {
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New tab', component: Web, onClose: (t) => forgetWeb(t.ref) })
+registerTabKind({ kind: 'botweb', icon: 'globe', title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense> })
 registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind })
 registerTabKind({ kind: 'new', icon: 'plus', title: () => 'New tab', component: NewTabPage })

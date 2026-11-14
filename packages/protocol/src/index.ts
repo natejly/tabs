@@ -1807,6 +1807,14 @@ export interface DesktopApi {
     /** The readable text of a Browser tab (by its webview's id), capped, read in main in an isolated world. Never cookies or form values. */
     pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
   }
+  /** The Bot's browser as real tabs (main/botRelay.ts): main asks the renderer to mount a Bot webview, the renderer reports its webContents id. */
+  botweb?: {
+    onOpen(cb: (e: { key: string; agentId: string; url: string }) => void): () => void
+    onClose(cb: (e: { key: string }) => void): () => void
+    onReveal(cb: (e: { key: string }) => void): () => void
+    ready(key: string, guestId: number): Promise<void>
+    closed(key: string): Promise<void>
+  }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {
     profiles(): Promise<OwnerProfile[]>
@@ -2526,3 +2534,4 @@ export * from './bui/index.js'
 export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'
 export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
 export * from './settings-registry.js'
+export * from './botRelay.js'

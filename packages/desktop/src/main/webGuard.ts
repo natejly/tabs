@@ -1,5 +1,5 @@
 // Pure half of the Browser-tab webview guard (main/web.ts wires it to Electron): tests load this directly.
-import { hostMatches, type ChromeCookie } from '@boathouse/protocol'
+import { botOfPartition, hostMatches, type ChromeCookie } from '@boathouse/protocol'
 import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
 
 /**
@@ -11,10 +11,11 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   delete prefs['preload']
   delete prefs['preloadURL']
   Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
-  params.partition = WEB_PARTITION
+  if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
   return true
 }
-export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION
+/** The owner's tab session or a Bot's own (`persist:bot-<id>`). Never any other partition (the Preview guard owns those). */
+export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION || botOfPartition(p) !== null
 
 /** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
 export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })

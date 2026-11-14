@@ -49,6 +49,9 @@ importers:
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
+      ws:
+        specifier: 8.22.0
+        version: 8.22.0
     devDependencies:
       '@boathouse/protocol':
         specifier: workspace:*
@@ -98,6 +101,9 @@ importers:
       '@types/three':
         specifier: 0.170.0
         version: 0.170.0
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
       '@vitejs/plugin-react':
         specifier: ^4
         version: 4.7.0(vite@5.4.21(@types/node@20.19.43))
@@ -1566,7 +1572,6 @@ packages:
   agent-desktop@1.1.0:
     resolution: {integrity: sha512-4aITRplPcbV6xBFNKeehMbxSN0/L+IOhnn6LBuPXezoyr08Xl73Y6rwZiR4sM4rM/eBO6iJMoKL+IvFQvHwLEw==}
     engines: {node: '>=18'}
-    cpu: [arm64, x64]
     os: [darwin, win32, linux]
     hasBin: true
 
