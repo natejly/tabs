@@ -86,13 +86,17 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await drag(page, `[data-tab="${webId}"] .wb-tab-btn`, `${T} .composer`, { fx: 0.5, fy: 0.5 })
   const chatBot = (await page.locator(T).first().getAttribute('data-bot'))!
   const chip = page.locator('.page-chip')
-  await expect(chip).toContainText('About this page: Attach Fixture')
-  await expect(chip).toContainText('(selection)')
-  await expect(chip.getByRole('checkbox')).toBeChecked() // Include page text is on by default
-  const count = Number(/([\d,]+) characters/.exec(await chip.innerText())![1]!.replace(/,/g, ''))
+  await expect(chip).toContainText('Browser tab attached')
+  await chip.locator('.page-chip-main').click() // the options live in a popover
+  const pop = page.getByRole('dialog', { name: 'Attached page' })
+  await expect(pop).toContainText('Attach Fixture')
+  await expect(pop).toContainText('Your selection is included')
+  await expect(pop.getByRole('checkbox', { name: /Include page text/ })).toBeChecked() // on by default
+  const count = Number(/([\d,]+) characters/.exec(await pop.innerText())![1]!.replace(/,/g, ''))
   expect(count).toBeGreaterThan(20)
   expect(count).toBeLessThan(400) // the visible text only, not the HTML
   await shot('page-chip')
+  await page.keyboard.press('Escape')
 
   // The "+" menu lists open pages too.
   await page.locator(T).first().getByRole('button', { name: 'Attach', exact: true }).click()
@@ -118,7 +122,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   // The owner's bubble shows only what they typed plus a page chip; the page's title and address ride on the attachment, never in the message text.
   expect(att!).toMatchObject({ web: { title: 'Attach Fixture' } })
   const bubble = page.locator(`${T} .bubble.user`).last()
-  await expect(bubble.locator('.page-ref')).toContainText('Attach Fixture')
+  await expect(bubble.locator('.page-chip')).toContainText('Browser tab attached')
   await expect(bubble).not.toContainText('About this page, quoted')
   expect(row.text).toContain('ALPHA-VISIBLE-HEADING')
   expect(row.text).toContain('Select this sentence')

@@ -13,6 +13,7 @@ import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/a
 import { pagesOf } from '../lib/newTab'
 import { Avatar, Tip } from '../ui'
 import { siteOfUrl, webLabel, webTarget, WEB_PARTITION } from '../../../shared/webUrl'
+import { Favicon } from './Favicon'
 import { Icon } from './icons'
 
 /** Closes a popover on Escape or a press outside `ref`. */
@@ -291,7 +292,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
             <ul id="web-sug" className="web-sug" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
               {rows.map((r, i) => (
                 <li key={i} id={`web-sug-${i}`} role="option" aria-selected={i === sel} className={`web-sug-row${i === sel ? ' sel' : ''}`} onMouseMove={() => setSel(i)} onClick={() => pickRow(r)}>
-                  <Icon name={r.k === 'search' ? 'search' : 'globe'} size={14} />
+                  {r.k === 'search' ? <Icon name="search" size={14} /> : <Favicon url={r.k === 'site' ? r.s.url : r.k === 'tab' ? r.p.url : undefined} size={14} />}
                   <span className="truncate">{r.k === 'site' ? r.s.title : r.k === 'tab' ? r.p.title : r.label}</span>
                   {r.k !== 'search' && <span className="web-sug-sub truncate">{r.k === 'tab' ? 'Switch to tab' : `${r.s.kind === 'bookmark' ? 'Bookmark \u00b7 ' : ''}${webLabel(r.s.url)}`}</span>}
                 </li>
