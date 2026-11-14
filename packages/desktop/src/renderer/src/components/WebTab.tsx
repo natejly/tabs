@@ -2,7 +2,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { setPageContext } from '../lib/pageContext'
-import { threadsOf } from '../lib/threads'
+import { mainTarget, threadsOf } from '../lib/threads'
 import { type TabViewProps } from '../lib/tabKinds'
 import { botBrowserTab, HAND_LIMIT, HAND_TITLE, LOGIN_LABEL, lastWebBot, markHanded, openWebBeside, rememberWebBot, setWebUrl, webUrlOf } from '../lib/webTab'
 import { openTab, replaceTab } from '../lib/workbench'
@@ -123,7 +123,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     try { selection = String(await wv.current?.executeJavaScript('String(window.getSelection())') ?? '').trim().slice(0, 2000) } catch { /* no page yet */ }
     rememberWebBot(bot.id)
     setPageContext(bot.id, { title: title || webLabel(url), url, ...(selection ? { selection } : {}) })
-    openTab({ kind: 'thread', ref: bot.currentSessionId, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === bot.currentSessionId)?.title ?? '' }, { beside: true })
+    const main = mainTarget(threadsOf(bot.id), bot.currentSessionId) // a question to the Bot goes to its Main chat
+    openTab({ kind: 'thread', ref: main, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === main)?.title ?? '' }, { beside: true })
   }
   const hand = async () => {
     if (!bot || !url) return

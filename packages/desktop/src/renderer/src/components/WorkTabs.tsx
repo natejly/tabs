@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { setThreads, splitThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
+import { mainFirst, setThreads, splitThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
 import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
@@ -51,10 +51,10 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const pin = (t: WbTab) => { wbDispatch({ t: 'pin', id: t.id }); if (t.kind === 'thread') api.patchThread(t.botId, t.ref, { pinned: !t.pinned }).catch(notifyError) }
   const items = (t: WbTab): MenuItem[] => [
     { label: t.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => pin(t) },
-    ...(t.kind === 'thread' ? [{ label: 'Rename', icon: 'edit' as const, onSelect: () => setRenaming(t.id) }] : []),
+    ...(t.kind === 'thread' && !threadOf(t)?.main ? [{ label: 'Rename', icon: 'edit' as const, onSelect: () => setRenaming(t.id) }] : []),
     ...(wb.focus && wb.focus !== t.id && !tiled.has(t.id) && tiled.size < 4 ? [{ label: 'Open to the right', icon: 'panel' as const, onSelect: () => wbDispatch({ t: 'drop', id: t.id, target: wb.focus!, zone: 'right' }) }] : []),
     { label: 'Close', icon: 'x', onSelect: () => closeTab(t) },
-    ...(t.kind === 'thread' ? [{ label: 'Delete thread', icon: 'trash' as const, danger: true, onSelect: () => { closeTab(t); api.deleteThread(t.botId, t.ref).catch(notifyError) } }] : []),
+    ...(t.kind === 'thread' && !threadOf(t)?.main ? [{ label: 'Delete thread', icon: 'trash' as const, danger: true, onSelect: () => { closeTab(t); api.deleteThread(t.botId, t.ref).catch(notifyError) } }] : []),
   ]
 
   const onKeys = (e: React.KeyboardEvent) => {
@@ -69,13 +69,14 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
     }
     const to = e.key === 'ArrowRight' ? (i + 1) % els.length : e.key === 'ArrowLeft' ? (i - 1 + els.length) % els.length : e.key === 'Home' ? 0 : e.key === 'End' ? els.length - 1 : -1
     if (to >= 0) { e.preventDefault(); e.stopPropagation(); els[to]!.focus() }
-    else if (e.key === 'F2') { e.preventDefault(); const t = wb.tabs[i]; if (t?.kind === 'thread') setRenaming(t.id) }
+    else if (e.key === 'F2') { e.preventDefault(); const t = wb.tabs[i]; if (t?.kind === 'thread' && !threadOf(t)?.main) setRenaming(t.id) }
   }
 
   // The All threads panel is scoped to the focused tab's Bot.
   const list = focusBot ? threadsOf(focusBot.id) : []
   const openSession = focusBot?.currentSessionId ?? ''
-  const { all: live, archived, more } = useMemo(() => splitThreads(list, focus?.kind === 'thread' ? focus.ref : openSession, 99), [list, focus, openSession])
+  const { all: liveAll, archived, more } = useMemo(() => splitThreads(list, focus?.kind === 'thread' ? focus.ref : openSession, 99), [list, focus, openSession])
+  const live = useMemo(() => mainFirst(liveAll), [liveAll])
 
   return (
     <div className="wb-strip" data-wb-strip
@@ -87,7 +88,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
           const on = t.id === wb.focus
           const th = t.kind === 'thread' ? threadOf(t) : undefined
           const st = th && threadStatus(th)
-          const title = th ? threadTitle(th) : tabTitle(t)
+          const title = th?.main && bot ? bot.name : th ? threadTitle(th) : tabTitle(t)
           const gap = n > 0 && wb.tabs[n - 1]!.botId !== t.botId
           if (renaming === t.id && th) return (
             <input key={t.id} className="thread-rename" autoFocus defaultValue={th.title} aria-label="Thread name" maxLength={80}
@@ -109,6 +110,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 {t.kind === 'thread' && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
                 <span className="thread-label truncate">{title}</span>
+                {th?.main && <span className="wb-main">Main</span>}
                 {tabBadge(t) && <span className="wb-badge" title="Part of a compare">{tabBadge(t)}</span>}
                 {st && <span className={`thread-state ${st}`} role="img" aria-label={st === 'working' ? 'Working' : STATUS_LABEL[st]} />}
                 {t.kind === 'canvas' && <span className="wb-live" role="img" aria-label="Live" />}

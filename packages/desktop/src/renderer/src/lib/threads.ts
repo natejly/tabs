@@ -2,7 +2,14 @@ import type { ThreadInfo } from '@boathouse/protocol'
 import { useEffect, useSyncExternalStore } from 'react'
 import { api } from '../api'
 
-export const threadTitle = (t: ThreadInfo): string => t.title || 'New thread'
+export const MAIN_LABEL = 'Main chat'
+export const threadTitle = (t: ThreadInfo): string => (t.main ? MAIN_LABEL : t.title || 'New thread')
+/** A Bot's Main chat in its thread list. */
+export const mainOf = (threads: ThreadInfo[] | undefined): ThreadInfo | undefined => threads?.find((t) => t.main && !t.archived)
+/** Thread an open request lands on: `sessionId` when it is a live side thread of this Bot (an archived one counts: opening it brings it back), else the Main chat (a rail click, a Bot message, or an unknown thread). */
+export const routeTarget = (threads: ThreadInfo[] | undefined, sessionId: string | undefined, fallback: string): string => (sessionId && threads?.some((t) => t.id === sessionId) ? sessionId : mainTarget(threads, fallback))
+/** Thread a rail click opens: the Main chat, or `fallback` (the Bot's open one) while the list has none. */
+export const mainTarget = (threads: ThreadInfo[] | undefined, fallback: string): string => mainOf(threads)?.id ?? fallback
 
 /** At most this many tabs; narrower windows show fewer (never under TAB_MIN). */
 export const TAB_MAX = 5
@@ -44,6 +51,9 @@ export function splitThreads(threads: ThreadInfo[], currentId: string, budget = 
   }
 }
 
+/** Main first (labeled by the caller), then the rest by recent activity. */
+export const mainFirst = (threads: ThreadInfo[]): ThreadInfo[] => [...threads].sort((a, b) => Number(!!b.main) - Number(!!a.main) || b.lastActivityAt - a.lastActivityAt)
+
 /** `ids` with `id` moved to sit where `before` is (before it when dragged left, after it when dragged right: the dropped tab takes the target's place). */
 export function moveBefore(ids: string[], id: string, before: string): string[] {
   const from = ids.indexOf(id), to = ids.indexOf(before)
@@ -79,13 +89,15 @@ export function stepThread(strip: ThreadInfo[], id: string, dir: 1 | -1): Thread
 export type ClosePlan =
   | { kind: 'none' }
   | { kind: 'only' }
+  | { kind: 'main' }
   | { kind: 'close'; cur: ThreadInfo; next: ThreadInfo; busy: boolean; empty: boolean }
 
-/** ⌘W on the open thread: it is archived and the most recently active other live thread opens. The Bot's only thread stays ('only'); an unloaded list or an open thread the list lacks does nothing. `busy`: it is running or queued, so ask first (closing never stops a run). `empty`: no owner message yet, so the server drops the row on leaving it and there is nothing to archive or undo. */
+/** ⌘W on the open thread: it is archived and the most recently active other live thread opens. The Main chat only closes its tab ('main'); a side thread with no other live thread stays ('only', legacy lists without a Main); an unloaded list or an open thread the list lacks does nothing. `busy`: it is running or queued, so ask first (closing never stops a run). `empty`: no owner message yet, so the server drops the row on leaving it and there is nothing to archive or undo. */
 export function planClose(threads: ThreadInfo[] | undefined, currentId: string): ClosePlan {
   const live = (threads ?? []).filter((t) => !t.archived)
   const cur = live.find((t) => t.id === currentId)
   if (!cur) return { kind: 'none' }
+  if (cur.main) return { kind: 'main' } // the Main chat is never archived: closing it only closes its tab
   const next = live.filter((t) => t.id !== currentId).sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]
   if (!next) return { kind: 'only' }
   return { kind: 'close', cur, next, busy: cur.state !== 'idle', empty: !cur.title }

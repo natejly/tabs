@@ -1,0 +1,21 @@
+import { api } from '../api'
+import { routeTarget, setThreads, threadsLoaded, threadsOf } from './threads'
+import { openTab } from './workbench'
+
+/** A thread an item (approval, card, notification) asked for. Both the select() that carries it and the rail effect that follows read it, so it lives briefly rather than being consumed. */
+const want = new Map<string, { sid: string; at: number }>()
+const WANT_MS = 3000
+export const wantThread = (botId: string, sid: string): void => void want.set(botId, { sid, at: Date.now() })
+const wanted = (botId: string): string | undefined => { const w = want.get(botId); return w && Date.now() - w.at < WANT_MS ? w.sid : undefined }
+
+/** Open (or focus) the tab a Bot click lands on: the thread an item asked for (see wantThread), else the Main chat, never whatever thread was last open. Fetches the thread list first when it has not loaded. */
+export async function openMain(botId: string, fallbackSession: string): Promise<void> {
+  if (!threadsLoaded(botId)) { try { setThreads(botId, await api.threads(botId)) } catch { /* the fallback below */ } }
+  const ref = routeTarget(threadsOf(botId), wanted(botId), fallbackSession)
+  const th = threadsOf(botId).find((t) => t.id === ref)
+  if (th?.archived) { try { setThreads(botId, [await api.openThread(botId, ref), ...threadsOf(botId).filter((t) => t.id !== ref)]) } catch { /* it opens as it is */ } } // a card in a closed thread: bring the thread back
+  if (ref) openTab({ kind: 'thread', ref, botId, title: th?.title ?? '' })
+}
+
+/** The thread an entry lives in (for chat links that name an entry); undefined when unknown. */
+export const threadOfEntry = (botId: string, entryId: string): Promise<string | undefined> => api.threadOfEntry(botId, entryId).then((r) => r.sessionId ?? undefined).catch(() => undefined)
