@@ -29,7 +29,8 @@ if (args[0] === 'auth' && args[1] === 'login') {
   if (l.needsCode) {
     process.stdout.write('Paste code here if prompted > ')
     readline.createInterface({ input: process.stdin }).once('line', (line) => { log({ ev: 'login-code', code: line }); if (line === l.code) finish(); else process.exit(1) })
-  } else setTimeout(finish, l.delayMs ?? 50)
+  } else if (!l.hang) setTimeout(finish, l.delayMs ?? 50)
+  if (l.ignoreTerm) process.on('SIGTERM', () => {})
   await new Promise(() => {}) // the timers above end the process
 }
 if (args[0] === 'auth') {

@@ -28,9 +28,15 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let cur: ClaudePlanSignin = { phase: 'idle' }
 export const signinState = (): ClaudePlanSignin => ({ ...cur })
 const end = (next: ClaudePlanSignin): void => { clearTimeout(timer); proc = undefined; cur = next }
+const terminate = (child: ChildProcess): void => {
+  try { child.kill('SIGTERM') } catch { /* gone */ }
+  const force = setTimeout(() => { if (child.exitCode === null) try { child.kill('SIGKILL') } catch { /* gone */ } }, 5000)
+  force.unref()
+  child.once('close', () => clearTimeout(force))
+}
 
 /** Runs the owner's own `claude auth login`: opens the sign-in URL it prints and passes a pasted code to its stdin. Nothing it prints is kept except that URL's host check. */
-export function startSignin(ctx: Ctx, bin: string = defaultBin()): ClaudePlanSignin {
+export function startSignin(ctx: Ctx, bin: string = defaultBin(), timeoutMs = TIMEOUT_MS): ClaudePlanSignin {
   if (proc) return signinState()
   if (offline()) { cur = { phase: 'failed', error: 'Sign-in needs a network connection.' }; return signinState() }
   let env: NodeJS.ProcessEnv
@@ -58,7 +64,11 @@ export function startSignin(ctx: Ctx, bin: string = defaultBin()): ClaudePlanSig
     invalidateStatus()
     void claudeStatus(ctx, bin).then((s) => end(s.state === 'signed_in' ? { phase: 'done' } : { phase: 'failed', error: code === 0 ? 'Sign-in did not finish.' : 'Sign-in failed or was cancelled.' }), () => end({ phase: 'failed', error: 'Sign-in failed.' }))
   })
-  timer = setTimeout(() => { try { child.kill('SIGTERM') } catch { /* gone */ } }, TIMEOUT_MS)
+  timer = setTimeout(() => {
+    if (proc !== child) return
+    end({ phase: 'failed', error: 'Sign-in timed out. Start again.' })
+    terminate(child)
+  }, timeoutMs)
   timer.unref()
   return signinState()
 }
@@ -72,7 +82,7 @@ export function submitCode(code: string): boolean {
 
 export function cancelSignin(): void {
   const p = proc
-  if (p) { end({ phase: 'idle' }); try { p.kill('SIGTERM') } catch { /* gone */ } }
+  if (p) { end({ phase: 'idle' }); terminate(p) }
 }
 
 /** The manual fallback: open the sign-in page the CLI printed, if the CLI's own browser launch did not. */
