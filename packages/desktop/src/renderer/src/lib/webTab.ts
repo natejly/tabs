@@ -1,5 +1,6 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
+import { devModeOn } from './devMode'
 import { openTab, replaceTab, type OpenTab } from './workbench'
 
 /**
@@ -40,13 +41,17 @@ export function newWebTab(botId: string, url?: string): OpenTab {
   if (url) setWebUrl(ref, url)
   return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New tab' }
 }
-/** Open a Browser tab beside the focused one (a link that wanted a new window). */
-export const openWebBeside = (botId: string, url: string): void => openTab(newWebTab(botId, url), { beside: true })
+/** Open a page beside the focused tab: the owner Browser tab in Dev mode, otherwise the Bot's own browser. */
+export const openWebBeside = (botId: string, url: string): void => openTab(devModeOn() ? newWebTab(botId, url) : botBrowserTab(botId, url), { beside: true })
 /** A blank tab (or a New tab page) becomes a Browser tab in place. */
 export const replaceWithWeb = (tabId: string, botId: string, url?: string): void => replaceTab(tabId, newWebTab(botId, url))
 
 /** The tab for the Bot's own browser opened on `url` (Hand to <Bot>). */
 export const botBrowserTab = (botId: string, url: string): OpenTab => ({ kind: 'browser', ref: url, botId, title: 'Browser' })
+
+/** Whose browser, and so whose logins, a browser surface uses. */
+export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): string =>
+  who === 'bot' ? `${bot}\u2019s browser \u00b7 its own logins` : who === 'chrome' ? 'Your Chrome \u00b7 your logins' : 'Your browser \u00b7 your logins'
 
 export const HAND_TITLE = (bot: string): string => `Hand this tab to ${bot}?`
 export const HAND_LIMIT = (bot: string): string => `${bot} opens this address in its own browser, not in this tab. Sends, payments and sign-ins there still ask you first.`

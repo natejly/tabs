@@ -2,6 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { chromeLabel, type ChromeStatus } from './chromeStatus'
+import { browserWho } from '../../lib/webTab'
 import { Sec } from '../../pages/common'
 
 const steps = [
@@ -25,6 +26,7 @@ export function ChromeView(_: { plugin: AppRow; onChanged(): void }) {
   const copy = async () => { try { await navigator.clipboard.writeText('chrome://extensions'); setNote('Copied. Paste it in Chrome’s address bar.') } catch { setNote('Copy failed.') } }
   return (
     <Sec title="Chrome connection">
+      <p className="hint">{browserWho('chrome')}</p>
       <div className="card row gap" role="status"><span className={`dot ${tone}`} aria-hidden /><strong className="grow">{label}</strong></div>
       {st?.connected && st.granted === false ? (
         <p className="hint card">Open the Boathouse side panel in Chrome and turn on "Let Boathouse use Chrome". Opening and reading pages still works; clicking, typing and screenshots wait for it.</p>

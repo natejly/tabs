@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hostOf, pageUpload } from '../renderer/src/lib/pageContext'
-import { botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
+import { browserWho, botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } }
 
@@ -36,4 +36,10 @@ test('shared badge names the picked Bot first, counts the rest, and sensitive si
   assert.equal(canShareLogin('example.com'), true)
   assert.equal(canShareLogin('chase.com'), false)
   assert.equal(canShareLogin(null), false)
+})
+
+test('browserWho names whose browser and logins', () => {
+  assert.equal(browserWho('bot', 'Hex'), 'Hex\u2019s browser \u00b7 its own logins')
+  assert.equal(browserWho('you'), 'Your browser \u00b7 your logins')
+  assert.equal(browserWho('chrome'), 'Your Chrome \u00b7 your logins')
 })
