@@ -120,6 +120,21 @@ test('prewarm does nothing for non-Anthropic Bots', async () => {
   cleanup()
 })
 
+test('first message without a provider becomes a clear config error', async () => {
+  const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'hello')
+    await ctx.loop.idle(main.id)
+    const error = ctx.tx.page(main.id).find((e) => e.body.kind === 'error')?.body
+    assert.deepEqual(error, {
+      kind: 'error',
+      message: 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env',
+      code: 'config',
+    })
+  } finally { cleanup() }
+})
+
 test('reviewer: its provider has no key -> approvals fail closed to "ask"', async () => {
   const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
   ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' })
