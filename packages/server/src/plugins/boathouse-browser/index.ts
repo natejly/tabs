@@ -8,8 +8,8 @@ import { controlFor, handBack } from './control.js'
 import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
-import { pokeAll, viewUpgrades } from './view.js'
-import { peekUpgrades } from './peek.js'
+import { disposeView, pokeAll, viewUpgrades } from './view.js'
+import { disposePeek, peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
@@ -38,7 +38,7 @@ const boathouseBrowser: PluginManifest = {
   },
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
   haltAgent: (ctx, id) => (B.browsersOf(ctx).close(id) ? 1 : 0),
-  onAgentDelete: (ctx, id) => { B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
+  onAgentDelete: (ctx, id) => { disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
       const id = item.agentId

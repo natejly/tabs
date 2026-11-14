@@ -154,16 +154,17 @@ export const browserTool: ToolDef = {
     if (act !== 'handoff' && controlFor(c.ctx).blocksBot(id)) return HELD // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
-    try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
+    try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c), READ_ONLY.has(act)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
   },
 }
 
 const LOST = 'I lost your tab (your desktop disconnected), so I continued in a separate headless browser. It starts empty: the page and any sign-in in your tab are not there.'
 /** The desktop dropped mid-call: try once more (the relay waits for it to come back), else continue headless and say so. Never a silent migration. */
-export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promise<string>): Promise<string> {
+export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promise<string>, retry = true): Promise<string> {
   try { return await once() } catch (e) {
     if (!isRelayLost(e)) throw e
   }
+  if (!retry) throw new Error('The desktop disconnected before this action could be confirmed, so it was not retried. Check the page before trying again.')
   const b = B.browsersOf(ctx)
   const before = b.sessions.get(id)
   try {
