@@ -6,6 +6,7 @@ import { Icon } from '../../components/icons'
 import { approvalErr } from '../../components/entries/ApprovalCardView'
 import { ApprovalCard } from '../../components/entries/ApprovalCard'
 import { useApp } from '../../context'
+import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
 import { addrParts, allowChip, statusLine, statusWord, stepsTitle, typedUrl, type BrowserState } from '../../lib/browserTab'
 import { useBrowserFeed } from '../../lib/browserFeed'
@@ -147,9 +148,15 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
   )
   const addrP = addrParts(state?.url ?? '')
   const chip = state ? allowChip(state) : null
-  const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you here. Take over, then hand back.` : `${name} is driving. Clicks are paused.`
+  const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you here. Take over, then hand back.` : `${name} is driving · clicks paused`
+  const driving = !held && !state?.handoff // the Bot has the page: the banner pulses in its color
+  const drive = <>
+    {onTakeBack && <Tip label="Open this address in a Browser tab of your own again"><button type="button" className="bt-btn primary" onClick={() => onTakeBack(state?.url ?? '')}>Take back</button></Tip>}
+    {/* Take back returns the page to your Browser tab; Take over grabs the Bot's own browser. Different actions, so both stay. */}
+    <button type="button" className={`bt-btn${held && !onTakeBack ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? (onTakeBack ? 'Hand back' : `Hand back to ${name}`) : 'Take over'}</button>
+  </>
   return (
-    <div ref={root} className={`bt${narrow ? ' narrow' : ''}`}>
+    <div ref={root} className={`bt bot-scope${narrow ? ' narrow' : ''}${onTakeBack ? ' handed' : ''}`} style={botStyleOf(bot)}>
       <div className="bt-toolbar" role="toolbar" aria-label="Browser">
         <Tip label={held ? 'Back' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Back" disabled={!held || !state?.canBack} onClick={() => send({ t: 'nav', op: 'back' })}><span className="flip"><Icon name="chevron" size={14} /></span></button></Tip>
         <Tip label={held ? 'Forward' : 'Take over to navigate'}><button type="button" className="bt-icon" aria-label="Forward" disabled={!held || !state?.canForward} onClick={() => send({ t: 'nav', op: 'forward' })}><Icon name="chevron" size={14} /></button></Tip>
@@ -160,15 +167,14 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
             ? <input aria-label="Address" value={addr ?? state?.url ?? ''} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setAddr(e.target.value)} onBlur={() => setAddr(null)} spellCheck={false} />
             : <span className="bt-addr-text truncate" title={state?.url}>{state?.url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running ? 'Blank page' : 'Not open'}</span>}</span>}
           {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
-          <span className="bt-chip">{name}&apos;s browser</span>
+          <span className="bt-chip bot"><span className="bt-dotc" aria-hidden="true" />{name}&apos;s browser</span>
         </form>
-        {onTakeBack && <Tip label="Open this address in a Browser tab of your own again"><button type="button" className="bt-btn" onClick={() => onTakeBack(state?.url ?? '')}>Take back</button></Tip>}
-        {!drawer && <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? 'Hand back' : 'Take over'}</button>}
+        {!drawer && drive}
         <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
       </div>
       <div className="bt-body">
         <div className="bt-main">
-          {state?.running && <div className={`bt-bar${held ? ' you' : ''}`} role="status">{barText}</div>}
+          {state?.running && <div className={`bt-bar${held ? ' you' : ''}`} role="status">{driving && <span className="bt-pulse" aria-hidden="true" />}{barText}</div>}
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
             onPaste={(e) => { if (!held) return; const t = e.clipboardData.getData('text/plain'); if (t) { e.preventDefault(); send({ t: 'text', text: t }) } }}>
             {state?.running && frame
@@ -182,15 +188,15 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
               </div>}
           </div>
         </div>
-        {drawer && <Drawer name={name} bot={bot} state={state} word={word} held={held} appr={appr} q={q} setQ={setQ} asked={asked} ask={(t) => void ask(t)} canAsk={!!state?.running}
-          onDrive={() => send({ t: 'control', on: !held })} />}
+        {drawer && <Drawer drive={drive} name={name} bot={bot} state={state} word={word} held={held} appr={appr} q={q} setQ={setQ} asked={asked} ask={(t) => void ask(t)} canAsk={!!state?.running}
+          />}
       </div>
     </div>
   )
 }
 
-function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAsk, onDrive }: {
-  name: string; bot?: Agent; state?: BrowserState; word: string; held: boolean; appr: ReturnType<typeof useBrowserApproval>; q: string; setQ(v: string): void; asked: string | null; ask(t: string): void; canAsk: boolean; onDrive(): void
+function Drawer({ drive, name, bot, state, word, held, appr, q, setQ, asked, ask, canAsk }: {
+  drive: React.ReactNode; name: string; bot?: Agent; state?: BrowserState; word: string; held: boolean; appr: ReturnType<typeof useBrowserApproval>; q: string; setQ(v: string): void; asked: string | null; ask(t: string): void; canAsk: boolean
 }) {
   const steps = state?.steps ?? []
   const waiting = !!appr.pend
@@ -199,9 +205,10 @@ function Drawer({ name, bot, state, word, held, appr, q, setQ, asked, ask, canAs
       <div className="bt-dhead">
         <BotCrewmate agent={{ id: bot?.id, name, avatar: bot?.avatar, isMain: bot?.isMain, status: bot?.status }} size={30} />
         <div className="grow"><div className="bt-name truncate">{name}</div><div className="bt-sub">{statusLine(word as never, held)}</div></div>
-        <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={onDrive}>{held ? `Hand back to ${name}` : 'Take over'}</button>
+        {drive}
       </div>
       <div className="bt-dbody">
+        {/* ponytail: past steps only. A "now / next" plan needs the Bot to publish one (nothing does yet); add rows here when it can. */}
         <div className="bt-kicker">{stepsTitle(name, held)}</div>
         {steps.length === 0
           ? <p className="bt-muted">No steps yet. They appear as {name} uses the browser.</p>
