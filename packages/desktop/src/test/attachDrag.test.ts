@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { capPageText, PAGE_SOURCE, PAGE_TEXT_JS, PAGE_TEXT_MAX, pageTextFile } from '../shared/pageText'
 import { dropKind } from '../renderer/src/lib/dropPlan'
 import { openPages, pageLabel } from '../renderer/src/lib/pageAttach'
-import { pageAttachment, pageCharsText, pageContextBlock, type PageContext } from '../renderer/src/lib/pageContext'
+import { pageUpload, pageCharsText, type PageContext } from '../renderer/src/lib/pageContext'
 import { setWebUrl } from '../renderer/src/lib/webTab'
 import { dropRect, dropZoneAt, type DropZone } from '../renderer/src/lib/tiles'
 import { wbInit, wbReducer, shownTabs, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
@@ -42,17 +42,16 @@ test('the attachment is marked as untrusted web content and carries no cookie or
 
 test('the chip sends page text only while "Include page text" is on and text was captured', () => {
   const c: PageContext = { title: 'T', url: 'https://a.com/', text: 'hello', include: true }
-  assert.ok(pageAttachment(c))
-  assert.ok(pageAttachment({ ...c, include: undefined }), 'on by default')
-  assert.equal(pageAttachment({ ...c, include: false }), null)
-  assert.equal(pageAttachment({ title: 'T', url: 'https://a.com/' }), null)
+  assert.equal(pageUpload(c)!.web.chars, 5)
+  assert.ok(pageUpload({ ...c, include: undefined })!.web.chars, 'on by default')
+  assert.equal(pageUpload({ ...c, include: false })!.web.chars, undefined)
+  assert.equal(pageUpload({ title: 'T', url: 'https://a.com/' })!.web.chars, undefined, 'address only')
   assert.equal(pageCharsText({ ...c, text: 'x'.repeat(12_340) }), '12,340 characters')
   assert.equal(pageCharsText({ ...c, truncated: true }), '5 characters (cut)')
-  // the message block names the attachment and never holds the page text itself
-  const b = pageContextBlock({ ...c, text: 'SECRET PAGE BODY' })
-  assert.match(b, /attachment_read/)
-  assert.doesNotMatch(b, /SECRET PAGE BODY/)
-  assert.doesNotMatch(pageContextBlock({ ...c, include: false }), /attachment_read/)
+  // the file holds the text; the web fields never do
+  const u = pageUpload({ ...c, text: 'SECRET PAGE BODY' })!
+  assert.match(u.file.body, /SECRET PAGE BODY/)
+  assert.doesNotMatch(JSON.stringify(u.web), /SECRET PAGE BODY/)
 })
 
 test('open pages: Browser tabs with an address, and Bot browser tabs; blank tabs and other kinds are left out', () => {

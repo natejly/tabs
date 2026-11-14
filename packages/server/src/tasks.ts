@@ -22,6 +22,8 @@ export interface JobBind {
   homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
+  /** Subagent: the model the run uses. */
+  model?: string
 }
 
 /** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
