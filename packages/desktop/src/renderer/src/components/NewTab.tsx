@@ -83,7 +83,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
       case 'web': return go(newWebTab(a.botId, a.url))
       case 'open': return go(a.tab)
       case 'restore': return void restoreThread(a.tab.botId, a.tab.ref).then(() => go(a.tab)).catch(notifyError)
-      case 'main': return void openMain(a.botId, bots.find((b) => b.id === a.botId)?.currentSessionId ?? '').then(close).catch(notifyError)
+      case 'main': return mode === 'bg' ? undefined : void openMain(a.botId, bots.find((b) => b.id === a.botId)?.currentSessionId ?? '', { beside: !!side?.beside }).then(() => { if (!side) close() }).catch(notifyError)
       case 'thread': return void newThread(a.botId, side ? undefined : tab.id, side ?? {}).then(() => { if (a.prefill) setTimeout(() => emit('prefill', a.prefill), 300); return a.message ? api.sendPrompt(a.botId, a.message) : undefined }).catch(notifyError) // the composer mounts a beat after the tab; the owner finishes and sends
     }
   }
