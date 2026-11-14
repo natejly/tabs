@@ -71,10 +71,12 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   const choices = page.getByRole('listbox', { name: 'New tab choices' })
   await plus.click()
   await expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Search' }).fill('plan.md') // the launcher's Recent list is short: search for the file
   await choices.getByRole('option', { name: /plan\.md/ }).click()
   await expect(strip.getByRole('tab', { name: 'New tab' })).toHaveCount(0) // replaced, not a second tab
   await expect(tab(page, 'plan.md')).toHaveAttribute('aria-selected', 'true')
   await plus.click()
+  await page.getByRole('combobox', { name: 'Search' }).fill('Venue shortlist')
   await choices.getByRole('option', { name: /Venue shortlist/ }).click()
   await expect(tab(page, /Venue shortlist/)).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.wb-pane iframe').first()).toBeVisible({ timeout: 15_000 })
