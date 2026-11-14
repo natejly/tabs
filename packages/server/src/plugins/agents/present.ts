@@ -27,7 +27,7 @@ export const presentTask: NonNullable<ToolDef['present']> = async (ctx, i, o): P
     title: 'Hand a job to a helper?',
     summary: description,
     items: [item],
-    fields: [{ label: 'Instructions', value: prompt }, { label: 'Runs', value: i.background === true || 'instructions' in i ? 'In the background' : 'You wait for the result' }],
+    fields: [{ label: 'Instructions', value: prompt }, ...(typeof i.model === 'string' && i.model ? [{ label: 'Model', value: i.model }] : []), { label: 'Runs', value: i.background === true || 'instructions' in i ? 'In the background' : 'You wait for the result' }],
   }
 }
 
