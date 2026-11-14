@@ -237,6 +237,7 @@ export const api = {
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
   threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
+  threadOfEntry: (id: string, entryId: string) => req<{ sessionId: string | null }>('GET', `/api/agents/${id}/threads/of-entry/${encodeURIComponent(entryId)}`),
   newThread: (id: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads`),
   openThread: (id: string, threadId: string) => req<import('@boathouse/protocol').ThreadInfo>('POST', `/api/agents/${id}/threads/${threadId}/switch`),
   reorderThreads: (id: string, ids: string[]) => req<{ ok: true }>('PUT', `/api/agents/${id}/threads/order`, { ids }),

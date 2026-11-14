@@ -6,6 +6,8 @@ export const MAIN_LABEL = 'Main chat'
 export const threadTitle = (t: ThreadInfo): string => (t.main ? MAIN_LABEL : t.title || 'New thread')
 /** A Bot's Main chat in its thread list. */
 export const mainOf = (threads: ThreadInfo[] | undefined): ThreadInfo | undefined => threads?.find((t) => t.main && !t.archived)
+/** Thread an open request lands on: `sessionId` when it is a live side thread of this Bot (an archived one counts: opening it brings it back), else the Main chat (a rail click, a Bot message, or an unknown thread). */
+export const routeTarget = (threads: ThreadInfo[] | undefined, sessionId: string | undefined, fallback: string): string => (sessionId && threads?.some((t) => t.id === sessionId) ? sessionId : mainTarget(threads, fallback))
 /** Thread a rail click opens: the Main chat, or `fallback` (the Bot's open one) while the list has none. */
 export const mainTarget = (threads: ThreadInfo[] | undefined, fallback: string): string => mainOf(threads)?.id ?? fallback
 

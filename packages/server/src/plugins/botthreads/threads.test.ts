@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { autoTitle, cleanTitle, ensure, excerpt, onEntry, patch, remove, reorder, view } from './threads.js'
+import { autoTitle, cleanTitle, ensure, excerpt, onEntry, patch, remove, reorder, threadOfEntry, view } from './threads.js'
 
 const setup = (reviewer: (r: unknown) => unknown = () => ({ title: 'Plan the trip' })) => {
   const claude = new FakeClaude([], reviewer as never)
@@ -156,5 +156,20 @@ test('a pending approval marks the thread until it settles', () => {
     assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.approval, true)
     onEntry(m.ctx, { ...e, body: { ...e.body, status: 'approved' } } as never)
     assert.equal(view(m.ctx, m.ctx.agents.get(m.agent.id)!)[0]!.approval, false)
+  } finally { m.cleanup() }
+})
+
+test('threadOfEntry names the thread an entry is in; side turns map to their thread; unknown is undefined', () => {
+  const m = setup()
+  try {
+    const A = m.agent.currentSessionId
+    ensure(m.ctx, m.agent, A); say(m, A, 'alpha')
+    const B = m.ctx.agents.switchTo(m.agent.id, 'thread-b').currentSessionId
+    ensure(m.ctx, m.ctx.agents.get(m.agent.id)!, B)
+    const card = m.ctx.tx.add(m.agent.id, B, { kind: 'assistant_text', text: 'ask', streaming: false } as never)
+    const side = m.ctx.tx.add(m.agent.id, `${B}~p1`, { kind: 'assistant_text', text: 'side', streaming: false } as never)
+    assert.equal(threadOfEntry(m.ctx, m.agent.id, card.entryId), B)
+    assert.equal(threadOfEntry(m.ctx, m.agent.id, side.entryId), B)
+    assert.equal(threadOfEntry(m.ctx, m.agent.id, 'nope'), undefined)
   } finally { m.cleanup() }
 })

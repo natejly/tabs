@@ -7,7 +7,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { Entry, Agent } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
 import * as compare from './compare.js'
-import { COLL, backfill, backfillLastMessage, create, onAgent, onEntry, open, patch, remove, reorder, view } from './threads.js'
+import { COLL, backfill, backfillLastMessage, create, onAgent, onEntry, open, patch, remove, reorder, threadOfEntry, view } from './threads.js'
 
 const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional(), model: z.literal('').optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined || b.model !== undefined, 'Nothing to change')
 const side = z.object({ agentId: z.string().min(1), model: z.string().max(200).optional() })
@@ -36,6 +36,7 @@ const botthreads: PluginManifest = {
       if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
       return c.json(view(ctx, a))
     })
+    app.get('/api/agents/:id/threads/of-entry/:entryId', (c) => c.json({ sessionId: threadOfEntry(ctx, c.req.param('id'), c.req.param('entryId')) ?? null }))
     app.post('/api/agents/:id/threads', (c) => c.json(create(ctx, c.req.param('id'))))
     app.put('/api/agents/:id/threads/order', async (c) => (reorder(ctx, c.req.param('id'), order.parse(await c.req.json()).ids), c.json({ ok: true })))
     app.post('/api/agents/:id/threads/:tid/switch', (c) => c.json(open(ctx, c.req.param('id'), c.req.param('tid'))))
