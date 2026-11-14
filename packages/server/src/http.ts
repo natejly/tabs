@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -59,6 +59,7 @@ const agentPatch = z.object({
   codeRunsOn: z.enum(CODE_RUNS_ON),
   browserFallbackModel: z.string().regex(/^(openai:[\w.-]{1,100})?$/),
   skipPermissions: z.boolean(),
+  autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
@@ -209,7 +210,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
     const out = ctx.agents.update(c.req.param('id'), patch)
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
-    for (const k of ['skipPermissions', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
+    for (const k of ['skipPermissions', 'autonomy', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
       if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
     }
     return c.json(out)

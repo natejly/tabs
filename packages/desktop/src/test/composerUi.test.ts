@@ -26,22 +26,18 @@ test('composer: trailing live-voice button when empty, Send when there is conten
   assert.match(src, /<Icon name="wave" \/>/)
 })
 
-test('composer: mode label is a plain-text button that cycles the mode', () => {
-  const line = src.split('\n').find((l) => l.includes('className="mode-label"'))!
+test('composer: the step chip is a select over the three steps; Plan is its own toggle button', () => {
+  const line = src.split('\n').find((l) => l.includes('className="mode-label mode-step"'))!
   assert.ok(line)
-  assert.match(line, /<button type="button" className="mode-label"/)
-  assert.match(line, /onClick=\{cycleMode\}/)
-  assert.match(line, /aria-label=/)
-  assert.doesNotMatch(src, /<span className="mode-label"/)
-  assert.doesNotMatch(line, /<Icon/)
+  assert.match(line, /<select /)
+  assert.match(line, /aria-label="Permissions"/)
+  assert.match(src, /PERMISSION_STEPS\.map/)
+  const plan = src.split('\n').find((l) => l.includes('mode-plan-btn"'))!
+  assert.match(plan, /<button type="button"[^>]*aria-pressed=\{plan\}[^>]*onClick=\{togglePlan\}>Plan<\/button>/)
 })
 
-test('modeLabel: Normal reads Ask with the autonomy posture in the tooltip', async () => {
-  const { modeLabel } = await import('../renderer/src/lib/commands')
-  const n = modeLabel('normal', 'high', true)
-  assert.equal(n.text, 'Ask')
-  assert.match(n.title, /^Ask · Autonomy: Act on its own, asks before risky things\. Shift\+Tab or ⌘⇧M cycles/)
-  assert.match(modeLabel('normal', 'careful', false).title, /Asks before every write.*Ctrl\+Shift\+M/)
-  assert.equal(modeLabel('plan', 'high', true).text, 'Plan')
-  assert.doesNotMatch(modeLabel('plan', 'high', true).title, /Autonomy/)
+test('stepTitle: describes the step and the cycle chord', async () => {
+  const { stepTitle } = await import('../renderer/src/lib/commands')
+  assert.match(stepTitle('ask', true), /^Asks before every write or send\. Shift\+Tab or ⌘⇧M cycles Ask first, Review, then act, Act on its own\.$/)
+  assert.match(stepTitle('act', false), /force pushes.*Ctrl\+Shift\+M/)
 })

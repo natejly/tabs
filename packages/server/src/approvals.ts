@@ -370,7 +370,7 @@ export class Approvals {
       }
     }
     const strict = p.strict || !!floor // a floor card is never waived by an always-allow surface or a chat rule
-    if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
+    if (mode === 'auto-review' && !ctx.settings.reviewFor(ctx.agents.get(t.agent.id) ?? t.agent)) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
     const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && !floor && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface) : undefined
     const chat = `${t.tAgentId}:${t.tSessionId}`
@@ -383,7 +383,7 @@ export class Approvals {
     }
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
-    if (p.source === 'user' && !skipOn && ctx.agents.get(t.agent.id)?.autoMode && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
+    if (p.source === 'user' && !skipOn && ctx.settings.autoFor(ctx.agents.get(t.agent.id) ?? t.agent) && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
       const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor ?? p.pluginFloor
       const forced = p.force || strict || p.strength === 'touchid' || p.secret
       const log = (v: Pick<AutoVerdict, 'verdict' | 'reason'> & Partial<AutoVerdict>, cached = false) => ctx.audit.log('auto_mode_verdict', t.agent.id, { tool: p.toolName, surface: p.surface, verdict: v.verdict, reason: v.reason, p: v.p, ms: v.ms, cached, actionHash: hash })

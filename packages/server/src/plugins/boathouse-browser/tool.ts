@@ -56,7 +56,7 @@ export async function prepareBrowser(c: Prep, input: Record<string, unknown>): P
   return { ...input, _site: cl.site, _allowed: cl.allowed, _sensitive: cl.sensitive, _host: host, _granted: granted, _url: url }
 }
 
-const note = (i: Record<string, unknown>): string | undefined => i._sensitive ? `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even with Skip permissions or on a trusted site.` : undefined
+const note = (i: Record<string, unknown>): string | undefined => i._sensitive ? `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even on Act on its own or on a trusted site.` : undefined
 
 /** A redirect (or a click that navigates) onto a host nobody approved: blank the tab and do not show it. */
 async function landing(ctx: Ctx, s: B.Session, targetId: string, action: string, i: Record<string, unknown>): Promise<string | undefined> {

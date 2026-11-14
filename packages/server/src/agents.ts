@@ -40,7 +40,7 @@ export class Agents {
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
   constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
-    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; this.coll.put(a) } // skip permissions resets to Normal on restart
+    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; if (a.autonomy === 'high') delete a.autonomy; this.coll.put(a) } // skip permissions resets to Normal on restart
   }
 
   list = (): Agent[] => this.coll.list()
@@ -113,6 +113,9 @@ export class Agents {
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
+    // An old client flipping Skip/Auto alone keeps the chat level honest: Skip is 'high', anything else drops the override.
+    if (patch.autonomy !== undefined) next.autonomy = patch.autonomy
+    else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
@@ -187,6 +190,7 @@ export class Agents {
     a.currentSessionId = sessionId
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
+    delete a.autonomy
     a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
   }
 
