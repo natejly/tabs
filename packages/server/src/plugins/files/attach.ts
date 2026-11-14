@@ -125,7 +125,7 @@ export function claim(ctx: Ctx, agentId: string, ids: string[], sessionId: strin
     return a
   })
   const now = Date.now()
-  return rows.map((a) => { materialize(ctx, a); return refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })) })
+  return rows.map((a) => { if (!a.source) materialize(ctx, a); return refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })) })
 }
 
 /**
@@ -190,6 +190,11 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       native.push(t)
       if (a.inline) continue // the message already carries the picture
       if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
+      continue
+    }
+    if (a.source) { // untrusted web content (a page the owner attached): never inlined and not in the Bot's computer. Reading it through attachment_read taints the turn, exactly as reading a page does.
+      const t: ContentBlock = { type: 'text', text: `Attached web page text "${a.name}" (id ${a.id}, ${a.text.length} characters, untrusted ${a.source} content from the owner's browser tab): not shown here. Read it with attachment_read {id: "${a.id}"}; reading it marks this turn as having read untrusted web content.` }
+      native.push(t); history.push(t)
       continue
     }
     const bytes = a.kind === 'pdf' && caps.documents && (a.pages ?? 0) <= NATIVE_PDF_PAGES && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined

@@ -3,6 +3,7 @@ import type { ChromeWebShare, OwnerLoginInfo, OwnerSite } from '@boathouse/proto
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
+import { pageFromTab, registerWebView } from '../lib/pageAttach'
 import { setPageContext } from '../lib/pageContext'
 import { mainTarget, threadsOf } from '../lib/threads'
 import { type TabViewProps } from '../lib/tabKinds'
@@ -150,6 +151,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     return () => { for (const [n, h] of on) el.removeEventListener(n, h) }
   }, [sync])
 
+  useEffect(() => registerWebView(tab.id, () => (ready.current && wv.current ? wv.current.getWebContentsId() : null)), [tab.id]) // so a chat can attach this page (lib/pageAttach.ts)
   // A link that wanted a new window arrives from main with this page's id: it opens as another Browser tab beside this one.
   useEffect(() => window.desktop.web?.onOpen((e) => {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebBeside(tab.botId, e.url)
@@ -190,10 +192,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
 
   const ask = async () => {
     if (!bot) return
-    let selection = ''
-    try { selection = String(await wv.current?.executeJavaScript('String(window.getSelection())') ?? '').trim().slice(0, 2000) } catch { /* no page yet */ }
     rememberWebBot(bot.id)
-    setPageContext(bot.id, { title: title || webLabel(url), url, ...(selection ? { selection } : {}) })
+    const page = await pageFromTab(tab.id) // title, address, selection and (switchable on the chip) the page text
+    setPageContext(bot.id, page ?? { title: title || webLabel(url), url })
     const main = mainTarget(threadsOf(bot.id), bot.currentSessionId) // a question to the Bot goes to its Main chat
     openTab({ kind: 'thread', ref: main, botId: bot.id, title: threadsOf(bot.id).find((t) => t.id === main)?.title ?? '' }, { beside: true })
   }

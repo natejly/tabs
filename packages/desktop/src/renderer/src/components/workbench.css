@@ -169,3 +169,9 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-hand-login { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; font-weight: 500; }
 .page-chip .truncate { color: var(--text); font-weight: 600; }
 .composer .page-chip { background: var(--bot-tint); border: 1px solid var(--bot-ring); border-radius: 14px; }
+
+/* Dragging a tab or Bot over the workbench: pages that live in their own process (a Browser tab's webview, canvas and file iframes) would swallow the drag events, so every pane edge works only if they let them through. */
+html.dnd .wb-stage webview, html.dnd .wb-stage iframe, html.dnd .wb-stage embed, html.dnd .wb-stage object { pointer-events: none; }
+.tile-drop-preview[data-zone='attach'] { border-style: solid; display: flex; align-items: center; justify-content: center; }
+.tile-drop-label { padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-2); }
+.wb-drop-note { position: absolute; z-index: 21; left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text); font-size: 13px; box-shadow: var(--shadow-2); pointer-events: none; }

@@ -37,7 +37,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
       const ownerKind = crewOk && (b.ownerKind === 'crew' || b.ownerKind === 'section') ? ('crew' as const) : undefined
       if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
       if (!u.file) throw new HttpError(400, 'No file in the upload')
-      return { agentId, ownerKind, folder: b.folder?.trim() ? b.folder : undefined, name: u.file.name, staged: u.file.staged }
+      // `source` only ever marks content as untrusted (it makes a turn stricter, never looser), so the one label a client may set is the web tools' own.
+      return { agentId, ownerKind, folder: b.folder?.trim() ? b.folder : undefined, name: u.file.name, staged: u.file.staged, source: b.source === 'web' ? 'web' : undefined }
     } catch (e) { if (staged) discardStaged(staged); throw e }
   }
   const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
@@ -82,8 +83,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/files/:id/docx', async (c) => { const f = file(c.req.param('id')); return c.json(await office(f.kind, 'docx', f, docxView)) })
 
   app.post('/api/attachments', async (c) => {
-    const { agentId, name, staged } = await form(c)
-    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p)) })) } finally { discardStaged(staged) }
+    const { agentId, name, staged, source } = await form(c)
+    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p, source ? { source } : {})) })) } finally { discardStaged(staged) }
   })
   app.get('/api/attachments/:id', (c) => c.json(att(c.req.param('id'))))
   app.delete('/api/attachments/:id', (c) => {
