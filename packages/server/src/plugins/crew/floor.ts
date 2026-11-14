@@ -410,6 +410,11 @@ export class Floor {
         this.running.delete(id)
         this.thinking.delete(id)
         this.spec.delete(id)
+        if (!this.members().some((m) => m.id === id)) {
+          this.publish()
+          this.wake?.()
+          return
+        }
         if (!this.ac.signal.aborted) {
           if (out.text && !out.passed && !held) {
             const e = this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'assistant_text', text: out.text, streaming: false, ...(sp.pick.focus ? { focus: sp.pick.focus } : {}) }, id)
