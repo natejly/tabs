@@ -6,6 +6,7 @@ import { cookiesForSite, downloadName, guardWebAttach, isWebPartition, jarDetail
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
+import { visited, visitTitle } from './chromeOwner'
 
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no preload or node, sandboxed,
@@ -49,6 +50,10 @@ export function installWebGuard(appUrls: () => string[]): void {
       return { action: 'deny' }
     })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
+    // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
+    wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
+    wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
+    wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
     wc.on('will-navigate', nav)
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
