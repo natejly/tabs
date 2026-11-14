@@ -17,6 +17,7 @@ import { isQuiet, mainPaneId, openTab, paneTab, showMain, threadTabId, wbDispatc
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
 import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
+import { BotWebHost } from './BotWebHost'
 import { Icon } from './icons'
 import { TileClose } from './TileClose'
 import './tabKinds'
@@ -307,6 +308,7 @@ export function Workbench() {
           const tab = paneTab(wb, id)
           return tab ? <Pane key={id} tab={tab} solo={!tiled} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
         })}
+        <BotWebHost />
         {tiled && w > 0 && gutters(wb.layout!, w, h).map((g) => <GutterBar key={g.path.join('') || 'root'} g={g} layout={wb} w={w} h={h} />)}
         {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true">{drop.zone === 'attach' && <span className="tile-drop-label">Attach page to this chat</span>}</div>}
         {note && <div className="wb-drop-note" role="status">{note}</div>}

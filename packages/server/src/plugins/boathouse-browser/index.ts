@@ -9,6 +9,7 @@ import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
 import { pokeAll, viewUpgrades } from './view.js'
+import { relayOf, relayUpgrades } from './relay.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const ready = () => { try { findBrowser(); return { state: 'ready' as const } } catch (e) { return { state: 'needs_connection' as const, hint: (e as Error).message } } }
@@ -25,13 +26,14 @@ const boathouseBrowser: PluginManifest = {
   provides: [{ slot: 'browser', id: 'host', label: "Boathouse browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
   settings: { fields: [
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
+    { key: 'backend', kind: 'select', label: 'Where it runs', desc: "Automatic opens the Bot's pages as tabs in this app while it is open, and uses a hidden Chromium otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'headless', label: 'Hidden Chromium only' }], default: 'auto' },
     { key: 'idleMinutes', kind: 'select', label: 'Close after idle (minutes)', options: opt('5', '15', '60', '240'), default: '15' },
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
   start(ctx) {
     const t = setInterval(() => B.browsersOf(ctx).sweep(B.limits(ctx).idleMs, (id) => controlFor(ctx).active(id) || controlFor(ctx).handoffPending(id)), 60_000)
     t.unref()
-    return () => { clearInterval(t); B.browsersOf(ctx).closeAll() }
+    return () => { clearInterval(t); B.browsersOf(ctx).closeAll(); relayOf(ctx).close() }
   },
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
   haltAgent: (ctx, id) => (B.browsersOf(ctx).close(id) ? 1 : 0),
@@ -44,7 +46,7 @@ const boathouseBrowser: PluginManifest = {
       else throw new HttpError(400, 'Unknown action')
     },
   },
-  upgrades: viewUpgrades,
+  upgrades: (ctx) => [...viewUpgrades(ctx), ...relayUpgrades(ctx)],
   routes(app, ctx) {
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }

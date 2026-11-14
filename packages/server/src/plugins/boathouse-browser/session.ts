@@ -9,6 +9,7 @@ import { openCdp } from '../computer/cdp.js'
 import type { DisplayStream } from '../computer/sandbox.js'
 import { findBrowser } from './binary.js'
 import { startGuardProxy } from './net.js'
+import { launchDesktop, relayOf } from './relay.js'
 
 export const ID = 'boathouse-browser'
 /** Agent ids become a folder name: only the shapes the app mints. */
@@ -17,6 +18,7 @@ export const MAX_ELEMENTS = 200
 export const NAV_TEXT = 6000
 
 const setting = <T>(ctx: Ctx, key: string, d: T): T => (ctx.settings.pluginSetting(ID, key) as T | undefined) ?? d
+export const backendAuto = (ctx: Ctx): boolean => setting<string>(ctx, 'backend', 'auto') !== 'headless'
 export const limits = (ctx: Ctx) => ({ idleMs: Number(setting(ctx, 'idleMinutes', '15')) * 60_000, max: Number(setting(ctx, 'maxBrowsers', '2')), visible: setting<string>(ctx, 'window', 'visible') !== 'hidden' })
 
 /** Where a Bot's profile lives: under the app data root, never the owner's Chrome profile. */
@@ -34,9 +36,10 @@ function seedPrefs(profile: string): void {
   writeFileSync(f, JSON.stringify({ credentials_enable_service: false, credentials_enable_autosignin: false, profile: { password_manager_enabled: false }, autofill: { profile_enabled: false, credit_card_enabled: false } }), { mode: 0o600 })
 }
 
-export interface Launched { cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
+export interface Launched { /** True when the browser is a tab in the owner's Boathouse window (the relay), not a headless Chromium. */ desktop?: true; cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
 /** Test seam: the real one starts Chromium over a pipe (no TCP debug port). */
-export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched> } = {
+export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched>; launchDesktop(ctx: Ctx, agentId: string): Launched } = {
+  launchDesktop: launchDesktop,
   async launch({ profile, visible, proxyPort }) {
     mkdirSync(profile, { recursive: true, mode: 0o700 })
     seedPrefs(profile)
@@ -82,6 +85,8 @@ class Browsers {
   starting = new Map<string, Promise<Session>>()
   proxy?: Promise<{ port: number; close(): void }>
   listeners = new Map<string, Set<() => void>>()
+  /** Bots whose desktop tab was lost: their next browser is headless, and tool.ts says so. Consumed by the next start. */
+  headless = new Set<string>()
 
   /** Starts the Bot's browser on first use. At the cap the least recently used idle browser is closed; if all are busy this refuses. */
   async get(ctx: Ctx, agentId: string): Promise<Session> {
@@ -102,9 +107,14 @@ class Browsers {
       if (!idle) throw new Error(`Already running ${lim.max} Bot browsers and all are busy. Try again shortly.`)
       this.close(idle.agentId)
     }
-    this.proxy ??= startGuardProxy()
-    const proxy = await this.proxy
-    const l = await launcher.launch({ profile, visible: lim.visible, proxyPort: proxy.port })
+    const forced = this.headless.delete(agentId)
+    let l: Launched
+    if (!forced && backendAuto(ctx) && relayOf(ctx).connected()) l = launcher.launchDesktop(ctx, agentId)
+    else {
+      this.proxy ??= startGuardProxy()
+      const proxy = await this.proxy
+      l = await launcher.launch({ profile, visible: lim.visible, proxyPort: proxy.port })
+    }
     const s: Session = { agentId, l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
     l.onExit(() => { if (this.sessions.get(agentId) === s) this.drop(agentId) })
     this.sessions.set(agentId, s)
@@ -164,6 +174,11 @@ export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.
 export async function tabOf(s: Session, tabId?: string): Promise<TargetInfo> {
   const all = await pages(s)
   const t = (tabId ? all.find((x) => x.targetId === tabId) : undefined) ?? all.find((x) => x.targetId === s.current) ?? all[0]
+  if (!t && !tabId && s.l.desktop) { // a tab in the owner's window opens when the Bot first needs one, never an empty one up front
+    const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
+    s.current = r.targetId
+    return { targetId: r.targetId, type: 'page', url: 'about:blank', title: '' }
+  }
   if (!t) throw new Error('The browser has no open tab. Use tab_new or navigate.')
   if (tabId && t.targetId !== tabId) throw new Error('No such tab. Call tabs_list.')
   s.current = t.targetId
@@ -300,6 +315,7 @@ if(document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[s
 return document.querySelector('input[type=password]')?'login':null})()`).catch(() => null)
 export const screenshot = async (s: Session, targetId: string): Promise<string> => ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 }, await sidOf(s, targetId))) as { data: string }).data
 export async function bringToFront(s: Session, targetId: string): Promise<void> {
+  if (s.l.desktop) { await s.cdp.send('Boathouse.reveal', { targetId }).catch(() => undefined); return } // only handoff and the owner's own Show reach here: the Bot's tab_switch never steals the owner's focus (see tool.ts)
   await s.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined)
   await s.cdp.send('Page.bringToFront', {}, await sidOf(s, targetId)).catch(() => undefined)
 }

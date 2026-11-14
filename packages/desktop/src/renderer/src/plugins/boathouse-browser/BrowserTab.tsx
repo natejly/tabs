@@ -180,7 +180,7 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
             {state?.running && frame
               ? <img ref={img} alt={`${name}'s browser`} className="bt-frame" draggable={false} src={`data:image/jpeg;base64,${frame.data}`} onMouseMove={mouse('move')} onMouseDown={mouse('down')} onMouseUp={mouse('up')} onContextMenu={(e) => { if (held) e.preventDefault() }} />
               : <div className="bt-empty inner">
-                {!live || !state ? <p>Connecting…</p> : state.running ? <p>Waiting for the page…</p> : <>
+                {!live || !state ? <p>Connecting…</p> : state.desktop ? <p>{name}&apos;s browser is open as tabs in this window.</p> : state.running ? <p>Waiting for the page…</p> : <>
                   <strong>{name}&apos;s browser is not open</strong>
                   <p>It opens the first time {name} needs a website. You can also open it now and browse alongside.</p>
                   <button type="button" className="bt-btn" onClick={() => void post('open')}>Start browser</button>

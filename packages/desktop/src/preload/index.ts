@@ -38,6 +38,13 @@ const api: DesktopApi = {
     take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
     pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
   },
+  botweb: {
+    onOpen: (cb) => sub('botweb:open', cb),
+    onClose: (cb) => sub('botweb:close', cb),
+    onReveal: (cb) => sub('botweb:reveal', cb),
+    ready: (key, guestId) => ipcRenderer.invoke('desktop:botwebReady', key, guestId),
+    closed: (key) => ipcRenderer.invoke('desktop:botwebClosed', key),
+  },
   chromeOwner: {
     profiles: () => ipcRenderer.invoke('chromeOwner:profiles'),
     run: (profile, want) => ipcRenderer.invoke('chromeOwner:run', profile, want),
