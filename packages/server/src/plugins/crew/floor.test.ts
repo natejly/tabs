@@ -400,11 +400,12 @@ test('style discuss: the opener answers, a new-point round follows (checked for 
   const { cast, ctx, a, b, crew, owner, said, idle } = s
   ctx.store<Crew>('crews').put({ ...crew, style: 'discuss', discussRounds: 2 })
   let n = 0
-  cast.route = () => (++n === 1 ? [{ id: b.id, confidence: 0.9 }] : n === 2 ? [{ id: a.id, confidence: 0.8 }] : [])
+  cast.route = () => (++n === 1 ? [{ id: b.id, confidence: 0.9, focus: 'hotel areas' }] : n === 2 ? [{ id: a.id, confidence: 0.8, focus: 'the price tradeoff' }] : [])
   cast.say(b.id, { text: 'opening view' }).say(a.id, { text: 'a new point' }, { text: 'Summary: we agree on X' })
   await owner('which hotel area?', 'd1')
   await idle()
   assert.deepEqual(said(), ['Ben: opening view', 'Ann: a new point', 'Ann: Summary: we agree on X'])
+  assert.deepEqual(events(s).filter((e) => e.startsWith('handoff:')), ['handoff:hotel areas', 'handoff:the price tradeoff'])
   assert.equal(cast.manager().length, 2) // opener, then one re-pick for round 2 (round 2 is the last)
 }))
 

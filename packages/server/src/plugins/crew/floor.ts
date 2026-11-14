@@ -347,6 +347,7 @@ export class Floor {
       if (plan.plan === 'speak') {
         this.round++
         const picks = new Map(plan.picks.map((p) => [p.id, p]))
+        plan.picks.forEach((p) => this.event('handoff', p.id, p.focus))
         this.enqueue(plan.picks.map((p) => p.id), { hop: 0, gate: true, cause: 'agent', picks, reason: 'a new point' })
         this.publish()
         return this.queue.length > 0
