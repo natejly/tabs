@@ -301,7 +301,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     }
     case 'crew_event': {
       const bot = agents.find((a) => a.id === b.botId)
-      const v = crewEventView(b.type, bot?.name ?? 'A Bot')
+      const v = crewEventView(b.type, bot?.name ?? 'A Bot', b.text)
       return v.kind === 'row'
         ? <div className="crew-pass" role="status"><span className="crew-pass-dot bot-scope" style={botStyleOf(bot) as React.CSSProperties} aria-hidden="true" />{v.text}</div>
         : <div className="crew-agreed bot-scope" style={botStyleOf(bot) as React.CSSProperties} title={v.title} role="status">{bot && <BotCrewmate agent={bot} mood="idle" size={18} still />}{v.text}</div>
