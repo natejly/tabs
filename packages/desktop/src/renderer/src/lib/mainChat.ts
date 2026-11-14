@@ -2,11 +2,15 @@ import { api } from '../api'
 import { routeTarget, setThreads, threadsLoaded, threadsOf } from './threads'
 import { openTab, showMain } from './workbench'
 
-/** A thread an item (approval, card, notification) asked for. Both the select() that carries it and the rail effect that follows read it, so it lives briefly rather than being consumed. */
+/** A thread an item (approval, card, notification) asked to open. It is consumed by that open, so a later rail click returns to Main. */
 const want = new Map<string, { sid: string; at: number }>()
 const WANT_MS = 3000
 export const wantThread = (botId: string, sid: string): void => void want.set(botId, { sid, at: Date.now() })
-const wanted = (botId: string): string | undefined => { const w = want.get(botId); return w && Date.now() - w.at < WANT_MS ? w.sid : undefined }
+const wanted = (botId: string): string | undefined => {
+  const w = want.get(botId)
+  want.delete(botId)
+  return w && Date.now() - w.at < WANT_MS ? w.sid : undefined
+}
 
 /** Where a Bot click lands: the thread an item asked for (see wantThread), else the Bot's Main chat, opens as a tab (or focuses the one already open), never whatever thread was last open. Fetches the thread list first when it has not loaded. */
 export async function openMain(botId: string, fallbackSession: string, opts: { beside?: boolean } = {}): Promise<void> {
