@@ -1426,35 +1426,7 @@ export interface ThreadInfo {
   pinned: boolean
   /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
   order: number
-  /** A model pinned to this chat (a kept compare answer stays on the model that wrote it). Absent: the Bot's own model. */
-  model?: string
-  /** One half of a compare (Workbench "Send to two"): the group id links the two threads. */
-  compare?: { id: string; side: 'a' | 'b'; kept: boolean }
 }
-/** One half of a compare: a Bot thread that got the shared prompt (Workbench "Send to two"). */
-export interface ComparePane {
-  side: 'a' | 'b'
-  threadId: string
-  agentId: string
-  agentName: string
-  model: string
-  /** Plain status words for the pane header. */
-  phase: 'thinking' | 'working' | 'ready' | 'needs'
-  archived: boolean
-  kept: boolean
-  startedAt: number
-  /** null while it is still running. */
-  endedAt: number | null
-  usd: number
-  /** false: the model has no price (or nothing was spent), so `usd` says nothing. */
-  priced: boolean
-  tokens: { input: number; output: number }
-  words: number
-  reply: string
-}
-export interface CompareView { id: string; prompt: string; createdAt: number; keptThreadId: string | null; panes: ComparePane[] }
-export interface CompareEstimate { sides: { model: string; usd: number | null }[]; totalUsd: number | null; /** What the figure rests on. */ basis: string }
-export interface CompareSide { agentId: string; /** '' or absent: the Bot's own model. */ model?: string }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent

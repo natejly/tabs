@@ -96,7 +96,7 @@ function fromRow(r: Row, src: NewTabSource): Choice | null {
   }
 }
 
-/** The four Start tiles. Browser needs the `web` tab kind. (Debate has no tile: /debate and ⌘N.) */
+/** The four Start tiles. Browser needs the `web` tab kind. */
 function tiles(src: NewTabSource): Choice[] {
   const fb = src.focusBot ?? src.bots[0]
   const t = (label: string, sub: string, verb: string, act: Act): Choice => ({ group: GROUP.start, kind: 'tile', label, sub, botId: fb?.id, verb, act })
