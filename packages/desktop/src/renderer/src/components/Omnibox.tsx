@@ -15,6 +15,7 @@ import { shortcutLabel } from '../lib/shortcuts'
 import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
 import { isWidgetUrl, type AppRow, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
+import { newWebTab } from '../lib/webTab'
 import { itemTab, focusedTab, lastTabOf, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
@@ -132,7 +133,7 @@ export function Omnibox() {
     if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
     return out
   }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ])
-  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), commands, hits: hits.q === textQ ? hits.hits : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, textQ, q])
+  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, textQ, q])
   useEffect(() => setIdx(0), [query, filter])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   if (!open) return null
@@ -211,6 +212,7 @@ export function Omnibox() {
     if (r.k === 'cmd' && r.c.run === 'preview') { setQuery('http://localhost:'); input.current?.focus(); return } // wait for the port
     close()
     if (view !== 'chat' && mode !== 'background') navigate('chat')
+    if (r.k === 'web') return openTab(newWebTab(r.botId, r.url))
     if (r.k === 'external') return void window.desktop.openExternal(r.url).catch(notifyError)
     if (r.k === 'ask') return void send(r.botId, r.text).catch(notifyError)
     if (r.k === 'new') return void newThread(r.botId)
@@ -244,7 +246,7 @@ export function Omnibox() {
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
     return ''
   }
-  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'new' ? 'New' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.tabs.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
+  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'new' ? 'New' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.tabs.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' || r.k === 'new' ? r.botId : undefined)
 
   return (

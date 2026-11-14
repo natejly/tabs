@@ -8,6 +8,7 @@ import { statusWord, type OBot, type OItem, type OThread } from '../lib/omnibox'
 import { setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf, type TabViewProps } from '../lib/tabKinds'
 import { replaceTab } from '../lib/workbench'
+import { replaceWithWeb } from '../lib/webTab'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { Icon } from './icons'
 import { newThread } from './WorkTabs'
@@ -34,7 +35,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
 
   const bots = useMemo<OBot[]>(() => live.map((a) => ({ id: a.id, name: a.name, status: a.status, role: a.role, currentSessionId: a.currentSessionId })), [live])
   const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).filter((t) => !t.archived).map((t) => ({ id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick]) // eslint-disable-line react-hooks/exhaustive-deps
-  const choices = useMemo(() => newTabChoices(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser') }), [query, bots, threads, lib, tab.botId])
+  const choices = useMemo(() => newTabChoices(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web') }), [query, bots, threads, lib, tab.botId])
   useEffect(() => setIdx(0), [query])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
 
@@ -43,6 +44,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     const a = c.act
     if (a.do === 'external') return void window.desktop.openExternal(a.url).catch(notifyError)
     if (a.do === 'library') { close(); return navigate('library') }
+    if (a.do === 'web') return replaceWithWeb(tab.id, a.botId, a.url)
     if (a.do === 'open') return replaceTab(tab.id, a.tab)
     void newThread(a.botId, tab.id).then(() => (a.message ? api.sendPrompt(a.botId, a.message) : undefined)).catch(notifyError)
   }
@@ -61,7 +63,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
       <div className="wb-nt-in">
         <div className="wb-nt-search">
           <Icon name="search" size={16} />
-          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search, or type a localhost address" aria-label="Search" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={choices.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
+          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search, or type an address" aria-label="Search" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={choices.length ? `${listId}-${idx}` : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false} />
           <kbd className="kbd">esc</kbd>
         </div>
         <div id={listId} role="listbox" aria-label="New tab choices" className="wb-nt-lists">
