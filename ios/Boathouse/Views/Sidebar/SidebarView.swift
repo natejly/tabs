@@ -516,7 +516,7 @@ struct CrewRow: View {
     let crew: Crew
     @State private var showSettings = false
     @State private var deleting = false
-    @State private var fileCount = 0
+    @State private var fileCount: Int?
 
     var body: some View {
         let members = crew.memberIds.compactMap { state.agent($0) }
@@ -534,14 +534,14 @@ struct CrewRow: View {
                 Button { showSettings = true } label: {
                     Label("Crew settings", systemImage: "gearshape")
                 }
-                Button(role: .destructive) { deleting = true } label: {
-                    Label("Delete crew", systemImage: "trash")
-                }
+                Button(role: .destructive) { deleting = true } label: { Label(fileCount == nil ? "Loading files…" : "Delete crew", systemImage: "trash") }
+                    .disabled(fileCount == nil)
             }
             .sheet(isPresented: $showSettings) { CrewSettingsView(id: crew.id) }
             .confirmationDialog("Delete \(crew.name)?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete crew", role: .destructive) {
                     Task {
+                        guard fileCount != nil else { return }
                         if await state.rowAction({ try await $0.deleteCrew(crew.id, files: true); return nil }) {
                             state.path = []
                         }
@@ -549,10 +549,10 @@ struct CrewRow: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(fileCount == 0 ? "This can't be undone." : "This deletes \(fileCount) \(fileCount == 1 ? "file" : "files"). This can't be undone.")
+                Text(fileCount == 0 ? "This can't be undone." : "This deletes \(fileCount ?? 0) \(fileCount == 1 ? "file" : "files"). This can't be undone.")
             }
             .task(id: crew.id) {
-                fileCount = ((try? await state.api?.fileTree(agentId: crew.id, ownerKind: "crew"))?.files.count) ?? 0
+                fileCount = (try? await state.api?.fileTree(agentId: crew.id, ownerKind: "crew"))?.files.count
             }
     }
 }
