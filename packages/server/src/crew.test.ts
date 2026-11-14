@@ -167,6 +167,17 @@ test('crews: ungroup keeps the files (moved to the main Bot); only files=delete 
   assert.equal((await api('DELETE', `/api/crews/${s3.id}`)).status, 404)
 }))
 
+test('crews: ungrouping avoids every existing destination file name', () => withCtx(async ({ ctx, api, main }) => {
+  const a = ctx.agents.create({ name: 'A' }).id
+  const s = (await api('POST', '/api/crews', { memberIds: [a] })).json as Crew
+  await call(ctx, main, 'file_create', { name: 'brief.md', text: 'MAIN' })
+  await call(ctx, main, 'file_create', { name: 'brief (moved).md', text: 'MAIN-MOVED' })
+  await call(ctx, a, 'file_create', { name: 'brief.md', text: 'CREW', scope: 'crew' })
+  assert.equal((await api('DELETE', `/api/crews/${s.id}`)).status, 200)
+  const moved = diskFiles(ctx).list(main).map((f) => [f.name, f.text]).sort(([a], [b]) => a.localeCompare(b))
+  assert.deepEqual(moved, [['brief (moved) (moved).md', 'CREW'], ['brief (moved).md', 'MAIN-MOVED'], ['brief.md', 'MAIN']])
+}))
+
 test('crews: a Bot cannot read or write another crew\'s files or another Bot\'s files, in either direction', () => withCtx(async ({ ctx, api }) => {
   const a = ctx.agents.create({ name: 'A' }).id, b = ctx.agents.create({ name: 'B' }).id, loner = ctx.agents.create({ name: 'L' }).id
   const s1 = (await api('POST', '/api/crews', { memberIds: [a] })).json as Crew

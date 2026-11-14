@@ -312,7 +312,7 @@ export class FileStore {
   /** A file changing owner (a section's files moving to a Bot): content and history go along, the old copy goes. Returns the new entry. */
   private relocate(from: Owner, to: Owner, e: Entry): Entry {
     let rel = e.path
-    if (to.fold.has(foldKey(rel))) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
+    while (to.fold.has(foldKey(rel))) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
     const src = e.blobId ? undefined : this.fastAbs(from, e.path)
     if (src) {
       const dest = resolveIn(to.files, rel, true).abs

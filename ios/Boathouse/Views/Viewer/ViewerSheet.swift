@@ -9,6 +9,7 @@ struct ViewerItem: Identifiable, Hashable {
     var kind: Kind
     var title: String
     var agentId: String? = nil
+    var returnToFiles = true
 }
 
 struct ViewerSheet: View {
@@ -94,7 +95,7 @@ struct ViewerSheet: View {
             } else if !embedded {
                 ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
             } else if let agentId = item.agentId {
-                ToolbarItem(placement: .topBarTrailing) { Button { state.path = [.files(agentId)] } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
+                ToolbarItem(placement: .topBarTrailing) { Button { if item.returnToFiles { state.path = [.files(agentId)] } else { state.path.removeLast() } } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
             }
             // Collapsible title (desktop parity)
             ToolbarItem(placement: .principal) {
