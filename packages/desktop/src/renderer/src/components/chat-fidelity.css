@@ -53,7 +53,7 @@
 @media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
 
 /* thinking / status line: character + call at 14px muted, 24px tall */
-.chat .typing-row { gap: 14px; margin: 0; min-height: 24px; }
+.chat .typing-row { gap: 8px; margin: 0; min-height: 28px; }
 .chat .typing-row .activity-line { font-size: 14px; }
 
 /* ---- greeting: 40px character, text 15/1.5, role 13/1.4, 520px suggestions with an arrow in the Bot color ---- */
