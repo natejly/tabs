@@ -47,6 +47,12 @@ test('railModel: archived always on the Bench (even if used), hidden stays out u
   assert.deepEqual(railModel(agents, st, { now: NOW, keep: 'h' }).recent, ['h', 'ok'])
 })
 
+test('railModel: archiving a pinned Bot releases it to the Bench', () => {
+  const archived = ag('x', undefined, used(1, { archived: true }))
+  const r = railModel([archived], { crews: [], layout: L({ pins: ['x'] }) }, { now: NOW })
+  assert.deepEqual(ids(r), { recent: [], bench: ['x'] })
+})
+
 test('railModel: manual order wins in Recent; others follow most-recently-used first', () => {
   const agents = [ag('a', undefined, used(5)), ag('b', undefined, used(4)), ag('n1', undefined, used(3)), ag('n2', undefined, used(1))]
   const r = railModel(agents, { crews: [], layout: L({ order: ['b', 'a'] }) }, { now: NOW })
