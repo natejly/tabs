@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WEB_PARTITION, isWebNav, isWebUrl, webTarget } from '../shared/webUrl'
+import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
 import { cookiesForSite, downloadName, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
@@ -31,9 +31,20 @@ test('address bar: URL or search', () => {
   assert.equal(webTarget('example.com')!.url, 'https://example.com/')
   assert.equal(webTarget('localhost:3000/a')!.url, 'http://localhost:3000/a')
   assert.equal(webTarget('http://a.com/x?y=1')!.url, 'http://a.com/x?y=1')
-  assert.deepEqual(webTarget('best pizza'), { url: 'https://duckduckgo.com/?q=best%20pizza', search: true })
+  assert.deepEqual(webTarget('best pizza'), { url: 'https://www.google.com/search?q=best%20pizza', search: true })
   for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'chrome://settings', 'https://u:p@a.com/']) assert.equal(webTarget(bad)!.search, true, bad)
   assert.equal(webTarget('  '), null)
+})
+
+test('address bar: bare domain, full URL, words, and one search URL per engine', () => {
+  assert.deepEqual(webTarget('github.com'), { url: 'https://github.com/', search: false })
+  assert.deepEqual(webTarget('https://github.com/a?b=1'), { url: 'https://github.com/a?b=1', search: false })
+  assert.equal(webTarget('hello')!.search, true)
+  assert.equal(webTarget('a b.com')!.search, true)
+  const want = { google: 'https://www.google.com/search?q=a%20%26%20b', duckduckgo: 'https://duckduckgo.com/?q=a%20%26%20b', bing: 'https://www.bing.com/search?q=a%20%26%20b', brave: 'https://search.brave.com/search?q=a%20%26%20b' } as const
+  for (const [engine, url] of Object.entries(want)) assert.equal(webTarget('a & b', engine as keyof typeof want)!.url, url, engine)
+  assert.equal(webTarget('example.com', 'bing')!.search, false) // an address never goes to the engine
+  assert.equal(searchUrl('x', undefined), 'https://www.google.com/search?q=x')
 })
 
 test('downloads: a name cannot leave the folder or overwrite', () => {

@@ -133,6 +133,8 @@ export interface Settings {
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
+  /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
+  searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
@@ -375,6 +377,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
+  searchEngine: 'google',
   messageBubbles: 'on',
   docDiffs: true,
   dashboardStyle: 'apple-hig',

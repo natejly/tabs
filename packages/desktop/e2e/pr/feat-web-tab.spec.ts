@@ -2,7 +2,7 @@ import http from 'node:http'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
-// Redesign markup: the address is a pill (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
+// Redesign markup: the address fills the row (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
 test('⌘T Browser row opens a web tab; links with target=_blank open beside; Ask and Hand to Bot', async ({ page }) => {
   const srv = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html')
@@ -23,7 +23,8 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await page.locator('.web-addr-show').click()
     await expect(page.getByLabel('Address')).toHaveValue(url)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Find in page' }).click()
+    await page.getByRole('button', { name: 'More' }).click() // Find in page lives in the overflow menu
+    await page.getByRole('menuitem', { name: /^Find in page/ }).click()
     await expect(page.getByRole('search')).toBeVisible()
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()

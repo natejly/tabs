@@ -29,7 +29,7 @@ type Mode = 'open' | 'split' | 'bg'
  * One search box filters both. Choices and matching: lib/newTab.ts (the ⌘N matcher). A pick replaces this tab in place; ⇧↵ opens beside it, ⌥↵ in the background.
  */
 export function NewTabPage({ tab, focused, close }: TabViewProps) {
-  const { agents, navigate } = useApp()
+  const { agents, navigate, settings } = useApp()
   const tick = useThreadsTick()
   const wb = useWorkbench()
   const [query, setQuery] = useState('')
@@ -59,7 +59,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     return { threads, words }
   }, [live, bots, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const pages = useMemo(() => pagesOf(wb.tabs, webUrlOf).filter((p) => bots.some((b) => b.id === p.botId)), [wb.tabs, bots])
-  const model = useMemo(() => newTabModel(query, { bots, threads, words, pages, archivedOnly, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), debate: true }), [query, bots, threads, words, pages, archivedOnly, lib, tab.botId])
+  const model = useMemo(() => newTabModel(query, { bots, threads, words, pages, archivedOnly, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), debate: true, searchEngine: settings.searchEngine }), [query, settings.searchEngine, bots, threads, words, pages, archivedOnly, lib, tab.botId])
   const { all, cont, start } = model
   useEffect(() => setIdx(Math.max(0, model.best)), [query, archivedOnly]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])

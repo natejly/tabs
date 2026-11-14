@@ -1,3 +1,4 @@
+import type { SearchEngineId } from '@boathouse/protocol'
 import { previewLabel } from '../../../shared/previewUrl'
 import { buildRows, classifyUrl, parseQuery, statusWord, textScore, type Row, type Source } from './omnibox'
 import { webTarget } from '../../../shared/webUrl'
@@ -66,6 +67,8 @@ export interface NewTabSource extends Source {
   words: Record<string, string>
   /** The Debate dialog exists. */
   debate?: boolean
+  /** Search engine for "Search the web" (Settings). */
+  searchEngine?: SearchEngineId
   /** The "Archived (n)" link was followed: Continue lists archived threads only. */
   archivedOnly?: boolean
 }
@@ -125,7 +128,7 @@ export function newTabModel(query: string, src: NewTabSource, perSection = 3): M
     const tile = auto ? tiles(src).filter((c) => textScore(q, c.label) >= 80) : []
     const bot = src.focusBot?.id ?? src.bots[0]?.id
     // Plain words (not a Bot, thread or address) can also be searched for in the Browser tab: last, so Enter still opens what was typed for.
-    const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ column: 'start', group: GROUP.make, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q)!.url } }] : []
+    const search: Choice[] = src.web && bot && auto && !classifyUrl(q) ? [{ column: 'start', group: GROUP.make, kind: 'link', label: `Search the web for \u201c${q}\u201d`, botId: bot, verb: 'Search', act: { do: 'web', botId: bot, url: webTarget(q, src.searchEngine)!.url } }] : []
     ranked = [...strong, ...rows, ...weak, ...tile, ...search]
   } else if (src.archivedOnly) {
     ranked = [...archived].sort((a, b) => b.lastActivityAt - a.lastActivityAt).slice(0, 12).flatMap((t) => fromRow({ k: 'thread', t }, src) ?? [])
