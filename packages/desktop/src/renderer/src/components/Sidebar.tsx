@@ -23,7 +23,7 @@ import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
-import { Splitter, usePane } from './Splitter'
+import { savedSize, Splitter, usePane } from './Splitter'
 import { appKey } from '../lib/inEditor'
 import { openMain } from '../lib/mainChat'
 
@@ -405,7 +405,7 @@ export function Sidebar() {
   // ⌘B: wide <-> icon rail; the wide width comes back. (The icon rail stays: it holds the window controls.)
   // Persisted: collapsed, the stored rail width is the icon rail, so a reload would otherwise forget the wide one.
   const lastWide = useRef(0)
-  if (!lastWide.current) { try { lastWide.current = Number(localStorage.getItem('boathouse.railWide')) || WIDE_W } catch { lastWide.current = WIDE_W } }
+  if (!lastWide.current) { try { lastWide.current = savedSize(localStorage.getItem('boathouse.railWide'), WIDE_W, RAIL_SNAP) } catch { lastWide.current = WIDE_W } }
   if (wide && lastWide.current !== rail.size) { lastWide.current = rail.size; try { localStorage.setItem('boathouse.railWide', String(rail.size)) } catch { /* private mode etc. */ } }
   const railRef = useRef(rail)
   railRef.current = rail
