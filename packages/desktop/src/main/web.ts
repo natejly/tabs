@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
 import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
@@ -17,19 +18,28 @@ import { visited, visitTitle } from './chromeOwner'
  * downloads go to ~/Downloads and are never opened, certificate errors never proceed, and it cannot call the Boathouse server.
  */
 const webSession = (): Session => session.fromPartition(WEB_PARTITION)
-export const isWebSession = (s: Session): boolean => s === webSession()
+/** Bot tab sessions seen at attach time (`persist:bot-<id>`). The session object does not carry its partition name. */
+const botSessions = new WeakSet<Session>()
+export const isBotSession = (s: Session): boolean => botSessions.has(s)
+export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
 
 export function installWebGuard(appUrls: () => string[]): void {
-  let locked = false
-  const lock = (ses: Session) => {
-    if (locked) return
-    locked = true
+  const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
+  const lock = (ses: Session, bot: boolean) => {
+    if (locked.has(ses)) return
+    locked.add(ses)
+    if (bot) botSessions.add(ses)
     ses.setPermissionRequestHandler((_wc, p, cb) => cb(webPermission(p)))
     ses.setPermissionCheckHandler((_wc, p) => webPermission(p))
-    ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: isAppRequest(d.url, appUrls()) }))
+    // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
+    ses.webRequest.onBeforeRequest((d, cb) => {
+      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (!bot) return cb({ cancel: false })
+      void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
+    })
     ses.on('will-download', (_e, item, wc) => {
       const host = wc?.hostWebContents
-      if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
+      if (bot || (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL()))) return item.cancel() // a Bot's page never writes to the owner's Downloads
       const dir = app.getPath('downloads')
       const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)))
       item.setSavePath(join(dir, name))
@@ -40,21 +50,23 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-attach-webview', (e, prefs, params) => {
       if (!isWebPartition(params.partition)) return // the Preview guard handles its own
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
-      lock(webSession())
+      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
     })
     if (wc.getType() !== 'webview' || !isWebSession(wc.session)) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
     wc.setWindowOpenHandler(({ url }) => {
       const p = webPopup(url)
-      if (p.open && wc.hostWebContents && !wc.hostWebContents.isDestroyed()) wc.hostWebContents.send('web:open', { guestId: wc.id, url: p.url })
+      if (!isBotSession(wc.session) && p.open && wc.hostWebContents && !wc.hostWebContents.isDestroyed()) wc.hostWebContents.send('web:open', { guestId: wc.id, url: p.url })
       return { action: 'deny' }
     })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
-    wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
-    wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
-    wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
-    wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
+    if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+      wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
+    }
     wc.on('will-navigate', nav)
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })

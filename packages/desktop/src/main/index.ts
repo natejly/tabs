@@ -32,6 +32,7 @@ import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { installPreviewGuard } from './preview'
 import { installWebGuard } from './web'
+import { startBotRelay } from './botRelay'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
 function argvUserData(): string | undefined {
@@ -205,6 +206,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
     desktopPlugins.add(commands)

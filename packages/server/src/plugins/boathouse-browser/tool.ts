@@ -11,6 +11,7 @@ import { stepsFor } from './steps.js'
 import { viewing } from './view.js'
 import { stepText } from '../chromectl/browsing.js'
 import { checkUrl } from './net.js'
+import { isRelayLost } from './relay.js'
 import * as B from './session.js'
 
 export const NAME = 'boathouse_browser'
@@ -84,7 +85,7 @@ const HELD = 'The owner is using the browser right now. Stop and wait; call read
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (ctl.handoffPending(id)) return 'The owner has already been asked. Wait for them.'
-  if (!B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Boathouse browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
+  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Boathouse browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)
@@ -153,8 +154,27 @@ export const browserTool: ToolDef = {
     if (act !== 'handoff' && controlFor(c.ctx).blocksBot(id)) return HELD // a held call is no step
     const refName = typeof input.ref === 'string' ? B.browsersOf(c.ctx).sessions.get(id)?.snap?.refs.get(input.ref)?.name : undefined
     const end = stepsFor(c.ctx).begin(id, stepText(act, { url: input._url, _site: input._site, _target: refName }))
-    try { const r = await runAction(input, c); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
+    try { const r = await withRelayRecovery(c.ctx, id, () => runAction(input, c)); end(/^The page (could not|moved)/.test(r) ? 'error' : 'done'); return r } catch (e) { end('error'); throw e }
   },
+}
+
+const LOST = 'I lost your tab (your desktop disconnected), so I continued in a separate headless browser. It starts empty: the page and any sign-in in your tab are not there.'
+/** The desktop dropped mid-call: try once more (the relay waits for it to come back), else continue headless and say so. Never a silent migration. */
+export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promise<string>): Promise<string> {
+  try { return await once() } catch (e) {
+    if (!isRelayLost(e)) throw e
+  }
+  const b = B.browsersOf(ctx)
+  const before = b.sessions.get(id)
+  try {
+    const r = await once()
+    return b.sessions.get(id) === before ? r : `I lost your tab (your desktop disconnected) and opened a fresh one; the earlier page is gone.\n${r}`
+  } catch (e) {
+    if (!isRelayLost(e)) throw e
+  }
+  b.close(id)
+  b.headless.add(id)
+  try { return `${LOST}\n${await once()}` } catch (e) { throw new Error(`${LOST} ${(e as Error).message}`) }
 }
 
 async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['run']>[1]): Promise<string> {
@@ -198,7 +218,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
         }
         case 'tab_switch': {
           const t = await B.tabOf(s, tabId)
-          await B.bringToFront(s, t.targetId)
+          if (!s.l.desktop) await B.bringToFront(s, t.targetId) // a tab in the owner's window is never pulled to the front by the Bot
           s.snap = undefined
           return `Switched to ${t.title ?? ''} ${t.url ?? ''}`
         }

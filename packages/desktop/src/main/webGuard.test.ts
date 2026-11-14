@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -76,4 +76,19 @@ test('only browser-chrome keys leave the page for the app', () => {
   assert.equal(k('{', 'BracketLeft', true), true)
   assert.equal(k('}', 'BracketRight', true), true)
   for (const key of ['c', 'v', 'a', 'z', 'x', 'k', ',', '.', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
+})
+
+test('bot partitions: `persist:bot-<id>` is a web partition and keeps its own session; any other partition is pinned to the owner\'s or left to the Preview guard', () => {
+  assert.equal(isWebPartition(WEB_PARTITION), true)
+  assert.equal(isWebPartition('persist:bot-abc_1'), true)
+  for (const p of ['persist:bot-', 'persist:bot-a/b', 'persist:bot-../boathouse-web', 'persist:bot-' + 'x'.repeat(65), 'bot-abc', 'persist:boathouse-web2', 'preview:abc', '', undefined]) assert.equal(isWebPartition(p), false, String(p))
+  const params = { src: 'about:blank', partition: 'persist:bot-abc_1' }
+  const prefs: Record<string, unknown> = { preload: '/x.js', nodeIntegration: true, sandbox: false }
+  assert.equal(guardWebAttach(prefs, params), true)
+  assert.equal(params.partition, 'persist:bot-abc_1')
+  assert.deepEqual([prefs.preload, prefs.nodeIntegration, prefs.sandbox, prefs.contextIsolation], [undefined, false, true, true], 'a bot tab is as locked down as the owner\'s')
+  const evil = { src: 'about:blank', partition: 'persist:bot-../x' }
+  guardWebAttach({}, evil)
+  assert.equal(evil.partition, WEB_PARTITION)
+  assert.equal(guardWebAttach({}, { src: 'file:///etc/hosts', partition: 'persist:bot-abc' }), false)
 })

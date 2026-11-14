@@ -24,7 +24,7 @@ export function viewState(ctx: Ctx, id: string, page?: { url?: string; title?: s
   const url = page?.url ?? ''
   const site = siteOf(url) ?? ''
   return {
-    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: ctl.active(id), handoff: ctl.handoffPending(id), visible: B.limits(ctx).visible,
+    t: 'state', running: B.browsersOf(ctx).sessions.has(id), held: ctl.active(id), handoff: ctl.handoffPending(id), visible: B.limits(ctx).visible || !!B.browsersOf(ctx).sessions.get(id)?.l.desktop, desktop: !!B.browsersOf(ctx).sessions.get(id)?.l.desktop,
     url: url.slice(0, 2048), title: (page?.title ?? '').slice(0, 200), site, allowed: !!site && hostAllowed(site, getSites(ctx)),
     canBack: !!page?.canBack, canForward: !!page?.canForward, steps: stepsFor(ctx).snapshot()[id]?.steps ?? [],
   }
@@ -109,7 +109,10 @@ class Feed {
         try {
           const all = await B.pages(s)
           const t = all.find((x) => x.targetId === s.current) ?? all[0]
-          if (t) {
+          if (t && s.l.desktop) { // the page is a real tab in the owner's window: no screencast, just where it is
+            const h = await s.cdp.send('Page.getNavigationHistory', {}, await B.sidOf(s, t.targetId)) as { currentIndex: number; entries: unknown[] }
+            page = { url: t.url, title: t.title, canBack: h.currentIndex > 0, canForward: h.currentIndex < h.entries.length - 1 }
+          } else if (t) {
             if (t.targetId !== this.target?.targetId || this.offFor !== s) await this.cast(s, t.targetId)
             const h = await s.cdp.send('Page.getNavigationHistory', {}, this.target!.sid) as { currentIndex: number; entries: unknown[] }
             if (Date.now() - this.lastFrameAt > 2000) await this.still(s).catch(() => undefined)
@@ -126,7 +129,7 @@ class Feed {
   async input(m: BrowserClientMsg): Promise<void> {
     if (!controlFor(this.ctx).active(this.id)) return
     const s = B.browsersOf(this.ctx).sessions.get(this.id)
-    if (!s || !this.target) return
+    if (!s || !this.target || s.l.desktop) return // a desktop tab takes the owner's own keys and clicks
     const sid = this.target.sid
     if (m.t === 'nav') {
       if (m.op === 'go') {
