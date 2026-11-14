@@ -292,7 +292,7 @@ const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, cl
     <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
       role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
-      {!solo && tab.kind !== 'thread' && (
+      {!solo && tab.kind !== 'thread' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
         <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>
           <div className="chat-title">
             {bot && <Avatar agent={bot} size="sm" />}
