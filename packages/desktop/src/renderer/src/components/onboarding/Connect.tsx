@@ -1,7 +1,8 @@
 import type { ClaudePlanStatus, ProviderId, ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
-import { CLAUDE_INSTALL_URL, CLAUDE_LOGIN } from '../../plugins/claude-plan/state'
+import { ClaudeSignIn } from '../../plugins/claude-plan/ClaudeSignIn'
+import { CLAUDE_INSTALL_URL } from '../../plugins/claude-plan/state'
 import { ExtLink } from '../ExtLink'
 import { providersChanged } from '../ModelSelect'
 import { ACT, claudeFound, claudeOn, claudeReady, FAIL, keyOk, OK, phaseMood, type Phase, type Route } from './connectLogic'
@@ -58,6 +59,10 @@ export function Connect() {
       }
     } catch { finish(false, r) }
   }
+  const signedIn = async () => {
+    setPhase('connecting'); setFail('')
+    try { const on = await api.setClaudePlan({ enabled: true }); setClaude(on); finish(claudeOn(on), 'claude') } catch { finish(false, 'claude') }
+  }
   const keyBad = route === 'key' && !keyOk(key)
   const found = claudeFound(claude)
   const headline = phase === 'connected' ? 'We are in.' : phase === 'failed' ? 'Hm, that one did not take.' : phase === 'connecting' ? 'Checking...' : 'How should I think?'
@@ -81,10 +86,9 @@ export function Connect() {
       <div className="ob-panel">
         {!route && <p>Pick one. You can add the others later in Settings, and switch per Bot from the model row under the composer.</p>}
         {route === 'claude' && !claudeOn(claude) && !found.ok && (
-          <p className="hint">
-            {claude?.state === 'not_installed' && <><ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink>, then </>}
-            sign in by running <span className="mono">{CLAUDE_LOGIN}</span> in Terminal.
-          </p>
+          claude?.state === 'not_installed'
+            ? <p className="hint"><ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink>, then try again.</p>
+            : <ClaudeSignIn primary disabled={phase === 'connecting'} onDone={() => void signedIn()} />
         )}
         {route === 'key' && phase !== 'connected' && (
           <form className="ob-keyform" onSubmit={(e) => { e.preventDefault(); if (!keyBad) void act() }}>
@@ -98,7 +102,7 @@ export function Connect() {
             </label>
           </form>
         )}
-        {route && (
+        {route && !(route === 'claude' && !claudeOn(claude) && !found.ok) && (
           <div className="ob-actrow">
             <button type="button" className={phase === 'connected' ? 'btn primary ok' : 'btn primary'} disabled={phase === 'connecting' || phase === 'connected' || keyBad} aria-busy={phase === 'connecting'} onClick={() => void act()}>
               {phase === 'failed' ? 'Retry' : phase === 'connected' ? 'Connected' : phase === 'connecting' ? 'Connecting' : ACT[route]}
