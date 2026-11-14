@@ -104,6 +104,14 @@ final class VisibilityTests: XCTestCase {
         XCTAssertEqual(u.map(\.id), ["h", "arc"])
     }
 
+    func testRailModelHidesArchivedCrewMembers() {
+        let member = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"member","name":"Member","kind":"bot","archived":true,"isMain":false,"homeCrewId":"crew"}"#.utf8))
+        let crew = try! JSONDecoder().decode(Crew.self, from: Data(#"{"id":"crew","name":"Crew","memberIds":["member"]}"#.utf8))
+        let model = Rail.model(agents: [member], crewsState: CrewsState(crews: [crew], layout: CrewLayout(order: ["crew"], members: ["crew": ["member"]])), nowMs: 0)
+        XCTAssertEqual(model.crews.first?.homeMembers, [])
+        XCTAssertEqual(Rail.unlisted(agents: [member]).map(\.id), ["member"])
+    }
+
     func testRailModelMovesArchivedPinnedBotToBench() {
         let archived = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"archived","name":"Archived","archived":true,"isMain":false,"lastActiveAt":8640000000}"#.utf8))
         let model = Rail.model(agents: [archived], crewsState: CrewsState(crews: [], layout: CrewLayout(order: [], pins: ["archived"], members: [:])), nowMs: 8640000000)
