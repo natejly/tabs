@@ -65,7 +65,14 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     want.res(wc as unknown as BotWc)
   })
   deps.handle('desktop:botwebClosed', (key: unknown) => {
-    const wc = typeof key === 'string' ? wcOf.get(key) : undefined
+    if (typeof key !== 'string') return
+    const want = wanting.get(key)
+    if (want) {
+      wanting.delete(key)
+      want.rej(new Error('The tab closed before it finished opening'))
+      return
+    }
+    const wc = wcOf.get(key)
     if (!wc) return
     keyOf.delete(wc.id); wcOf.delete(key as string)
     shim.forget(wc)

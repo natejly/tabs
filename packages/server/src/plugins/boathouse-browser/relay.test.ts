@@ -7,7 +7,7 @@ import type { RelayReply, RelayRequest } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import boathouseBrowser from './index.js'
-import { isRelayLost, relayOf, relayOpts, relayUpgrades } from './relay.js'
+import { RelayLost, isRelayLost, relayOf, relayOpts, relayUpgrades } from './relay.js'
 import * as B from './session.js'
 import { withRelayRecovery } from './tool.js'
 
@@ -155,4 +155,14 @@ test('lost tab: retry once, then headless with an explicit note; never silent', 
   assert.equal(b.headless.has(t.bot.id), true, 'the next browser is forced headless')
   assert.equal(await withRelayRecovery(t.ctx, t.bot.id, async () => 'ok'), 'ok')
   await assert.rejects(withRelayRecovery(t.ctx, t.bot.id, async () => { throw new Error('boom') }), /boom/)
+})
+
+test('lost tab: a state-changing action is not replayed after its desktop result is unknown', async () => {
+  const t = await mk()
+  let calls = 0
+  await assert.rejects(withRelayRecovery(t.ctx, t.bot.id, async () => {
+    calls++
+    throw new RelayLost()
+  }, false), /could.*confirm/)
+  assert.equal(calls, 1)
 })
