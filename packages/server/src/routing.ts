@@ -16,8 +16,9 @@ export function tierModel(tier: Tier, botModel: string, low: string): string {
   return tier === 'low' ? low : (tier === 'medium' ? MEDIUM[providerOf(botModel)] : botModel) ?? botModel
 }
 
-/** Ordered attempts: a validated job tries low then medium (one attempt if they resolve alike); anything else runs once on its type's tier. */
-export function routeJob(o: { job: JobType; validated: boolean; botModel: string; low: string }): { tier: Tier; model: string }[] {
+/** Ordered attempts (an explicit `model` makes it one): a validated job tries low then medium (one attempt if they resolve alike); anything else runs once on its type's tier. */
+export function routeJob(o: { job: JobType; validated: boolean; botModel: string; low: string; model?: string }): { tier: Tier; model: string }[] {
+  if (o.model) return [{ tier: JOB_TIERS[o.job], model: o.model }] // an explicit model beats the tier; one attempt, a stronger tier is not the owner's pick
   const tiers: Tier[] = o.validated ? ['low', 'medium'] : [JOB_TIERS[o.job]]
   const out: { tier: Tier; model: string }[] = []
   for (const tier of tiers) {
