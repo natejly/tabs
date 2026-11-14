@@ -9,7 +9,7 @@ import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
 import { isHanded } from '../lib/webTab'
-import { openTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
+import { openTab, paneTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
 import { PeekCard } from './AllThreads'
 import { Icon } from './icons'
@@ -32,7 +32,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const [drag, setDrag] = useState<string | null>(null)
   const peekTimer = useRef(0)
   const row = useRef<HTMLDivElement>(null)
-  const focus = wb.tabs.find((t) => t.id === wb.focus)
+  const focus = paneTab(wb, wb.focus)
   const focusBot = agents.find((a) => a.id === focus?.botId)
   const tiled = new Set(wb.layout ? leaves(wb.layout) : [])
   const threadOf = (t: WbTab) => threadsOf(t.botId).find((x) => x.id === t.ref)
