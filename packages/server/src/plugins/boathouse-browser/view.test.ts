@@ -4,7 +4,8 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor } from './control.js'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
-import { control, feedFor, viewState } from './view.js'
+import { control, feedFor, viewing, viewState } from './view.js'
+import { peekFor } from './peek.js'
 import { stepText } from '../chromectl/browsing.js'
 import boathouseBrowser from './index.js'
 
@@ -104,4 +105,18 @@ test('steps are plain words and page-derived text stays one bounded line', () =>
   assert.equal(s.length, 1)
   assert.ok(!/[<>\n]/.test(s[0]!.text) && s[0]!.text.length < 80)
   assert.ok(boathouseBrowser.untrusted?.includes('boathouse_browser'), 'page reads stay tainted')
+})
+
+test('peek: read-only watcher gets frames, is not a viewer, never holds or touches the Bot', async () => {
+  const t = mk()
+  const before = B.browsersOf(t.ctx).sessions.get(t.bot.id)!.lastUsed
+  const p = peekFor(t.ctx, t.bot.id)
+  p.socks.add(t.ws as never)
+  await p.tick()
+  assert.ok(t.sent.some((m) => (m as { t: string }).t === 'frame') || t.calls.some((c) => c.method === 'Page.captureScreenshot'))
+  assert.equal(viewing(t.ctx, t.bot.id), false)
+  assert.equal(controlFor(t.ctx).active(t.bot.id), false)
+  assert.equal(B.browsersOf(t.ctx).sessions.get(t.bot.id)!.lastUsed, before)
+  assert.ok(!t.calls.some((c) => c.method.startsWith('Input.') || c.method === 'Page.bringToFront' || c.method === 'Page.startScreencast'))
+  p.socks.clear()
 })

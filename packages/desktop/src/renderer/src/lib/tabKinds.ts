@@ -33,6 +33,8 @@ export interface TabKind {
   icon: IconName | ((tab: WbTab) => IconName)
   title?(tab: WbTab): string
   component: ComponentType<TabViewProps>
+  /** Hover card under the tab in the strip. Mounted only while hovered; must be read-only (no focus, no input). */
+  peek?: ComponentType<{ tab: WbTab; x: number; y: number }>
   canClose?(tab: WbTab, env: TabCloseEnv): boolean | Promise<boolean>
   onClose?(tab: WbTab, env: TabCloseEnv): void | Promise<void>
 }

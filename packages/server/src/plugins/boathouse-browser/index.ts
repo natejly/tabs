@@ -9,6 +9,7 @@ import * as B from './session.js'
 import { browserTool, NAME } from './tool.js'
 import { checkUrl } from './net.js'
 import { pokeAll, viewUpgrades } from './view.js'
+import { peekUpgrades } from './peek.js'
 import { relayOf, relayUpgrades } from './relay.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
@@ -46,7 +47,7 @@ const boathouseBrowser: PluginManifest = {
       else throw new HttpError(400, 'Unknown action')
     },
   },
-  upgrades: (ctx) => [...viewUpgrades(ctx), ...relayUpgrades(ctx)],
+  upgrades: (ctx) => [...viewUpgrades(ctx), ...peekUpgrades(ctx), ...relayUpgrades(ctx)],
   routes(app, ctx) {
     app.use('/api/boathouse-browser/*', ownerOnly)
     const bot = (id: string) => { const a = ctx.agents.get(id); if (a?.kind !== 'bot') throw new HttpError(404, 'No such Bot'); return a }
