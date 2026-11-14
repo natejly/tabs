@@ -158,11 +158,12 @@ test('split tiles: Mod+Right moves the focused tile and no ring glow is drawn', 
   await expect(second).toHaveClass(/\bfocused\b/)
   await expect(first).not.toHaveClass(/\bfocused\b/)
   expect(await second.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
-  // Focus is a stronger card shadow on the tile now (no head underline, no window glow).
+  // Focus is quiet: no ring, glow or shadow on any pane; the focused header is full strength, the others muted.
   const shadow = (l: typeof second) => l.evaluate((el) => getComputedStyle(el).boxShadow)
-  expect(await shadow(second)).not.toBe('none')
-  expect(await shadow(second)).not.toBe(await shadow(first))
-  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none')
+  expect(await shadow(second)).toBe('none')
+  expect(await shadow(first)).toBe('none')
+  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  expect(Number(await first.locator('.chat-head').evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1)
   await second.getByRole('button', { name: /^Close / }).click()
   await expect(page.locator('.tile')).toHaveCount(0)
 })
