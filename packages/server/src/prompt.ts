@@ -131,7 +131,7 @@ export function stampHistoryCache<T extends { content: unknown }>(messages: T[])
 }
 
 /** Attended turns under Skip: the gate waives everything but four floors, so the model must not ask about the rest (P15). */
-export const SKIP_LINE = 'Skip permissions is on: do not ask before deleting or changing system settings; only sending as the owner, payments, force pushes/hard resets and saved secrets still need the owner.'
+export const SKIP_LINE = 'Act on its own is on: do not ask before deleting or changing system settings; only sending as the owner, payments, force pushes/hard resets and saved secrets still need the owner.'
 
 /** Compact clock `[Tue Oct 27 2026 11:31 PM ET]` for the head of a persisted user message (never the system prompt, so history stays byte-stable). `since` (ms of the last exchange) adds a gap note past 1h. */
 export function contextLine(timezone: string, now = new Date(), since?: number): string {

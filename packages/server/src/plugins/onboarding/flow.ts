@@ -9,7 +9,7 @@ export type Step = (typeof STEPS)[number]
 export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'claude', 'model']
 const isStep = (s: string): s is Step => (STEPS as readonly string[]).includes(s)
 
-export const AUTONOMY_LABEL = 'High autonomy'
+export const AUTONOMY_LABEL = 'Act on its own'
 export const NOTIFY_LABEL = 'On'
 
 export const COPY: Record<Step, { title: string; body: string }> = {

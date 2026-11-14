@@ -229,6 +229,26 @@ export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant:
   return { autonomy: level, assistant: { decide: true }, autoReview: { isEnabled: true }, approvalModes: all('always-allow') }
 }
 
+/**
+ * The one permission scale (composer chip, Settings > Privacy, iPhone). Each step is an Autonomy level; Plan is a separate toggle.
+ * A chat's step = Skip on -> act, else its own override, else the global level. `autoMode` is an internal classifier flag and never defines the step.
+ */
+export const PERMISSION_STEPS = [
+  { id: 'ask', label: 'Ask first', autonomy: 'careful', desc: 'Asks before every write or send.' },
+  { id: 'review', label: 'Review, then act', autonomy: 'balanced', desc: 'A reviewer checks writes and sends.' },
+  { id: 'act', label: 'Act on its own', autonomy: 'high', desc: 'Runs without asking, except sending as you, payments, force pushes and saved secrets.' },
+] as const
+export type PermissionStep = (typeof PERMISSION_STEPS)[number]['id']
+export const stepOfAutonomy = (l: Autonomy): PermissionStep => PERMISSION_STEPS.find((s) => s.autonomy === l)!.id
+export const autonomyOfStep = (s: PermissionStep): Autonomy => PERMISSION_STEPS.find((x) => x.id === s)!.autonomy
+export const nextPermissionStep = (s: PermissionStep): PermissionStep => PERMISSION_STEPS[(PERMISSION_STEPS.findIndex((x) => x.id === s) + 1) % PERMISSION_STEPS.length]!.id
+/** The step a chat shows: act when Skip is on, else its override, else the global level. */
+export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): PermissionStep {
+  return a?.skipPermissions ? 'act' : a?.autonomy ? stepOfAutonomy(a.autonomy) : stepOfAutonomy(global)
+}
+/** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (act = Skip behaviour, review = the Auto classifier). */
+export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: s === 'act', autoMode: s === 'review' })
+
 export interface ActivitySettings {
   enabled: boolean
 }
@@ -441,6 +461,8 @@ export interface Agent {
   codeRunsOn?: CodeRunsOn
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
+  /** This chat's permission step as an Autonomy level (`chatStepPatch`); overrides the global level for this chat only. Cleared by a new chat. */
+  autonomy?: Autonomy
   /** Auto: a classifier allows, asks or denies each gated call on owner turns; floors always ask. Default for new Bots and new chats. */
   autoMode?: boolean
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
@@ -505,7 +527,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'codeRunsOn' | 'skipPermissions' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----

@@ -125,8 +125,8 @@ struct ChatView: View {
         .sheet(item: $approvalRoute, onDismiss: { if let id = sheetShown { dismissedApprovals.insert(id) } }) { r in ApprovalSheet(approvalId: r.id, agentId: id).onAppear { sheetShown = r.id } }
         .onChange(of: sheetCandidate, initial: true) { _, c in if approvalRoute == nil, let c { approvalRoute = ApprovalSheetRoute(id: c) } }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
-        .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
-            Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
+        .confirmationDialog("Act on its own?", isPresented: $confirmSkip, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { setStep("act") }
         } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
@@ -247,17 +247,17 @@ struct ChatView: View {
             .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true).hoverEffect()
     }
 
-    private func modeButton(_ title: String, plan: Bool, skip: Bool, auto: Bool = false) -> some View {
-        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip && (plan || skip || (agent?.autoMode == true) == auto)
+    private func stepButton(_ step: String) -> some View {
+        let current = PermissionSteps.chatStep(agent, global: state.autonomy) == step
         return Button {
-            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip, auto: auto) }
+            if step == "act" && !current { confirmSkip = true } else { setStep(step) }
         } label: {
-            if current { Label(title, systemImage: "checkmark") } else { Text(title) }
+            if current { Label(PermissionSteps.label(step), systemImage: "checkmark") } else { Text(PermissionSteps.label(step)) }
         }.disabled(!state.canWrite).accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    private func setMode(plan: Bool, skip: Bool, auto: Bool = false) {
-        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip, autoMode: auto)); return nil } }
+    private func setStep(_ step: String) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, PermissionSteps.patch(step)); return nil } }
     }
 
     private var topBar: some View {
@@ -280,10 +280,10 @@ struct ChatView: View {
             }
             Menu {
                 if !isCrew {
-                    modeButton("Auto", plan: false, skip: false, auto: true)
-                    modeButton("Normal", plan: false, skip: false)
-                    modeButton("Plan", plan: true, skip: false)
-                    modeButton("Skip permissions", plan: false, skip: true)
+                    ForEach(PermissionSteps.steps, id: \.id) { stepButton($0.id) }
+                    Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: agent?.planMode != true)); return nil } } } label: {
+                        if agent?.planMode == true { Label("Plan", systemImage: "checkmark") } else { Text("Plan") }
+                    }.disabled(!state.canWrite)
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }

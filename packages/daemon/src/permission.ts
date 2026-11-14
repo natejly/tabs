@@ -11,7 +11,7 @@ export function effectivePermission(s: LocalSettings): PermissionLevel {
 
 /** Pure. `ask` only passes when a human approved this exact request. The four file/shell actions are "global". */
 export function decide(action: LocalAction, authorizedBy: AuthorizedBy | undefined, s: LocalSettings): Decision {
-  const approved: Decision = authorizedBy === 'approval' ? { allow: true } : { allow: false, reason: "Sending a message needs your tap on its card; Skip permissions doesn't cover it" }
+  const approved: Decision = authorizedBy === 'approval' ? { allow: true } : { allow: false, reason: "Sending a message needs your tap on its card; Act on its own doesn't cover it" }
   // Messages: reading is allowed unless local tools are off (the owner enabling the plugin is the consent); a send always needs a human-approved frame, even on 'always'.
   if (action === 'read-messages' || action === 'send-message') {
     if (effectivePermission(s) === 'never') return { allow: false, reason: "Commands on this Mac is set to Never, so Bots can't use this Mac. Change it in Settings > Approvals & privacy > Commands on this Mac" }
@@ -23,7 +23,7 @@ export function decide(action: LocalAction, authorizedBy: AuthorizedBy | undefin
       // 'skip' is the Bot's own Skip permissions (the owner's standing choice); it passes here but never for send-message above.
       return authorizedBy === 'approval' || authorizedBy === 'skip'
         ? { allow: true }
-        : { allow: false, reason: "Your Mac's Commands on this Mac setting is Ask every time, so this needs your tap. Turn on Skip permissions for this Bot, or set Settings > Approvals & privacy > Commands on this Mac to Always allow" }
+        : { allow: false, reason: "Your Mac's Commands on this Mac setting is Ask every time, so this needs your tap. Set this chat to Act on its own, or set Settings > Approvals & privacy > Commands on this Mac to Always allow" }
     default: return { allow: false, reason: "Commands on this Mac is set to Never, so Bots can't use this Mac. Change it in Settings > Approvals & privacy > Commands on this Mac" }
   }
 }
