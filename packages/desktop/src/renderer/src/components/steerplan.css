@@ -54,3 +54,33 @@
 .steer-plan { margin-bottom: var(--s-2); }
 .chat:has(.steer-plan) .transcript.transcript { padding-top: 16px; scroll-padding-top: 16px; }
 .sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
+/* Edit, retry, add, move, replan. Icon buttons stay hidden until the row is hovered or focused; Retry is the one visible way back from a failed step. */
+.sp-chip.idle .sp-dot { background: var(--text-3); }
+.sp-quiet { opacity: 0.75; }
+.sp-quiet:hover, .sp-quiet:focus-visible { opacity: 1; }
+.sp-retry { height: 26px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: 13px; background: transparent; color: var(--bad); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sp-retry:hover:not(:disabled) { background: var(--surface-hover); }
+.sp-retry:disabled { opacity: 0.5; cursor: default; }
+.sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px var(--s-3) 8px 44px; font-size: 12.5px; color: var(--warn); }
+.sp-confirm span { flex: 1 1 200px; }
+.sp-ask, .sp-addform { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px var(--s-3); }
+.sp-ask .sp-edit, .sp-addform .sp-edit { flex: 1 1 220px; width: auto; }
+.sp-addform { padding-left: 44px; }
+.sp-chain { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.sp-foot { padding: 2px var(--s-3) 6px; flex: none; }
+.sp-add { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12.5px; padding: 6px 4px; border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
+.steer-plan:hover .sp-add, .sp-add:focus-visible { opacity: 1; }
+.sp-add:hover { color: var(--text); }
+.sp-note { padding: 8px var(--s-3); font-size: 12.5px; color: var(--info); }
+.sp-diff { padding: var(--s-2) var(--s-3) var(--s-3); overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.sp-diff-title { font-size: 13.5px; font-weight: 600; }
+.sp-diff-ask { font-weight: 400; color: var(--text-3); }
+.sp-diff-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sp-diff-list li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.35; }
+.sp-mark { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.sp-diff-list .rm .sp-mark { color: var(--bad); }
+.sp-diff-list .rm .sp-text { text-decoration: line-through; color: var(--text-3); }
+.sp-diff-list .ch .sp-mark { color: var(--warn); }
+.sp-diff-list .ad .sp-mark { color: var(--ok); }
+.sp-was { display: block; font-size: 12.5px; color: var(--text-3); }
+.sp-diff-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
