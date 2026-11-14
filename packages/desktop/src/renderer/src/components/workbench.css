@@ -1,17 +1,18 @@
 /* Workbench: one tab strip over one pane or a tree of panes (Workbench.tsx). Tab colours come from .bot-scope on each tab and pane. */
 .workbench { flex-direction: column; }
-.wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--bg); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
 .wb-strip { --needs: #f4c64e; /* amber for "needs you"; the light theme's --warn is the darker AA one */ }
 .wb-strip .thread-state { width: 6px; height: 6px; }
 .wb-strip .thread-state.working { background: var(--bot); }
 .wb-strip > *, .wb-strip button, .wb-strip input, .wb-strip select { -webkit-app-region: no-drag; }
-.wb-tabs { display: flex; align-items: stretch; align-self: stretch; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* narrow windows scroll the strip; the focused tab is brought into view */
+.wb-tabs { display: flex; align-items: stretch; align-self: flex-end; height: 36px; margin-bottom: -1px; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* narrow windows scroll the strip; the focused tab is brought into view */
 .wb-tabs::-webkit-scrollbar { display: none; }
-.wb-tab { position: relative; flex: 0 1 168px; min-width: 112px; max-width: 200px; display: flex; align-items: stretch; border-bottom: 2px solid color-mix(in srgb, var(--bot-strong) 35%, transparent); box-sizing: border-box; }
+.wb-tab { position: relative; flex: 0 1 176px; min-width: 112px; max-width: 208px; display: flex; align-items: stretch; border-radius: 8px 8px 0 0; box-sizing: border-box; transition: background-color 80ms; }
 .wb-tab.plain { --bot: var(--text-3); --bot-strong: var(--text-3); } /* the owner's own Browser tab is neutral; a Bot-driven one takes the Bot's color */
 .wb-tab.gap { margin-left: var(--s-3); }
-.wb-tab.on { background: color-mix(in srgb, var(--bot) 8%, transparent); border-bottom-color: var(--bot-strong); }
-.wb-tab.tiled:not(.on) { background: color-mix(in srgb, var(--bot) 4%, transparent); }
+.wb-tab:hover:not(.on) { background: var(--surface-2); }
+.wb-tab.on { background: var(--bg); box-shadow: inset 0 2px 0 var(--bot-strong); z-index: 1; } /* same background as the pane below, no bottom border: the tab and the pane read as one sheet */
+.wb-tab.tiled:not(.on) { background: color-mix(in srgb, var(--bot) 6%, transparent); }
 .wb-tab.dragging { opacity: .45; }
 .wb-tab-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 24px 0 8px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .wb-tab:hover .wb-tab-btn, .wb-tab.on .wb-tab-btn { color: var(--text); }
@@ -99,12 +100,12 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 
 /* Browser tab (WebTab.tsx) */
 .wb-item.web { display: flex; flex-direction: column; min-height: 0; position: relative; }
-.web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 48px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
+.web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 48px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
 .web-bar .btn { height: 32px; min-height: 32px; box-sizing: border-box; border-radius: 8px; }
 .web-bar .btn.icon { width: 32px; flex: none; }
 .web-slot { display: contents; }
 .web-flip { display: flex; transform: rotate(180deg); }
-.web-addr { flex: 1 1 240px; min-width: 240px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
+.web-addr { flex: 1 1 240px; min-width: 240px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
 .web-addr:focus-within { border-color: var(--bot-strong, var(--border)); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
 .web-addr input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); }
 .web-lock { display: flex; color: var(--text-3); }
@@ -129,7 +130,7 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-down { display: flex; transform: rotate(90deg); }
 .web-menu-wrap { position: relative; flex: none; }
 .web-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; min-width: 180px; padding: 4px; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
-.web-menu-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.web-menu-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
 .web-menu-item:hover, .web-menu-item:focus-visible { background: var(--surface-2); }
 .web-menu-item kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: 11.5px; color: var(--text-3); }
 .web-menu-name { flex: 1; }
@@ -144,7 +145,7 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-sheet-act .btn { height: 34px; border-radius: 8px; padding: 0 16px; font-weight: 600; }
 .web-hand-login input { accent-color: var(--bot); }
 .web-hand-login.off { color: var(--text-3); }
-.web-ask { background: var(--bot); color: var(--bot-contrast); border-color: transparent; padding: 0 14px; }
+.web-ask { background: var(--bot); color: var(--bot-contrast); border-color: transparent; padding: 0 16px; }
 .web-hand-btn { border-color: var(--border-strong); background: var(--surface); color: var(--text); }
 .web-hand-btn:hover:not(:disabled) { background: var(--surface-2); }
 .web-load { flex: none; height: 2px; background: transparent; }
