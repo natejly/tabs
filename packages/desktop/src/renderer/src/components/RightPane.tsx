@@ -178,6 +178,7 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} thread={thread} onTab={pick} />)}
+        {crew && tab === 'Library' && <CrewLibrary crew={crew} />}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
         {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
@@ -195,7 +196,7 @@ type FolderState = { initialOpen?: string[]; onOpenChange(o: string[]): void }
 function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem): void; fo: FolderState }) {
   const { agents, routines, select, navigate } = useApp()
   const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
-  const mine = routines.filter((r) => crew.memberIds.includes(r.agentId))
+  const mine = routines.filter((r) => r.agentId === crew.id)
   return (
     <>
       {members.length > 0 && (
@@ -225,6 +226,10 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
       <RoutineList routines={mine} pane />
     </>
   )
+}
+
+function CrewLibrary({ crew }: { crew: Crew }) {
+  return <section className="pane-section"><h3 className="pane-title">Shared files</h3><BotFiles section={crew} /></section>
 }
 
 function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ThreadInfoProps; onTab?: (t: Tab) => void }) {

@@ -204,6 +204,7 @@ const plugin: PluginManifest = {
         }
       }
       for (const m of mine) ctx.agents.update(m, { homeCrewId: null })
+      for (const r of ctx.scheduler.list(s.id)) ctx.scheduler.remove(r.id)
       crews(ctx).del(s.id)
       diskFiles(ctx).purgeOwner({ id: s.id, shared: true }) // the shared folder goes with the crew (its files were moved or deleted above)
       ctx.loop.interrupt(s.id)

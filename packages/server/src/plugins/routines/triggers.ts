@@ -227,9 +227,23 @@ export class Triggers {
     const { ctx } = this
     const r = ctx.scheduler.get(id) as Stored | undefined
     const agent = r && ctx.agents.get(r.agentId)
-    if (!r || !agent || agent.kind !== 'bot' || (!o.manual && r.state !== 'active')) return false
+    const thread = r && ctx.plugins.threadDriver(r.agentId)
+    if (!r || (!agent && !thread) || (agent && agent.kind !== 'bot') || (!o.manual && r.state !== 'active')) return false
+    if (ctx.settings.get().halted) {
+      ctx.audit.log('trigger_dropped', r.agentId, { routineId: r.id, reason: 'halted' })
+      return false
+    }
+    if (!agent) {
+      if (this.running.has(r.id)) {
+        const q = this.pending.get(r.id) ?? []
+        if (q.length >= PENDING_MAX) return false
+        q.push(payload ?? null)
+        this.pending.set(r.id, q)
+        return Promise.resolve()
+      }
+      return this.fireThread(r, payload)
+    }
     const drop = (reason: string): false => (ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason }), false)
-    if (ctx.settings.get().halted) return drop('halted')
     if (!r.reminder && (ctx.usage.isPaused(agent.id) || ctx.usage.check(agent.id, { source: 'routine' }))) { // a reminder never needs the model
       ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } })
       flag(ctx, this.notifier, r, 'budget', 'the spending cap was reached', 'This routine was skipped because its Bot hit a spending limit.', { href: 'usage' })
@@ -249,6 +263,26 @@ export class Triggers {
     }
     if (r.reminder) return this.fireReminder(r, agent, !!o.manual)
     return this.execute(r, agent, payload)
+  }
+
+  /** Thread targets own their routing: a routine posts one prompt and its driver chooses the responding Bot. */
+  private async fireThread(r: Stored, payload?: Payload): Promise<void> {
+    const { ctx } = this
+    if (this.running.has(r.id)) return
+    this.running.add(r.id)
+    const now = this.now()
+    const done = r.trigger.kind === 'once'
+    try {
+      ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'quiet' } }, done ? 'done' : undefined)
+      const event = payload ? `\n\nEvent from ${payload.label}:\n${payload.text}` : ''
+      await ctx.loop.sendPrompt({ agentId: r.agentId, messageId: uid(), text: `${r.reminder ?? r.prompt}${event}`, initiator: 'routine', why: `Routine "${r.name}" ran` })
+    } catch (e) {
+      ctx.audit.log('routine_error', r.agentId, { routineId: r.id, error: scrub(errMsg(e)) })
+      const cur = ctx.scheduler.get(r.id) as Stored | undefined
+      if (cur) ctx.scheduler.put({ ...cur, lastResult: { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) } })
+    } finally {
+      this.release(r.id)
+    }
   }
 
   /** The run is over: start the next queued event, if any. */

@@ -262,7 +262,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func attachment(_ id: String) async throws -> StoredFile { try await call("GET", "/api/attachments/\(id)") }
     /// GET /api/files/:id -> BotFile (`text`, `blobId`, `kind`, `name`).
     public func file(_ id: String) async throws -> StoredFile { try await call("GET", "/api/files/\(id)") }
-    public func fileTree(agentId: String) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId]) }
+    public func fileTree(agentId: String, ownerKind: String? = nil) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId, "ownerKind": ownerKind]) }
     /// GET /api/agents/:id/context -> token breakdown.
     public func contextWindow(agentId: String) async throws -> ContextResponse { try await call("GET", "/api/agents/\(agentId)/context") }
     /// GET /api/agents/:id/ctxpanel -> manifest + hasRequest.
