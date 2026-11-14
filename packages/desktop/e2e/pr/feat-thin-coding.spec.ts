@@ -58,6 +58,7 @@ test.beforeEach(async ({ page }) => {
       if (path === `/api/agents/${sc.agentId}/transcript`) return json({ entries: sc.entries })
       const wa = path.match(/^\/api\/widgets\/([^/]+)\/action$/)
       if (wa) { w.__acts.push({ id: wa[1], body: JSON.parse(String(init?.body ?? '{}')) }); await new Promise((r) => setTimeout(r, 250)); return json({ ok: true }) }
+      if (path === `/api/agents/${sc.agentId}/box`) return json({ state: 'running', provider: 'fake', label: 'Fake' }) // the Computer tab needs a computer
       if (path === '/api/tasks') return json(sc.tasks)
       if (path === '/api/inbox') return json({ items: sc.inbox, unread: sc.inbox.length })
       if (/^\/api\/inbox\/[^/]+\/read$/.test(path)) return json({ ok: true })
@@ -294,8 +295,8 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
 for (const dev of [false, true]) {
   test(`the Coding tab is gone, and coding tasks are not rows in Background workers or Terminal sessions (${dev ? 'Dev mode' : 'normal mode'})`, async ({ page, env }) => {
     const task = { id: 'w1', agentId: env.throwaway, kind: 'cli', title: 'Add hello route', status: 'running', startedAt: NOW() - 60_000, handle: 'claude-code:s-running' }
-    await load(page, env, { cards: CARDS.slice(0, 1), tasks: [task] })
     if (dev) await page.evaluate(() => (window as any).desktop.setDevMode(true))
+    await load(page, env, { cards: CARDS.slice(0, 1), tasks: [task] })
     await expect(page.locator('.wg')).toHaveCount(1, { timeout: 20_000 })
     await page.getByRole('button', { name: 'Show side panel' }).click()
     const pane = page.getByRole('complementary', { name: 'Bot panel' })
@@ -308,7 +309,7 @@ for (const dev of [false, true]) {
     await pane.getByRole('tab', { name: 'Computer' }).click()
     await expect(pane.getByTestId('coding-terminals')).toHaveCount(0)
     await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
-    await expect(pane.getByRole('tab')).toHaveText(['Details', 'Library', 'Computer', 'Context'])
+    await expect(pane.getByRole('tab')).toHaveText(dev ? ['Details', 'Library', 'Computer', 'Context'] : ['Details', 'Library', 'Computer'])
   })
 }
 

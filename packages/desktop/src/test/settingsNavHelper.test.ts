@@ -21,6 +21,7 @@ test('e2e pageOf resolves every retired id through the lib/nav alias map, plus o
   assert.equal(pageOf('Autonomy'), 'privacy')
   assert.equal(pageOf('Models'), 'models')
   assert.equal(pageOf('providers'), 'models')
+  assert.equal(pageOf('rawhealth'), 'advanced/logs')
   assert.equal(pageOf('Usage'), 'usage')
   assert.throws(() => pageOf('nope'))
 })

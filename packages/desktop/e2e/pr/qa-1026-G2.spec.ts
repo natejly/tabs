@@ -76,6 +76,7 @@ test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env })
 })
 
 test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
+  await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Context tab is Dev mode only
   await page.locator('.rail-bot').first().click()
   await page.keyboard.press('ControlOrMeta+i')
   const tab = page.getByRole('tab', { name: 'Context', exact: true })

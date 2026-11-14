@@ -20,7 +20,7 @@ import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } 
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
-import { PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
+import { PANE_TABS, boxExists, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
 import { useRecorder } from '../plugins/meetings/hooks'
 import { notePane, on } from '../lib/bus'
 import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
@@ -62,12 +62,28 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
   const rec = useRecorder()
   const [tabFull, setTabFull] = useState(false) // the active viewer tab expanded over the main panel
   const id = (agent ?? crew)!.id
+  const tabRef = useRef<Tab>('Details')
+  const [boxState, setBoxState] = useState<{ id: string; state?: string }>({ id })
+  const shells = tasks.filter((t) => t.agentId === id && (t.kind === 'shell' || t.kind === 'cli')).length
+  const isBot = !!agent
+  // The tab appears once the Bot's computer exists. One fetch per Bot, again on a handoff click or when the Bot starts shell work (no polling here).
+  const [recheck, setRecheck] = useState(0)
+  useEffect(() => { const a = on('open-pane', () => setRecheck((n) => n + 1)); return a }, [])
+  useEffect(() => {
+    if (!isBot) return
+    let live = true
+    api.box(id).then((b) => { if (live) setBoxState({ id, state: b.state }) }).catch(() => { if (live) setBoxState({ id, state: 'unavailable' }) })
+    return () => { live = false }
+  }, [id, isBot, recheck, shells])
+  const loading = boxState.id !== id
   const TABS = useMemo(() => paneTabs({
     dev: devMode,
     crew: !!crew,
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
-  }), [devMode, crew, rec.meeting, rec.phase, id, tasks])
+    computer: (!agent?.plugins || agent.plugins.includes('computer')) // pre-v3 Bots have no list: keep the tab
+      && (boxExists(boxState.state) && !loading || tabRef.current === 'Computer' || (loading && loadTab(id, PANE_TABS) === 'Computer')), // never yank the open tab
+  }), [devMode, crew, agent?.plugins, boxState, loading, rec.meeting, rec.phase, id, tasks])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   // A file opened from Files fills the whole pane, with a back arrow to the list.
   const ps = useRef<PaneState>(loadPaneState(id)) // remembered per Bot/crew: doc, fullscreen, scroll, open folders
@@ -80,7 +96,6 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
   const showDoc = (d: PanelItem | null) => { setDoc(d); setDocFull(false); patch({ doc: d ?? undefined, full: false }) }
   const showFull = (f: boolean) => { setDocFull(f); patch({ full: f }) }
   const bodyRef = useRef<HTMLDivElement>(null)
-  const tabRef = useRef<Tab>('Details')
   useEffect(() => {
     ps.current = loadPaneState(id)
     const d = ps.current.doc ?? null

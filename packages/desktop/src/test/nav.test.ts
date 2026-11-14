@@ -9,40 +9,26 @@ test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
   assert.equal(settingsPage('settings:usage'), 'usage')
   assert.equal(settingsPage('settings:voice'), 'voice')
-  assert.equal(settingsPage('settings:providers'), 'models')
-  assert.equal(settingsPage('settings:routines'), 'bots')
+  assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
   assert.equal(settingsPage('activity'), 'privacy')
-  assert.equal(settingsPage('settings:system'), 'advanced/server')
-  assert.equal(settingsPage('settings:computer'), 'advanced/computer')
-  assert.equal(settingsPage('settings:apps'), 'connections')
+  assert.equal(settingsPage('settings:health'), 'advanced/logs')
   assert.equal(settingsPage(viewTarget('apps')), 'connections')
-  assert.equal(settingsPage('settings:plugins'), 'connections')
   assert.equal(settingsPage('settings:nope'), null)
   assert.equal(settingsPage('settings'), null)
   assert.equal(settingsPage('library'), null)
   assert.equal(settingsPage('server'), null)
   assert.equal(settingsPage(viewTarget('routines')), 'bots')
   assert.equal(settingsPage(viewTarget('tasks')), 'bots')
-  assert.equal(settingsPage('settings:advanced/context'), 'advanced/tuning')
 })
 
-test('every retired page id aliases to its new home, as a settings: link and as a persisted id', () => {
-  const OLD: Record<string, string> = {
-    autonomy: 'privacy', approvals: 'privacy', activity: 'privacy',
-    apps: 'connections', plugins: 'connections', devices: 'connections',
-    providers: 'models', routines: 'bots', tasks: 'bots',
-    health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
-    computer: 'advanced/computer', computers: 'advanced/computer',
-    context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
-    appearance: 'general', notifications: 'connections', briefings: 'bots', checkins: 'bots', 'advanced/voice': 'advanced/engines',
-    loop: 'advanced/logs', rawhealth: 'advanced/logs',
-  }
-  assert.deepEqual(OLD, ALIASES)
-  for (const [old, now] of Object.entries(OLD)) {
+test('the retired ids still aliased resolve to their new home; the rest were removed when nothing produced them', () => {
+  assert.deepEqual(ALIASES, { activity: 'privacy', health: 'advanced/logs' })
+  for (const [old, now] of Object.entries(ALIASES)) {
     assert.equal(settingsPage(`settings:${old}`), now, old)
     assert.equal(resolvePage(old), now, old)
     assert.ok((SETTINGS_PAGES as readonly string[]).includes(now), `${old} -> ${now} is a real page`)
   }
+  for (const gone of ['providers', 'routines', 'apps', 'plugins', 'system', 'rawhealth', 'limits', 'appearance']) assert.equal(resolvePage(gone), null, gone)
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
@@ -126,26 +112,16 @@ test('every settings: target a plugin, server string or screen emits opens the p
   // grep'd from packages/server (health digest, registry), renderer navigate() calls and palette/ctxpanel targets
   const EMITTED: Record<string, { dev: string; plain: string }> = {
     'settings:health': { dev: 'advanced/logs', plain: 'general' }, // findings render on Logs; plain mode keeps the Setup checklist on General
-    'settings:plugins': { dev: 'connections', plain: 'connections' },
-    'settings:apps': { dev: 'connections', plain: 'connections' },
-    'settings:devices': { dev: 'connections', plain: 'connections' },
     'settings:models': { dev: 'models', plain: 'models' },
-    'settings:providers': { dev: 'models', plain: 'models' },
     'settings:usage': { dev: 'usage', plain: 'usage' },
-    'settings:routines': { dev: 'bots', plain: 'bots' },
     'settings:voice': { dev: 'voice', plain: 'voice' },
-    'settings:context': { dev: 'advanced/tuning', plain: 'general' },
-    'settings:crew': { dev: 'advanced/tuning', plain: 'general' },
-    'settings:computer': { dev: 'advanced/computer', plain: 'general' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
     'settings:memory': { dev: 'memory', plain: 'memory' },
     'settings:bots': { dev: 'bots', plain: 'bots' },
     'settings:general': { dev: 'general', plain: 'general' },
-    'settings:appearance': { dev: 'general', plain: 'general' },
-    'settings:notifications': { dev: 'connections', plain: 'connections' },
-    'settings:briefings': { dev: 'bots', plain: 'bots' },
-    'settings:advanced/voice': { dev: 'advanced/engines', plain: 'general' },
     'settings:connections': { dev: 'connections', plain: 'connections' },
+    'settings:advanced/tuning': { dev: 'advanced/tuning', plain: 'general' },
+    'settings:privacy': { dev: 'privacy', plain: 'privacy' },
   }
   for (const [t, want] of Object.entries(EMITTED)) {
     const p = settingsPage(t)!

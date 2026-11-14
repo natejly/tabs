@@ -2005,7 +2005,7 @@ export type ConnectVia =
   | { kind: 'oauth' } // sign in through the browser (signIn(row.id))
   | { kind: 'mcp' } // ConnectMcpDialog (URL / bearer)
   | { kind: 'key'; provider: string; label: string } // inline API key field, saved through the existing provider-key API
-  | { kind: 'open'; target: string; label?: string } // a navigate() target (e.g. 'settings:plugins'), or 'app' = this app's own page
+  | { kind: 'open'; target: string; label?: string } // a navigate() target (e.g. 'settings:connections'), or 'app' = this app's own page
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
 export interface PluginManifestDto {

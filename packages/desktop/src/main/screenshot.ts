@@ -200,7 +200,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     await sleep(800)
     await setTheme(theme)
     await sleep(500)
-    for (const view of ['chat', 'apps', ...['general', 'apps', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
+    for (const view of ['chat', 'apps', ...['general', 'connections', 'models', 'advanced/tuning', 'advanced/server', 'privacy', 'advanced/computer'].map((p) => `settings:${p}`)]) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
       if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1200) }
@@ -457,7 +457,7 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
     await sleep(900)
     await setTheme(theme)
     await sleep(500)
-    wc.send('desktop:navigate', 'settings:context')
+    wc.send('desktop:navigate', 'settings:advanced/tuning')
     await sleep(1500)
     for (const state of ['off', 'on']) {
       const want = state === 'on'
@@ -733,7 +733,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await click(tile('Bench, 2')) // toggles the panel closed
     await click(tile('Pip')); await js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'ask @'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(5, 5) })()`)
     await shot(`crew-mention-picker-${theme}`, 700)
-    wc.send('desktop:navigate', 'settings:crew')
+    wc.send('desktop:navigate', 'settings:advanced/tuning')
     await shot(`crew-dev-settings-${theme}`, 1200)
   }
 }

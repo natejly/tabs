@@ -137,7 +137,7 @@ export function Onboarding() {
   const show = (id: string) => {
     setMode('away')
     if (id === 'omnibox') emit('omnibox')
-    else navigate(id === 'files' ? 'library' : 'approvals')
+    else navigate(id === 'files' ? 'library' : 'settings:privacy')
   }
 
   if (mode === 'closed' || !main) return null
