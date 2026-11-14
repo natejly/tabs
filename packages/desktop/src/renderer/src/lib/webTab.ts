@@ -53,6 +53,10 @@ export const botBrowserTab = (botId: string, url: string): OpenTab => ({ kind: '
 export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): string =>
   who === 'bot' ? `${bot}\u2019s browser \u00b7 its own logins` : who === 'chrome' ? 'Your Chrome \u00b7 your logins' : 'Your browser \u00b7 your logins'
 
+/** The browser owner stays visible when a tab has no title, or its title is truncated. */
+export const browserTabLabel = (who: 'bot' | 'you' | 'chrome', bot?: string, page?: string): string =>
+  [browserWho(who, bot), page].filter(Boolean).join(' \u2014 ')
+
 export const HAND_TITLE = (bot: string): string => `Hand this tab to ${bot}?`
 export const HAND_LIMIT = (bot: string): string => `${bot} opens this address in its own browser, not in this tab. Sends, payments and sign-ins there still ask you first.`
 export const LOGIN_LABEL = (bot: string, site: string): string => `Let ${bot} use your login for ${site}`
