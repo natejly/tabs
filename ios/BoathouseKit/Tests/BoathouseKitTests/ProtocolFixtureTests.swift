@@ -60,6 +60,7 @@ final class ProtocolFixtureTests: XCTestCase {
             ("event_line", #"{"kind":"event_line","text":"New routine “Morning digest”","open":{"kind":"routine","id":"r"}}"#),
             ("digest", #"{"kind":"digest","items":[{"entryId":"e","source":"s","why":"w","preview":"p"}]}"#),
             ("plan", #"{"kind":"plan","todos":[{"content":"c","status":"pending"}]}"#),
+            ("crew_event", #"{"kind":"crew_event","type":"handoff","botId":"b","text":"check the flights"}"#),
             ("suggestion", #"{"kind":"suggestion","suggestionId":"s","suggestionKind":"skill","payload":{"kind":"skill","name":"n"},"title":"t","reason":"r","status":"open"}"#),
         ]
         for (kind, body) in samples {

@@ -108,8 +108,9 @@ test('cost line', () => {
   assert.equal(costLine(res({ calls: 0 })).title, 'No model call')
   assert.equal(costLine(res({ usd: 0.00001 })).sub, 'Under $0.0001 on the Background model')
 })
-test('crew events: passed is a row, agreed a pill with the held-back tooltip', () => {
+test('crew events: passed and handoff are rows; agreed is a pill with the held-back tooltip', () => {
   assert.deepEqual(crewEventView('passed', 'Moss'), { kind: 'row', text: 'Moss passed' })
+  assert.deepEqual(crewEventView('handoff', 'Hex', 'check the flights'), { kind: 'row', text: 'Floor → Hex: check the flights' })
   const a = crewEventView('agreed', 'Pebble')
   assert.equal(a.kind, 'pill'); assert.equal(a.text, 'Pebble agreed'); assert.match(a.title!, /only agreed, so it was held back/)
 })

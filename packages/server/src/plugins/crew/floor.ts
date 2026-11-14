@@ -309,7 +309,10 @@ export class Floor {
     if (plan.plan === 'speak') {
       this.how ??= this.mode === 'discuss' ? 'discuss' : 'manager'
       const picks = new Map(plan.picks.map((p) => [p.id, p]))
-      plan.picks.forEach((p, i) => this.enqueue([p.id], { hop: 0, gate: i > 0 || (this.mode === 'discuss' && this.round > 1), cause: fromOwner ? 'user' : 'agent', picks, reason: p.reason }))
+      plan.picks.forEach((p, i) => {
+        this.event('handoff', p.id, p.focus)
+        this.enqueue([p.id], { hop: 0, gate: i > 0 || (this.mode === 'discuss' && this.round > 1), cause: fromOwner ? 'user' : 'agent', picks, reason: p.reason })
+      })
     } else if (plan.plan === 'clarify') {
       this.how = 'clarify'
       this.clarify(m, plan.options)
@@ -378,9 +381,9 @@ export class Floor {
     return undefined
   }
 
-  private event(type: 'passed' | 'agreed', id: string): void {
+  private event(type: 'passed' | 'agreed' | 'handoff', id: string, text?: string): void {
     const name = this.ctx.agents.get(id)?.name ?? 'Bot'
-    this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'crew_event', type, botId: id, text: type === 'agreed' ? `${name} agreed` : `${name} passed` }, id)
+    this.ctx.tx.add(this.crew.id, this.crew.threadSessionId, { kind: 'crew_event', type, botId: id, text: type === 'handoff' ? text ?? '' : type === 'agreed' ? `${name} agreed` : `${name} passed` }, id)
   }
 
   private launch(): void {
