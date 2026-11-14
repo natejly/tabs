@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createCipheriv, createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { deriveKey } from '@boathouse/protocol/chromecrypto'
+import { bookmarksOf, cookieToDetails, fillScript, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
+import { readChrome } from './chromeOwnerRead'
+
+const PASSWORD = 'fake-keychain-password'
+const key = deriveKey(PASSWORD)
+const WIN = 11_644_473_600
+const usec = (s: number) => (s + WIN) * 1_000_000
+const NOW_S = 1_800_000_000
+const NOW = NOW_S * 1000
+const enc = (plain: string, host = '', v24 = false): string => {
+  const c = createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
+  const body = v24 ? Buffer.concat([createHash('sha256').update(host).digest(), Buffer.from(plain)]) : Buffer.from(plain)
+  return Buffer.concat([Buffer.from('v10'), c.update(body), c.final()]).toString('hex')
+}
+const sql = (db: string, s: string) => execFileSync('/usr/bin/sqlite3', [db], { input: s })
+const SECRET = 'SENTINEL_PASSWORD_VALUE'
+
+/** A fixture Chrome root in a temp dir (never the real profile). */
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'bh-owner-fx-'))
+  const p = join(root, 'Default')
+  mkdirSync(join(p, 'Network'), { recursive: true })
+  writeFileSync(join(root, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Person 1', user_name: 'me@example.com' }, 'Profile 2': { name: 'Work' }, 'Bad Dir': { name: 'x' } } } }))
+  sql(join(p, 'Network', 'Cookies'), `CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES('version','24');
+    CREATE TABLE cookies(host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER);
+    INSERT INTO cookies VALUES('.github.com','sess','',X'${enc('cookie-1', '.github.com', true)}','/',${usec(NOW_S + 86400)},1,1,1);
+    INSERT INTO cookies VALUES('app.notion.so','n','',X'${enc('cookie-2', 'app.notion.so', true)}','/',${usec(NOW_S + 86400)},0,0,0);
+    INSERT INTO cookies VALUES('.old.com','gone','',X'${enc('x', '.old.com', true)}','/',${usec(NOW_S - 10)},1,0,1);
+    INSERT INTO cookies VALUES('.bad.com','bad','',X'${enc('x', '.other.com', true)}','/',${usec(NOW_S + 86400)},1,0,1);`)
+  sql(join(p, 'Login Data'), `CREATE TABLE logins(origin_url TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER);
+    INSERT INTO logins VALUES('https://accounts.example.com/login','alice',X'${enc(SECRET)}',0);
+    INSERT INTO logins VALUES('https://never.com/','',X'',1);
+    INSERT INTO logins VALUES('ftp://x.com/','bob',X'${enc('p')}',0);`)
+  writeFileSync(join(p, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { type: 'folder', children: [{ type: 'url', name: 'Docs', url: 'https://docs.example.com/', date_added: String(usec(NOW_S - 100)) }, { type: 'folder', children: [{ type: 'url', name: 'Evil', url: 'javascript:alert(1)' }] }] } } }))
+  sql(join(p, 'History'), `CREATE TABLE urls(url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER);
+    INSERT INTO urls VALUES('https://news.example.org/a','News',4,${usec(NOW_S - 3600)});
+    INSERT INTO urls VALUES('https://ancient.com/','Old',1,${usec(NOW_S - 200 * 86400)});
+    INSERT INTO urls VALUES('file:///etc/passwd','x',1,${usec(NOW_S - 60)});`)
+  return root
+}
+const want = { cookies: true, passwords: true, bookmarks: true, history: true }
+const darwin = { skip: process.platform !== 'darwin' }
+
+test('profiles: Local State names, emails, only real profile folders', () => {
+  assert.deepEqual(profilesOf(readFileSync(join(fixture(), 'Local State'), 'utf8')), [{ dir: 'Default', name: 'Person 1', email: 'me@example.com' }, { dir: 'Profile 2', name: 'Work' }])
+  assert.deepEqual(profilesOf('not json'), [{ dir: 'Default', name: 'Default' }])
+})
+
+test('reader: decrypts cookies, passwords, bookmarks, history from fixture files and filters', darwin, async () => {
+  const root = fixture()
+  let asked = 0
+  const steps: string[] = []
+  const r = await readChrome('Default', want, { root, now: () => NOW, keychain: async () => (asked++, PASSWORD) }, (s) => steps.push(s))
+  assert.equal(asked, 1)
+  assert.deepEqual(steps, ['cookies', 'passwords', 'bookmarks', 'history'])
+  assert.deepEqual(r.cookies.map((c) => c.name).sort(), ['n', 'sess']) // expired and wrong-host-hash dropped
+  assert.equal(r.skippedCookies, 1)
+  assert.deepEqual(r.logins.map((l) => [l.origin, l.username, l.password]), [['https://accounts.example.com', 'alice', SECRET]])
+  assert.deepEqual(r.bookmarks.map((b) => b.url), ['https://docs.example.com/'])
+  assert.deepEqual(r.history.map((h) => [h.url, h.visits]), [['https://news.example.org/a', 4]]) // 90 days, web only
+  assert.deepEqual(readdirSync(tmpdir()).filter((n) => n.startsWith('boathouse-owner-chrome-')), []) // temp copies removed
+  await assert.rejects(readChrome('../../etc', want, { root }), /not a Chrome profile/)
+})
+
+test('reader: no Keychain prompt when only bookmarks and history are wanted', darwin, async () => {
+  let asked = 0
+  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { root: fixture(), now: () => NOW, keychain: async () => (asked++, PASSWORD) })
+  assert.equal(asked, 0)
+  assert.equal(r.cookies.length + r.logins.length, 0)
+})
+
+test('cookies become jar details for their own site; expired and unusable ones are skipped', () => {
+  const base = { host: '.github.com', name: 'a', value: 'v', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' as const }
+  const d = cookieToDetails({ ...base, expires: NOW_S + 100 }, NOW_S)!
+  assert.equal(d.url, 'https://github.com/'); assert.equal(d.domain, '.github.com'); assert.equal(d.sameSite, 'lax')
+  assert.equal(cookieToDetails({ ...base, expires: NOW_S - 1 }, NOW_S), null)
+  assert.equal(cookieToDetails({ ...base, host: '.github.io' }, NOW_S), null) // a public suffix is no site
+  assert.equal(cookieToDetails({ ...base, host: 'a b' }, NOW_S), null)
+  assert.equal(cookieToDetails({ ...base, secure: false, sameSite: 'None' }, NOW_S)!.sameSite, 'unspecified')
+})
+
+test('autofill matching: https only, same host or same registrable domain, never a lookalike', () => {
+  const l = { origin: 'https://accounts.example.com' }
+  assert.ok(loginMatches(l, 'https://accounts.example.com/login'))
+  assert.ok(loginMatches(l, 'https://www.example.com/'))
+  assert.ok(!loginMatches(l, 'http://accounts.example.com/'))
+  assert.ok(!loginMatches(l, 'https://evil-example.com/'))
+  assert.ok(!loginMatches(l, 'https://example.com.evil.net/'))
+  assert.ok(!loginMatches(l, 'https://user:pw@example.com/'))
+  assert.ok(!loginMatches(l, 'not a url'))
+  assert.ok(!loginMatches({ origin: 'https://a.github.io' }, 'https://b.github.io/'))
+  assert.ok(loginMatches({ origin: 'https://localhost:3000' }, 'https://localhost:3000/'))
+})
+
+test('what the renderer gets about a login has no password; the fill script carries it as data only', () => {
+  const info = loginInfo({ id: '1', origin: 'https://www.example.com', username: 'alice', password: SECRET })
+  assert.deepEqual(Object.keys(info).sort(), ['host', 'id', 'site', 'username'])
+  assert.ok(!JSON.stringify(info).includes(SECRET))
+  const evil = '";alert(1);//'
+  const code = fillScript('u', evil)
+  assert.doesNotThrow(() => new Function(code)) // still a valid program: the value is a JSON string, not code
+  // run it against a tiny DOM
+  const set: Record<string, string> = {}
+  const input = (name: string, type?: string, form?: unknown) => ({ name, type, form, getBoundingClientRect: () => ({ width: 1, height: 1 }), dispatchEvent() {}, compareDocumentPosition: () => 4 })
+  const pw = input('pw', 'password', null), user = input('user', 'text', null)
+  const doc = { querySelectorAll: (q: string) => (q.includes('password') ? [pw] : [user]) }
+  const proto = { value: undefined }
+  Object.defineProperty(proto, 'value', { set(this: { name: string }, v: string) { set[this.name] = v } })
+  const out = new Function('document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'Node', `return ${code}`)(doc, () => ({ visibility: 'visible' }), { prototype: proto }, class {}, { DOCUMENT_POSITION_FOLLOWING: 4 })
+  assert.equal(out, 'both'); assert.deepEqual(set, { user: 'u', pw: evil })
+})
+
+test('static: passwords never reach the server or the renderer, and leave main only through the fill', () => {
+  const src = readFileSync(join(import.meta.dirname, 'chromeOwner.ts'), 'utf8')
+  assert.ok(!/fetch\(|from '\.\/server'|serverUrl|serverToken/.test(src), 'no server calls in chromeOwner.ts')
+  const uses = src.split('\n').filter((l) => /\.password\b|fillScript\(/.test(l))
+  assert.equal(uses.length, 1, uses.join('\n')) // the one fill line
+  assert.ok(/executeJavaScriptInIsolatedWorld/.test(uses[0]!) || /fillScript/.test(uses[0]!))
+  const preload = readFileSync(join(import.meta.dirname, '../preload/index.ts'), 'utf8')
+  assert.ok(!/password'?\s*[:=]/i.test(preload.slice(preload.indexOf('chromeOwner:'))) , 'preload exposes no password field')
+  const log = src.split('\n').filter((l) => /console\./.test(l))
+  assert.ok(log.every((l) => /importSummary/.test(l)), 'only counts are logged')
+})
+
+test('bookmarks: web addresses only, folders flattened', () => {
+  assert.deepEqual(bookmarksOf(JSON.stringify({ roots: { a: { type: 'folder', children: [{ type: 'url', name: 'x', url: 'https://x.com/' }, { type: 'url', name: 'j', url: 'javascript:1' }] } } })).map((b) => b.url), ['https://x.com/'])
+})
+
+// ---- history recording and address-bar suggestions ----
+const H = (url: string, title: string, visits: number, ageH: number, imported = false): HistoryRow => ({ kind: 'visited', url, title, visits, at: NOW - ageH * 3_600_000, ...(imported ? { imported } : {}) })
+
+test('recording: web pages only, a count per address, fragment dropped', () => {
+  const h: HistoryRow[] = []
+  for (const u of ['about:blank', 'file:///etc/passwd', 'javascript:1', 'data:text/html,hi', 'chrome://settings', 'https://u:p@x.com/']) assert.equal(recordVisit(h, u, 't', NOW), false, u)
+  assert.equal(h.length, 0)
+  assert.ok(recordVisit(h, 'https://example.com/a#top', 'Example', NOW) && recordVisit(h, 'https://example.com/a#other', 'Example 2', NOW + 5))
+  assert.equal(h.length, 1); assert.equal(h[0]!.visits, 2); assert.equal(h[0]!.url, 'https://example.com/a'); assert.equal(h[0]!.title, 'Example 2')
+})
+
+test('ranking: host-prefix first, then visits and recency; bookmark wins a tie; one row per address', () => {
+  const store = {
+    bookmarks: [{ kind: 'bookmark' as const, title: 'Docs', url: 'https://docs.example.com/', at: NOW - 1000 }],
+    history: [H('https://example.com/', 'Example', 3, 1), H('https://news.com/example-story', 'A story about example', 50, 1), H('https://docs.example.com/', 'Docs', 9, 2), H('https://other.org/', 'Other', 1, 1)],
+  }
+  const r = rankSites(store, 'exam', NOW, 8)
+  assert.equal(r[0]!.url, 'https://example.com/') // host prefix beats a path/title match even with fewer visits
+  assert.equal(r.filter((x) => x.url === 'https://docs.example.com/').length, 1)
+  assert.ok(!r.some((x) => x.url === 'https://other.org/'))
+  assert.equal(r.at(-1)!.url, 'https://news.com/example-story') // substring match last despite 50 visits
+  assert.equal(rankSites(store, 'doc', NOW)[0]!.kind, 'bookmark')
+  assert.deepEqual(rankSites(store, '   ', NOW), [])
+  const many = { bookmarks: [], history: Array.from({ length: 40 }, (_, i) => H(`https://example${i}.com/`, 'e', 1, i)) }
+  assert.equal(rankSites(many, 'example', NOW, 5).length, 5) // the renderer gets only what it asked for
+})
+
+test('inline completion: typed text kept, completed from the best address, never when already whole', () => {
+  const rows = [{ kind: 'visited' as const, url: 'https://www.github.com/natejly', title: '', at: 1 }]
+  assert.equal(inlineComplete('gith', rows), 'github.com/natejly')
+  assert.equal(inlineComplete('GitH', rows), 'GitHub.com/natejly')
+  assert.equal(inlineComplete('https://www.git', rows), 'https://www.github.com/natejly')
+  assert.equal(inlineComplete('github.com/natejly', rows), undefined)
+  assert.equal(inlineComplete('hub', rows), undefined) // only a prefix of the address completes
+  assert.equal(inlineComplete('git hub', rows), undefined)
+  assert.equal(inlineComplete('', rows), undefined)
+  const s = suggest({ bookmarks: [], history: [H('https://github.com/', 'GitHub', 5, 1)] }, 'gi', NOW)
+  assert.equal(s.inline, 'github.com'); assert.equal(s.rows.length, 1)
+})

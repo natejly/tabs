@@ -2,7 +2,7 @@ import http from 'node:http'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
-// Redesign markup: the address is a pill (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
+// Redesign markup: the address fills the row (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
 test('⌘T Browser row opens a web tab; links with target=_blank open beside; Ask and Hand to Bot', async ({ page }) => {
   const srv = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html')
@@ -23,7 +23,8 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await page.locator('.web-addr-show').click()
     await expect(page.getByLabel('Address')).toHaveValue(url)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Find in page' }).click()
+    await page.getByRole('button', { name: 'More' }).click() // Find in page lives in the overflow menu
+    await page.getByRole('menuitem', { name: /^Find in page/ }).click()
     await expect(page.getByRole('search')).toBeVisible()
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
@@ -34,5 +35,36 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await expect(sheet.getByRole('checkbox')).toBeChecked() // sharing the login is on by default
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)
+  } finally { srv.close() }
+})
+
+// The page is fully interactive: typing and Enter reach a login form in the page, no overlay eats clicks, and a second address submit still navigates after the first page's title arrived.
+test('page gets clicks and keys; a later address Enter still navigates', async ({ page }) => {
+  const seen: string[] = []
+  const srv = http.createServer((req, res) => {
+    seen.push(req.url ?? '')
+    res.setHeader('content-type', 'text/html')
+    res.end(req.url?.startsWith('/done') ? '<title>Done</title><p>done</p>' : '<title>Form</title><form action="/done"><input id="u" name="u" autofocus style="width:90%;height:80px"></form>')
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`
+  try {
+    await page.locator('.rail').waitFor()
+    await page.keyboard.press('Meta+t')
+    await page.getByRole('option', { name: /^Browser/ }).first().click()
+    const addr = page.getByLabel('Address')
+    await addr.fill(base + '/')
+    await addr.press('Enter')
+    await expect(page.locator('.wb-tab.on')).toContainText('Form')
+    const box = (await page.locator('.web-view').boundingBox())!
+    await page.mouse.click(box.x + 40, box.y + 40) // lands on the page's field, not an overlay
+    await page.keyboard.type('alice')
+    await page.keyboard.press('Enter') // goes to the page, which submits its form
+    await expect.poll(() => seen.some((u) => u.startsWith('/done?u=alice'))).toBe(true)
+    await page.keyboard.press('Meta+l') // an app shortcut still reaches the toolbar
+    await expect(page.getByLabel('Address')).toBeFocused()
+    await page.getByLabel('Address').fill(base + '/done2')
+    await page.getByLabel('Address').press('Enter') // after titles arrived: used to be queued forever
+    await expect.poll(() => seen.includes('/done2')).toBe(true)
   } finally { srv.close() }
 })

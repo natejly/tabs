@@ -1,4 +1,4 @@
-import type { AgentStatus, SearchHit } from '@boathouse/protocol'
+import type { AgentStatus, OwnerSite, SearchHit } from '@boathouse/protocol'
 import { fuzzyMatch } from './groupEntries'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import type { PanelItem } from './panel'
@@ -23,13 +23,15 @@ export type Row =
   | { k: 'item'; i: OItem }
   | { k: 'preview'; url: string; botId: string }
   | { k: 'web'; url: string; botId: string }
+  /** The owner's imported Chrome bookmark or visited page (desktop main matched it; owner-only, never shown to a Bot). */
+  | { k: 'site'; s: OwnerSite; botId: string }
   | { k: 'browser'; url: string; botId: string }
   | { k: 'external'; url: string }
   | { k: 'ask'; botId: string; text: string }
   | { k: 'cmd'; c: OCommand }
   | { k: 'hit'; h: SearchHit }
 export type Group = 'command' | 'bot' | 'thread' | 'file' | 'canvas' | 'link' | 'ask' | 'search'
-export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'web' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'new' || r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
+export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'web' || r.k === 'site' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'new' || r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
 
 export type Parsed =
   | { mode: 'empty' }
@@ -74,7 +76,7 @@ export function textScore(q: string, text: string): number {
 /** Up to 10, halving every day. */
 export const recency = (at: number, now: number): number => (at > 0 ? 10 * Math.pow(0.5, Math.max(0, now - at) / 86_400_000) : 0)
 
-export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[] }
+export interface Source { bots: OBot[]; threads: OThread[]; items: OItem[]; focusBot?: OBot; now: number; localOk?: boolean; /** The in-app Browser tab kind exists. */ web?: boolean; browser?: boolean; commands?: OCommand[]; hits?: SearchHit[]; /** Imported Chrome bookmarks and visited pages already matched to the typed text. */ sites?: OwnerSite[] }
 
 const TIE: Group[] = ['thread', 'file', 'canvas', 'bot', 'command']
 const PER_GROUP = 3, PER_FILTER = 8, PER_COMMANDS = 40, CREATE_BOOST = 25
@@ -140,7 +142,8 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   const linkRow: Row[] = !link ? [] : link.kind === 'local' ? [{ k: 'preview', url: link.url, botId: fb?.id ?? src.bots[0]?.id ?? '' }] : [...(src.web && webBot ? [{ k: 'web', botId: webBot, url: link.url } as Row] : []), ...(src.browser && fb ? [{ k: 'browser', botId: fb.id, url: link.url } as Row] : []), { k: 'external', url: link.url }]
   // Search hits (the old ⌘K typed search over chats, files, Library, memory, tasks, routines): after the ranked rows, before Ask.
   const hitRows: Row[] = p.mode === 'auto' && (filter === 'all' || filter === 'search') ? (src.hits ?? []).slice(0, filter === 'all' ? PER_GROUP : 20).map((h) => ({ k: 'hit', h })) : []
-  return [...linkRow, ...found, ...hitRows, ...ask]
+  const siteRows: Row[] = p.mode === 'auto' && src.web && webBot && (filter === 'all' || filter === 'search') ? (src.sites ?? []).slice(0, 4).map((x) => ({ k: 'site', s: x, botId: webBot })) : []
+  return [...linkRow, ...found, ...siteRows, ...hitRows, ...ask]
 }
 
 export const statusWord = (s: AgentStatus): string => ({ idle: 'Ready', thinking: 'Thinking', working: 'Working', waiting: 'Needs you' })[s] ?? 'Ready'
@@ -153,6 +156,7 @@ export const rowLabel = (r: Row, bots: OBot[]): string => {
     case 'item': return r.i.item.title
     case 'preview': return `Open preview: ${previewLabel(r.url)}`
     case 'web': return 'Open in Browser tab'
+    case 'site': return r.s.title
     case 'browser': return `Open in ${name(r.botId)}'s browser`
     case 'external': return 'Open in your browser'
     case 'cmd': return r.c.label

@@ -64,11 +64,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone', 'ntfy', 'push', 'alerts'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.logins', 'Logins', 'privacy', { ios: true, cond: true, kw: ['chrome', 'cookies', 'sites'], was: ['Chrome logins'] }),
+  e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['import from chrome', 'cookies', 'passwords', 'bookmarks', 'history', 'saved passwords', 'autofill', 'address bar'] }),
   e('general.dev-mode', 'Dev mode', 'general', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
   e('general.setup', 'Setup', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'welcome'] }),
 
   // Appearance
   e('appearance.theme', 'Theme', 'general', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
+  e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'] }),
   e('appearance.accent', 'Accent', 'general', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'general', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
   e('appearance.text-size', 'Text size', 'general', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
