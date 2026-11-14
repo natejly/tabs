@@ -213,6 +213,15 @@ test('a new owner message halts what is in flight and starts over', run(async ({
   assert.deepEqual(said(), ['Ben: Ben answers the new one'])
 }))
 
+test('a Bot archived while it is answering does not post into the crew', run(async ({ cast, ctx, a, owner, idle, said }) => {
+  cast.say(a.id, { text: 'This should not be posted', delay: 50 })
+  await owner('@Ann answer this', 'gone1')
+  await waitFor(() => cast.active === 1)
+  ctx.agents.update(a.id, { archived: true })
+  await idle()
+  assert.deepEqual(said(), [])
+}))
+
 test('each Bot reads only what is new since its last turn, and the owner is not told twice', run(async ({ cast, a, b, owner, idle }) => {
   cast.say(a.id, { text: 'one' }, { text: 'two' })
   await owner('@Ann first', 'm1')
