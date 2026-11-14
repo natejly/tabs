@@ -15,8 +15,8 @@
 .chat:has(.chat-bar) .transcript.transcript { padding-top: 92px; scroll-padding-top: 92px; }
 
 /* ---- transcript: 760 column centered, item gap 22 ---- */
-.chat .transcript-col { max-width: var(--col-w); margin-inline: auto; gap: 22px; }
-.chat .transcript-col:has(> .greet) { max-width: none; padding: 36px 24px 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
+.chat .transcript-col { max-width: none; gap: 22px; } /* spans the pane inside the transcript padding: Bot left, owner right */
+.chat .transcript-col:has(> .greet) { max-width: none; padding: 36px 0 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
 
 /* Bot turns as prose (messageBubbles off): the 24px character beside the first message, content column from 38px */
 .chat:not(.crew-view) .transcript:not(.bubbles) .bot-item { position: relative; padding-left: 38px; }
@@ -42,7 +42,9 @@
 .chat.crew-view .transcript.bubbles .sender-body .bub-agent { padding-left: 0; }
 
 /* owner messages: neutral raised bubble, right aligned, capped at 480 */
-.chat .msg-user { max-width: min(82%, 480px); }
+.chat .msg-user { max-width: min(70%, 720px); }
+/* Bot bubbles stop at 70% of the pane (+ the 38px avatar column) / 720; cards and steps keep the wider column cap */
+.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: min(calc(70% + 38px), 758px); }
 .chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 18px 18px 4px 18px; background: var(--surface-2); color: var(--text); font-size: 15px; line-height: 1.5; }
 
 /* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */
