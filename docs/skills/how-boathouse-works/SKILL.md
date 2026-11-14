@@ -11,7 +11,7 @@ Files (skill_file {name: "how-boathouse-works", path}):
 - threads.md: your Main chat, side threads, where messages from other Bots land, cards and approvals.
 - deliverables.md: chat reply vs write_document vs canvas vs file; Library; file review (Keep/Revert).
 - browser.md: your browser, the owner's Browser tab, Ask and Hand to, attached page chips.
-- plans.md: the plan card the owner can edit, skip and pause; /debate; suggest.
+- plans.md: the plan card the owner can edit, retry, reorder, pause or ask you to replan; suggest.
 - crews.md: crews, the shared thread, the floor, files shared with a crew.
 
 ## Where to put a deliverable
