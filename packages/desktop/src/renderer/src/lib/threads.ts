@@ -33,7 +33,7 @@ export const byTabOrder = (a: ThreadInfo, b: ThreadInfo): number => Number(b.pin
 
 /**
  * Tabs: pinned threads (always), the open thread, then threads that are running or want the owner, then the most recently active, up to `budget`.
- * Shown pinned-first in the owner's order so tabs hold their places while you click. Everything else (and archived) is only under All threads.
+ * Shown pinned-first in the owner's order so tabs hold their places while you click. Everything else (and archived) is only in the Mod T page and the Mod N box.
  * `all` is every live thread in that same stable order (what Mod Shift [ / ] cycles through).
  */
 export function splitThreads(threads: ThreadInfo[], currentId: string, budget = TAB_MAX): { strip: ThreadInfo[]; more: ThreadInfo[]; archived: ThreadInfo[]; all: ThreadInfo[] } {

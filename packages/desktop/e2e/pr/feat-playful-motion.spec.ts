@@ -16,7 +16,7 @@ const live = (page: Page): Promise<Live[]> => page.evaluate(() => document.getAn
 const api = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json() as Promise<any>)
 
-/** Adds n threads; a title on each lets the next one be created (an untitled thread with no reply is reused). The last is current and empty; more than five puts the rest in the All threads menu. */
+/** Adds n threads; a title on each lets the next one be created (an untitled thread with no reply is reused). The last is current and empty; the rest are found with ⌘N. */
 const threads = async (env: { url: string; token: string }, id: string, n: number) => {
   for (let i = 0; i < n; i++) {
     const t = await api(env, 'POST', `/api/agents/${id}/threads`)
@@ -25,7 +25,8 @@ const threads = async (env: { url: string; token: string }, id: string, n: numbe
 }
 
 test.describe('playful motion', () => {
-  test('popovers: a click animates from the trigger, a key press is instant', async ({ page, env }) => {
+  // The All threads popover this exercised is gone (⌘T page and ⌘N replace it); the .thread-menu motion has no trigger left to test.
+  test.fixme('popovers: a click animates from the trigger, a key press is instant', async ({ page, env }) => {
     const bot = await api(env, 'POST', '/api/agents', { name: 'Motion Pop' })
     await threads(env, bot.id, 8)
     await page.locator('.rail').getByRole('button', { name: 'Motion Pop', exact: true }).click()
@@ -75,9 +76,6 @@ test.describe('playful motion', () => {
       w.__raf = requestAnimationFrame(tick)
     })
     const seen: Live[] = []
-    await page.getByRole('button', { name: 'All threads' }).click()
-    seen.push(...await live(page))
-    await page.keyboard.press('Escape')
     const box = page.locator('.composer textarea')
     await box.fill('one more'); await box.press('Enter')
     for (let i = 0; i < 20; i++) { seen.push(...await live(page)); await page.waitForTimeout(60) }

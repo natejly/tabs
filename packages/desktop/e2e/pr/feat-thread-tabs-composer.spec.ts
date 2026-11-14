@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/threads-composer'
 
-test('thread tabs show at most five with an All threads menu; model and mode sit under the composer', async ({ page, env }) => {
+test('thread tabs show at most five, the rest are found with ⌘N; model and mode sit under the composer', async ({ page, env }) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
   writeFileSync(env.fakeScript, JSON.stringify({ long: { match: 'hold long', reply: 'Done.', holdMs: 120_000 }, short: { match: 'hold short', reply: 'Done.', holdMs: 5_000 } }))
   const bot = ((await call('GET', '/api/agents')) as any[]).find((a) => a.name === 'Bot 01')
@@ -32,18 +32,12 @@ test('thread tabs show at most five with an All threads menu; model and mode sit
   await expect(page.getByRole('tab', { name: /Working/ })).toHaveCount(1) // the running thread stays visible though it is old
   // no horizontal scrolling in the strip
   expect(await page.locator('.thread-tabs').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
-  const all = page.getByRole('button', { name: 'All threads' })
-  await expect(all).toContainText('+')
-  await page.screenshot({ path: `${SHOTS}/header.png`, clip: { x: 0, y: 0, width: 1600, height: 80 } })
-  await all.click()
-  const opts = page.getByRole('listbox', { name: 'All threads' }).getByRole('option')
-  expect(await opts.count()).toBeGreaterThanOrEqual(12)
-  await expect(page.getByRole('combobox', { name: 'Search threads' })).toBeFocused()
-  await page.screenshot({ path: `${SHOTS}/more-menu.png`, clip: { x: 0, y: 0, width: 1600, height: 520 } })
+  // the All threads popover is gone: the ⌘N box finds any thread, running ones first
+  await page.keyboard.press('ControlOrMeta+n')
   await page.keyboard.type('garden')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('tab', { name: /Garden/ })).toHaveAttribute('aria-selected', 'true')
-  await expect(all).toBeVisible()
+  await expect(page.getByRole('button', { name: 'All threads' })).toHaveCount(0)
 
   // header has no model picker; the row under the composer has model + mode
   await expect(page.locator('.chat-float .mp')).toHaveCount(0)
