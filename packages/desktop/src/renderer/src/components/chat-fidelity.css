@@ -14,8 +14,9 @@
 /* the transcript starts under the bar: 64px + the column's 28px */
 .chat:has(.chat-bar) .transcript.transcript { padding-top: 92px; scroll-padding-top: 92px; }
 
-/* ---- transcript: 760 column centered, item gap 22 ---- */
-.chat .transcript-col { max-width: var(--chat-col); margin-inline: auto; gap: 22px; } /* spans the pane up to the column cap, centered: Bot left, owner right of the column */
+/* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */
+.chat { --chat-gap: 12px; }
+.chat .transcript-col { max-width: var(--chat-col); margin-inline: auto; gap: var(--chat-gap); } /* spans the pane up to the column cap, centered: Bot left, owner right of the column */
 .chat .transcript-col:has(> .greet) { padding: 36px 0 0; gap: 16px; } /* an empty thread: the greeting sits top-left, not centered */
 
 /* Bot turns as prose (messageBubbles off): no character, text flush left */
@@ -25,8 +26,11 @@
 .chat .assistant { font-size: 15px; line-height: 1.6; }
 
 /* Bot turns as bubbles (the default): no character; bubble mirrors the owner's (18/18/18/4) on the raised surface */
-.chat .transcript.bubbles .bub-agent .assistant { padding: 12px 16px; font-size: 15px; line-height: 1.55; border: 1px solid var(--border); border-radius: 18px; background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
-.chat .transcript.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: 4px; }
+.chat .transcript.bubbles .bub-agent .assistant { padding: 8px 12px; font-size: 15px; line-height: 1.35; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); color: var(--text); overflow-wrap: anywhere; }
+/* joined corners: a run's bubbles share a 4px corner on the sender's side (the tail keeps it too) */
+.chat .transcript.bubbles .bub-agent .assistant { border-bottom-left-radius: 4px; }
+.chat .transcript.bubbles .bub-agent + .bub-agent .assistant { border-top-left-radius: 4px; }
+.chat .transcript.bubbles .bub-user + .bub-user .bubble.user { border-top-right-radius: 4px; }
 [data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { background: var(--surface-2); }
 .chat .transcript.bubbles .bub-agent .assistant > .md { padding: 0; background: transparent; }
 .chat .transcript.bubbles .bub-agent .assistant .md-table { max-width: 100%; overflow-x: auto; } /* wide content scrolls inside the bubble */
@@ -37,10 +41,10 @@
 .chat .msg-user { max-width: min(70%, 720px); }
 /* Bot bubbles stop at 70% of the pane / 720, like the owner's; cards and steps keep the wider column cap */
 .chat .transcript.bubbles .transcript-col > .bub-agent { max-width: min(70%, 720px); }
-.chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 12px 16px; border: 1px solid var(--border); border-radius: 18px 18px 4px 18px; background: var(--surface-2); color: var(--text); font-size: 15px; line-height: 1.5; }
+.chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 16px 16px 4px 16px; background: var(--surface-2); color: var(--text); font-size: 15px; line-height: 1.35; }
 
 /* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */
-.chat .tool-group-head, .chat .tool-head { min-height: 36px; padding: 0 12px; gap: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-3); font-size: 13px; }
+.chat .tool-group-head, .chat .tool-head { min-height: 32px; padding: 0 12px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-3); font-size: 13px; }
 .chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--surface-hover); color: var(--text-2); }
 .chat .tool-group-label { color: var(--text); font-weight: 500; white-space: nowrap; }
 .chat .tool-group-note { opacity: 1; max-width: 48ch; }
@@ -53,7 +57,7 @@
 @media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
 
 /* thinking / status line: character + call at 14px muted, 24px tall */
-.chat .typing-row { gap: 8px; margin: 0; min-height: 28px; }
+.chat .typing-row { gap: 8px; margin: 0; min-height: 24px; }
 .chat .typing-row .activity-line { font-size: 14px; }
 
 /* ---- greeting: 40px character, text 15/1.5, role 13/1.4, 520px suggestions with an arrow in the Bot color ---- */
