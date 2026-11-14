@@ -132,6 +132,21 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     // The page lives for the whole worker and Playwright cannot remove an init script, so a spec's page.addInitScript (a transcript or fetch stub) would stay live for every later spec: u1's stub of the Throwaway's transcript broke Z3's "Show previous conversation". Gate each script on a marker only this test sets; the clear above removed the last test's marker, so stale scripts are inert from here on.
     const testId = testInfo.testId
     await page.evaluate((t) => localStorage.setItem('__e2e_test', t), testId)
+    // The Computer tab shows only once a Bot's box exists and CI has no container runtime: report a running box by default (page.route does not reach Electron windows, so patch fetch; a spec's own stub wraps this one).
+    const boxStub = () => {
+      const w = window as any
+      if (w.__boxStub) return
+      w.__boxStub = true
+      const orig = window.fetch.bind(window)
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+        const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+        if (method === 'GET' && /^\/api\/agents\/[^/]+\/box$/.test(new URL(url, location.href).pathname)) return Promise.resolve(new Response(JSON.stringify({ state: 'running', provider: 'fake', label: 'Fake' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+        return orig(input, init)
+      }
+    }
+    await page.evaluate(boxStub)
+    await page.addInitScript(boxStub)
     const addInitScript = page.addInitScript
     rawAddInitScript.set(page, addInitScript)
     page.addInitScript = (async (script: unknown, arg?: unknown) => {
