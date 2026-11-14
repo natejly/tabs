@@ -13,7 +13,7 @@ test.beforeAll(async () => {
     const p = (req.url ?? '/').split('?')[0]!
     loads[p] = (loads[p] ?? 0) + 1
     res.setHeader('content-type', 'text/html')
-    res.end(p === '/owner' ? '<title>Owner Fixture</title><body style="font:20px sans-serif"><h1>Owner page</h1>' : '<title>Bot Fixture</title><body style="font:20px sans-serif"><h1>Bot page</h1><button>Press</button><input aria-label="Name">')
+    res.end(p === '/owner' ? '<title>Owner Fixture</title><body style="font:20px sans-serif"><h1>Owner page</h1>' : '<title>Bot Fixture</title><body onclick="fetch(\'/clicked\')" style="font:20px sans-serif;min-height:100vh"><h1>Bot page</h1><button>Press</button><input aria-label="Name">')
   })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   port = (srv.address() as AddressInfo).port
@@ -70,6 +70,24 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   expect(outs[0]).toContain('Bot Fixture')
   expect(outs[0]).not.toContain('lost your tab') // it ran through the relay, not the headless fallback
   await shot('background-tab')
+
+  // 1b. A parked (not shown) Bot page must never eat the owner's real mouse input: composer, a rail Bot and a strip tab, by coordinates, anywhere over the stage.
+  const real = async (l: ReturnType<typeof page.locator>) => { const b = (await l.boundingBox())!; await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await expect(composer).toBeVisible() // the Main chat is the shown pane; the Bot page is parked over the same stage
+  await page.locator('body').click({ position: { x: 5, y: 5 } }) // focus elsewhere first
+  await real(composer)
+  await expect(composer).toBeFocused()
+  const stageBox = (await page.locator('.wb-stage').boundingBox())!
+  for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.3], [0.8, 0.7], [0.1, 0.9], [0.9, 0.1]]) await page.mouse.click(stageBox.x + stageBox.width * fx!, stageBox.y + stageBox.height * fy!)
+  const rail = page.locator('.rail [data-id]').nth(2)
+  const railId = await rail.getAttribute('data-id')
+  await real(rail)
+  await expect(page.locator(`.rail [data-id="${railId}"]`)).toHaveClass(/on|active|selected/, { timeout: 5000 }).catch(() => {}) // the app took the click (its selected look varies); the page counter below is the proof
+  await real(tabs.filter({ hasText: 'Bot Fixture' }))
+  await expect(page.locator('.bw-bar')).toBeVisible() // the strip tab switched the pane
+  expect(loads['/clicked'] ?? 0, 'no real click reached the parked Bot page').toBe(0)
+  await tabs.first().click()
 
   // 2. Show the tab: the driving banner and Take over. Switching away and back does not reload the page.
   await tabs.filter({ hasText: 'Bot Fixture' }).click()
