@@ -209,7 +209,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
     const out = ctx.agents.update(c.req.param('id'), patch)
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
-    for (const k of ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes'] as const) {
+    for (const k of ['skipPermissions', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
       if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
     }
     return c.json(out)

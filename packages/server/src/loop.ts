@@ -62,6 +62,7 @@ const UNWIND_MS = 10_000 // L10: longest wait for a stopped run to unwind before
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
+const MAC_NEVER = "Not run: this Mac's Commands on this Mac setting is Never, so Bots can't use it. Tell the owner to change it in Settings > Approvals & privacy > Commands on this Mac (Ask every time or Always allow)."
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
@@ -1801,6 +1802,12 @@ export class Loop {
         const carry = !!def.gateWhenTainted && onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && [...(turn.chat ?? [])].some((s) => !ctx.approvals.macSeen(t.mSessionId).has(s))
         const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && (softTaint || carry))
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
+        // Mac host calls: the daemon's own Local tools setting. 'never' fails here; 'ask' takes a human tap or the Bot's Skip permissions ('skip' frame), never a bare 'standing'.
+        const macHost = onMacSurface(ctx, snap.owner.get(u.name), gateSurface)
+        const macLevel = macHost ? ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission : undefined
+        if (macLevel === 'never') return finish('error', MAC_NEVER, true)
+        const skipOn = source === 'user' && !o.child && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
+        const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
         const assistant = ctx.settings.get().assistant
         const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
         // A Skip floor (send, payment, force-push, vault) is judged here so the plan, decide and Skip paths all agree on it.
@@ -1813,11 +1820,11 @@ export class Loop {
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
         const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
-        if (gd.kind === 'plan') {
+        if (gd.kind === 'plan' && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
         } else if (sandboxAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'sandbox' }) // no-network sandbox, writes only to versioned files
-        } else if (gd.kind === 'decide' && !autoVet) {
+        } else if (gd.kind === 'decide' && !autoVet && !macAsk) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
           const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
@@ -1860,9 +1867,8 @@ export class Loop {
             if (g.authorizedBy === 'approval' && g.ownerAlways && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
-          // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.
-          if (authorizedBy === 'standing' && onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child
-            && ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission === 'ask') {
+          // E9: the daemon's own gate is on 'ask' and only takes a human approval, so a grant's 'standing' would be refused. Raise the per-chat Mac card once instead.
+          if (authorizedBy !== 'approval' && macAsk) { // standing, auto-review, auto-mode: none are a human tap
             if (ctx.approvals.macAllowed(t.mSessionId)) authorizedBy = 'approval'
             else {
               const g = await ask({ title: 'Use your Mac in this chat?', skip: false, force: true, chatRule: false, grant: false, remember: undefined })
@@ -1872,6 +1878,8 @@ export class Loop {
             }
           }
         }
+        // Skip permissions waived the card (no floor hit): say so on the frame instead of passing it off as an approval.
+        if (authorizedBy === 'standing' && macHost && skipOn) authorizedBy = 'skip'
       }
       if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_NOT_RUN)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.

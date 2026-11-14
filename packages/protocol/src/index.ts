@@ -1485,7 +1485,8 @@ export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 
 // ---- 2. Bridge frames ----
 /** 'owner': a direct click on a widget. */
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'auto-mode' | 'owner'
+/** 'skip' = the Bot's Skip permissions waived the card (the owner's standing choice, not a tap on this request). */
+export type AuthorizedBy = 'approval' | 'standing' | 'skip' | 'auto-review' | 'auto-mode' | 'owner'
 
 export type RequestFrame =
   | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
