@@ -25,21 +25,33 @@
 .wb-live { background: var(--bot-strong); animation: dot-pulse 1.8s ease-in-out infinite; }
 .wb-dirty { background: var(--text-2); }
 .wb-strip .thread-menu { left: auto; right: 0; }
-.wb-newtab { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: var(--s-6) var(--s-7); }
-.wb-nt-in { width: min(1120px, 100%); display: flex; flex-direction: column; gap: var(--s-4); align-self: flex-start; }
-.wb-nt-search { display: flex; align-items: center; gap: var(--s-3); height: 48px; padding: 0 var(--s-4); border: 1px solid var(--border); border-radius: 24px; background: var(--surface); color: var(--text-3); }
+.wb-newtab { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; justify-content: center; padding: var(--s-8) var(--s-7); }
+.wb-nt-in { width: min(760px, 100%); display: flex; flex-direction: column; gap: var(--s-5); align-self: flex-start; margin-top: var(--s-6); }
+.wb-nt-lede { margin: 0; text-align: center; font-size: var(--fs-1); color: var(--text-3); }
+.wb-nt-search { display: flex; align-items: center; gap: var(--s-3); height: 56px; padding: 0 var(--s-5); border: 1px solid var(--border); border-radius: 28px; background: var(--surface); color: var(--text-3); }
 .wb-nt-search:focus-within { border-color: var(--bot-strong, var(--border)); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
 .wb-nt-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-3); }
-.wb-nt-scope { font-size: var(--fs-0); white-space: nowrap; }
-.wb-nt-cols { display: flex; gap: var(--s-8); align-items: flex-start; }
-.wb-nt-col { min-width: 0; display: flex; flex-direction: column; gap: var(--s-3); }
-.wb-nt-cont { flex: 1.15; }
-.wb-nt-start { flex: 1; max-width: 520px; }
-.wb-nt-h { margin: 0; padding: 0 var(--s-3); font-size: var(--fs-3); font-weight: 600; color: var(--text); }
-.wb-nt-grp { display: flex; flex-direction: column; gap: 2px; }
+.wb-nt-body { display: flex; flex-direction: column; gap: var(--s-5); }
+.wb-nt-grp { display: flex; flex-direction: column; gap: var(--s-2); }
 .wb-nt-gh { margin: 0; padding: var(--s-1) var(--s-3); font-size: var(--fs-0); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
-.wb-nt-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: var(--s-2); }
+.wb-nt-bots { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--s-2); }
+.wb-nt-bot { position: relative; display: flex; flex-direction: column; border: 1px solid transparent; border-radius: var(--radius-lg); }
+.wb-nt-bot:hover { background: var(--surface-hover); }
+.wb-nt-bot.sel { border-color: var(--bot-strong, var(--border)); background: var(--surface-hover); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
+.wb-nt-botbtn { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-3) var(--s-2); border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
+.wb-nt-name { max-width: 100%; font-size: var(--fs-1); font-weight: 600; }
+.wb-nt-main { position: absolute; top: var(--s-1); right: var(--s-1); height: 20px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: var(--fs-0); cursor: pointer; opacity: 0; }
+.wb-nt-bot:hover .wb-nt-main, .wb-nt-main:focus-visible { opacity: 1; }
+.wb-nt-main:hover { color: var(--text); }
+.wb-nt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.wb-nt-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; height: 104px; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.wb-nt-tile:hover { background: var(--surface-hover); }
+.wb-nt-tile.sel { border-color: var(--bot-strong, var(--border)); background: var(--surface-hover); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
+.wb-nt-tico { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: var(--s-2); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); }
+.wb-nt-tlabel { font-size: var(--fs-2); font-weight: 600; }
+.wb-nt-tile .wb-nt-sub { max-width: 100%; }
 .wb-nt-item { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 44px; padding: var(--s-1) var(--s-3); border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-1); text-align: left; cursor: pointer; min-width: 0; }
+.wb-nt-item:hover { background: var(--surface-hover); }
 .wb-nt-item.sel { background: var(--surface-hover); box-shadow: inset 3px 0 0 var(--bot-strong, var(--border)); }
 .wb-nt-ico { flex: none; width: 28px; display: grid; place-items: center; color: var(--text-3); }
 .wb-nt-ext { height: 16px; padding: 0 var(--s-1); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 9.5px; font-weight: 700; line-height: 16px; letter-spacing: .04em; }
@@ -49,19 +61,13 @@
 .wb-nt-st.st-working, .wb-nt-st.st-thinking { color: var(--bot-strong, var(--text-2)); }
 .wb-nt-st.st-needs-you { color: var(--needs, var(--warn)); }
 .wb-nt-verb { flex: none; white-space: nowrap; }
-.wb-nt-card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.wb-nt-card.sel { border-color: var(--bot-strong, var(--border)); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
-.wb-nt-cardbtn { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-3) var(--s-2) var(--s-1); border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
-.wb-nt-name { max-width: 100%; font-size: var(--fs-1); font-weight: 600; }
-.wb-nt-main { margin: 0 var(--s-2) var(--s-2); height: 24px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-0); cursor: pointer; }
-.wb-nt-main:hover, .wb-nt-main:focus-visible { background: var(--surface-hover); color: var(--text); }
-.wb-nt-sub-list { display: flex; flex-direction: column; gap: 2px; padding-left: var(--s-6); }
-.wb-nt-local { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-3) var(--s-2) 52px; }
-.wb-nt-local input { flex: 1; min-width: 0; height: 32px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-1); }
-.wb-nt-link { align-self: flex-start; margin: var(--s-1) var(--s-3); padding: 0; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-0); cursor: pointer; text-decoration: underline; }
-.wb-nt-link:hover { color: var(--text); }
-.wb-nt-none, .wb-nt-hint { margin: 0; padding: 0 var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
-@media (max-width: 900px) { .wb-nt-cols { flex-direction: column; } .wb-nt-start { max-width: none; width: 100%; } .wb-nt-scope { display: none; } }
+.wb-nt-pop { display: flex; flex-direction: column; gap: 2px; padding: var(--s-1); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.wb-nt-local { display: flex; gap: var(--s-2); padding: var(--s-1); }
+.wb-nt-local input { flex: 1; min-width: 0; height: 36px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-1); }
+.wb-nt-none { margin: 0; padding: 0 var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
+.wb-nt-hint { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1) var(--s-4); margin: 0; font-size: var(--fs-0); color: var(--text-3); }
+.wb-nt-hint span { display: inline-flex; align-items: center; gap: var(--s-1); }
+@media (max-width: 760px) { .wb-nt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .wb-stage { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
 .wb-pane.solo { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
