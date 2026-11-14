@@ -106,7 +106,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await page.locator(T).getByRole('textbox', { name: 'Message' }).fill('what does this page say?')
   await page.keyboard.press('Enter')
   await expect(chip).toHaveCount(0)
-  let att: { id: string }
+  let att: { id: string; web?: { title: string; url: string } }
   await expect.poll(async () => {
     const t = await call('GET', `/api/agents/${chatBot}/transcript?limit=50`)
     const um = (t.entries ?? t.items ?? []).map((e: any) => e.body ?? e).find((b: any) => b.kind === 'user_message' && b.attachments?.length)
@@ -115,6 +115,11 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   }, { timeout: 20_000 }).toBe(true)
   const row = await call('GET', `/api/attachments/${att!.id}`)
   expect(row.source).toBe('web')
+  // The owner's bubble shows only what they typed plus a page chip; the page's title and address ride on the attachment, never in the message text.
+  expect(att!).toMatchObject({ web: { title: 'Attach Fixture' } })
+  const bubble = page.locator(`${T} .bubble.user`).last()
+  await expect(bubble.locator('.page-ref')).toContainText('Attach Fixture')
+  await expect(bubble).not.toContainText('About this page, quoted')
   expect(row.text).toContain('ALPHA-VISIBLE-HEADING')
   expect(row.text).toContain('Select this sentence')
   for (const secret of ['SECRET-FORM-VALUE', 'SECRET-INPUT-VALUE', 'SECRET-COOKIE', 'HIDDEN-DIV-TEXT', 'sid=']) expect(JSON.stringify(row)).not.toContain(secret)

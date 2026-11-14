@@ -19,6 +19,19 @@ const ENTRIES = {
     { tool: 'todo_write', holdMs: 9000, input: plan(['completed', 'in_progress', 'pending', 'pending']) },
     { tool: 'todo_write', input: plan(['completed', 'completed', 'cancelled', 'completed', 'completed']) },
   ] },
+  // A run that ends with step 2 failed (and 3 behind it): the card stays with Retry. The script entries below answer what the owner then triggers.
+  'steer-fail': { match: 'steer fail demo', tool: '', input: {}, steps: [
+    { tool: 'todo_write', input: plan(['completed', 'failed', 'failed', 'failed', 'failed']) },
+  ] },
+  'steer-retry': { match: 'Retry step 2', tool: '', input: {}, steps: [
+    { tool: 'todo_write', input: plan(['completed', 'completed', 'completed', 'completed', 'completed']) },
+  ] },
+  'steer-replan': { match: 'Replan', tool: '', input: {}, steps: [
+    { tool: 'todo_write', input: { todos: [
+      { id: 's2', content: 'Call the venue instead', status: 'pending' },
+      { id: 's6', content: 'Book the backup room', status: 'pending' },
+    ] } },
+  ] },
   // A step that needs the owner: a destructive shell call raises an approval card.
   'steer-need': { match: 'steer need demo', tool: '', input: {}, steps: [
     { tool: 'todo_write', input: plan(['completed', 'in_progress', 'pending', 'pending']) },
@@ -143,7 +156,61 @@ test('plan card: stop during a pause ends the run', async ({ page }) => {
   await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' }) // Stop is a typed stop-intent while a turn is busy (no button)
   await box.fill('stop'); await box.press('Enter')
-  await expect(card(page)).toHaveCount(0, { timeout: 15_000 })
+  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 15_000 }) // the run ended; the plan stays, ready to edit or continue
+  await expect(card(page).getByRole('button', { name: 'Pause' })).toHaveCount(0)
+})
+
+test('plan card: edit, add, move and remove steps with no run going; Enter saves, Escape cancels', async ({ page }) => {
+  await ask(page, 'steer fail demo')
+  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await expect(card(page).getByRole('button', { name: 'Pause' })).toHaveCount(0)
+  await expect(card(page).getByRole('button', { name: /to replan/ })).toBeVisible()
+  await row(page, 's5').hover()
+  await expect(row(page, 's5').getByRole('button', { name: 'Move step 5 up' })).toHaveCount(0) // s4 failed, so s5 cannot pass it
+  await card(page).getByRole('button', { name: 'Add a step' }).click()
+  const add = card(page).getByRole('textbox', { name: 'New step' })
+  await add.fill('Check parking'); await add.press('Escape')
+  await expect(card(page).locator('.sp-row')).toHaveCount(5)
+  await card(page).getByRole('button', { name: 'Add a step' }).click()
+  await card(page).getByRole('textbox', { name: 'New step' }).fill('Check parking')
+  await card(page).getByRole('textbox', { name: 'New step' }).press('Enter')
+  await expect(card(page).locator('.sp-row')).toHaveCount(6)
+  const added = card(page).locator('.sp-row', { hasText: 'Check parking' })
+  await added.hover()
+  await added.getByRole('button', { name: /Remove step/ }).click()
+  await expect(card(page).locator('.sp-row')).toHaveCount(5)
+})
+
+test('plan card: a failed step shows Retry; Edit then Retry starts a new turn in the same thread', async ({ page, theme }) => {
+  await ask(page, 'steer fail demo')
+  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await expect(row(page, 's2')).toHaveAttribute('data-status', 'failed')
+  await expect(row(page, 's2').getByRole('button', { name: 'Retry step 2' })).toBeVisible()
+  await shot(page, theme, 'plan-failed')
+  await row(page, 's2').hover()
+  await row(page, 's2').getByRole('button', { name: 'Edit step 2' }).click()
+  const input = row(page, 's2').getByRole('textbox', { name: 'Step text' })
+  await input.fill('Request quotes from two venues')
+  await row(page, 's2').getByRole('button', { name: 'Save and retry' }).click()
+  await expect(page.locator('.transcript')).toContainText('Retry step 2: Request quotes from two venues', { timeout: 15_000 })
+  await expect(card(page)).toHaveCount(0, { timeout: 20_000 }) // the retried plan finished
+})
+
+test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the finished step', async ({ page, theme }) => {
+  await ask(page, 'steer fail demo')
+  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await card(page).getByRole('button', { name: /to replan/ }).click()
+  const why = card(page).getByRole('textbox', { name: 'What changed' })
+  await why.fill('the venue is closed'); await why.press('Enter')
+  await expect(card(page).locator('.sp-diff')).toBeVisible({ timeout: 20_000 })
+  await expect(card(page).locator('.sp-diff .ad')).toContainText('Book the backup room')
+  await expect(card(page).locator('.sp-diff .rm')).not.toContainText('Find venues near the office') // a finished step is never removed
+  await shot(page, theme, 'plan-replan-diff')
+  await card(page).getByRole('button', { name: 'Use this plan' }).click()
+  await expect(card(page).locator('.sp-diff')).toHaveCount(0)
+  await expect(row(page, 's1')).toHaveAttribute('data-status', 'done')
+  await expect(row(page, 's2')).toContainText('Call the venue instead')
+  await expect(card(page).locator('.sp-row')).toHaveCount(3)
 })
 
 // Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
