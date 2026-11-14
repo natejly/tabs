@@ -9,6 +9,7 @@ import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { Favicon } from './Favicon'
 import { webUrlOf } from '../lib/webTab'
 import { leaves } from '../lib/tiles'
+import { groupedTabs } from '../lib/tabGroup'
 import { openNewTab } from '../lib/newTab'
 import { openTab, paneTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
@@ -36,6 +37,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const focus = paneTab(wb, wb.focus)
   const focusBot = agents.find((a) => a.id === focus?.botId)
   const tiled = new Set(wb.layout ? leaves(wb.layout) : [])
+  const { order, grouped } = groupedTabs(wb.tabs, wb.layout ? leaves(wb.layout) : [])
   const threadOf = (t: WbTab) => threadsOf(t.botId).find((x) => x.id === t.ref)
 
   useEffect(() => { if (wb.focus) row.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(wb.focus)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) }, [wb.focus])
@@ -64,13 +66,13 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
     if (i < 0) return
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { // Alt+arrows move the tab
       e.preventDefault(); e.stopPropagation()
-      const t = wb.tabs[i], to = wb.tabs[i + (e.key === 'ArrowRight' ? 1 : -1)]
+      const t = order[i], to = order[i + (e.key === 'ArrowRight' ? 1 : -1)]
       if (t && to) { hidePeek(); wbDispatch({ t: 'move', id: t.id, before: to.id }); requestAnimationFrame(() => row.current?.querySelectorAll<HTMLElement>('[role="tab"]')[i + (e.key === 'ArrowRight' ? 1 : -1)]?.focus()) }
       return
     }
     const to = e.key === 'ArrowRight' ? (i + 1) % els.length : e.key === 'ArrowLeft' ? (i - 1 + els.length) % els.length : e.key === 'Home' ? 0 : e.key === 'End' ? els.length - 1 : -1
     if (to >= 0) { e.preventDefault(); e.stopPropagation(); els[to]!.focus() }
-    else if (e.key === 'F2') { e.preventDefault(); const t = wb.tabs[i]; if (t?.kind === 'thread' && !threadOf(t)?.main) setRenaming(t.id) }
+    else if (e.key === 'F2') { e.preventDefault(); const t = order[i]; if (t?.kind === 'thread' && !threadOf(t)?.main) setRenaming(t.id) }
   }
 
   return (
@@ -78,20 +80,22 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
       onDragOver={(e) => { if (dragging && tiled.has(dragging)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
       onDrop={(e) => { if (dragging && tiled.has(dragging)) { e.preventDefault(); wbDispatch({ t: 'closePane', id: dragging }); dragging = null; setDrag(null) } }}>
       <div className="wb-tabs" role="tablist" aria-label="Open tabs" ref={row} onKeyDown={onKeys}>
-        {wb.tabs.map((t, n) => {
+        {order.map((t, n) => {
           const bot = agents.find((a) => a.id === t.botId)
           const on = t.id === wb.focus
           const th = t.kind === 'thread' ? threadOf(t) : undefined
           const st = th && threadStatus(th)
           const title = th?.main && bot ? bot.name : th ? threadTitle(th) : tabTitle(t)
-          const gap = n > 0 && wb.tabs[n - 1]!.botId !== t.botId
+          const prev = order[n - 1], next = order[n + 1]
+          const g = grouped.has(t.id), inPrev = g && !!prev && grouped.has(prev.id), inNext = g && !!next && grouped.has(next.id)
+          const gap = n > 0 && (inPrev ? false : g || grouped.has(prev!.id) || prev!.botId !== t.botId)
           if (renaming === t.id && th) return (
             <input key={t.id} className="thread-rename" autoFocus defaultValue={th.title} aria-label="Thread name" maxLength={80}
               onFocus={(e) => e.currentTarget.select()} onBlur={(e) => rename(t, e.currentTarget.value)}
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') setRenaming(null) }} />
           )
           return (
-            <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
+            <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${g ? ' grouped' : ''}${inPrev ? ' g-mid' : ''}${inNext ? ' g-join' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
               <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className="wb-tab-btn" draggable
                 title={title}
                 onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t) } }}
