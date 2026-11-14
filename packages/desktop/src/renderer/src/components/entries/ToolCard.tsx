@@ -6,6 +6,7 @@ import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
 import { SiteIcon } from '../LinkIcon'
 import { toolIcon } from './toolIcon'
+import { toolAddonOf } from '../../lib/toolAddons'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -106,12 +107,13 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
 }
 
 /** Compact, expandable one-line tool row. */
-export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
+export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: string; agentId?: string }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
   const where = toolWhere(tool.name)
   const device = str((tool.input as Record<string, unknown> | undefined)?.device)
+  const Addon = toolAddonOf(tool.name)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
@@ -128,6 +130,7 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
       </button>
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
+      {Addon && !open && <Addon tool={tool} agentId={agentId} />}
       {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
       {open && (
         <div className="tool-body">

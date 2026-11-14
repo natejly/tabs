@@ -309,7 +309,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':
-      return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} /></>
+      return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} agentId={entry.agentId} /></>
     case 'approval':
       return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
