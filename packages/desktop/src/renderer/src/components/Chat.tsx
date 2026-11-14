@@ -51,7 +51,7 @@ import type { PaneTab } from '../lib/commands'
 import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { setThreads, threadsOf, threadTitle, useThreadState } from '../lib/threads'
+import { setThreads, threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { openTab } from '../lib/workbench'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
@@ -69,6 +69,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  useThreadsTick() // the pane identity names a side thread by its title
   const threadState = useThreadState(crew ? '' : agentId, sessionId)
   const working = !crew && !!agent && agent.status !== 'idle' && threadState !== 'idle' // this thread, not another thread of the Bot
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
@@ -430,23 +431,22 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       </button>
     </Tip>
   )
-  // A Bot's own chat has no header bar: the pane toggle floats top-right. Split tiles keep a head (name, pop out) to tell the chats apart.
+  // Compact pane identity (top-left) and pane actions (top-right, on hover or focus): no header bar. A tile keeps the .chat-head class (and Pop out / Close) to tell the chats apart.
+  const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
+  const chatName = th && !th.main ? threadTitle(th) : agent?.name
+  const identity = agent && <ChatIdentity agent={agent} status={hdrStatus} label={chatName} statusText={agentStatusLabel(hdrStatus)} />
   const header = crew ? crewHeader?.(toggle) : agent && (tile && !tile.solo ? (
     <header className="chat-head">
-      <div className="chat-title">
-        <Avatar agent={agent} size="sm" />
-        <h1 className="truncate">{agent.name}</h1>
-        <span className="chat-head-thread truncate">{(() => { const t = threadsOf(agentId).find((x) => x.id === sessionId); return t ? threadTitle(t) : 'New thread' })()}</span>
-        <span className={`dot ${hdrStatus}`} role="img" aria-label={agentStatusLabel(hdrStatus)} />
+      {identity}
+      <div className="chat-float">
+        <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
+        <TileClose label={name} onClose={tile.close} />
+        {toggle}
       </div>
-      <span className="spacer" />
-      <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
-      <TileClose label={name} onClose={tile.close} />
-      {toggle}
     </header>
   ) : (
     <div className="chat-bar">
-      <ChatIdentity agent={agent} status={hdrStatus} />
+      {identity}
       <div className="chat-float">{toggle}</div>
     </div>
   ))
