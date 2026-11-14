@@ -259,6 +259,17 @@ test('absorbMain: a Main pane already on screen becomes the Main thread tab, nev
   assert.equal(run([{ t: 'open', tab: th('main1', 'a'), absorbMain: true }], s).tabs.length, 2) // already open: focus, no duplicate
 })
 
+test('absorbMain: a stale Main pane is removed when its tab already occupies another split pane', () => {
+  const s = run([
+    open(th('side', 'a')),
+    open(th('main1', 'a'), { beside: true }),
+    { t: 'drop', id: mainPaneId('a'), target: 'thread:main1', zone: 'right' },
+    { t: 'open', tab: th('main1', 'a'), absorbMain: true },
+  ])
+  assert.deepEqual(shownTabs(s), ['thread:side', 'thread:main1'])
+  assert.equal(s.focus, 'thread:main1')
+})
+
 test('persistence stores pane sources and reads the old tab-id format', () => {
   const st = memStore()
   const s = run([open(th('t1', 'a')), main('b', true)])
