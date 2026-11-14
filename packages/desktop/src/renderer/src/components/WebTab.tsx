@@ -7,7 +7,7 @@ import { pageFromTab, registerWebView } from '../lib/pageAttach'
 import { setPageContext } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { botBrowserTab, canShareLogin, HAND_LIMIT, HAND_LINES, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, lastWebBot, markHanded, openWebBeside, rememberWebBot, SENSITIVE_REASON, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, botBrowserTab, canShareLogin, HAND_LIMIT, HAND_LINES, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, lastWebBot, markHanded, openWebBeside, rememberWebBot, SENSITIVE_REASON, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { replaceTab, showMain, useWorkbench, wbDispatch } from '../lib/workbench'
 import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/addrSuggest'
 import { pagesOf } from '../lib/newTab'
@@ -259,7 +259,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const lead = !url || (editing && !(text ?? url)) ? 'search' : secure ? 'lock' : url.startsWith('http:') ? 'info' : 'globe'
   return (
     <div className="wb-item web">
-      <div className="web-bar" role="toolbar" aria-label="Browser">
+      <div className="web-bar" role="toolbar" aria-label="Browser" title={browserWho('you')}>
         <Tip label="Back"><button type="button" className="btn ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span className="web-flip"><Icon name="chevron" size={14} /></span></button></Tip>
         <Tip label="Forward"><button type="button" className="btn ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
         <Tip label={loading ? 'Stop' : 'Reload'}><button type="button" className="btn ghost icon" aria-label={loading ? 'Stop' : 'Reload'} onClick={() => (loading ? wv.current?.stop() : wv.current?.reload())}><Icon name={loading ? 'x' : 'routines'} size={14} /></button></Tip>
