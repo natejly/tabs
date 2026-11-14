@@ -5,6 +5,7 @@ struct CrewDetailsView: View {
     @Environment(AppState.self) private var state
     let id: String
     @State private var crewRoutines: [Routine] = []
+    @State private var crewFiles: [FileNode] = []
 
     private var crew: Crew? { state.crews.crews.first { $0.id == id } }
 
@@ -38,6 +39,22 @@ struct CrewDetailsView: View {
                              : crew.instructions ?? "")
                             .font(.body).textSelection(.enabled)
                     }
+                    if !crewFiles.isEmpty {
+                        Section("Files") {
+                            ForEach(crewFiles) { f in
+                                Button {
+                                    state.path.append(.viewer(ViewerItem(kind: .file(f.id), title: f.label, agentId: crew.id)))
+                                } label: {
+                                    HStack {
+                                        Image(systemName: AttachmentKind(kind: f.kind, name: f.label).symbol).foregroundStyle(Theme.text2)
+                                        Text(f.label)
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3).accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if !crewRoutines.isEmpty {
                         Section("Routines") {
                             ForEach(crewRoutines) { r in RoutineCard(routine: r) }
@@ -51,12 +68,10 @@ struct CrewDetailsView: View {
         .parityChrome(crew?.name ?? "Crew")
         .task(id: id) {
             guard let c = crew else { return }
-            let ids = c.memberIds
-            var all: [Routine] = []
-            for aid in ids {
-                if let r = try? await state.api?.routines(agentId: aid) { all.append(contentsOf: r) }
-            }
-            crewRoutines = all
+            async let routines = state.api?.routines(agentId: c.id)
+            async let files = state.api?.fileTree(agentId: c.id, ownerKind: "crew")
+            crewRoutines = (try? await routines) ?? []
+            crewFiles = (try? await files)?.files ?? []
         }
     }
 }

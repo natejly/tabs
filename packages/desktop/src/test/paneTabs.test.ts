@@ -9,7 +9,7 @@ test('activity tabs follow one rule and a missing tab falls back to Details', ()
   assert.deepEqual(paneTabs({ ...idle, computer: false }), ['Details', 'Library'])
   assert.deepEqual(paneTabs({ ...idle, meeting: true }), ['Details', 'Meetings', 'Library', 'Computer'])
   assert.equal(paneTabs({ ...idle, subagents: true }).includes('Subagents'), true)
-  assert.deepEqual(paneTabs({ ...idle, dev: true, meeting: true, crew: true }), ['Details'])
+  assert.deepEqual(paneTabs({ ...idle, dev: true, meeting: true, crew: true }), ['Details', 'Library'])
   assert.equal(shownPaneTab('Meetings', paneTabs(idle)), 'Details')
   assert.equal(shownPaneTab('Context', paneTabs(idle)), 'Details') // Dev mode turned off
   assert.equal(subagentsRunning([{ agentId: 'a', kind: 'subagent', status: 'done' }], 'a'), false)
