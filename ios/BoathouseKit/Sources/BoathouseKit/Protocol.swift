@@ -639,6 +639,13 @@ extension CrewLayout {
     }
 }
 
+extension Crew {
+    /// Keep member-strip order stable when changing crew membership.
+    public func orderedMembers(selected: Set<String>) -> [String] {
+        memberIds.filter(selected.contains) + selected.subtracting(memberIds).sorted()
+    }
+}
+
 public struct CrewLayout: Codable, Equatable, Hashable, Sendable {
     public var order: [String]
     public var pins: [String]
