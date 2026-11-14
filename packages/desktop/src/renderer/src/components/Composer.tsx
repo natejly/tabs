@@ -6,7 +6,8 @@ import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
-import { pageUpload, pageCharsText, pageChipText, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
+import { ComposerPageChip } from './PageChip'
+import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useWorkbench } from '../lib/workbench'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -380,16 +381,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
-        {pageCtx && (
-          <div className="reply-chip page-chip" role="status">
-            <Icon name="globe" size={12} />
-            <span className="truncate" title={pageCtx.url}>{pageChipText(pageCtx)}{pageCtx.selection ? ' (selection)' : ''}</span>
-            {pageCtx.text
-              ? <label className="page-text-toggle hint tnum"><input type="checkbox" checked={pageCtx.include !== false} onChange={(e) => setPageContext(agentId, { ...pageCtx, include: e.target.checked })} /> Include page text · {pageCharsText(pageCtx)}</label>
-              : pageCtx.note && <span className="hint truncate" title={pageCtx.note}>{pageCtx.note}</span>}
-            <button type="button" aria-label="Remove page context" onClick={() => setPageContext(agentId, null)}><Icon name="x" size={10} /></button>
-          </div>
-        )}
+        {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
         {reply && (
           <div className="reply-chip" role="status">
             <span className="hint">Replying to</span>

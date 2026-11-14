@@ -51,13 +51,15 @@ export function Avatar({ agent, size = 'sm' }: {
   return <BotCrewmate agent={agent} size={px} mood={talking ? 'speaking' : undefined} />
 }
 
-/** Chat header identity: the Bot's Crewmate at 28px wearing its live mood, and the name; no status text, the mood is the status. Draggable, no handlers. */
-export function ChatIdentity({ agent, status }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus }) {
+/** Pane identity, top-left, ~28px: the Bot's Crewmate wearing its live mood, the chat's name (the Bot for its Main chat, the thread title for a side thread) and the status word, muted. Draggable, no handlers. */
+export function ChatIdentity({ agent, status, label, statusText }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** The status in words, shown muted after the name. */ statusText?: string }) {
   const s = status ?? agent.status ?? 'idle'
+  const name = label || agent.name
   return (
-    <div className="chat-id" data-testid="chat-identity" role="group" aria-label={agent.name} title={agent.name}>
-      <Avatar agent={{ ...agent, status: s }} size={28} />
-      <span className="chat-id-name truncate">{agent.name}</span>
+    <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={name === agent.name ? name : `${agent.name}: ${name}`}>
+      <Avatar agent={{ ...agent, status: s }} size={24} />
+      <span className="chat-id-name truncate">{name}</span>
+      {statusText && <span className="chat-id-status truncate">{statusText}</span>}
     </div>
   )
 }

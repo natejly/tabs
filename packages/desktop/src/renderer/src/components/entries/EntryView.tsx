@@ -15,7 +15,7 @@ import { formatRelative, formatShort } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
-import { pageRefText } from '../../lib/pageContext'
+import { PageChip } from '../PageChip'
 import { openWebBeside } from '../../lib/webTab'
 import { FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
@@ -255,7 +255,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {b.attachments?.some((a) => a.web) && (
               <div className="page-refs">
                 {b.attachments.filter((a) => a.web).map((a) => (
-                  <button key={a.id} type="button" className="page-ref" title={a.web!.url} onClick={() => openWebBeside(entry.agentId, a.web!.url)}><Icon name="globe" size={12} /><span className="truncate">{pageRefText(a.web!)}</span></button>
+                  <PageChip key={a.id} url={a.web!.url} title={`${a.web!.title} \u2014 ${a.web!.url}`} onClick={() => openWebBeside(entry.agentId, a.web!.url)} />
                 ))}
               </div>
             )}
