@@ -30,6 +30,7 @@ import { createTray } from './tray'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { installPreviewGuard } from './preview'
+import { installWebGuard } from './web'
 
 /** `--user-data-dir` from argv. Chromium applies it before JS; `setName` then rewrites userData onto the owner's Boathouse folder. */
 function argvUserData(): string | undefined {
@@ -197,6 +198,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     lockDownSession()
     installPreviewGuard(() => [serverUrl()])
+    installWebGuard(() => [serverUrl()])
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()

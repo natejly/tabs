@@ -63,7 +63,7 @@ function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApprov
  * only while "Take over" is on (the Bot's tool calls are held by the same switch). Mounted by the side panel (PanelItem `browser`) and the
  * workspace tab strip (kind `browser`). Page text and addresses are page data: drawn as text, never acted on.
  */
-export function BrowserTab({ agentId, openUrl }: { agentId: string; tabId?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string }) {
+export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; tabId?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string; /** Set for a tab that came from a Browser tab: replaces it with a Browser tab at the Bot's current address. */ onTakeBack?: (url: string) => void | Promise<void> }) {
   const { agents, toast, navigate } = useApp()
   const bot: Agent | undefined = agents.find((a) => a.id === agentId)
   const name = bot?.name ?? 'the Bot'
@@ -162,6 +162,7 @@ export function BrowserTab({ agentId, openUrl }: { agentId: string; tabId?: stri
           {chip && <span className={`bt-chip ${chip === 'Allowed site' ? 'ok' : ''}`}>{chip}</span>}
           <span className="bt-chip">{name}&apos;s browser</span>
         </form>
+        {onTakeBack && <Tip label="Open this address in a Browser tab of your own again"><button type="button" className="bt-btn" onClick={() => onTakeBack(state?.url ?? '')}>Take back</button></Tip>}
         {!drawer && <button type="button" className={`bt-btn${held ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? 'Hand back' : 'Take over'}</button>}
         <Tip label="Side panel"><button type="button" className={`bt-icon${drawer ? ' on' : ''}`} aria-label="Side panel" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)}><Icon name="panel" size={14} /></button></Tip>
       </div>

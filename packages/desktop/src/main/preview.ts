@@ -2,6 +2,8 @@ import { app, session, type Session } from 'electron'
 import { guardAttach, isAppRequest } from './previewGuard'
 import { isPreviewNav } from '../shared/previewUrl'
 import { openExternalSafe } from './window'
+import { isWebPartition } from './webGuard'
+import { isWebSession } from './web'
 
 /**
  * Hardening for the Preview <webview> (renderer/components/Preview.tsx). The page is untrusted dev-server content:
@@ -20,10 +22,11 @@ export function installPreviewGuard(appUrls: () => string[]): void {
   }
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-attach-webview', (e, prefs, params) => {
+      if (isWebPartition(params.partition)) return // the Browser tab has its own guard (main/web.ts)
       if (!guardAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
       lock(session.fromPartition(params.partition!))
     })
-    if (wc.getType() !== 'webview') return
+    if (wc.getType() !== 'webview' || isWebSession(wc.session)) return
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     wc.setWindowOpenHandler(({ url }) => { openExternalSafe(url); return { action: 'deny' } })
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isPreviewNav(url)) { e.preventDefault(); openExternalSafe(url) } }

@@ -1,0 +1,56 @@
+// Pure half of the Browser-tab webview guard (main/web.ts wires it to Electron): tests load this directly.
+import { hostMatches, type ChromeCookie } from '@boathouse/protocol'
+import { isWebNav, isWebUrl, WEB_PARTITION } from '../shared/webUrl'
+
+/**
+ * will-attach-webview for a Browser tab: the renderer is trusted to ask, not to configure. Returns false (caller prevents the attach) unless the
+ * first src is the blank page or a web address; otherwise overwrites every security-relevant preference and pins the partition.
+ */
+export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: string; partition?: string }): boolean {
+  if (!isWebNav(params.src || 'about:blank')) return false
+  delete prefs['preload']
+  delete prefs['preloadURL']
+  Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
+  params.partition = WEB_PARTITION
+  return true
+}
+export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION
+
+/** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
+export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })
+
+/** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...). */
+export const webPermission = (_permission: string): boolean => false
+
+/** Where a download lands: the Downloads folder, a name that cannot leave it, and never one that overwrites a file already there. */
+export function downloadName(suggested: string, taken: (name: string) => boolean): string {
+  const base = suggested.replace(/[/\\\0]/g, '_').replace(/^\.+/, '').trim().slice(0, 180) || 'download'
+  if (!taken(base)) return base
+  const dot = base.lastIndexOf('.')
+  const [stem, ext] = dot > 0 ? [base.slice(0, dot), base.slice(dot)] : [base, '']
+  for (let i = 1; i < 1000; i++) if (!taken(`${stem} (${i})${ext}`)) return `${stem} (${i})${ext}`
+  return `${stem}-${Date.now()}${ext}`
+}
+
+// ---- logins handed to a Bot: one site's cookies, never the jar ----
+export { siteOfUrl } from '../shared/webUrl'
+
+export interface JarCookie { name: string; value: string; domain?: string; path?: string; secure?: boolean; httpOnly?: boolean; session?: boolean; expirationDate?: number; sameSite?: string }
+const SAME: Record<string, ChromeCookie['sameSite']> = { strict: 'Strict', lax: 'Lax', no_restriction: 'None' }
+/** The jar's cookies for `site` and its subdomains only (example.com yes, app.example.com yes, evil-example.com and example.com.evil.net no), expired ones left out. */
+export function cookiesForSite(jar: JarCookie[], site: string, now = Date.now()): ChromeCookie[] {
+  return jar.filter((c) => c.domain && hostMatches(c.domain, site) && !(c.expirationDate !== undefined && !c.session && c.expirationDate * 1000 <= now)).map((c) => ({
+    host: c.domain!, name: c.name, value: c.value, path: c.path || '/', secure: !!c.secure, httpOnly: !!c.httpOnly, sameSite: SAME[c.sameSite ?? ''] ?? 'unspecified',
+    ...(!c.session && c.expirationDate !== undefined ? { expires: c.expirationDate } : {}),
+  }))
+}
+/** Electron `cookies.set` details for one cookie that came back from the Bot's browser. Null when it is not for `site` (never written). */
+export function jarDetails(c: ChromeCookie, site: string): { url: string; name: string; value: string; domain?: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' } | null {
+  if (!hostMatches(c.host, site)) return null
+  const host = c.host.replace(/^\./, '')
+  return {
+    url: `${c.secure ? 'https' : 'http'}://${host}${c.path || '/'}`, name: c.name, value: c.value, ...(c.host.startsWith('.') ? { domain: c.host } : {}), path: c.path || '/',
+    secure: c.secure, httpOnly: c.httpOnly, ...(c.expires !== undefined ? { expirationDate: c.expires } : {}),
+    sameSite: c.sameSite === 'Strict' ? 'strict' : c.sameSite === 'Lax' ? 'lax' : c.sameSite === 'None' ? 'no_restriction' : 'unspecified',
+  }
+}
