@@ -103,7 +103,8 @@ function tiles(src: NewTabSource): Choice[] {
   const fb = src.focusBot ?? src.bots[0]
   const t = (label: string, sub: string, verb: string, act: Act): Choice => ({ group: GROUP.start, kind: 'tile', label, sub, botId: fb?.id, verb, act })
   return [
-    ...(src.web && fb ? [t('Browser', 'Open a web page', 'New page', { do: 'web', botId: fb.id })] : []),
+    ...(src.web && fb ? [t('Browser', 'Open a web page', 'New page', { do: 'web', botId: fb.id })]
+      : src.browser && fb ? [t('Bot browser', `${fb.name}\u2019s own browser`, 'Open', { do: 'open', tab: { kind: 'browser', ref: fb.id, botId: fb.id, title: 'Browser' } })] : []),
     t('File', 'From your Library', 'Pick file', { do: 'library' }),
     ...(fb ? [t('Canvas', 'A live board with a Bot', 'Pick canvas', { do: 'canvases' })] : []),
     t('Preview', 'A local app, shown live', 'Pick app', { do: 'previewField' }),
