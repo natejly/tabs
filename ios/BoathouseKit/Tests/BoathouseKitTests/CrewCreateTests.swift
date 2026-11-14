@@ -19,4 +19,15 @@ final class CrewCreateTests: XCTestCase {
         XCTAssertEqual(moved.pins, layout.pins)
         XCTAssertEqual(moved.members, layout.members)
     }
+
+    func testMovingCrewsDownPreservesBots() {
+        let layout = CrewLayout(order: ["crew-a", "bot", "crew-b", "crew-c"])
+        let moved = layout.movingCrew(from: IndexSet([0, 1]), to: 3, crewIds: ["crew-a", "crew-b", "crew-c"])
+        XCTAssertEqual(moved.order, ["crew-c", "bot", "crew-a", "crew-b"])
+    }
+
+    func testSelectedMembersKeepExistingOrder() throws {
+        let crew = try JSONDecoder().decode(Crew.self, from: Data(#"{"id":"crew","name":"Crew","memberIds":["b","a","c"]}"#.utf8))
+        XCTAssertEqual(crew.orderedMembers(selected: ["a", "c", "d"]), ["a", "c", "d"])
+    }
 }
