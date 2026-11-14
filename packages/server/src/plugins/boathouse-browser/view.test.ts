@@ -4,6 +4,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import { controlFor } from './control.js'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
+import { browserTool } from './tool.js'
 import { control, feedFor, viewing, viewState } from './view.js'
 import { peekFor } from './peek.js'
 import { stepText } from '../chromectl/browsing.js'
@@ -17,10 +18,12 @@ function mk() {
   cleanups.push(m.cleanup)
   const bot = m.ctx.agents.ensureMain()
   const calls: { method: string; params: Record<string, unknown>; sid?: string }[] = []
+  let targets = [{ targetId: 'T1', type: 'page', title: 'Quote', url: 'https://millhall.example/venue' }]
   let emit: (e: { method: string; params?: Record<string, unknown>; sessionId?: string }) => void = () => {}
   const cdp = { close() {}, async send(method: string, params: Record<string, unknown> = {}, sid?: string) {
     calls.push({ method, params, sid })
-    if (method === 'Target.getTargets') return { targetInfos: [{ targetId: 'T1', type: 'page', title: 'Quote', url: 'https://millhall.example/venue' }] }
+    if (method === 'Target.getTargets') return { targetInfos: targets }
+    if (method === 'Target.closeTarget') { targets = targets.filter((t) => t.targetId !== params.targetId); return { success: true } }
     if (method === 'Target.attachToTarget') return { sessionId: 'S1' }
     if (method === 'Page.getNavigationHistory') return { currentIndex: 1, entries: [{ id: 1 }, { id: 2 }] }
     return {}
@@ -30,7 +33,7 @@ function mk() {
   B.browsersOf(m.ctx).sessions.set(bot.id, s)
   const sent: unknown[] = []
   const ws = { bufferedAmount: 0, send: (j: string) => sent.push(JSON.parse(j)) }
-  return { ...m, bot, calls, sent, ws, fire: (e: Parameters<typeof emit>[0]) => emit(e) }
+  return { ...m, bot, calls, sent, ws, session: s, setTargets: (next: typeof targets) => { targets = next }, fire: (e: Parameters<typeof emit>[0]) => emit(e) }
 }
 
 test('state: allowlist chip comes from the owner site list; page strings are bounded', () => {
@@ -119,4 +122,20 @@ test('peek: read-only watcher gets frames, is not a viewer, never holds or touch
   assert.equal(B.browsersOf(t.ctx).sessions.get(t.bot.id)!.lastUsed, before)
   assert.ok(!t.calls.some((c) => c.method.startsWith('Input.') || c.method === 'Page.bringToFront' || c.method === 'Page.startScreencast'))
   p.socks.clear()
+})
+
+test('tab_close: closing a background tab keeps the current Bot tab selected', async () => {
+  const t = mk()
+  t.setTargets([
+    { targetId: 'T3', type: 'page', title: 'First', url: 'https://millhall.example/first' },
+    { targetId: 'T2', type: 'page', title: 'Current', url: 'https://millhall.example/current' },
+    { targetId: 'T1', type: 'page', title: 'Close', url: 'https://millhall.example/close' },
+  ])
+  t.session.current = 'T2'
+  t.session.snap = { id: 's1', targetId: 'T2', epoch: 1, refs: new Map() }
+  await browserTool.run({ action: 'tab_close', tabId: 'T1' }, {
+    ctx: t.ctx, t: { agent: t.bot }, signal: new AbortController().signal, source: 'user', isChild: false, turn: { quiet: true, source: 'user' },
+  } as never)
+  assert.equal(t.session.current, 'T2')
+  assert.equal(t.session.snap?.targetId, 'T2')
 })
