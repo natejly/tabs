@@ -1,5 +1,6 @@
 import type { AgentStatus, OwnerSite, SearchHit } from '@boathouse/protocol'
 import { fuzzyMatch } from './groupEntries'
+import { CALLS } from './bean'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import type { PanelItem } from './panel'
 
@@ -146,7 +147,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   return [...linkRow, ...found, ...siteRows, ...hitRows, ...ask]
 }
 
-export const statusWord = (s: AgentStatus): string => ({ idle: 'Ready', thinking: 'Thinking', working: 'Working', waiting: 'Needs you' })[s] ?? 'Ready'
+export const statusWord = (s: AgentStatus): string => CALLS[s] ?? CALLS.idle
 export const rowLabel = (r: Row, bots: OBot[]): string => {
   const name = (id: string) => bots.find((b) => b.id === id)?.name ?? 'Bot'
   switch (r.k) {
