@@ -8,13 +8,13 @@ const WANT_MS = 3000
 export const wantThread = (botId: string, sid: string): void => void want.set(botId, { sid, at: Date.now() })
 const wanted = (botId: string): string | undefined => { const w = want.get(botId); return w && Date.now() - w.at < WANT_MS ? w.sid : undefined }
 
-/** Where a Bot click lands: the thread an item asked for (see wantThread) opens as a tab; otherwise the Bot's Main chat shows in the focused pane (or beside it), never as a tab and never whatever thread was last open. Fetches the thread list first when it has not loaded. */
+/** Where a Bot click lands: the thread an item asked for (see wantThread), else the Bot's Main chat, opens as a tab (or focuses the one already open), never whatever thread was last open. Fetches the thread list first when it has not loaded. */
 export async function openMain(botId: string, fallbackSession: string, opts: { beside?: boolean } = {}): Promise<void> {
   if (!threadsLoaded(botId)) { try { setThreads(botId, await api.threads(botId)) } catch { /* the fallback below */ } }
   const ref = routeTarget(threadsOf(botId), wanted(botId), fallbackSession)
   const th = threadsOf(botId).find((t) => t.id === ref)
   if (th?.archived) { try { setThreads(botId, [await api.openThread(botId, ref), ...threadsOf(botId).filter((t) => t.id !== ref)]) } catch { /* it opens as it is */ } } // a card in a closed thread: bring the thread back
-  if (th?.main || !th) return showMain(botId, opts) // no list entry: the Bot's open thread is its only chat, shown as the Main chat
+  if (!th) return showMain(botId, opts) // no list entry: the Bot's open thread is its only chat, shown as a bare pane
   openTab({ kind: 'thread', ref, botId, title: th.title }, opts)
 }
 

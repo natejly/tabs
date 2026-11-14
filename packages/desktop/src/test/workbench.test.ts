@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gutters, leafRects, leaves, place, ratioBounds, dropZoneAt, PANE_MIN_W, type TileNode } from '../renderer/src/lib/tiles'
 import { registerTabKind, tabIcon, tabKindOf, tabTitle } from '../renderer/src/lib/tabKinds'
-import { itemTab, lastTabOf, mainPaneId, migrateMainTabs, paneTab, sourceOf, loadState, sanitizeState, saveState, shownTabs, viewingItem, wbInit, wbReducer, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
+import { itemTab, lastTabOf, mainPaneId, paneTab, sourceOf, loadState, sanitizeState, saveState, shownTabs, viewingItem, wbInit, wbReducer, type OpenTab, type WbAction, type WbState } from '../renderer/src/lib/workbench'
 
 const th = (ref: string, botId = 'a', title = ref): OpenTab => ({ kind: 'thread', ref, botId, title })
 const run = (acts: WbAction[], s: WbState = wbInit): WbState => acts.reduce(wbReducer, s)
@@ -249,22 +249,14 @@ test('keep with bots: Main panes of deleted Bots go', () => {
   assert.equal(run([main('x'), { t: 'keep', keep: () => true, bots: () => false }]).focus, null)
 })
 
-test('migration: saved Main-chat tabs become pane sources and leave the strip', () => {
-  const m = (b: string) => (b === 'a' ? 'main1' : undefined)
-  const old = run([open(th('main1', 'a')), open(th('side', 'a')), open(th('b1', 'b'), { beside: true })])
-  const s = migrateMainTabs(old, m)
-  assert.deepEqual(ids(s), ['thread:side', 'thread:b1'])
-  assert.deepEqual(shownTabs(s), ['thread:side', 'thread:b1']) // the main tab was not tiled: the panes stay
-  // focused and tiled Main tabs keep their place as panes
-  const tiled = run([open(th('side', 'a')), open(th('main1', 'a'), { beside: true })])
-  const t = migrateMainTabs(tiled, m)
-  assert.deepEqual(shownTabs(t), ['thread:side', 'main:a'])
-  assert.equal(t.focus, 'main:a')
-  assert.deepEqual(ids(t), ['thread:side'])
-  assert.equal(migrateMainTabs(t, m), t) // idempotent
-  // the reducer runs it, and the sources round-trip through persistence
-  const r = run([{ t: 'mainize', mainOf: m }], tiled)
-  assert.deepEqual(shownTabs(r), ['thread:side', 'main:a'])
+test('absorbMain: a Main pane already on screen becomes the Main thread tab, never a second pane', () => {
+  const s = run([open(th('side', 'a')), main('a', true), { t: 'open', tab: th('main1', 'a'), absorbMain: true }])
+  assert.deepEqual(ids(s), ['thread:side', 'thread:main1'])
+  assert.deepEqual(shownTabs(s), ['thread:side', 'thread:main1']) // the pane's place, not an extra one
+  assert.equal(s.focus, 'thread:main1')
+  const lone = run([main('a'), { t: 'open', tab: th('main1', 'a'), absorbMain: true }])
+  assert.deepEqual(shownTabs(lone), ['thread:main1'])
+  assert.equal(run([{ t: 'open', tab: th('main1', 'a'), absorbMain: true }], s).tabs.length, 2) // already open: focus, no duplicate
 })
 
 test('persistence stores pane sources and reads the old tab-id format', () => {
