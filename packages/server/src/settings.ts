@@ -374,7 +374,7 @@ export class SettingsStore {
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
     const turn = this.turnModels.get(agent.id)?.model
-    if (turn) return turn
+    if (turn && knownModelProvider(turn)) return turn
     const own = agent.model ? normModel(agent.model) : ''
     return own && knownModelProvider(own) ? own : this.globalModel()
   }
