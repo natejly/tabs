@@ -10,3 +10,7 @@
 @media (prefers-reduced-motion: reduce) { .bw-pulse { animation: none; } }
 .bw-stage { flex: 1; min-height: 0; position: relative; background: var(--surface); }
 .bw-stage .bw-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+
+.bw-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.bw-btn.primary { background: var(--bot-strong, var(--text)); border-color: transparent; color: var(--bot-on, #fff); }
+.bw-btn:disabled { opacity: .5; cursor: default; }

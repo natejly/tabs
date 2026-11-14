@@ -6,7 +6,7 @@ import { openTab, tabId, useWorkbench, wbDispatch } from '../lib/workbench'
 import './botweb.css'
 
 interface Webview extends HTMLElement { getURL(): string; getTitle(): string; getWebContentsId(): number }
-const OFF = { left: 0, top: 0, width: 1280, height: 800 } // not shown: full size, still rendered (never display:none, which would stop the page painting)
+const OFF = { left: 0, top: 0, width: 1280, height: 800, opacity: 0 } // not shown: full size and in the viewport at opacity 0 so it keeps painting (display:none and visibility:hidden both stop it, and a screenshot or click then never answers)
 
 /** One Bot page. Mounted while its tab exists; moved over its pane's stage when shown, parked full-size and invisible otherwise. */
 function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null }) {
@@ -42,7 +42,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   const mine = !!held[e.key]
   return createElement('webview', {
     ref: wv, partition: botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
-    style: box ? { ...box, visibility: 'visible' } : { ...OFF, visibility: 'hidden' },
+    style: box ? { ...box } : { ...OFF },
     // view-only unless the owner took over: no pointer, no focus (inert) so a stray click or Tab never reaches the Bot's page
     ...(box && mine ? {} : { inert: '' }),
   })
