@@ -6,7 +6,7 @@ import { displayedAutonomy } from '../lib/nav'
 import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
-import { pageAttachment, pageCharsText, pageChipText, pageContextBlock, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
+import { pageUpload, pageCharsText, pageChipText, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useWorkbench } from '../lib/workbench'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -290,9 +290,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setError(null)
     last.current = payload
     try {
-      // The page's text is one more attachment, marked as web content on the server: the Bot reads it with attachment_read, which taints its turn like any page it reads.
-      const pageFile = payload.page ? pageAttachment(payload.page) : null
-      const pageRef = pageFile ? await api.uploadAttachment(agentId, new File([pageFile.body], pageFile.name, { type: 'text/plain' }), undefined, 'web') : undefined
+      // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
+      const up = payload.page ? pageUpload(payload.page) : null
+      const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
       await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
       last.current = null
     } catch (e) {
@@ -324,7 +324,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
-    const payload = { text: pageCtx ? pageContextBlock(pageCtx) + t : t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     setReply(null)
     setPageContext(agentId, null)
     setText('')
