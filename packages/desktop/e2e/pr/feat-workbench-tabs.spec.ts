@@ -62,8 +62,8 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   const strip = page.locator('.wb-strip')
   await expect(strip).toBeVisible()
-  await expect(strip.getByRole('tab')).toHaveCount(0) // Main chats live on the rail: the strip holds work only
-  await expect(page.locator(`.wb-pane[data-tab="main:${kite.id}"]`)).toBeVisible() // a rail click shows the Bot's Main chat in the pane
+  await expect(strip.getByRole('tab', { name: 'Kite', exact: true, selected: true })).toBeVisible() // a rail click opens the Bot's Main chat as a tab
+  const base = await strip.getByRole('tab').count() // Main-chat tabs already open (the first Bot's and Kite's)
   await expect(page.locator('.chat-bar .thread-tabs')).toHaveCount(0) // the per-Bot header thread tabs are gone
 
   // "+" opens a blank tab; picking a file, canvas or local page turns it into that tab, in place
@@ -72,28 +72,28 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await plus.click()
   await expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBeVisible()
   await page.getByRole('combobox', { name: 'Search' }).fill('plan.md') // the launcher's Recent list is short: search for the file
-  await choices.getByRole('option', { name: /plan\.md/ }).click()
+  await choices.getByRole('option', { name: /plan\.md/ }).first().click()
   await expect(strip.getByRole('tab', { name: 'New tab' })).toHaveCount(0) // replaced, not a second tab
   await expect(tab(page, 'plan.md')).toHaveAttribute('aria-selected', 'true')
   await plus.click()
   await page.getByRole('combobox', { name: 'Search' }).fill('Venue shortlist')
-  await choices.getByRole('option', { name: /Venue shortlist/ }).click()
+  await choices.getByRole('option', { name: /Venue shortlist/ }).first().click()
   await expect(tab(page, /Venue shortlist/)).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.wb-pane iframe').first()).toBeVisible({ timeout: 15_000 })
   await plus.click()
   await page.getByRole('combobox', { name: 'Search' }).fill(`localhost:${port}`)
   await page.keyboard.press('Enter')
   await expect(tab(page, new RegExp(`localhost:${port}`))).toHaveAttribute('aria-selected', 'true')
-  await expect(strip.getByRole('tab')).toHaveCount(3)
+  await expect(strip.getByRole('tab')).toHaveCount(base + 3)
   // opening the same file again focuses its tab
   await tab(page, 'plan.md').click()
-  await expect(strip.getByRole('tab')).toHaveCount(3)
+  await expect(strip.getByRole('tab')).toHaveCount(base + 3)
   await shot('01-four-kinds')
 
   // a new thread for another Bot adds a group with a gap and its own colour
   await plus.click()
-  await choices.getByRole('option', { name: /^Pebble/ }).click()
-  await expect(strip.getByRole('tab')).toHaveCount(4)
+  await choices.getByRole('option', { name: /^Pebble/ }).first().click()
+  await expect(strip.getByRole('tab')).toHaveCount(base + 4)
   await expect.poll(async () => (await page.locator('.wb-tab.gap').count())).toBeGreaterThan(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'Pebble', exact: true })).toHaveAttribute('aria-current', 'page')
 
@@ -108,17 +108,16 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   expect((await tabNames(page))[0]).toBe('plan.md')
   await expect(tab(page, 'plan.md').getByRole('img', { name: 'Pinned' })).toBeVisible()
 
-  // a rail click focuses that Bot's Main chat, not its last tab
+  // a rail click focuses that Bot's Main chat tab, not its last tab, and makes no second one
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(strip.getByRole('tab', { selected: true })).toHaveCount(0) // no tab is made or selected for a Main chat
-  await expect(page.locator(`.wb-pane[data-tab="main:${kite.id}"]`)).toBeVisible()
-  await expect(strip.getByRole('tab', { name: 'Kite', exact: true })).toHaveCount(0)
+  await expect(strip.getByRole('tab', { name: 'Kite', exact: true, selected: true })).toHaveCount(1)
+  await expect(strip.getByRole('tab', { name: 'Kite', exact: true })).toHaveCount(1)
 
   // persistence: tabs survive a reload
   const names = await tabNames(page)
   await page.reload()
   await page.locator('.wb-strip').waitFor()
-  expect(await tabNames(page)).toEqual(names)
+  await expect.poll(() => tabNames(page)).toEqual(names) // a Main chat tab reads its Bot's name once the thread list has loaded
   await shot('02-after-reload')
 
   // ⌘W: an unsaved file asks first
@@ -164,7 +163,7 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   const stage = page.locator('.wb-stage')
   const sb = (await stage.boundingBox())!
   await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
-  const dragged = `thread:${three.id}` // a second side thread: Main chats are not tabs, so there is no Main tab to drag
+  const dragged = `thread:${three.id}` // a second side thread
   await page.locator(`[data-tab="${dragged}"] .wb-tab-btn`).click()
   await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
   if (info.project.name.startsWith('small')) { // the 900px window is under the split threshold: one pane, drops are refused
