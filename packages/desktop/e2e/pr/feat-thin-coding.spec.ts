@@ -308,7 +308,7 @@ for (const dev of [false, true]) {
     await pane.getByRole('tab', { name: 'Computer' }).click()
     await expect(pane.getByTestId('coding-terminals')).toHaveCount(0)
     await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
-    await expect(pane.getByRole('tab')).toHaveText(['Details', 'Library', 'Computer', 'Context'])
+    await expect(pane.getByRole('tab')).toHaveText(dev ? ['Details', 'Library', 'Computer', 'Context'] : ['Details', 'Library', 'Computer'])
   })
 }
 

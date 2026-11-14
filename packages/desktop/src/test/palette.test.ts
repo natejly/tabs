@@ -19,13 +19,13 @@ test('hitTarget: where each kind of hit opens', () => {
   assert.deepEqual(hitTarget(h({ kind: 'library', external: { url: 'https://docs.google.com/d', provider: 'google' } })), { to: 'external', url: 'https://docs.google.com/d' })
   assert.equal(hitTarget(h({ kind: 'library' })), undefined)
   assert.deepEqual(hitTarget(h({ kind: 'memory' })), { to: 'nav', page: 'settings:memory', reveal: 'memory-x', agentId: undefined })
-  assert.deepEqual(hitTarget(h({ kind: 'task' })), { to: 'nav', page: 'settings:routines', reveal: 'task-x' })
-  assert.deepEqual(hitTarget(h({ kind: 'routine' })), { to: 'nav', page: 'settings:routines', reveal: 'routine-x' })
+  assert.deepEqual(hitTarget(h({ kind: 'task' })), { to: 'nav', page: 'settings:bots', reveal: 'task-x' })
+  assert.deepEqual(hitTarget(h({ kind: 'routine' })), { to: 'nav', page: 'settings:bots', reveal: 'routine-x' })
   // a coding task opens its Bot's chat (the card lives there), not Settings > Routines
   const cli = { id: 'x', kind: 'cli', handle: 'claude-code:s9' }
   assert.deepEqual(hitTarget(h({ kind: 'task', agentId: 'a' }), [cli]), { to: 'chat', agentId: 'a' })
   assert.deepEqual(hitTarget(h({ kind: 'task', agentId: 'a' }), [{ id: 'x', kind: 'cli' }]), { to: 'chat', agentId: 'a' })
-  assert.deepEqual(hitTarget(h({ kind: 'task' }), [cli]), { to: 'nav', page: 'settings:routines', reveal: 'task-x' }) // no Bot to open
-  assert.deepEqual(hitTarget(h({ kind: 'task', agentId: 'a' }), [{ id: 'x', kind: 'shell' }]), { to: 'nav', page: 'settings:routines', reveal: 'task-x' })
+  assert.deepEqual(hitTarget(h({ kind: 'task' }), [cli]), { to: 'nav', page: 'settings:bots', reveal: 'task-x' }) // no Bot to open
+  assert.deepEqual(hitTarget(h({ kind: 'task', agentId: 'a' }), [{ id: 'x', kind: 'shell' }]), { to: 'nav', page: 'settings:bots', reveal: 'task-x' })
 })
 

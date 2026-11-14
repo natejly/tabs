@@ -20,7 +20,7 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
   }
   const code = h.kind === 'task' && h.agentId ? tasks.find((t) => t.id === h.id && t.kind === 'cli') : undefined
   if (code) return { to: 'chat', agentId: h.agentId! } // a coding task is a card in its Bot's chat
-  return { to: 'nav', page: 'settings:routines', reveal: `${h.kind}-${h.id}` }
+  return { to: 'nav', page: 'settings:bots', reveal: `${h.kind}-${h.id}` }
 }
 
 const LABELS: Record<SettingsPage, string> = {

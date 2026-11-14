@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures'
 
-test('the side panel shows Context without Dev mode, and no Activity tab', async ({ page }) => {
-  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): void } }).desktop.setDevMode(false))
+test('the side panel shows Context in Dev mode, and no Activity tab', async ({ page }) => {
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): void } }).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.keyboard.press('ControlOrMeta+n')

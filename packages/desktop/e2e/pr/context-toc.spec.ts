@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 
 async function openContext(page: Page) {
+  await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Context tab is Dev mode only
   await page.locator('.rail-bot').first().click()
   await page.keyboard.press('ControlOrMeta+i')
   await page.getByRole('tab', { name: 'Context', exact: true }).click()

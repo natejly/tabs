@@ -246,7 +246,7 @@ export class Plugins {
     if (own) return own
     if (m.connection) return { kind: m.connection.provider === 'mcp' ? 'mcp' : 'oauth' }
     const ownReady = (() => { try { return (m.status?.(this.ctx) ?? { state: 'ready' }).state === 'ready' } catch { return false } })()
-    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:plugins' } : { kind: 'open', target: 'app' }
+    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:connections' } : { kind: 'open', target: 'app' }
   }
 
   /** Agent-facing text for a plugin that needs connecting, with the deep link the owner can click. */

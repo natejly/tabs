@@ -164,7 +164,7 @@ export function VoiceAdvanced() {
       <TranscriberFields setting="voice.transcriber" info={info} setInfo={setInfo} refresh={refresh} hideSelect />
       {info && !info.dictation.available && (
         <SettingRow setting="voice.setup-key" label="Dictation setup" desc="Needs an OpenAI key, or a local model. Keys live under Models.">
-          <button className="btn sm" onClick={() => navigate('settings:providers')}>Open Providers</button>
+          <button className="btn sm" onClick={() => navigate('settings:models')}>Open Providers</button>
         </SettingRow>
       )}
       <SettingRow setting="voice.shortcut" label="Open voice shortcut" desc="Used when fn cannot be captured.">
