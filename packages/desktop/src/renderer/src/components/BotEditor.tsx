@@ -1,4 +1,4 @@
-import { toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { chatStep, chatStepPatch, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type BrowserAgent, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 
@@ -94,29 +94,28 @@ function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: 
   )
 }
 
-/** Per-Bot approvals: tools this Bot may always use (with Remove) and the Act on its own flag (can be turned off here, only on from the message box). Saves at once. */
-function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; name: string; allowTools?: string[]; skipPermissions?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+/** Per-Bot permission scale and standing approvals. Saves at once. */
+function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allowTools?: string[]; autonomy?: 'careful' | 'balanced' | 'high'; skipPermissions?: boolean; autoMode?: boolean }; devMode: boolean; onSaved(): Promise<unknown> | void }) {
+  const { settings } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const run = (patch: { allowTools?: string[]; skipPermissions?: boolean }) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
+  const run = (patch: { allowTools?: string[] } | ReturnType<typeof chatStepPatch>) => api.updateAgent(agent.id, patch).then(() => { setErr(null); return onSaved() }).catch((e) => setErr(errText(e)))
   const tools = agent.allowTools ?? []
+  const step = chatStep(agent, settings.autonomy)
   return (
-    <fieldset>
-      <legend>Always allowed</legend>
+    <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}
-      {tools.map((t) => (
-        <div key={t} className="row gap">
-          <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
-          <button type="button" className="btn sm ghost" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })}>Remove</button>
-        </div>
-      ))}
-      {agent.skipPermissions && (
-        <div className="row gap">
-          <span className="grow">{agent.name} is set to Act on its own.</span>
-          <button type="button" className="btn sm ghost" onClick={() => void run({ skipPermissions: false })}>Turn off</button>
-        </div>
-      )}
-    </fieldset>
+      <Field label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void run(chatStepPatch(e.target.value as typeof step))}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
+      <fieldset>
+        <legend>Always allowed</legend>
+        {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}
+        {tools.map((t) => (
+          <div key={t} className="row gap">
+            <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
+            <button type="button" className="btn sm ghost" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })}>Remove</button>
+          </div>
+        ))}
+      </fieldset>
+    </>
   )
 }
 

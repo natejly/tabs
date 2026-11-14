@@ -2,7 +2,7 @@ import BoathouseKit
 import PhotosUI
 import SwiftUI
 
-/// Read-only Bot card. Changes go through chat with the Bot.
+/// Bot details and settings.
 struct BotEditorView: View {
     @Environment(AppState.self) private var state
     let id: String
@@ -39,6 +39,11 @@ struct BotEditorView: View {
                     if !agentRoutines.isEmpty {
                         Section("Routines") {
                             ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                        }
+                    }
+                    Section("Permissions") {
+                        Picker("Permission level", selection: Binding(get: { PermissionSteps.chatStep(agent, global: state.autonomy) }, set: setPermission)) {
+                            ForEach(PermissionSteps.steps, id: \.id) { Text($0.label).tag($0.id) }
                         }
                     }
                     lookSection(agent)
@@ -119,6 +124,10 @@ struct BotEditorView: View {
     private func applyArchetype(_ id: String? = nil) async {
         busy = true; defer { busy = false }
         if let u = try? await state.api?.applyArchetype(self.id, id ?? archetype) { state.applyAgent(u); look = u.avatar ?? look }
+    }
+
+    private func setPermission(_ step: String) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, PermissionSteps.patch(step)); return nil } }
     }
 
     /// The Bot as it will look with the unsaved picks.
