@@ -48,6 +48,19 @@ test('migration: the stored reviewerModel value is kept; removed settings are ig
   } finally { cleanup() }
 })
 
+test('removed custom providers fall back from a Bot or Background slot to the Default model', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    const custom = { id: 'old-lab', name: 'Old lab', baseUrl: 'https://old-lab.example/v1', keyRef: 'custom:old-lab', models: ['chat'] }
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol', reviewerModel: 'old-lab:chat', customProviders: [custom] })
+    ctx.agents.update(a.id, { model: 'old-lab:chat' })
+    ctx.settings.put({ customProviders: [] })
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(a.id)!), 'openai:gpt-6.1-sol')
+    assert.equal(ctx.settings.lowModel(ctx.agents.get(a.id)!), 'openai:gpt-6-luna')
+  } finally { cleanup() }
+})
+
 test('steer ack and meeting notes run on the Background model', async () => {
   const claude = new FakeClaude([], () => ({ ack: 'Got it', markdown: '# Notes' }))
   const { ctx, cleanup } = makeCtx(claude)
