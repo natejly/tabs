@@ -3,7 +3,7 @@ export const PANE_TABS = ['Details', 'Meetings', 'Subagents', 'Library', 'Comput
 export type PaneTab = (typeof PANE_TABS)[number]
 
 export function paneTabs(f: { dev: boolean; meeting: boolean; subagents: boolean; computer: boolean; crew?: boolean }): PaneTab[] {
-  if (f.crew) return ['Details']
+  if (f.crew) return ['Details', 'Library']
   const show = { Meetings: f.meeting, Subagents: f.subagents, Computer: f.computer, Context: f.dev }
   return PANE_TABS.filter((t) => {
     if (t === 'Meetings' || t === 'Subagents' || t === 'Computer' || t === 'Context') return show[t]

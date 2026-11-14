@@ -13,7 +13,7 @@ const localInput = (ms: number) => new Date(ms - new Date(ms).getTimezoneOffset(
 
 /** Owner-made routine. Optional: the common path is asking the Bot. Everything with a known set of values is a select. */
 export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: string }) {
-  const { agents } = useApp()
+  const { agents, crews } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [open, setOpen] = useState(false)
   const [bot, setBot] = useState(agentId ?? bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
@@ -60,7 +60,12 @@ export function AddRoutine({ agentId, setting }: { agentId?: string; setting?: s
     <form className="card stack add-routine" aria-label="Add routine" data-setting={setting} onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!agentId && (
-        <Field label="Bot">{(id) => <select id={id} value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
+        <Field label="Bot or crew">{(id) => (
+          <select id={id} value={bot} onChange={(e) => setBot(e.target.value)}>
+            <optgroup label="Bots">{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</optgroup>
+            {crews.crews.length > 0 && <optgroup label="Crews">{crews.crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
+          </select>
+        )}</Field>
       )}
       <Field label="Name">{(id) => <input id={id} className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />}</Field>
       <Field label="Type">
