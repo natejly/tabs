@@ -28,7 +28,7 @@ export function RecoveryBanner() {
     <Banner kind="warn" className="recovery-banner" retryLabel="Resume all" busy={busy} onRetry={all} onDismiss={snoozeBanner}>
       <>
         {bannerText(n)} {err && <span className="error-text">{err} </span>}
-        <button type="button" className="btn sm ghost" onClick={() => emit('navigate', 'settings:routines')}>Review</button>
+        <button type="button" className="btn sm ghost" onClick={() => emit('navigate', 'settings:bots')}>Review</button>
         <button type="button" className="btn sm ghost" onClick={snoozeBanner}>Later</button>
       </>
     </Banner>

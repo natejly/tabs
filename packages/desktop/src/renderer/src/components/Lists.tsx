@@ -103,7 +103,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0 && completed.length === 0 && runs.length === 0) return pane ? null : <EmptyState title="No routines yet" /> // the pane shows nothing, heading included
   const goRoutine = (id: string) => {
-    navigate('settings:routines')
+    navigate('settings:bots')
     let n = 0
     const tick = () => { const el = document.getElementById(`routine-${id}`); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); return } if (++n < 12) setTimeout(tick, 50) }
     setTimeout(tick, 40)

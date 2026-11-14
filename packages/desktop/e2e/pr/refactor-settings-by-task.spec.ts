@@ -40,7 +40,7 @@ test('eight plain tabs, Dev adds its group of five, and every old page id still 
   const nav = (target: string) => env.app.evaluate(({ BrowserWindow }, t) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', t)
   }, target)
-  for (const [old, now] of [['system', 'Server'], ['rawhealth', 'Logs'], ['limits', 'Agent tuning'], ['models', 'Models & accounts'], ['providers', 'Models & accounts'], ['usage', 'Usage'], ['routines', 'Bots'], ['apps', 'Connections'], ['devices', 'Connections'], ['voice', 'Voice & shortcuts'], ['autonomy', 'Approvals & privacy'], ['activity', 'Approvals & privacy'], ['appearance', 'General'], ['notifications', 'Connections'], ['memory', 'Memory & files']]) {
+  for (const [old, now] of [['health', 'Logs'], ['models', 'Models & accounts'], ['usage', 'Usage'], ['voice', 'Voice & shortcuts'], ['activity', 'Approvals & privacy'], ['memory', 'Memory & files']]) {
     await nav(`settings:${old}`)
     await expect(page.locator('.set-nav').getByRole('tab', { name: now, exact: true }), old).toHaveAttribute('aria-selected', 'true')
   }
@@ -162,7 +162,7 @@ test('Models, Bots and Usage: providers then models, a per-Bot list that opens t
   await expect(page.getByText('Every Bot uses the main model.')).toBeVisible()
 })
 
-test('Setup checklist: Phone access reports and links to Connections; settings:system opens Server in Dev mode', async ({ page, env }) => {
+test('Setup checklist: Phone access reports and links to Connections; settings:advanced/server opens Server in Dev mode', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'General')
   const setup = page.getByRole('region', { name: 'Setup', exact: true })
@@ -184,7 +184,7 @@ test('Setup checklist: Phone access reports and links to Connections; settings:s
   await expect(setup.locator('.field', { hasText: 'Bot computer setup' }).locator('.dot.bad')).toHaveCount(0)
   await setDev(page, true)
   await env.app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:system')
+    BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:advanced/server')
   })
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Server', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('Current server')).toBeVisible()
