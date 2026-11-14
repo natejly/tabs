@@ -110,7 +110,7 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   await expect(strip.getByRole('tab', { selected: true })).toHaveCount(1)
   await expect(strip.getByRole('tab', { selected: true })).toContainText('Kite')
-  await expect(strip.getByRole('tab', { selected: true })).toContainText('Main')
+  await expect(strip.getByRole('tab', { selected: true })).toHaveText('Kite') // the Main chat tab is just the Bot, no pill
 
   // persistence: tabs survive a reload
   const names = await tabNames(page)

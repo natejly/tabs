@@ -19,6 +19,7 @@ import { newWebTab } from '../lib/webTab'
 import { itemTab, focusedTab, lastTabOf, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
+import { restoreThread } from '../lib/mainChat'
 import { setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf } from '../lib/tabKinds'
 import { previewLabel } from '../../../shared/previewUrl'
@@ -87,7 +88,7 @@ export function Omnibox() {
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bots = useMemo<OBot[]>(() => live.map((a) => ({ id: a.id, name: a.name, status: a.status, role: a.role, currentSessionId: a.currentSessionId })), [live])
-  const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).filter((t) => !t.archived).map((t) => ({ id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick, open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).map((t) => ({ id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage, archived: t.archived, hot: t.state !== 'idle' || t.approval }))), [live, tick, open]) // eslint-disable-line react-hooks/exhaustive-deps
   const q = query.trim()
   const textQ = q.startsWith('>') ? q.slice(1).trim() : q
   // Search over chats, files, Library, memory, tasks and routines (the old ⌘K typed search): keyword list first, the vector-fused one replaces it.
@@ -220,6 +221,7 @@ export function Omnibox() {
     if (r.k === 'cmd') return runCommand(r.c)
     if (r.k === 'bot' && r.message) return void newThread(r.bot.id).then(() => api.sendPrompt(r.bot.id, r.message)).catch(notifyError)
     const t = tabOf(r)
+    if (t && r.k === 'thread' && r.t.archived) return void restoreThread(r.t.botId, r.t.id).then(() => openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})).catch(notifyError)
     if (t) openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})
   }
   const onKey = (e: React.KeyboardEvent) => {
@@ -242,6 +244,7 @@ export function Omnibox() {
   const sub = (r: Row): string => {
     if (r.k === 'bot') return [r.bot.role, statusWord(r.bot.status)].filter(Boolean).join(' · ')
     if (r.k === 'item') return botOf(r.i.botId)?.name ?? ''
+    if (r.k === 'thread' && r.t.archived) return 'Archived'
     if (r.k === 'cmd') return r.c.detail ?? ''
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
     return ''
