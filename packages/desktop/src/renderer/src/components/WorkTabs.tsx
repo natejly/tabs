@@ -8,6 +8,7 @@ import { mainFirst, setThreads, splitThreads, threadStatus, threadsOf, threadTit
 import { tabBadge, tabIcon, tabTitle } from '../lib/tabKinds'
 import { leaves } from '../lib/tiles'
 import { openNewTab } from '../lib/newTab'
+import { isHanded } from '../lib/webTab'
 import { openTab, replaceTab, wbDispatch, type WbState, type WbTab } from '../lib/workbench'
 import { Avatar, ContextMenu, type MenuItem } from '../ui'
 import { AllThreads, PeekCard } from './AllThreads'
@@ -96,7 +97,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') setRenaming(null) }} />
           )
           return (
-            <div key={t.id} role="presentation" className={`wb-tab bot-scope${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
+            <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
               <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className="wb-tab-btn" draggable
                 title={title}
                 onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t) } }}
@@ -107,7 +108,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 onDragEnd={() => { dragging = null; setDrag(null); document.documentElement.classList.remove('dnd') }}
                 onDragOver={(e) => { if (dragging && dragging !== t.id) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move' } }}
                 onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (dragging) wbDispatch({ t: 'move', id: dragging, before: t.id }); dragging = null; setDrag(null) }}>
-                {t.kind === 'thread' && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
+                {(t.kind === 'thread' || (t.kind === 'browser' && isHanded(t.id))) && bot ? <span className="wb-ava" aria-hidden="true"><Avatar agent={bot} size={16} /></span> : <span className="wb-glyph" aria-hidden="true"><Icon name={tabIcon(t)} size={14} /></span>}
                 {t.pinned && <span className="thread-pin" role="img" aria-label="Pinned"><Icon name="pin" size={10} /></span>}
                 <span className="thread-label truncate">{title}</span>
                 {th?.main && <span className="wb-main">Main</span>}

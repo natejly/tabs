@@ -1524,6 +1524,8 @@ export interface ChromeCookie { host: string; name: string; value: string; path:
 export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' | 'web-tab' }
 /** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
 export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
+/** One live share of a site's login from a Browser tab ("Shared with <Bot>"): who and since when, never a value. */
+export interface ChromeWebShare { id: string; agentId: string; agentName: string; site: string; importedAt: number; expiresAt?: number }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 

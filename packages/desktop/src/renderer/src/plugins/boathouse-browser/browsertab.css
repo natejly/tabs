@@ -94,3 +94,12 @@
 
 .bt-pagechip { align-self: flex-start; }
 .bt-chatcard { margin: 0 -4px; }
+
+/* Driving: the Bot's color on the banner and its browser badge. */
+.bt-chip.bot { gap: 6px; background: var(--bot-tint); border-color: var(--bot-ring); color: var(--text); font-weight: 600; }
+.bt-dotc { width: 7px; height: 7px; border-radius: 4px; background: var(--bot); flex: none; }
+.bt-pulse { width: 7px; height: 7px; border-radius: 4px; background: var(--bot); margin-right: 8px; flex: none; animation: bt-pulse 1.4s ease-in-out infinite; }
+@keyframes bt-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bt-pulse { animation: none; } }
+.bt.handed .bt-bar:not(.you) { box-shadow: inset 0 2px 0 var(--bot-strong); }
+.bt-dhead .bt-btn { min-height: 32px; padding: 0 12px; }
