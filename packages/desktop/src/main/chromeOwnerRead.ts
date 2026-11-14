@@ -1,0 +1,81 @@
+// Reads the owner's Chrome profile (cookies, Login Data, Bookmarks, History) for the owner's own Browser tab. Electron-free; the sqlite runner and the
+// Keychain are injectable so tests use fixture files and a fake key. Same technique as the daemon's Bot import (daemon/src/chrome.ts), same shared decryptor.
+import { execFile } from 'node:child_process'
+import { deriveKey, PROFILE_RE } from '@boathouse/protocol/chromecrypto'
+import type { ChromeCookie, OwnerProfile, OwnerSite } from '@boathouse/protocol'
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { bookmarksOf, cookiesFromRows, historyOf, loginsFromRows, profilesOf, HISTORY_DAYS, type OwnerLogin } from './chromeOwnerLogic'
+
+type Row = Record<string, unknown>
+export interface ReadOpts {
+  root?: string
+  /** The "Chrome Safe Storage" password. Asking for it is what makes macOS show its Keychain prompt. */
+  keychain?: () => Promise<string>
+  sqlite?: (db: string, sql: string) => Promise<Row[]>
+  tmp?: string
+  now?: () => number
+}
+export interface Want { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
+export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: OwnerSite[] }
+export const KEYCHAIN_DENIED = 'Keychain access was denied.'
+
+export const chromeRoot = (): string => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
+const run = (file: string, args: string[]): Promise<string> => new Promise((res, rej) => execFile(file, args, { maxBuffer: 256 * 1024 * 1024, timeout: 120_000 }, (e, out) => (e ? rej(e) : res(out))))
+const defaultSqlite = async (db: string, sql: string): Promise<Row[]> => { const out = (await run('/usr/bin/sqlite3', ['-json', db, sql])).trim(); return out ? (JSON.parse(out) as Row[]) : [] }
+const defaultKeychain = async (): Promise<string> => {
+  try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'])).replace(/\n$/, '') } catch { throw new Error(KEYCHAIN_DENIED) }
+}
+
+export const readProfiles = (root = chromeRoot()): OwnerProfile[] => {
+  try { return profilesOf(readFileSync(join(root, 'Local State'), 'utf8')) } catch { return profilesOf('') }
+}
+
+/** Copies a (locked) db and its `-wal` to a private temp dir, runs `fn` on the copy, always deletes it. */
+async function withCopy<T>(srcs: string[], tmp: string, fn: (db: string) => Promise<T>): Promise<T | undefined> {
+  const src = srcs.find((p) => existsSync(p))
+  if (!src) return undefined
+  const dir = mkdtempSync(join(tmp, 'boathouse-owner-chrome-'))
+  try {
+    chmodSync(dir, 0o700)
+    const db = join(dir, 'db')
+    copyFileSync(src, db)
+    try { copyFileSync(`${src}-wal`, `${db}-wal`) } catch { /* only present while Chrome runs */ }
+    return await fn(db)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+/** Reads what `want` names from one profile. The Keychain is asked once, and only for cookies or passwords. Plaintext lives in the returned value only. */
+export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, onStep: (s: keyof Want) => void = () => {}): Promise<Read> {
+  if (!PROFILE_RE.test(profile)) throw new Error('That is not a Chrome profile folder.')
+  const root = o.root ?? chromeRoot(), sqlite = o.sqlite ?? defaultSqlite, tmp = o.tmp ?? tmpdir(), nowMs = (o.now ?? Date.now)()
+  const dir = join(root, profile)
+  if (!existsSync(dir)) throw new Error('Chrome has no data for that profile.')
+  const key = want.cookies || want.passwords ? deriveKey(await (o.keychain ?? defaultKeychain)()) : undefined
+  const out: Read = { cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [] }
+  if (want.cookies && key) {
+    onStep('cookies')
+    const r = await withCopy([join(dir, 'Network', 'Cookies'), join(dir, 'Cookies')], tmp, async (db) => ({
+      rows: await sqlite(db, 'SELECT host_key, name, value, hex(encrypted_value) AS enc, path, expires_utc, is_secure, is_httponly, samesite FROM cookies'),
+      version: Number((await sqlite(db, "SELECT value FROM meta WHERE key = 'version'").catch(() => []))[0]?.value) || 0,
+    }))
+    if (r) { const c = cookiesFromRows(r.rows, key, r.version, nowMs / 1000); out.cookies = c.cookies; out.skippedCookies = c.skipped }
+  }
+  if (want.passwords && key) {
+    onStep('passwords')
+    const rows = await withCopy([join(dir, 'Login Data')], tmp, (db) => sqlite(db, 'SELECT origin_url, username_value, hex(password_value) AS enc, blacklisted_by_user FROM logins'))
+    if (rows) out.logins = loginsFromRows(rows, key)
+  }
+  if (want.bookmarks) {
+    onStep('bookmarks')
+    try { out.bookmarks = bookmarksOf(readFileSync(join(dir, 'Bookmarks'), 'utf8')) } catch { /* none */ }
+  }
+  if (want.history) {
+    onStep('history')
+    const since = Math.round((nowMs / 1000 - HISTORY_DAYS * 86_400 + 11_644_473_600) * 1_000_000) // WebKit microseconds
+    const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`))
+    if (rows) out.history = historyOf(rows, nowMs)
+  }
+  return out
+}
