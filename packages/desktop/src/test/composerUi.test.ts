@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 const src = readFileSync(new URL('../renderer/src/components/Composer.tsx', import.meta.url), 'utf8')
+const editor = readFileSync(new URL('../renderer/src/components/BotEditor.tsx', import.meta.url), 'utf8')
 
 test('composer: "+" Attach files button, no mic, no read-aloud control, no attach caps', () => {
   // With no open Browser tab the "+" is the plain file picker; with one it becomes the Attach menu (Attach files, Open pages).
@@ -26,18 +27,16 @@ test('composer: trailing live-voice button when empty, Send when there is conten
   assert.match(src, /<Icon name="wave" \/>/)
 })
 
-test('composer: the step chip is a select over the three steps; Plan is its own toggle button', () => {
-  const line = src.split('\n').find((l) => l.includes('className="mode-label mode-step"'))!
-  assert.ok(line)
-  assert.match(line, /<select /)
-  assert.match(line, /aria-label="Permissions"/)
-  assert.match(src, /PERMISSION_STEPS\.map/)
+test('composer: permissions are set in Settings; Plan remains its own toggle button', () => {
+  assert.doesNotMatch(src, /aria-label="Permissions"/)
+  assert.doesNotMatch(src, /mode-step/)
+  assert.doesNotMatch(src, /cycleStep/)
   const plan = src.split('\n').find((l) => l.includes('mode-plan-btn"'))!
   assert.match(plan, /<button type="button"[^>]*aria-pressed=\{plan\}[^>]*onClick=\{togglePlan\}>Plan<\/button>/)
 })
 
-test('stepTitle: describes the step and the cycle chord', async () => {
-  const { stepTitle } = await import('../renderer/src/lib/commands')
-  assert.match(stepTitle('ask', true), /^Asks before every write or send\. Shift\+Tab or ⌘⇧M cycles Ask first, Review, then act, Act on its own\.$/)
-  assert.match(stepTitle('act', false), /force pushes.*Ctrl\+Shift\+M/)
+test('Bot editor: permission level offers the complete Settings scale', () => {
+  assert.match(editor, /<Field label="Permission level">/)
+  assert.match(editor, /PERMISSION_STEPS\.map/)
+  assert.match(editor, /chatStepPatch/)
 })
