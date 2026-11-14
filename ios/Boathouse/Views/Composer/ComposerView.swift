@@ -11,8 +11,6 @@ struct ComposerView: View {
     var voice: VoiceSession
 
     @State private var text = ""
-    @State private var confirmSkip = false
-    @State private var skipOk: Set<String> = [] // sessions where Skip was confirmed (mirrors desktop skipOk)
     @State private var images: [(ImageInput, UIImage)] = []
     @State private var files: [PendingFile] = []
     @State private var picks: [PhotosPickerItem] = []
@@ -23,12 +21,8 @@ struct ComposerView: View {
     private var agent: Agent? { state.agent(agentId) }
     /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
     private var mate: Color { isCrew ? Theme.accent : Color(mateOf: agent) }
-    private var step: String { PermissionSteps.chatStep(agent, global: state.autonomy) }
     private var plan: Bool { agent?.planMode == true }
-    private var modeName: String { PermissionSteps.label(step) }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
-    /// Label color: Act on its own (bad); nil otherwise (and crews). Label only: the composer stroke never changes with mode.
-    private var modeTint: Color? { isCrew ? nil : step == "act" ? Theme.bad : nil }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
@@ -66,12 +60,6 @@ struct ComposerView: View {
                             guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
                             submit(busy ? .steer : .send); return .handled
                         }
-                        // Hardware keyboard: Shift+Tab cycles Ask first -> Review, then act -> Act on its own (asks once per chat before Act, like the Mac composer).
-                        .onKeyPress(.tab, phases: .down) { press in
-                            guard press.modifiers == .shift, !isCrew, state.canWrite else { return .ignored }
-                            cycleMode()
-                            return .handled
-                        }
                     micButton
                 }
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -94,9 +82,6 @@ struct ComposerView: View {
         }
         #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
-        .confirmationDialog("Act on its own?", isPresented: $confirmSkip, titleVisibility: .visible) {
-            Button("Turn on", role: .destructive) { skipOk.insert(agent?.currentSessionId ?? ""); applyStep("act") }
-        } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { for u in urls { importFile(u) } }
@@ -118,14 +103,12 @@ struct ComposerView: View {
         .disabled(state.halted)
     }
 
-    /// Under the pill, quiet: the model, the permission step (Ask first / Review, then act / Act on its own) and a Plan toggle. Model opens the Bot's details; the step cycles.
+    /// Under the pill, quiet: the model and a Plan toggle. Model opens the Bot's details.
     /// There is no reasoning-effort field on the phone's Bot yet, so that mockup chip is not drawn.
     @ViewBuilder private var quietRow: some View {
         if !isCrew {
             HStack(spacing: 2) {
                 NavigationLink(value: NavDestination.botEditor(agentId)) { Text(Self.modelName(agent?.model)).quietChip() }.accessibilityLabel("Model")
-                Button { cycleMode() } label: { Text(modeName).quietChip(tint: modeTint) }
-                    .accessibilityLabel("\(modeName) permissions").accessibilityHint("Changes permissions").disabled(!state.canWrite)
                 Button { Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: !plan)); return nil } } } label: { Text("Plan").quietChip(tint: plan ? Theme.warn : nil) }
                     .accessibilityLabel("Plan").accessibilityAddTraits(plan ? .isSelected : []).disabled(!state.canWrite)
             }
@@ -167,16 +150,6 @@ struct ComposerView: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }.onEnded { _ in Task { await finishTalk() } })
             .accessibilityLabel("Hold to talk")
             .disabled(state.halted)
-    }
-
-    private func cycleMode() {
-        let next = PermissionSteps.next(step)
-        if next == "act", !skipOk.contains(agent?.currentSessionId ?? "") { confirmSkip = true; return }
-        applyStep(next)
-    }
-
-    private func applyStep(_ id: String) {
-        Task { await state.rowAction { _ = try await $0.updateAgent(agentId, PermissionSteps.patch(id)); return nil } }
     }
 
     private func finishTalk() async {

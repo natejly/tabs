@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SKIP_COPY, COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -64,15 +64,7 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   assert.deepEqual(got, ['', 'add dark mode'])
 })
 
-test('/ask, /review, /act set the step; /auto and /skip are aliases', () => {
-  const got: string[] = []
-  const env = { setStep: (x: string) => { got.push(x) } } as never
-  for (const n of ['ask', 'review', 'act', 'auto', 'skip']) void findCommand(n, false)!.run('', env)
-  assert.deepEqual(got, ['ask', 'review', 'act', 'review', 'act'])
-  assert.ok(matchCommands('re', false).some((c) => c.name === 'review'))
-})
-
-test('P14: the Skip dialog names the four floors and says routines still ask', () => {
-  for (const floor of ['sending as you', 'payments', 'force pushes / hard resets', 'saved secrets', 'Routines and background runs still ask']) assert.ok(SKIP_COPY.includes(floor), floor)
+test('permission levels are configured in Settings, not as composer commands', () => {
+  for (const name of ['ask', 'review', 'act', 'auto', 'skip']) assert.equal(findCommand(name, false), undefined)
 })
 

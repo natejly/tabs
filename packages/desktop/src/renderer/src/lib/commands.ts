@@ -1,4 +1,3 @@
-import { PERMISSION_STEPS, type PermissionStep } from '@boathouse/protocol'
 import { emit } from './bus'
 import { pluginCommands } from './pluginCommands'
 import type { PaneTab } from './paneTabs'
@@ -20,25 +19,13 @@ export interface CommandEnv {
   toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
-  /** `/ask`, `/review`, `/act`: set this chat's permission step ("Act on its own" asks to confirm first, like the chip). */
-  setStep(step: PermissionStep): Promise<void> | void
   notify(msg: string): void
   /** The Bot whose chat the command was typed in. */
   agentId: string
 }
-/** The "Act on its own" confirm dialog; names the four floors the gate still asks for (P14). */
-export const SKIP_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
-
-/** Shift+Tab or Mod+Shift+M cycles the chat's permission step (protocol PERMISSION_STEPS). Only wired on the composer textarea, so Shift+Tab elsewhere is normal reverse focus. */
-export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
-  e.shiftKey && !e.altKey && (e.key === 'Tab' ? !e.metaKey && !e.ctrlKey : e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey))
 /** Mod+Shift+P toggles Plan (composer only). */
 export const isPlanKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
-export const STEP_LABEL = Object.fromEntries(PERMISSION_STEPS.map((s) => [s.id, s.label])) as Record<PermissionStep, string>
-/** Tooltip for the step chip: what the step does and how to change it. */
-export const stepTitle = (step: PermissionStep, mac: boolean): string =>
-  `${PERMISSION_STEPS.find((s) => s.id === step)!.desc} Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles ${PERMISSION_STEPS.map((s) => s.label).join(', ')}.`
 export interface Command {
   name: string
   aliases?: string[]
@@ -92,9 +79,6 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
-  { name: 'ask', description: 'Ask first: the Bot asks before every write or send in this chat', run: (_, e) => e.setStep('ask') },
-  { name: 'review', aliases: ['auto'], description: 'Review, then act: a reviewer checks writes and sends in this chat', run: (_, e) => e.setStep('review') },
-  { name: 'act', aliases: ['skip'], description: 'Act on its own in this chat (asks to confirm)', run: (_, e) => e.setStep('act') },
   { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
   ...pluginCommands,
