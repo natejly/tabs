@@ -26,7 +26,7 @@ const acme = {
 } as never
 
 type Script = ConstructorParameters<typeof FakeClaude>[0]
-function setup(script: Script, o: { skip?: boolean; allow?: string[]; mac?: 'ask' | 'always' } = {}) {
+function setup(script: Script, o: { skip?: boolean; allow?: string[]; mac?: 'ask' | 'always' | 'never' } = {}) {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude, undefined, [acme, beta])
   const main = ctx.agents.ensureMain()
@@ -88,8 +88,18 @@ test('E6: the latch does not gate a plain GET web_fetch', () => {
   assert.equal(webFetchTool.taintGate?.({ url: 'https://example.com/' }, undefined), false)
 })
 
-test('E9: Skip on + daemon in ask: one "Use your Mac in this chat?" card, then approval for the rest of the chat', async () => {
+test('E9: Skip on + Mac in ask: no card, the frame says authorizedBy skip (not approval)', async () => {
   const { ctx, main, frames, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [toolUse('b', 'host_shell', { command: 'pwd' })], [text('done')]], { skip: true, mac: 'ask' })
+  try {
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.equal(cards(ctx, main.id).length, 0)
+    assert.deepEqual(frames.map((f) => (f as { authorizedBy?: string }).authorizedBy), ['skip', 'skip'])
+  } finally { cleanup() }
+})
+
+test('E9: no Skip + Mac in ask: one "Use your Mac in this chat?" card, then approval frames for the rest of the chat', async () => {
+  const { ctx, main, frames, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [toolUse('b', 'host_shell', { command: 'pwd' })], [text('done')]], { mac: 'ask' })
   try {
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => pend(ctx, main.id).length === 1)
@@ -98,6 +108,27 @@ test('E9: Skip on + daemon in ask: one "Use your Mac in this chat?" card, then a
     await ctx.loop.idle(main.id)
     assert.equal(cards(ctx, main.id).length, 1)
     assert.deepEqual(frames.map((f) => (f as { authorizedBy?: string }).authorizedBy), ['approval', 'approval'])
+  } finally { cleanup() }
+})
+
+test('Mac set to never: host_shell fails before the bridge with the setting named', async () => {
+  const { ctx, main, frames, claude, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [text('done')]], { skip: true, mac: 'never' })
+  try {
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.equal(frames.length, 0)
+    assert.equal(cards(ctx, main.id).length, 0)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Commands on this Mac setting is Never/)
+  } finally { cleanup() }
+})
+
+test('Mac set to always + Skip: runs without a card, frame is skip', async () => {
+  const { ctx, main, frames, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [text('done')]], { skip: true, mac: 'always' })
+  try {
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await ctx.loop.idle(main.id)
+    assert.equal(cards(ctx, main.id).length, 0)
+    assert.deepEqual(frames.map((f) => (f as { authorizedBy?: string }).authorizedBy), ['skip'])
   } finally { cleanup() }
 })
 

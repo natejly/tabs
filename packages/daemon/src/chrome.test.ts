@@ -207,7 +207,7 @@ test('executor: chrome frames bypass the local tool permission but need the owne
   assert.ok(o.origins!.length && c.cookies!.length === 3)
   // other frames still go through decide(): permission is 'never'
   await e.handle({ type: 'exec', requestId: 'x', kind: 'shell', command: 'ls', timeoutSec: 5, authorizedBy: 'approval' })
-  assert.match((e.out.find((x) => x.requestId === 'x') as { reason: string }).reason, /disabled/)
+  assert.match((e.out.find((x) => x.requestId === 'x') as { reason: string }).reason, /set to Never/)
   // not the owner's click
   await e.handle({ type: 'chrome_cookies', requestId: 'n', origins: ['github.com'], authorizedBy: 'standing' })
   assert.equal(e.out.find((x) => x.requestId === 'n')!.type, 'refused')
