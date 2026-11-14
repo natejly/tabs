@@ -11,7 +11,7 @@ import { ToolCard } from './ToolCard'
 export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summary: string; note?: string }) {
   const [open, setOpen] = useState(false)
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [{ id: e.entryId, body: e.body }] : []))
-  if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} />
+  if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
   const running = tools.some((t) => t.body.status === 'running')
   const waiting = tools.some((t) => t.body.status === 'pending_approval')
   const failed = tools.filter((t) => t.body.status === 'error').length
@@ -26,7 +26,7 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
         {failed > 0 && <span className="badge bad">{failed} failed</span>}
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
-      {open && <div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} />
+      {open && <div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
         : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} /> : null)}</div>}
     </div>

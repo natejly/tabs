@@ -5,7 +5,7 @@ import { api } from '../api'
 import { notifyError } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { setThreads, threadStatus, threadsOf, threadTitle, STATUS_LABEL, useThreadsTick } from '../lib/threads'
-import { tabIcon, tabTitle } from '../lib/tabKinds'
+import { tabIcon, tabKindOf, tabTitle } from '../lib/tabKinds'
 import { Favicon } from './Favicon'
 import { webUrlOf } from '../lib/webTab'
 import { leaves } from '../lib/tiles'
@@ -21,8 +21,14 @@ let dragging: string | null = null
 export const draggedTab = (): string | null => dragging
 
 const PEEK_DELAY = 350
+/** A tab kind's own hover preview (registered with the kind), shown after the same short delay as a thread's. */
+function TabPeek({ tab, x, y }: { tab: WbTab; x: number; y: number }) {
+  const C = tabKindOf(tab.kind)?.peek
+  return C ? <C tab={tab} x={x} y={y} /> : null
+}
+
 type Menu = { x: number; y: number; t: WbTab }
-type Peek = { t: ThreadInfo; x: number; y: number; instant: boolean }
+type Peek = { t?: ThreadInfo; tab?: WbTab; x: number; y: number; instant: boolean }
 
 /** The strip: one row of tabs for the whole window. Each Bot's tabs wear its colour and sit together with a small gap before the next Bot's. */
 export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agents: Agent[]; closeTab(t: WbTab): void; activate(id: string): void }) {
@@ -41,10 +47,10 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   useEffect(() => { if (wb.focus) row.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(wb.focus)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) }, [wb.focus])
   const hidePeek = () => { clearTimeout(peekTimer.current); setPeek(null) }
   useEffect(() => () => clearTimeout(peekTimer.current), [])
-  const showPeek = (t: ThreadInfo, el: HTMLElement, instant: boolean) => {
+  const showPeek = (what: { t: ThreadInfo } | { tab: WbTab }, el: HTMLElement, instant: boolean) => {
     clearTimeout(peekTimer.current)
     const r = el.getBoundingClientRect()
-    const go = () => setPeek({ t, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: r.bottom - 2, instant })
+    const go = () => setPeek({ ...what, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: r.bottom - 2, instant })
     if (instant) go(); else peekTimer.current = window.setTimeout(go, PEEK_DELAY)
   }
 
@@ -96,8 +102,8 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 title={title}
                 onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t) } }}
                 onContextMenu={(e) => { e.preventDefault(); hidePeek(); setMenu({ x: e.clientX, y: e.clientY, t }) }}
-                onPointerEnter={(e) => { if (th && !drag && e.pointerType !== 'touch') showPeek(th, e.currentTarget, false) }} onPointerLeave={hidePeek}
-                onFocus={(e) => { if (th && e.currentTarget.matches(':focus-visible')) showPeek(th, e.currentTarget, true) }} onBlur={hidePeek}
+                onPointerEnter={(e) => { if (drag || e.pointerType === 'touch') return; if (th) showPeek({ t: th }, e.currentTarget, false); else if (tabKindOf(t.kind)?.peek) showPeek({ tab: t }, e.currentTarget, false) }} onPointerLeave={hidePeek}
+                onFocus={(e) => { if (th && e.currentTarget.matches(':focus-visible')) showPeek({ t: th }, e.currentTarget, true) }} onBlur={hidePeek}
                 onDragStart={(e) => { hidePeek(); dragging = t.id; setDrag(t.id); document.documentElement.classList.add('dnd'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(TAB_MIME, t.id); e.dataTransfer.setData('text/plain', title) }}
                 onDragEnd={() => { dragging = null; setDrag(null); document.documentElement.classList.remove('dnd') }}
                 onDragOver={(e) => { if (dragging && dragging !== t.id) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move' } }}
@@ -120,7 +126,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
         <button type="button" className="thread-new" data-shortcut="thread" aria-label="New tab" onClick={() => { const b = focusBot?.id ?? agents[0]?.id; if (b) openNewTab(b) }}><Icon name="plus" size={14} /></button>
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={items(menu.t)} />}
-      {peek && createPortal(<PeekCard t={peek.t} x={peek.x} y={peek.y} instant={peek.instant} />, document.body)}
+      {peek && createPortal(peek.t ? <PeekCard t={peek.t} x={peek.x} y={peek.y} instant={peek.instant} /> : peek.tab && <TabPeek tab={peek.tab} x={peek.x} y={peek.y} />, document.body)}
     </div>
   )
 }
