@@ -8,7 +8,6 @@ import { setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
-import { runChat } from './runscope.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
 /** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
@@ -364,15 +363,11 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    const chat = runChat.getStore()
-    const pin = chat ? this.chatModel?.(agent.id, chat) : undefined
-    return (pin ? normModel(pin) : undefined) ?? this.turnModels.get(agent.id)?.model ?? (agent.model ? normModel(agent.model) : this.globalModel())
+    return this.turnModels.get(agent.id)?.model ?? (agent.model ? normModel(agent.model) : this.globalModel())
   }
 
   /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
   onChange?: (s: Settings) => void
-  /** Set by createCtx: the model a plugin pinned for one chat (plugin `chatPolicy`); read inside that chat's run only. */
-  chatModel?: (agentId: string, sessionId: string) => string | undefined
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
   keyed?: (p: AnyProviderId) => boolean
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */

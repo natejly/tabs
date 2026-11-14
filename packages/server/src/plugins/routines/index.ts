@@ -31,7 +31,6 @@ const routines: PluginManifest = {
   childExcluded: true,
   guide: GUIDE,
   notes: async (ctx, agent, m) => {
-    if (m.readOnly) return undefined // a read-only chat creates no routine
     const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
     if (intent?.action !== 'create') return undefined // an offer or a statement creates nothing
     if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
