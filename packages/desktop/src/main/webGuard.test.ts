@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WEB_PARTITION, isWebNav, isWebUrl, webTarget } from '../shared/webUrl'
-import { cookiesForSite, downloadName, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
+import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -31,9 +31,20 @@ test('address bar: URL or search', () => {
   assert.equal(webTarget('example.com')!.url, 'https://example.com/')
   assert.equal(webTarget('localhost:3000/a')!.url, 'http://localhost:3000/a')
   assert.equal(webTarget('http://a.com/x?y=1')!.url, 'http://a.com/x?y=1')
-  assert.deepEqual(webTarget('best pizza'), { url: 'https://duckduckgo.com/?q=best%20pizza', search: true })
+  assert.deepEqual(webTarget('best pizza'), { url: 'https://www.google.com/search?q=best%20pizza', search: true })
   for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'chrome://settings', 'https://u:p@a.com/']) assert.equal(webTarget(bad)!.search, true, bad)
   assert.equal(webTarget('  '), null)
+})
+
+test('address bar: bare domain, full URL, words, and one search URL per engine', () => {
+  assert.deepEqual(webTarget('github.com'), { url: 'https://github.com/', search: false })
+  assert.deepEqual(webTarget('https://github.com/a?b=1'), { url: 'https://github.com/a?b=1', search: false })
+  assert.equal(webTarget('hello')!.search, true)
+  assert.equal(webTarget('a b.com')!.search, true)
+  const want = { google: 'https://www.google.com/search?q=a%20%26%20b', duckduckgo: 'https://duckduckgo.com/?q=a%20%26%20b', bing: 'https://www.bing.com/search?q=a%20%26%20b', brave: 'https://search.brave.com/search?q=a%20%26%20b' } as const
+  for (const [engine, url] of Object.entries(want)) assert.equal(webTarget('a & b', engine as keyof typeof want)!.url, url, engine)
+  assert.equal(webTarget('example.com', 'bing')!.search, false) // an address never goes to the engine
+  assert.equal(searchUrl('x', undefined), 'https://www.google.com/search?q=x')
 })
 
 test('downloads: a name cannot leave the folder or overwrite', () => {
@@ -57,4 +68,12 @@ test('logins back into the tab: only that site is written, host-only cookies sta
   assert.equal(jarDetails(c('example.com.evil.net'), 'example.com'), null)
   assert.equal(jarDetails(c('app.example.com'), 'example.com')!.domain, undefined)
   assert.deepEqual([jarDetails(c('.example.com'), 'example.com')!.domain, jarDetails(c('.example.com'), 'example.com')!.url, jarDetails(c('.example.com'), 'example.com')!.sameSite], ['.example.com', 'https://example.com/', 'no_restriction'])
+})
+
+test('only browser-chrome keys leave the page for the app', () => {
+  const k = (key: string, code = '', shift = false) => forwardsToApp({ key, code, shift })
+  for (const key of ['t', 'n', 'w', 'l', 'r', 'f', '1', '9']) assert.equal(k(key), true, key)
+  assert.equal(k('{', 'BracketLeft', true), true)
+  assert.equal(k('}', 'BracketRight', true), true)
+  for (const key of ['c', 'v', 'a', 'z', 'x', 'k', ',', '.', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
 })

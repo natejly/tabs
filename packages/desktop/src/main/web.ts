@@ -2,7 +2,7 @@ import { app, session, type Session, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { cookiesForSite, downloadName, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
+import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { serverToken, serverUrl } from './server'
 import type { ChromeCookie } from '@boathouse/protocol'
@@ -15,9 +15,6 @@ import { visited, visitTitle } from './chromeOwner'
  */
 const webSession = (): Session => session.fromPartition(WEB_PARTITION)
 export const isWebSession = (s: Session): boolean => s === webSession()
-
-/** Keys the page would swallow (⌘T, ⌘W, ⌘L, ⌘R, ⌘F...) go to the app window as keydowns instead, so the tab strip and the toolbar keep working while the page has focus. */
-const FORWARD = /^(t|n|w|l|r|f|k|,|\.|\[|\]|\\|[1-9])$/i
 
 export function installWebGuard(appUrls: () => string[]): void {
   let locked = false
@@ -58,7 +55,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     wc.on('before-input-event', (e, input) => {
-      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt || !FORWARD.test(input.key)) return
+      if (input.type !== 'keyDown' || !(process.platform === 'darwin' ? input.meta : input.control) || input.alt || !forwardsToApp(input)) return
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
       e.preventDefault()
