@@ -7,6 +7,7 @@ import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tab
 import { openTab, quietFor, replaceTab, wbDispatch, wbGet } from '../lib/workbench'
 import { forgetWeb, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { askConfirm } from '../ui'
+import { BotBrowserPeek } from '../plugins/boathouse-browser/Peek'
 import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
 import { NewTabPage } from './NewTab'
@@ -119,6 +120,6 @@ function FileTab(p: TabViewProps) {
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New tab', component: Web, onClose: (t) => forgetWeb(t.ref) })
-registerTabKind({ kind: 'botweb', icon: 'globe', title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense> })
-registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind })
+registerTabKind({ kind: 'botweb', icon: 'globe', title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense>, peek: BotBrowserPeek })
+registerTabKind({ kind: 'browser', icon: 'globe', title: () => 'Browser', component: BrowserKind, peek: BotBrowserPeek })
 registerTabKind({ kind: 'new', icon: 'plus', title: () => 'New tab', component: NewTabPage })
