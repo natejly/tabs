@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { notifyError, ScopedBot, useApp } from '../context'
-import { planClose, threadsOf, threadTitle } from '../lib/threads'
+import { mainTarget, planClose, threadsOf, threadTitle, useThreads } from '../lib/threads'
 import { TileCtx } from '../lib/tileContext'
 import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
 import { openTab, quietFor, replaceTab, wbDispatch, wbGet } from '../lib/workbench'
@@ -23,6 +23,16 @@ function ThreadView({ tab, focused, solo }: TabViewProps) {
   const info = useMemo(() => ({ focused, solo, close: () => wbDispatch({ t: 'closePane', id: tab.id }), popOut: () => wbDispatch({ t: 'closePane', id: tab.id }) }), [focused, solo, tab.id])
   if (!agent) return null
   return <ScopedBot agent={agent} sessionId={tab.ref}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
+}
+
+/** A Bot's Main chat in a pane (a stand-in tab from paneTab; it never sits in the strip). Shows the Main thread once the Bot's list has loaded, so a side thread is never flashed in its place. */
+function MainView({ tab, focused, solo }: TabViewProps) {
+  const { agents } = useApp()
+  const agent = agents.find((a) => a.id === tab.botId)
+  const list = useThreads(tab.botId, agent?.currentSessionId ?? '')
+  const info = useMemo(() => ({ focused, solo, close: () => wbDispatch({ t: 'closePane', id: tab.id }), popOut: () => wbDispatch({ t: 'closePane', id: tab.id }) }), [focused, solo, tab.id])
+  if (!agent || !list) return null
+  return <ScopedBot agent={agent} sessionId={mainTarget(list, agent.currentSessionId)}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
 }
 
 /** The unsaved dot: FileEditor announces its state for a file id. */
@@ -94,6 +104,7 @@ registerTabKind({
   },
   onClose: (tab, env) => closeThreadTab(tab, env),
 })
+registerTabKind({ kind: 'main', icon: 'chat', title: () => 'Main chat', component: MainView })
 registerTabKind({ kind: 'canvas', icon: 'panel', component: ItemView })
 /** File: review and light edit (FileReview); attachments keep the plain viewer. It exposes no dirty state, so the unsaved dot still comes from FileEditor's wb:dirty event (ItemView listens). */
 function FileTab(p: TabViewProps) {

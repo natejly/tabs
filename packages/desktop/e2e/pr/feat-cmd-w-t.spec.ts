@@ -30,7 +30,9 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`${KEY}+${k}`) } // pointer away: a hover popover (context bar) would take the key first, by design
 
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(tabs).toHaveCount(2) // the strip is shared: the Bot the app opened on, then Kite's thread
+  await expect(tabs).toHaveCount(0) // Main chats live on the rail: the strip holds work only
+  const mainPane = page.locator(`.wb-pane[data-tab="main:${bot.id}"]`)
+  await expect(mainPane).toBeVisible()
 
   // Cmd+T from the composer starts a thread; the first one needs a message to be worth keeping.
   const first = await say('plan the trip', 'Plan the Lisbon trip')
@@ -53,7 +55,7 @@ test('Cmd+T makes a thread, Cmd+W closes it without deleting, with a prompt for 
   // Cmd+W: the open thread leaves the strip (kept, archived), the other one opens, and Undo brings it back.
   await press('w')
   await expect(page.getByRole('tab', { name: /Weekly review/ })).toHaveCount(0)
-  await expect(page.getByRole('tab', { name: /^Kite$/, selected: true })).toBeVisible() // the Main chat wears the Bot's name
+  await expect(mainPane).toBeVisible() // the pane goes back to the Bot's Main chat
   await expect(toast).toContainText('Closed "Weekly review"')
   const kept = (await threads()).find((t) => t.title === 'Weekly review')
   expect(kept?.archived).toBe(true)
@@ -136,19 +138,28 @@ test('in split screen Cmd+W closes the focused tile, not a thread', async ({ pag
   expect(page.isClosed()).toBe(false)
 })
 
-test('Cmd+W on the Main chat only closes its tab: nothing is archived, the rail reopens it', async ({ page, env }) => {
+test('Cmd+W on a Main-chat pane does nothing alone and closes the pane when split: nothing is archived, no tab is made', async ({ page, env }, info) => {
   const call = async (path: string, body?: unknown) => (await fetch(env.url + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json() as Promise<any>
   const bot = await call('/api/agents', { name: 'Kite' })
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /^Kite$/ })).toBeVisible()
+  const mainPane = page.locator(`.wb-pane[data-tab="main:${bot.id}"]`)
+  await expect(mainPane).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(0)
   await page.locator('.composer textarea').click()
   await page.mouse.move(1, 1)
   await page.keyboard.press(`${KEY}+w`)
   expect(page.isClosed()).toBe(false)
-  await expect(page.getByRole('tab', { name: /^Kite$/ })).toHaveCount(0)
+  await expect(mainPane).toBeVisible() // the only pane: nothing happens
   const list = (await call(`/api/agents/${bot.id}/threads`)) as any[]
   expect(list.filter((t) => t.archived)).toEqual([])
   expect(list.filter((t) => t.main)).toHaveLength(1)
-  await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /^Kite$/ })).toBeVisible()
+  if (info.project.name.startsWith('small')) return // the 900px window is under the split threshold
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).hover()
+  await page.getByRole('button', { name: 'Open beside' }).click() // the rail hover card
+  await expect(page.locator('.tile')).toHaveCount(2)
+  await page.mouse.move(1, 1)
+  await page.keyboard.press(`${KEY}+w`)
+  await expect(page.locator('.tile')).toHaveCount(0) // the focused pane closed; the other stays
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  expect(((await call(`/api/agents/${bot.id}/threads`)) as any[]).filter((t) => t.archived)).toEqual([])
 })

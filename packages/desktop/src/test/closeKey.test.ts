@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ThreadInfo } from '@boathouse/protocol'
-import { closeTarget, isCloseKey } from '../renderer/src/lib/closeKey'
+import { closePlan, closeTarget, isCloseKey } from '../renderer/src/lib/closeKey'
 import { planClose } from '../renderer/src/lib/threads'
 
 const th = (id: string, o: Partial<ThreadInfo> = {}): ThreadInfo => ({ id, agentId: 'a', title: id, createdAt: 1, lastActivityAt: 1, archived: false, unread: false, state: 'idle', approval: false, lastMessage: '', pinned: false, order: 0, ...o })
@@ -46,4 +46,11 @@ test('planClose: a running or queued thread asks first; an untitled one is empty
   }
   const e = planClose([th('a', { title: '' }), th('b')], 'a')
   assert.ok(e.kind === 'close' && e.empty)
+})
+
+test('⌘W on a Main-chat pane closes the pane when split, does nothing when it is the only pane, never archives', () => {
+  assert.equal(closePlan({ main: true, tiled: true }), 'pane')
+  assert.equal(closePlan({ main: true, tiled: false }), 'none')
+  assert.equal(closePlan({ main: false, tiled: true }), 'pane')
+  assert.equal(closePlan({ main: false, tiled: false }), 'tab')
 })
