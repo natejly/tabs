@@ -5,13 +5,14 @@ import { controlFor } from './control.js'
 import * as B from './session.js'
 import { stepsFor } from './steps.js'
 import { browserTool } from './tool.js'
-import { control, feedFor, viewing, viewState } from './view.js'
-import { peekFor } from './peek.js'
+import { control, disposeView, feedFor, viewing, viewState } from './view.js'
+import { disposePeek, peekFor } from './peek.js'
 import { stepText } from '../chromectl/browsing.js'
 import boathouseBrowser from './index.js'
 
 const cleanups: (() => unknown)[] = []
 afterEach(() => { for (const c of cleanups.splice(0)) c() })
+const settle = () => new Promise<void>((r) => setTimeout(r, 0))
 
 function mk() {
   const m = makeCtx(new FakeClaude([]), undefined, [boathouseBrowser])
@@ -84,6 +85,20 @@ test('hold/release: input only reaches the page while the owner holds the browse
   feed.remove(t.ws as never)
 })
 
+test('takeover: closing its Browser tab hands the Bot back even if another viewer remains', async () => {
+  const t = mk()
+  const feed = feedFor(t.ctx, t.bot.id)
+  const other = { bufferedAmount: 0, send() {} }
+  feed.add(t.ws as never)
+  feed.add(other as never)
+  await control(t.ctx, t.bot.id, true)
+  feed.remove(t.ws as never, true)
+  assert.equal(controlFor(t.ctx).active(t.bot.id), false)
+  assert.equal(viewing(t.ctx, t.bot.id), true)
+  feed.remove(other as never)
+  await settle()
+})
+
 test('owner navigation is held to the public-address guard and needs the hold', async () => {
   const t = mk()
   const feed = feedFor(t.ctx, t.bot.id)
@@ -122,6 +137,18 @@ test('peek: read-only watcher gets frames, is not a viewer, never holds or touch
   assert.equal(B.browsersOf(t.ctx).sessions.get(t.bot.id)!.lastUsed, before)
   assert.ok(!t.calls.some((c) => c.method.startsWith('Input.') || c.method === 'Page.bringToFront' || c.method === 'Page.startScreencast'))
   p.socks.clear()
+})
+
+test('delete: view and peek disposal clears their Bot-specific watchers', async () => {
+  const t = mk()
+  const view = feedFor(t.ctx, t.bot.id), peek = peekFor(t.ctx, t.bot.id)
+  view.add(t.ws as never); peek.add(t.ws as never)
+  disposeView(t.ctx, t.bot.id)
+  disposePeek(t.ctx, t.bot.id)
+  assert.equal(viewing(t.ctx, t.bot.id), false)
+  assert.notEqual(feedFor(t.ctx, t.bot.id), view)
+  assert.notEqual(peekFor(t.ctx, t.bot.id), peek)
+  await settle()
 })
 
 test('tab_close: closing a background tab keeps the current Bot tab selected', async () => {

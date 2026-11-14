@@ -50,12 +50,22 @@ class Feed {
     if (this.viewers.size === 1) { this.timer = setInterval(() => void this.tick(), TICK_MS); this.timer.unref(); stepsFor(this.ctx).onChange = () => pokeAll(this.ctx) }
     void this.tick()
   }
-  remove(ws: WebSocket): void {
+  remove(ws: WebSocket, took = false): void {
     this.viewers.delete(ws)
+    if (took && controlFor(this.ctx).active(this.id) && handBack(this.ctx, this.id)) {
+      this.ctx.audit.log('browser_control', this.id, { agentId: this.id, on: false, reason: 'tab closed' })
+      pokeAll(this.ctx)
+    }
     if (this.viewers.size) return
     clearInterval(this.timer)
     this.stopCast()
     this.last = undefined; this.lastState = ''
+  }
+  dispose(): void {
+    for (const ws of [...this.viewers]) {
+      this.remove(ws)
+      try { ws.close() } catch { /* already closed */ }
+    }
   }
   private send(m: BrowserServerMsg, keep = false): void {
     const j = JSON.stringify(m)
@@ -151,6 +161,13 @@ class Feed {
 const feeds = new CtxWeakMap<Map<string, Feed>>()
 const feedsOf = (ctx: Ctx): Map<string, Feed> => feeds.get(ctx) ?? feeds.set(ctx, new Map()).get(ctx)!
 export const feedFor = (ctx: Ctx, id: string): Feed => feedsOf(ctx).get(id) ?? feedsOf(ctx).set(id, new Feed(ctx, id)).get(id)!
+export function disposeView(ctx: Ctx, id: string): void {
+  const m = feeds.get(ctx)
+  const f = m?.get(id)
+  if (!f) return
+  f.dispose()
+  m!.delete(id)
+}
 /** Re-send state now (a step, a hold or a handback just changed it). */
 export function pokeAll(ctx: Ctx): void { for (const f of feedsOf(ctx).values()) void f.tick() }
 /** An owner has this Bot's Browser tab open: they can take over even when the browser window is hidden. */
@@ -187,9 +204,8 @@ export function viewUpgrades(ctx: Ctx) {
         })
         ws.once('close', () => {
           unsub?.()
-          feed.remove(ws)
-          // A take-over made from this tab ends with it: the Bot must never stay held by a window that is gone.
-          if (took && controlFor(ctx).active(id) && !feed.viewers.size && handBack(ctx, id)) { ctx.audit.log('browser_control', id, { agentId: id, on: false, reason: 'tab closed' }); pokeAll(ctx) }
+          // A take-over belongs to this tab, not to every viewing tab.
+          feed.remove(ws, took)
         })
       })
     },

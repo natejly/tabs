@@ -35,6 +35,12 @@ class Peek {
     this.socks.delete(ws)
     if (!this.socks.size) { clearInterval(this.timer); this.timer = undefined }
   }
+  dispose(): void {
+    clearInterval(this.timer)
+    this.timer = undefined
+    for (const ws of this.socks) try { ws.close() } catch { /* already closed */ }
+    this.socks.clear()
+  }
   private send(m: BrowserServerMsg): void { const j = JSON.stringify(m); for (const w of this.socks) if (w.bufferedAmount < 2_000_000) w.send(j) }
   async tick(): Promise<void> {
     if (this.busy || !this.socks.size) return
@@ -65,6 +71,13 @@ class Peek {
 
 const peeks = new CtxWeakMap<Map<string, Peek>>()
 export const peekFor = (ctx: Ctx, id: string): Peek => { const m = peeks.get(ctx) ?? peeks.set(ctx, new Map()).get(ctx)!; return m.get(id) ?? m.set(id, new Peek(ctx, id)).get(id)! }
+export function disposePeek(ctx: Ctx, id: string): void {
+  const m = peeks.get(ctx)
+  const p = m?.get(id)
+  if (!p) return
+  p.dispose()
+  m!.delete(id)
+}
 
 /** `GET /api/boathouse-browser/:id/peek`. Same auth as the view socket; owner only, bearer subprotocol. */
 export function peekUpgrades(ctx: Ctx) {
