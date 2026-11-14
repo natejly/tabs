@@ -295,8 +295,8 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
 for (const dev of [false, true]) {
   test(`the Coding tab is gone, and coding tasks are not rows in Background workers or Terminal sessions (${dev ? 'Dev mode' : 'normal mode'})`, async ({ page, env }) => {
     const task = { id: 'w1', agentId: env.throwaway, kind: 'cli', title: 'Add hello route', status: 'running', startedAt: NOW() - 60_000, handle: 'claude-code:s-running' }
-    await load(page, env, { cards: CARDS.slice(0, 1), tasks: [task] })
     if (dev) await page.evaluate(() => (window as any).desktop.setDevMode(true))
+    await load(page, env, { cards: CARDS.slice(0, 1), tasks: [task] })
     await expect(page.locator('.wg')).toHaveCount(1, { timeout: 20_000 })
     await page.getByRole('button', { name: 'Show side panel' }).click()
     const pane = page.getByRole('complementary', { name: 'Bot panel' })
