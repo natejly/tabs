@@ -3,7 +3,7 @@ import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { on } from '../lib/bus'
-import { closeTarget } from '../lib/closeKey'
+import { closePlan } from '../lib/closeKey'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
@@ -11,9 +11,9 @@ import type { Agent } from '@boathouse/protocol'
 import { openMain } from '../lib/mainChat'
 import { dropKind } from '../lib/dropPlan'
 import { attachPage } from '../lib/pageAttach'
-import { mainTarget, threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
+import { mainOf, threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
 import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, neighbor, place, ratioBounds, type DropZone, type Gutter, type Rect } from '../lib/tiles'
-import { isQuiet, openTab, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
+import { isQuiet, mainPaneId, openTab, paneTab, showMain, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
 import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
@@ -26,11 +26,13 @@ const BOT_MIME = 'application/x-boathouse-bot'
 const NARROW_NOTE = `Tiling needs a window at least ${NARROW}px wide. Widen the window to split.`
 /** What a drag over the workbench would do. 'open': a Bot's Main chat opens as the one pane; 'attach': a page tab goes onto a chat's composer; 'narrow': refused, with the reason. */
 type Plan = { c: { id?: string; bot?: string }; id: string; target: string; zone: DropZone; r: Rect } & (
-  | { kind: 'tile'; bot?: Agent; main?: string }
-  | { kind: 'open'; bot: Agent; main: string }
+  | { kind: 'tile'; bot?: Agent }
+  | { kind: 'open'; bot: Agent }
   | { kind: 'attach'; host: WbTab }
   | { kind: 'narrow' }
 )
+/** The thread a pane talks to: a thread tab's own, or the Bot's Main thread for a Main-chat pane. */
+const threadRef = (t: WbTab | undefined): string | undefined => (t?.kind === 'thread' ? t.ref : t?.kind === 'main' ? mainOf(threadsOf(t.botId))?.id : undefined)
 const MAC = /Mac/.test(navigator.platform)
 const ARROWS: Record<string, 'left' | 'right' | 'top' | 'bottom'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
@@ -63,14 +65,15 @@ export function Workbench() {
   const tiled = !!wb.layout && !narrow
   const ids = tiled ? leaves(wb.layout!) : wb.focus ? [wb.focus] : []
   const rects = useMemo(() => (tiled && w > 0 && h > 0 ? leafRects(wb.layout!, w, h) : {}), [tiled, wb.layout, w, h])
-  const focusTab = wb.tabs.find((t) => t.id === wb.focus)
+  const focusTab = paneTab(wb, wb.focus)
 
   /** Focus a tab. A thread also becomes the Bot's open thread now (not after a render): the composer sends to the open one. */
   const activate = useCallback((id: string) => {
     wbDispatch({ t: 'focus', id })
-    const t = W.current.tabs.find((x) => x.id === id)
+    const t = paneTab(W.current, id)
     const bot = t && A.current.find((a) => a.id === t.botId)
-    if (t?.kind === 'thread' && bot && bot.currentSessionId !== t.ref && threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) api.openThread(bot.id, t.ref).catch(notifyError)
+    const ref = threadRef(t)
+    if (ref && bot && bot.currentSessionId !== ref && threadsOf(bot.id).some((x) => x.id === ref && !x.archived)) api.openThread(bot.id, ref).catch(notifyError)
   }, [])
 
   const closeTab = useCallback(async (tab: WbTab) => {
@@ -96,7 +99,9 @@ export function Workbench() {
     for (const bot of new Set(wb.tabs.filter((t) => t.kind === 'thread' && bots.has(t.botId)).map((t) => t.botId))) {
       if (!threadsLoaded(bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {})
     }
+    wbDispatch({ t: 'mainize', mainOf: (b) => mainOf(threadsOf(b))?.id }) // saved Main-chat tabs become panes
     wbDispatch({
+      bots: (b) => bots.has(b),
       t: 'keep', keep: (t) => {
         if (!bots.has(t.botId)) return false
         if (t.kind !== 'thread' || !threadsLoaded(t.botId)) return true
@@ -104,7 +109,7 @@ export function Workbench() {
         return (!!th && !th.archived) || now - (born.current.get(t.id) ?? 0) < 4000
       },
     })
-  }, [agents, wb.tabs, tick])
+  }, [agents, wb.tabs, wb.layout, wb.focus, tick])
 
   // Thread titles live on the server; the tab copies them for the picker and a relaunch.
   useEffect(() => {
@@ -118,10 +123,11 @@ export function Workbench() {
     const p = prev.current
     prev.current = { sel: selectedId, bot: focusBot }
     if (!selectedId || focusBot === selectedId) return
-    if (!p || p.sel !== selectedId) { // a rail click (or the first mount): that Bot's Main chat
+    if (!p && focusBot) S.current.select(focusBot) // the first mount keeps the restored panes: the selected Bot follows them
+    else if (!p || p.sel !== selectedId) { // a rail click (or the first mount with nothing open): that Bot's Main chat
       const bot = A.current.find((a) => a.id === selectedId)
       if (bot) void openMain(bot.id, bot.currentSessionId)
-    } else if (focusBot) S.current.select(focusBot) // a tab was focused: its Bot is the selected one
+    } else if (focusBot) S.current.select(focusBot) // a pane was focused: its Bot is the selected one
   }, [selectedId, focusBot])
 
   // A thread tab in focus is its Bot's open thread; and a thread that becomes the open one with no tab (⌘T, a switch from elsewhere) gets one.
@@ -130,18 +136,19 @@ export function Workbench() {
   useEffect(() => {
     const t = focusTab
     const bot = t && agents.find((a) => a.id === t.botId)
-    if (!t || t.kind !== 'thread' || !bot) return
+    const ref = threadRef(t)
+    if (!t || !ref || !bot) return
     // The Bot's open thread just changed to one that has no tab yet (a new thread made by ⌘T): the tab for it is about to open and take focus, so the old focused tab must not pull the Bot back.
     const prevCur = curSeen.current.get(bot.id)
     const moved = prevCur !== undefined && prevCur !== bot.currentSessionId
     curSeen.current.set(bot.id, bot.currentSessionId)
     if (moved && !W.current.tabs.some((x) => x.id === threadTabId(bot.currentSessionId))) return
-    if (bot.currentSessionId === t.ref || !threadsOf(bot.id).some((x) => x.id === t.ref && !x.archived)) return
-    const key = `${bot.id}:${t.ref}:${bot.currentSessionId}`
+    if (bot.currentSessionId === ref || !threadsOf(bot.id).some((x) => x.id === ref && !x.archived)) return
+    const key = `${bot.id}:${ref}:${bot.currentSessionId}`
     if (asked.current === key) return
     asked.current = key
-    api.openThread(bot.id, t.ref).catch(notifyError)
-  }, [focusTab, agents])
+    api.openThread(bot.id, ref).catch(notifyError)
+  }, [focusTab, agents, tick])
   const seen = useRef<Map<string, string> | null>(null)
   useEffect(() => {
     const was = seen.current
@@ -151,7 +158,7 @@ export function Workbench() {
       const before = was.get(a.id)
       if (!before || before === a.currentSessionId || isQuiet(a.id)) continue
       const mine = a.id === selectedId || W.current.tabs.some((t) => t.botId === a.id)
-      if (!mine || W.current.tabs.some((t) => t.id === threadTabId(a.currentSessionId))) continue
+      if (!mine || W.current.tabs.some((t) => t.id === threadTabId(a.currentSessionId)) || mainOf(threadsOf(a.id))?.id === a.currentSessionId) continue // the Main chat is a pane, never a tab
       openTab({ kind: 'thread', ref: a.currentSessionId, botId: a.id, title: threadsOf(a.id).find((t) => t.id === a.currentSessionId)?.title ?? '' }, { focus: a.id === selectedId })
     }
   }, [agents, selectedId])
@@ -191,8 +198,8 @@ export function Workbench() {
       }
       if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
         e.preventDefault()
-        const i = st.tabs.findIndex((t) => t.id === st.focus)
-        const to = st.tabs[(i + (e.code === 'BracketLeft' ? -1 : 1) + st.tabs.length) % st.tabs.length]
+        const i = st.tabs.findIndex((t) => t.id === st.focus), left = e.code === 'BracketLeft'
+        const to = st.tabs[i < 0 ? (left ? st.tabs.length - 1 : 0) : (i + (left ? -1 : 1) + st.tabs.length) % st.tabs.length] // from a Main chat: the first or last tab
         if (to && st.tabs.length > 1) activate(to.id)
       }
     }
@@ -200,15 +207,16 @@ export function Workbench() {
     // ⌘W with nothing above: the focused pane when split, else the tab (lib/closeKey.ts)
     const offClose = on('close-focus', () => {
       const st = W.current
-      const t = st.tabs.find((x) => x.id === st.focus)
+      const t = paneTab(st, st.focus)
       if (!t) return
-      if (closeTarget({ layer: false, tiled: !!st.layout }) === 'tile') withMotion(() => wbDispatch({ t: 'closePane', id: t.id }))
-      else void closeTab(t)
+      const plan = closePlan({ main: t.kind === 'main', tiled: !!st.layout })
+      if (plan === 'pane') withMotion(() => wbDispatch({ t: 'closePane', id: t.id }))
+      else if (plan === 'tab') void closeTab(t)
     })
     // ⌘T: a blank tab for the focused tab's Bot (what it becomes is picked on the page)
     const offNew = on('new-conversation', () => {
       const st = W.current
-      const bot = st.tabs.find((x) => x.id === st.focus)?.botId ?? SEL.current ?? A.current[0]?.id
+      const bot = paneTab(st, st.focus)?.botId ?? SEL.current ?? A.current[0]?.id
       if (bot) openNewTab(bot)
     })
     return () => { window.removeEventListener('keydown', onKey, true); offClose(); offNew() }
@@ -237,24 +245,23 @@ export function Workbench() {
     const c = carried(e)
     if (!c) return null
     const bot = c.bot ? agents.find((a) => a.id === c.bot)! : undefined
-    const main = bot ? mainTarget(threadsOf(bot.id), bot.currentSessionId) : undefined
-    const id = c.id ?? threadTabId(main!)
+    const id = c.id ?? mainPaneId(bot!.id) // a Bot from the rail tiles its Main chat
     const pane = (e.target as Element).closest?.('.wb-pane') as HTMLElement | null
     const target = pane?.dataset.tab ?? wb.focus
     const box = (pane ?? e.currentTarget).getBoundingClientRect()
     const r = { x: box.left, y: box.top, w: box.width, h: box.height }
     const zone = dropZoneAt(e.clientX, e.clientY, r)
-    const dragged = c.id ? wb.tabs.find((t) => t.id === c.id) : undefined
-    const host = wb.tabs.find((t) => t.id === target)
+    const dragged = c.id ? paneTab(wb, c.id) : undefined
+    const host = paneTab(wb, target)
     const composer = (e.target as Element).closest?.('.composer, .composer-wrap')?.getBoundingClientRect()
     const kind = dropKind({ dragged, host, fromRail: !!bot, inComposer: !!composer, zone, narrow, empty: !wb.focus || !target })
-    if (kind === 'open') return { kind, c, id, bot: bot!, main: main!, target: target ?? '', zone: 'center', r }
+    if (kind === 'open') return { kind, c, id, bot: bot!, target: target ?? '', zone: 'center', r }
     if (kind === 'attach') { const q = composer ?? box; return { kind, c, id, target: target!, zone: 'center', r: { x: q.left, y: q.top, w: q.width, h: q.height }, host: host! } }
     if (kind === 'narrow') return { kind, c, id, target: target!, zone, r }
     if (!target) return null
     const base = wb.layout
     if (place(base, target, id, zone, MAX_PANES) === base && !(zone === 'center' && !base && id !== target)) return null
-    return { kind: 'tile', c, id, bot, main, target, zone, r }
+    return { kind: 'tile', c, id, bot, target, zone, r }
   }
   const over = (e: DragEvent<HTMLDivElement>) => {
     const p = plan(e)
@@ -279,8 +286,7 @@ export function Workbench() {
       void attachPage(p.host.botId, p.id).then((ok) => { if (!ok) S.current.toast('That tab has no page to attach yet.') }).catch(notifyError)
       return
     }
-    if (p.kind === 'open') { void openMain(p.bot.id, p.bot.currentSessionId); S.current.select(p.bot.id); return }
-    if (p.bot && !wb.tabs.some((t) => t.id === p.id)) openTab({ kind: 'thread', ref: p.main!, botId: p.bot.id, title: threadsOf(p.bot.id).find((t) => t.id === p.main)?.title ?? '' }, { focus: false })
+    if (p.kind === 'open') { showMain(p.bot.id); S.current.select(p.bot.id); return }
     withMotion(() => { wbDispatch({ t: 'drop', id: p.id, target: p.target, zone: p.zone }); activate(p.id) }) // one callback: the transition may run it a frame later
   }
 
@@ -298,7 +304,7 @@ export function Workbench() {
           </div>
         )}
         {ids.map((id) => {
-          const tab = wb.tabs.find((t) => t.id === id)
+          const tab = paneTab(wb, id)
           return tab ? <Pane key={id} tab={tab} solo={!tiled} focused={wb.focus === id} target={drop?.target === id} rect={rects[id]} activate={activate} close={closeTab} /> : null
         })}
         {tiled && w > 0 && gutters(wb.layout!, w, h).map((g) => <GutterBar key={g.path.join('') || 'root'} g={g} layout={wb} w={w} h={h} />)}
@@ -329,7 +335,7 @@ const Pane = memo(function Pane({ tab, solo, focused, target, rect, activate, cl
     <div className={solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind} data-top={!solo && rect && rect.y < 1 ? '' : undefined}
       role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
-      {!solo && tab.kind !== 'thread' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
+      {!solo && tab.kind !== 'thread' && tab.kind !== 'main' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
         <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>
           <div className="chat-title">
             {bot && <Avatar agent={bot} size="sm" />}

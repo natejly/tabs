@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import type { PanelItem } from './panel'
+import { mainOf, threadsOf } from './threads'
 import { leaves, MAX_PANES, place, remove, replaceLeaf, sanitize, setRatio, type DropZone, type Path, type TileNode } from './tiles'
 
 /**
  * The workbench: one strip of tabs per window, any of them tileable. Pure model, reducer and a tiny store (the UI is components/Workbench.tsx).
  *
  * - A tab is { kind, ref } owned by one Bot. `id = kind:ref`, so a tab appears once per window (opening it again focuses it, or its pane).
- * - `layout` is the tile tree; its leaves are tab ids. null = one pane showing `focus`.
- * - A pane shows one tab; closing a pane leaves the tab in the strip, closing the tab closes its pane.
+ * - `layout` is the tile tree; its leaves are pane ids (see PaneSource). null = one pane showing `focus`.
+ * - A pane's content is a Bot's Main chat (`main:<botId>`, never a tab) or one tab. Closing a pane leaves its tab in the strip, closing the tab closes its pane.
  */
 export interface WbTab {
   id: string
@@ -35,11 +36,22 @@ export interface WbState {
 }
 export const wbInit: WbState = { tabs: [], focus: null, layout: null, last: {} }
 
+/** What a pane shows: a Bot's Main chat (it lives on the rail, not the strip) or a tab. A pane id is `main:<botId>` or the tab id. */
+export type PaneSource = { kind: 'main'; botId: string } | { kind: 'tab'; tabId: string }
+const MAIN = 'main:'
+export const mainPaneId = (botId: string): string => MAIN + botId
+export const isMainPane = (id: string | null | undefined): boolean => !!id && id.startsWith(MAIN) && id.length > MAIN.length
+export const mainBotOf = (id: string | null | undefined): string | undefined => (isMainPane(id) ? id!.slice(MAIN.length) : undefined)
+export const sourceOf = (id: string): PaneSource => (isMainPane(id) ? { kind: 'main', botId: id.slice(MAIN.length) } : { kind: 'tab', tabId: id })
+export const paneIdOf = (src: PaneSource): string => (src.kind === 'main' ? mainPaneId(src.botId) : src.tabId)
+
 export const tabId = (kind: string, ref: string): string => `${kind}:${ref}`
 export const threadTabId = (threadId: string): string => tabId('thread', threadId)
 
 export type WbAction =
   | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean }
+  | { t: 'main'; botId: string; beside?: boolean }
+  | { t: 'mainize'; mainOf(botId: string): string | undefined }
   | { t: 'replace'; id: string; tab: OpenTab }
   | { t: 'focus'; id: string }
   | { t: 'close'; id: string }
@@ -52,7 +64,7 @@ export type WbAction =
   | { t: 'ratio'; path: Path; ratio: number }
   | { t: 'step'; dir: 1 | -1 }
   | { t: 'nth'; n: number }
-  | { t: 'keep'; keep: (t: WbTab) => boolean }
+  | { t: 'keep'; keep: (t: WbTab) => boolean; /** Main-chat panes of Bots this rejects go too. */ bots?: (botId: string) => boolean }
 
 const norm = (n: TileNode | null): TileNode | null => (n && 'dir' in n ? n : null)
 const paneIds = (s: WbState): string[] => (s.layout ? leaves(s.layout) : s.focus ? [s.focus] : [])
@@ -60,11 +72,30 @@ const paneIds = (s: WbState): string[] => (s.layout ? leaves(s.layout) : s.focus
 /** Focus `id`: its pane if it is tiled, else it takes the focused pane's place. */
 function show(s: WbState, id: string): WbState {
   const tab = s.tabs.find((t) => t.id === id)
-  if (!tab) return s
+  if (!tab && !isMainPane(id)) return s
   let layout = s.layout
   if (layout && !leaves(layout).includes(id) && s.focus && leaves(layout).includes(s.focus)) layout = replaceLeaf(layout, s.focus, id)
-  if (layout === s.layout && s.focus === id && s.last[tab.botId] === id) return s
-  return { ...s, layout, focus: id, last: { ...s.last, [tab.botId]: id } }
+  if (layout === s.layout && s.focus === id && (!tab || s.last[tab.botId] === id)) return s
+  return { ...s, layout, focus: id, last: tab ? { ...s.last, [tab.botId]: id } : s.last }
+}
+
+/** Take a pane off the screen (its tab stays in the strip): tiled, its sibling grows; alone, the focus falls to the first tab. */
+function unshow(s: WbState, id: string): WbState {
+  if (s.layout && leaves(s.layout).includes(id)) return wbReducer(s, { t: 'closePane', id })
+  return s.focus === id ? { ...s, focus: s.tabs[0]?.id ?? null } : s
+}
+
+/** Saved Main-chat tabs (and any thread tab that turns out to be a Bot's Main chat) leave the strip and become pane sources in place. */
+export function migrateMainTabs(s: WbState, mainThread: (botId: string) => string | undefined): WbState {
+  let out = s
+  for (const t of s.tabs) {
+    if (t.kind !== 'thread' || mainThread(t.botId) !== t.ref) continue
+    const mid = mainPaneId(t.botId)
+    let layout = out.layout
+    if (layout && leaves(layout).includes(t.id)) layout = leaves(layout).includes(mid) ? norm(remove(layout, t.id)) : replaceLeaf(layout, t.id, mid)
+    out = { ...out, tabs: out.tabs.filter((x) => x.id !== t.id), layout, focus: out.focus === t.id ? mid : out.focus, last: Object.fromEntries(Object.entries(out.last).filter(([, v]) => v !== t.id)) }
+  }
+  return out
 }
 
 /** Where a new tab goes: after its Bot's last tab, so a Bot's tabs stay together; else at the end. */
@@ -76,15 +107,13 @@ function insertAt(tabs: WbTab[], tab: WbTab): WbTab[] {
   return out
 }
 
-/** The tab to land on when `id` goes away: the nearest of the same Bot (left first), else the nearest overall. */
+/** The pane to land on when `id` goes away: the nearest tab of the same Bot (left first), else that Bot's Main chat. */
 function neighbourOf(tabs: WbTab[], id: string): string | null {
   const i = tabs.findIndex((t) => t.id === id)
   if (i < 0) return null
-  const rest = tabs.filter((t) => t.id !== id)
-  if (!rest.length) return null
   const bot = tabs[i]!.botId
   const pick = (r: WbTab[]) => r.find((t) => t.botId === bot)
-  return (pick([...tabs.slice(0, i)].reverse()) ?? pick(tabs.slice(i + 1)) ?? tabs[i - 1] ?? tabs[i + 1])!.id
+  return (pick([...tabs.slice(0, i)].reverse()) ?? pick(tabs.slice(i + 1)))?.id ?? mainPaneId(bot)
 }
 
 export function wbReducer(s: WbState, a: WbAction): WbState {
@@ -103,6 +132,12 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
       }
       return show(next, id)
     }
+    case 'main': { // a Bot's Main chat in the focused pane, or its own pane beside; where it already shows, that pane takes focus
+      const id = mainPaneId(a.botId)
+      if (a.beside && s.focus && s.focus !== id && !paneIds(s).includes(id) && paneIds(s).length < MAX_PANES) return { ...s, layout: norm(place(s.layout, s.focus, id, 'right')), focus: id }
+      return show(s, id)
+    }
+    case 'mainize': return migrateMainTabs(s, a.mainOf)
     case 'replace': { // a blank "New tab" becomes what was picked, in the same strip and pane position
       const at = s.tabs.findIndex((t) => t.id === a.id)
       const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref)
@@ -171,7 +206,7 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
       return changed ? { ...s, tabs } : s
     }
     case 'drop': {
-      if (!s.tabs.some((t) => t.id === a.id)) return s
+      if (!isMainPane(a.id) && !s.tabs.some((t) => t.id === a.id)) return s
       const target = s.layout ? a.target : s.focus
       if (!target) return s
       const raw = place(s.layout, target, a.id, a.zone)
@@ -182,7 +217,7 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
     case 'step': {
       if (s.tabs.length < 2 || !s.focus) return s
       const i = s.tabs.findIndex((t) => t.id === s.focus)
-      return show(s, s.tabs[(i + a.dir + s.tabs.length) % s.tabs.length]!.id)
+      return show(s, s.tabs[i < 0 ? (a.dir > 0 ? 0 : s.tabs.length - 1) : (i + a.dir + s.tabs.length) % s.tabs.length]!.id) // from a Main chat: the first or last tab
     }
     case 'nth': {
       const id = s.layout ? leaves(s.layout)[a.n - 1] : s.tabs[a.n - 1]?.id
@@ -190,14 +225,26 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
     }
     case 'keep': {
       const gone = s.tabs.filter((t) => !a.keep(t)).map((t) => t.id)
-      return gone.reduce((acc, id) => wbReducer(acc, { t: 'close', id }), s)
+      const next = gone.reduce((acc, id) => wbReducer(acc, { t: 'close', id }), s)
+      const dead = a.bots ? paneIds(next).filter((id) => isMainPane(id) && !a.bots!(mainBotOf(id)!)) : []
+      return dead.reduce(unshow, next)
     }
   }
 }
 
 /** The tab ids shown in panes, in reading order. */
 export const shownTabs = (s: WbState): string[] => paneIds(s)
-export const focusedTab = (s: WbState): WbTab | undefined => s.tabs.find((t) => t.id === s.focus)
+/** The tab (or, for a Main-chat pane, a stand-in `{ kind: 'main', botId }`) behind pane `id`. The stand-in is the same object each time, so memoised panes stay put. */
+const mains = new Map<string, WbTab>()
+export function paneTab(s: WbState, id: string | null | undefined): WbTab | undefined {
+  if (!id) return undefined
+  const bot = mainBotOf(id)
+  if (!bot) return s.tabs.find((t) => t.id === id)
+  let t = mains.get(id)
+  if (!t) mains.set(id, (t = { id, kind: 'main', botId: bot, ref: bot, title: '' }))
+  return t
+}
+export const focusedTab = (s: WbState): WbTab | undefined => paneTab(s, s.focus)
 /** The last tab `botId` had focused, if it is still open. */
 export const lastTabOf = (s: WbState, botId: string): WbTab | undefined => s.tabs.find((t) => t.id === s.last[botId] && t.botId === botId) ?? s.tabs.filter((t) => t.botId === botId).at(-1)
 
@@ -223,9 +270,26 @@ export function sanitizeState(raw: unknown): WbState {
     if (it && typeof it === 'object' && str(it.id) && str(it.type)) t.item = { type: it.type as PanelItem['type'], id: it.id, title: typeof it.title === 'string' ? it.title : '', ...(typeof it.version === 'number' ? { version: it.version } : {}), ...(str(it.kind) ? { kind: it.kind } : {}) }
     tabs.push(t)
   }
-  const layout = sanitize(r.layout, seen)
+  // Panes are saved as sources ({kind:'main',botId} | {kind:'tab',tabId}); the old format's leaves are plain tab ids, which read the same way.
+  const known = new Set(seen)
+  const idOf = (v: unknown): string | undefined => {
+    if (str(v)) return v
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const id = o.kind === 'main' && str(o.botId) ? mainPaneId(o.botId) : o.kind === 'tab' && str(o.tabId) ? o.tabId : undefined
+    if (id && isMainPane(id)) known.add(id)
+    return id
+  }
+  const readTree = (v: unknown): unknown => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    if ('dir' in o) return { ...o, a: readTree(o.a), b: readTree(o.b) }
+    const id = idOf(o.src ?? o.bot)
+    return id ? { bot: id } : null
+  }
+  const tree = readTree(r.layout)
+  const layout = sanitize(tree, known)
   const shown = layout ? leaves(layout) : []
-  const focus = str(r.focus) && seen.has(r.focus) && (!layout || shown.includes(r.focus)) ? r.focus : (shown[0] ?? tabs[0]?.id ?? null)
+  const fid = idOf(r.focus)
+  const focus = fid && known.has(fid) && (!layout || shown.includes(fid)) ? fid : (shown[0] ?? tabs[0]?.id ?? null)
   const last: Record<string, string> = {}
   const lr = (r.last && typeof r.last === 'object' ? r.last : {}) as Record<string, unknown>
   for (const [bot, id] of Object.entries(lr)) if (str(id) && tabs.some((t) => t.id === id && t.botId === bot)) last[bot] = id
@@ -237,8 +301,9 @@ export function loadState(st: Store = localStorage): WbState {
 }
 export function saveState(s: WbState, st: Store = localStorage): void {
   try {
-    if (!s.tabs.length) return st.removeItem(KEY)
-    st.setItem(KEY, JSON.stringify({ tabs: s.tabs.map(({ dirty: _d, ...t }) => t), focus: s.focus, layout: s.layout, last: s.last }))
+    if (!s.tabs.length && !s.focus) return st.removeItem(KEY)
+    const tree = (n: TileNode): unknown => ('dir' in n ? { ...n, a: tree(n.a), b: tree(n.b) } : { src: sourceOf(n.bot) })
+    st.setItem(KEY, JSON.stringify({ v: 2, tabs: s.tabs.map(({ dirty: _d, ...t }) => t), focus: s.focus && sourceOf(s.focus), layout: s.layout && tree(s.layout), last: s.last }))
   } catch { /* private mode */ }
 }
 
@@ -259,9 +324,18 @@ export const useWorkbench = (): WbState => useSyncExternalStore(subscribe, get)
 /** Test hook: replaces the window's state. */
 export function wbReset(s: WbState = wbInit): void { state = s; subs.forEach((f) => f()) }
 /** Open (or focus) a tab from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
-export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts })
+const isMainThread = (tab: OpenTab): boolean => tab.kind === 'thread' && mainOf(threadsOf(tab.botId))?.id === tab.ref
+export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => {
+  if (isMainThread(tab)) { if (opts.focus !== false) showMain(tab.botId, opts); return } // a Main chat is never a tab
+  wbDispatch({ t: 'open', tab, ...opts })
+}
+/** Show a Bot's Main chat in a pane: the focused one, or beside it. Never makes a tab. */
+export const showMain = (botId: string, opts: { beside?: boolean } = {}): void => wbDispatch({ t: 'main', botId, ...opts })
 /** A picked choice replaces the blank tab `id` in place. */
-export const replaceTab = (id: string, tab: OpenTab): void => wbDispatch({ t: 'replace', id, tab })
+export const replaceTab = (id: string, tab: OpenTab): void => {
+  if (isMainThread(tab)) { wbDispatch({ t: 'close', id }); showMain(tab.botId); return }
+  wbDispatch({ t: 'replace', id, tab })
+}
 
 /** A viewer item as a tab: canvases and docs are 'canvas' tabs, files and attachments 'file' tabs. Meetings, code logs and UI cards stay in the side pane (null). */
 export function itemTab(item: PanelItem, botId: string): OpenTab | null {
