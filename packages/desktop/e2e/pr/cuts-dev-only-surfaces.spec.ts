@@ -18,25 +18,22 @@ const computerTab = async (page: Page, id: string) => {
   await page.getByRole('tab', { name: 'Computer' }).click()
 }
 
-test('crews: hidden in plain mode, members still listed; Dev mode shows them', async ({ page, env }) => {
-  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; homeCrewId?: string }[]
+test('crews: visible in plain mode and New crew does not need Dev mode', async ({ page, env }) => {
+  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; homeCrewId?: string; isMain?: boolean; hidden?: boolean; archived?: boolean }[]
   const member = agents.find((a) => a.homeCrewId)!.id
+  const ungrouped = agents.find((a) => !a.homeCrewId && !a.isMain && !a.hidden && !a.archived)!.id
   const rail = page.locator('.rail')
-  await expect(rail.locator('.rail-folder, .rail-row-crew')).toHaveCount(0)
-  await expect(rail.locator(`[data-id="${member}"]`).first()).toBeAttached() // a crew member must not vanish
+  await expect(rail.locator('.rail-folder, .rail-row-crew').first()).toBeVisible()
+  await expect(rail.locator(`[data-id="${member}"]`).first()).toHaveCount(0)
+  await rail.locator('.rail-folder, .rail-row-crew').first().click()
+  await expect(page.getByRole('tab', { name: 'Thread' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
-  await expect(page.getByRole('option', { name: 'New crew', exact: true })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await rail.locator(`[data-id="${member}"]`).first().click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /Move to crew/ })).toHaveCount(0)
-  await page.keyboard.press('Escape')
-
-  await devOn(page)
-  await expect(rail.locator('.rail-folder, .rail-row-crew').first()).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+n')
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await rail.locator(`[data-id="${ungrouped}"]`).first().click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Move to crew' })).toBeVisible()
   await page.keyboard.press('Escape')
 })
 
