@@ -50,7 +50,7 @@ import type { PaneTab } from '../lib/commands'
 import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { setThreads, threadsOf, useThreadState } from '../lib/threads'
+import { setThreads, threadsOf, threadTitle, useThreadState } from '../lib/threads'
 import { openTab } from '../lib/workbench'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
@@ -437,7 +437,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       <div className="chat-title">
         <Avatar agent={agent} size="sm" />
         <h1 className="truncate">{agent.name}</h1>
-        <span className="chat-head-thread truncate">{threadsOf(agentId).find((t) => t.id === sessionId)?.title || 'New thread'}</span>
+        <span className="chat-head-thread truncate">{(() => { const t = threadsOf(agentId).find((x) => x.id === sessionId); return t ? threadTitle(t) : 'New thread' })()}</span>
         <span className={`dot ${hdrStatus}`} role="img" aria-label={agentStatusLabel(hdrStatus)} />
       </div>
       <span className="spacer" />

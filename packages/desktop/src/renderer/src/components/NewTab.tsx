@@ -33,7 +33,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bots = useMemo<OBot[]>(() => live.map((a) => ({ id: a.id, name: a.name, status: a.status, role: a.role, currentSessionId: a.currentSessionId })), [live])
-  const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).filter((t) => !t.archived).map((t) => ({ id: t.id, botId: a.id, title: t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).filter((t) => !t.archived).map((t) => ({ id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const choices = useMemo(() => newTabChoices(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser') }), [query, bots, threads, lib, tab.botId])
   useEffect(() => setIdx(0), [query])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
