@@ -22,7 +22,6 @@ struct ChatView: View {
     @State private var dismissedApprovals: Set<String> = []
     @AppStorage("ipad-inspector") private var inspector = false
     @State private var confirmStop = false
-    @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
     @State private var childTasks: [TaskItem] = []
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
@@ -125,9 +124,6 @@ struct ChatView: View {
         .sheet(item: $approvalRoute, onDismiss: { if let id = sheetShown { dismissedApprovals.insert(id) } }) { r in ApprovalSheet(approvalId: r.id, agentId: id).onAppear { sheetShown = r.id } }
         .onChange(of: sheetCandidate, initial: true) { _, c in if approvalRoute == nil, let c { approvalRoute = ApprovalSheetRoute(id: c) } }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
-        .confirmationDialog("Act on its own?", isPresented: $confirmSkip, titleVisibility: .visible) {
-            Button("Turn on", role: .destructive) { setStep("act") }
-        } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}
@@ -247,19 +243,6 @@ struct ChatView: View {
             .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true).hoverEffect()
     }
 
-    private func stepButton(_ step: String) -> some View {
-        let current = PermissionSteps.chatStep(agent, global: state.autonomy) == step
-        return Button {
-            if step == "act" && !current { confirmSkip = true } else { setStep(step) }
-        } label: {
-            if current { Label(PermissionSteps.label(step), systemImage: "checkmark") } else { Text(PermissionSteps.label(step)) }
-        }.disabled(!state.canWrite).accessibilityAddTraits(current ? .isSelected : [])
-    }
-
-    private func setStep(_ step: String) {
-        Task { await state.rowAction { _ = try await $0.updateAgent(id, PermissionSteps.patch(step)); return nil } }
-    }
-
     private var topBar: some View {
         // Phone Bot chat (mockup): back, 32 pt Crewmate, name over its status word, options; a hairline under it.
         let mockup = !state.split && !isCrew
@@ -280,7 +263,6 @@ struct ChatView: View {
             }
             Menu {
                 if !isCrew {
-                    ForEach(PermissionSteps.steps, id: \.id) { stepButton($0.id) }
                     Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: agent?.planMode != true)); return nil } } } label: {
                         if agent?.planMode == true { Label("Plan", systemImage: "checkmark") } else { Text("Plan") }
                     }.disabled(!state.canWrite)
