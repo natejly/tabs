@@ -8,7 +8,7 @@ import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
-import { bubblesOn, bubbleRuns, senderRuns, turnStarts } from '../lib/bubbles'
+import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import './chat-fidelity.css'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
@@ -27,7 +27,7 @@ import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { latestPlan } from '../lib/steerPlan'
-import { rowMood } from '../plugins/avatar/mood'
+import { botStyleOf } from '../lib/botColor'
 
 import { EntryView } from './entries/EntryView'
 import { ErrorBoundary } from '../lib/reportError'
@@ -361,8 +361,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   useEffect(() => { if (empty) moment({ kind: 'greet', agentId }) }, [empty, agentId]) // the character says hello (lib/moments.ts)
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
-  const starts = useMemo(() => turnStarts(items), [items])
-  const lastStart = starts.lastIndexOf(true)
   const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
   const shared = useMemo(() => ({ entries }), [entries])
@@ -477,11 +475,8 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
             const r = runs[i]
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
-            // The Bot's character beside the first message of each Bot turn, in prose and in bubbles (crews and other Bots' routed replies carry their own).
-            const turnAva = !!agent && !crew && starts[i] && (!it.entry.authorAgentId || it.entry.authorAgentId === it.entry.agentId)
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : '', it.entry.body.kind !== 'user_message' ? 'bot-item' : ''].filter(Boolean).join(' ') || undefined}>
-                {turnAva && <span className="turn-ava" aria-hidden="true"><Avatar agent={{ ...agent!, status: i === lastStart ? hdrStatus : 'idle' }} size={24} /></span>}
                 <ErrorBoundary fallback={(e) => <div className="sysline" role="status">This item could not be shown.{devMode && ` ${redact(e.message)}`}</div>}>
                   <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
                 </ErrorBoundary>
@@ -491,12 +486,11 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out
-            // Group chats: name above the first bubble of a run, avatar at the top-left of the first.
+            // Group chats: the sender's name, in its color, above the first bubble of a run.
             return (
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
-                <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}{it.entry.body.kind === 'assistant_text' && it.entry.body.focus && <span className="focus-cap"> · {it.entry.body.focus}</span>}</div>}
+                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}{it.entry.body.kind === 'assistant_text' && it.entry.body.focus && <span className="focus-cap"> · {it.entry.body.focus}</span>}</div>}
                   {out}
                 </div>
               </div>
@@ -511,9 +505,9 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, false, activity[a.id])} />} />)}
-          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} />)}
+          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
