@@ -2326,6 +2326,7 @@ button.reaction-pill { cursor: pointer; }
 /* Typing indicator: three dots in a reply-side bubble until reply text streams in. Matches the iOS look. */
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
 .typing-row:has(.ava-mini) { align-items: center; }
+.sender-run:has(> .ava-mini) { display: flex; align-items: flex-start; gap: var(--s-2); } /* crew status row: the speaking Bot's character left of its name label */
 /* Pinned right so it stays put as the label changes; negative block margins keep the 26px button from growing the row. */
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
