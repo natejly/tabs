@@ -403,8 +403,10 @@ export function Sidebar() {
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   const wide = rail.size >= RAIL_SNAP
   // ⌘B: wide <-> icon rail; the wide width comes back. (The icon rail stays: it holds the window controls.)
-  const lastWide = useRef(WIDE_W)
-  if (wide) lastWide.current = rail.size
+  // Persisted: collapsed, the stored rail width is the icon rail, so a reload would otherwise forget the wide one.
+  const lastWide = useRef(0)
+  if (!lastWide.current) { try { lastWide.current = Number(localStorage.getItem('boathouse.railWide')) || WIDE_W } catch { lastWide.current = WIDE_W } }
+  if (wide && lastWide.current !== rail.size) { lastWide.current = rail.size; try { localStorage.setItem('boathouse.railWide', String(rail.size)) } catch { /* private mode etc. */ } }
   const railRef = useRef(rail)
   railRef.current = rail
   useEffect(() => on('toggle-sidebar', () => { const r = railRef.current; r.set(r.size >= RAIL_SNAP ? r.min : lastWide.current) }), [])
