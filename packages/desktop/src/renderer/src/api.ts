@@ -174,12 +174,13 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, source?: 'web'): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
   if (ownerKind) body.set('ownerKind', ownerKind)
   if (folder) body.set('folder', folder)
+  if (source) body.set('source', source) // untrusted content (a Browser tab's page text): the server marks the attachment so reading it taints the turn
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -474,7 +475,7 @@ export const api = {
   emptyTrash: (agentId: string, tid?: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/trash${q({ agentId, tid, ownerKind })}`),
   fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${id}/location`),
   filesRoot: (agentId: string, ownerKind?: 'crew') => req<{ dir: string }>('GET', `/api/files/root${q({ agentId, ownerKind })}`),
-  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
+  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void, source?: 'web') => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress, undefined, undefined, source)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),

@@ -1824,6 +1824,8 @@ export interface DesktopApi {
     share(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }>
     /** Copy the Bot browser's cookies for the shared site back into the tab session. Returns how many. */
     take(agentId: string, url: string): Promise<number>
+    /** The readable text of a Browser tab (by its webview's id), capped, read in main in an isolated world. Never cookies or form values. */
+    pageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }>
   }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {

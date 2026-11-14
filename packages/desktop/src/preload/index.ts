@@ -36,6 +36,7 @@ const api: DesktopApi = {
     onKey: (cb) => sub('web:key', cb),
     share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
     take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
+    pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
   },
   chromeOwner: {
     profiles: () => ipcRenderer.invoke('chromeOwner:profiles'),
