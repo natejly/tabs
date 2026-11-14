@@ -56,7 +56,7 @@ test('notification and push links carry the thread; without one they open Main',
   assert.equal(parseChatThread('boathouse://chat/bot-1'), undefined)
 })
 
-test('rail click: the Main chat opens as a tab; a second click focuses it, no duplicate', async () => {
+test('Bot clicks open one Main tab and refocus it from another split pane', async () => {
   setThreads('a', [th('m', { main: true }), th('s')])
   setThreads('b', [th('mb', { main: true, agentId: 'b' })])
   wbReset()
@@ -68,10 +68,13 @@ test('rail click: the Main chat opens as a tab; a second click focuses it, no du
   await openMain('a', 's')
   assert.equal(wbGet().focus, 'thread:m')
   assert.equal(wbGet().tabs.length, 2) // focused, not duplicated
-  await openMain('b', 'mb')
+  await openMain('b', 'mb', { beside: true })
   assert.equal(wbGet().focus, 'thread:mb')
-  await openMain('a', 's', { beside: true }) // beside, already open: focus it
+  const count = wbGet().tabs.length
+  await openMain('a', 's')
   assert.equal(wbGet().focus, 'thread:m')
+  assert.equal(wbGet().tabs.length, count)
+  assert.deepEqual(shownTabs(wbGet()), ['thread:m', 'thread:mb'])
 })
 
 test('a Main pane showing (page-tab question, rail drag) is absorbed by the rail click, not left beside its own tab', async () => {
