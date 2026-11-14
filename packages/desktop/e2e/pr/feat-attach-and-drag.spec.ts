@@ -45,7 +45,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   const agents = await call('GET', '/api/agents')
   const main = agents.find((b: { isMain: boolean }) => b.isMain)
   const bot = agents.find((b: { name: string }) => b.name === 'Bot 02')
-  const T = `.wb-pane[data-kind="thread"][data-bot="${bot.id}"]`
+  const T = `.wb-pane[data-kind="main"][data-bot="${bot.id}"]` // a Bot's Main chat is a pane, not a tab
   const page_ = (tabPrefix: string) => `.wb-pane[data-tab^="${tabPrefix}"]`
 
   // A Browser tab on the local page, beside Bot 02's chat.
@@ -59,8 +59,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await expect(page.locator('.wb-tab.on')).toContainText('Attach Fixture')
   const webTab = page.locator('.wb-tab[data-tab^="web:"]')
   const webId = (await webTab.getAttribute('data-tab'))!
-  const chatTabSel = `.wb-tab[data-tab^="thread:"][data-tab]`
-  expect(await page.locator(chatTabSel).count()).toBeGreaterThan(0)
+  await expect(page.locator('.wb-tab[data-tab^="main:"]')).toHaveCount(0) // the strip holds the Browser tab only
 
   // B: a web tab dragged from the strip to the right edge of a chat splits (the webview must not swallow the drag).
   await page.locator('.rail').getByRole('button', { name: 'Bot 02', exact: true }).click() // back to its chat
@@ -129,7 +128,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   await expect(page.locator('.tile-drop-preview')).toBeVisible()
   await shot('rail-edge-highlight')
   await drag(page, `.rail [data-id="${main.id}"]`, T, { fx: 0.97, fy: 0.5 })
-  await expect(page.locator(`.wb-pane[data-bot="${main.id}"][data-kind="thread"]`)).toBeVisible()
+  await expect(page.locator(`.wb-pane[data-bot="${main.id}"][data-kind="main"]`)).toBeVisible()
   await expect(page.locator('.wb-pane')).toHaveCount(3)
   await shot('main-tiled')
 
