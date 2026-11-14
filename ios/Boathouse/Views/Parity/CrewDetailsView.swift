@@ -43,7 +43,7 @@ struct CrewDetailsView: View {
                         Section("Files") {
                             ForEach(crewFiles) { f in
                                 Button {
-                                    state.path.append(.viewer(ViewerItem(kind: .file(f.id), title: f.label, agentId: crew.id)))
+                                    state.path.append(.viewer(ViewerItem(kind: .file(f.id), title: f.label, agentId: crew.id, returnToFiles: false)))
                                 } label: {
                                     HStack {
                                         Image(systemName: AttachmentKind(kind: f.kind, name: f.label).symbol).foregroundStyle(Theme.text2)
