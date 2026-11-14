@@ -123,7 +123,7 @@ test('TileClose: one button, same label contract for every tile', () => {
 
 test('Chat head renders the tile close next to the pane toggle', () => {
   const rd = (f: string) => readFileSync(new URL(`../renderer/src/components/${f}`, import.meta.url), 'utf8')
-  assert.match(rd('Chat.tsx'), /<TileClose[\s\S]*?\{toggle\}\s*<\/header>/)
+  assert.match(rd('Chat.tsx'), /<TileClose[\s\S]*?\{toggle\}\s*<\/div>\s*<\/header>/)
 })
 
 test('remove: 2 tiles collapse to none, 3 keep the other 2', () => {

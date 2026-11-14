@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pageChipText, pageRefText, pageUpload } from '../renderer/src/lib/pageContext'
+import { hostOf, pageUpload } from '../renderer/src/lib/pageContext'
 import { botBrowserTab, canShareLogin, sharedLabel, forgetWeb, isHanded, lastWebBot, markHanded, setWebUrl, webUrlOf } from '../renderer/src/lib/webTab'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } }
@@ -23,8 +23,7 @@ test('handed marks drive Take back; the last Bot is kept only while it exists', 
 })
 test('page context rides as a web attachment, never as message prose', () => {
   const c = { title: 'A  page', url: 'https://www.example.com/a', selection: 'line one\nline two' }
-  assert.equal(pageChipText(c), 'About this page: A page — https://www.example.com/a')
-  assert.equal(pageRefText(c), 'A page · example.com')
+  assert.equal(hostOf(c.url), 'example.com')
   const u = pageUpload(c)!
   assert.deepEqual(u.web, { title: 'A page', url: 'https://www.example.com/a', selection: 'line one\nline two' })
   assert.equal(pageUpload({ title: 'x', url: '  ' }), null, 'no address, no page context')
