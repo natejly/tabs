@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { PANE_TABS, paneTabs, shownPaneTab, subagentsRunning } from '../renderer/src/lib/paneTabs'
+import { PANE_TABS, boxExists, paneTabs, shownPaneTab, subagentsRunning } from '../renderer/src/lib/paneTabs'
 
 test('activity tabs follow one rule and a missing tab falls back to Details', () => {
   const idle = { dev: false, meeting: false, subagents: false, computer: true }
@@ -21,4 +21,8 @@ test('there is no Coding tab: a coding task is a card in the chat, and an old st
   assert.equal((PANE_TABS as readonly string[]).includes('Coding'), false)
   for (const dev of [false, true]) assert.equal((paneTabs({ dev, meeting: true, subagents: true, computer: true }) as string[]).includes('Coding'), false)
   assert.equal(shownPaneTab('Coding', paneTabs({ dev: true, meeting: true, subagents: true, computer: true })), 'Details')
+})
+
+test('a computer exists only once its box is created', () => {
+  assert.deepEqual(['running', 'stopped', 'absent', 'unavailable', undefined].map(boxExists), [true, true, false, false, false])
 })
