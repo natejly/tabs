@@ -207,7 +207,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       if (!r.ok) toast(`${r.error} ${name} opens the page without your login.`)
     }
     const next = botBrowserTab(bot.id, url)
-    markHanded(`browser:${next.ref}`, true)
+    markHanded(next.id!, true)
     replaceTab(tab.id, next)
   }
   const stopSharing = async (g: ChromeWebShare) => {
