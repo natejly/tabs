@@ -623,6 +623,20 @@ extension CrewLayout {
         if on { l.pins.append(id) }
         return l
     }
+
+    /// Reorder crews without changing the interleaved Bot order.
+    public func movingCrew(from offsets: IndexSet, to destination: Int, crewIds: [String]) -> CrewLayout {
+        let ids = Set(crewIds)
+        var crewOrder = order.filter(ids.contains)
+        let moved = offsets.compactMap { crewOrder.indices.contains($0) ? crewOrder[$0] : nil }
+        crewOrder.removeAll { moved.contains($0) }
+        let target = min(max(0, destination - offsets.filter { $0 < destination }.count), crewOrder.count)
+        crewOrder.insert(contentsOf: moved, at: target)
+        var next = crewOrder.makeIterator()
+        var layout = self
+        layout.order = order.map { ids.contains($0) ? next.next()! : $0 }
+        return layout
+    }
 }
 
 public struct CrewLayout: Codable, Equatable, Hashable, Sendable {
