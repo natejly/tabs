@@ -10,7 +10,8 @@ import { itemTab, openTab, type OpenTab, type WbTab } from './workbench'
  * A pick replaces the blank tab in place (replaceTab), except a new thread, which is made first (WorkTabs.newThread).
  */
 export type Act =
-  | { do: 'thread'; botId: string; message?: string }
+  /** `message` is sent; `prefill` is only put in the composer for the owner to finish. */
+  | { do: 'thread'; botId: string; message?: string; prefill?: string }
   | { do: 'open'; tab: OpenTab }
   /** An archived thread: brought back first (lib/mainChat restoreThread), then opened. */
   | { do: 'restore'; tab: OpenTab }
@@ -23,6 +24,8 @@ export type Act =
   | { do: 'debate'; botId: string }
   /** The Preview tile: shows its localhost field. */
   | { do: 'previewField' }
+  /** The Canvas tile: shows recent canvases and a "New canvas" action. */
+  | { do: 'canvases' }
 export type Kind = 'bot' | 'thread' | 'file' | 'canvas' | 'page' | 'link' | 'tile'
 export type Column = 'continue' | 'start'
 export interface Choice {
@@ -100,7 +103,7 @@ function tiles(src: NewTabSource): Choice[] {
   return [
     ...(src.web && fb ? [t('Browser', 'Open a web page', 'New page', { do: 'web', botId: fb.id })] : []),
     t('File', 'From your Library', 'Pick file', { do: 'library' }),
-    ...(fb ? [t('Canvas', `A live board with ${fb.name}`, 'New canvas', { do: 'thread', botId: fb.id, message: 'Start a new canvas with me.' })] : []),
+    ...(fb ? [t('Canvas', 'A live board with a Bot', 'Pick canvas', { do: 'canvases' })] : []),
     t('Preview', 'A local app, shown live', 'Pick app', { do: 'previewField' }),
     ...(src.debate && fb ? [t('Debate', 'Two Bots argue, you judge', 'Start debate', { do: 'debate', botId: fb.id })] : []),
   ]
