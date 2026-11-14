@@ -1,5 +1,5 @@
-import { askPrompt, containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval, type Presentation } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
+import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval, type Presentation } from '@boathouse/protocol'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
@@ -8,6 +8,8 @@ import { ApprovalCard } from '../../components/entries/ApprovalCard'
 import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
+import { singleFlight } from '../../lib/singleFlight'
+import { pageUpload } from '../../lib/pageContext'
 import { addrParts, allowChip, statusLine, statusWord, stepsTitle, typedUrl, type BrowserState } from '../../lib/browserTab'
 import { useBrowserFeed } from '../../lib/browserFeed'
 import { openAppNext } from '../../lib/tour'
@@ -129,15 +131,21 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
   }
 
   const post = (path: string, body?: unknown) => req('POST', `/api/boathouse-browser/${encodeURIComponent(agentId)}/${path}`, body).catch((e) => toast(errText(e)))
-  const ask = async (text: string) => {
-    const question = text.trim()
-    if (!question) return
+  const doAsk = async (text: string) => {
+    const question = text.trim(), url = state?.url ?? ''
+    if (!question || !url) return
     try {
+      // The page rides on the message as a web attachment (a chip in the owner's bubble, a fenced data block for the Bot); the screenshot is an ordinary image.
       const images = frame ? [{ mediaType: 'image/jpeg', dataBase64: frame.data }] : undefined
-      await api.sendPrompt(agentId, askPrompt({ url: state?.url ?? '', title: state?.title ?? '', question }), images)
+      const up = pageUpload({ title: state?.title ?? '', url })!
+      const ref = await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web)
+      await api.sendPrompt(agentId, question, images, [ref.id])
       setAsked(question); setQ('')
     } catch (e) { toast(errText(e)) }
   }
+  // Enter, a click and a suggestion all land here, and the field only clears after the upload and send finish: one send at a time.
+  const askRef = useRef(doAsk); askRef.current = doAsk
+  const ask = useMemo(() => singleFlight((t: string) => askRef.current(t)), [])
 
   if (enabled === false) return (
     <div ref={root} className="bt bt-empty" role="status">
@@ -188,7 +196,7 @@ export function BrowserTab({ agentId, openUrl, onTakeBack }: { agentId: string; 
               </div>}
           </div>
         </div>
-        {drawer && <Drawer drive={drive} name={name} bot={bot} state={state} word={word} held={held} appr={appr} q={q} setQ={setQ} asked={asked} ask={(t) => void ask(t)} canAsk={!!state?.running}
+        {drawer && <Drawer drive={drive} name={name} bot={bot} state={state} word={word} held={held} appr={appr} q={q} setQ={setQ} asked={asked} ask={(t) => void ask(t)} canAsk={!!state?.running && !!state.url}
           />}
       </div>
     </div>

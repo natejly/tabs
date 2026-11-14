@@ -2429,6 +2429,9 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .file-thumb.large .file-thumb-tag { font-size: var(--fs-0); padding: 0 4px; }
 
 /* Compact document cards (Claude-style): page picture over title and type. Neutral tokens only, no accent glow. */
+.page-refs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-2); }
+.page-ref { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; padding: var(--s-1) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-2); cursor: pointer; }
+.page-ref:hover { color: var(--text); }
 .doc-cards { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0; align-items: flex-start; }
 .doc-card { position: relative; flex: none; width: 180px; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
 /* No overflow:hidden on the card: History and Changes popovers hang off the bar and are wider than 180px. The corners are rounded on the pieces instead. */
