@@ -8,9 +8,10 @@ import { claudeStatus, defaultBin, invalidateStatus } from './status.js'
 /** Tests replace this. Production opens the system browser, and only for Claude's own sign-in hosts. */
 export const browser = { open: undefined as ((url: string) => Promise<void>) | undefined }
 const HOSTS = /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/
+const allowed = (url: string): boolean => { try { const u = new URL(url); return u.protocol === 'https:' && HOSTS.test(u.hostname) } catch { return false } }
 export async function openSystem(url: string): Promise<void> {
+  if (!allowed(url)) throw new Error('Unexpected sign-in destination.')
   const u = new URL(url)
-  if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) throw new Error('Unexpected sign-in destination.')
   if (browser.open) return browser.open(u.toString())
   const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32' : 'xdg-open'
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', u.toString()] : [u.toString()]
@@ -39,13 +40,13 @@ export function startSignin(ctx: Ctx, bin: string = defaultBin()): ClaudePlanSig
   try { child = spawn(bin, ['auth', 'login', '--claudeai'], { env, stdio: ['pipe', 'pipe', 'pipe'] }) } catch { cur = { phase: 'failed', error: 'Could not start the Claude CLI.' }; return signinState() }
   proc = child
   let buf = ''
-  let opened = false
   const onData = (d: Buffer): void => {
     if (proc !== child) return
     buf = (buf + d.toString()).slice(-4000)
-    const url = !opened && /https:\/\/[^\s"'<>]+/.exec(buf)?.[0]
-    if (url) { opened = true; void openSystem(url).catch(() => {}) } // the URL stays in the CLI's output only; the owner can still use Terminal
-    if (opened && /paste|enter.*code|code.*here/i.test(buf) && cur.phase === 'waiting') cur = { phase: 'waiting', needsCode: true }
+    // The CLI opens the browser itself; the URL it prints is the manual fallback, kept only if it is a Claude host.
+    const url = !cur.url && /https:\/\/[^\s"'<>]+/.exec(buf)?.[0]
+    if (url && allowed(url)) cur = { ...cur, url }
+    if (/paste|enter.*code|code.*here/i.test(buf) && cur.phase === 'waiting' && !cur.needsCode) cur = { ...cur, needsCode: true }
   }
   child.stdout!.on('data', onData)
   child.stderr!.on('data', onData)
@@ -65,7 +66,7 @@ export function startSignin(ctx: Ctx, bin: string = defaultBin()): ClaudePlanSig
 export function submitCode(code: string): boolean {
   if (!proc?.stdin?.writable || !cur.needsCode) return false
   proc.stdin.write(`${code.trim()}\n`)
-  cur = { phase: 'waiting' }
+  cur = { phase: 'waiting', ...(cur.url ? { url: cur.url } : {}) }
   return true
 }
 
@@ -73,3 +74,6 @@ export function cancelSignin(): void {
   const p = proc
   if (p) { end({ phase: 'idle' }); try { p.kill('SIGTERM') } catch { /* gone */ } }
 }
+
+/** The manual fallback: open the sign-in page the CLI printed, if the CLI's own browser launch did not. */
+export const openSigninPage = async (): Promise<void> => { if (!proc || !cur.url) throw new Error('No sign-in in progress.'); await openSystem(cur.url) }
