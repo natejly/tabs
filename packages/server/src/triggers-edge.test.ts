@@ -6,6 +6,8 @@ import { Coll } from './db.js'
 import { createApp } from './http.js'
 import { clock, net, push, resetPushLimits } from './plugins/notify/push.js'
 import { cleanPayload, migrateRoutines, scrub, type Stored } from './plugins/routines/triggers.js'
+import { floorIdle } from './plugins/crew/driver.js'
+import { createCrew } from './plugins/crew/store.js'
 import { open } from './secrets.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -51,6 +53,65 @@ test('POST /api/routines: bad input is a 400/404 and creates nothing', async () 
     assert.equal((await t.app.request('/api/routines', { method: 'POST', body: '{}' })).status, 401)
     const good = await t.post('/api/routines', { ...ok, trigger: { kind: 'once', at: Date.now() + HOUR }, until: true })
     assert.equal(good.status, 201)
+  } finally { t.cleanup() }
+})
+
+test('crew routines post their prompt into the shared thread', async () => {
+  const t = mk([[text('Crew reply')]])
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const res = await t.post('/api/routines', { agentId: crew.id, name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    assert.equal(res.status, 201)
+    const routine = await res.json() as Routine
+    await t.ctx.triggers.fireRoutine(routine.id)
+    await floorIdle(t.ctx, crew.id)
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text === 'Make today’s plan.' && e.body.initiator === 'routine'), true)
+  } finally { t.cleanup() }
+})
+
+test('deleting a crew removes its routines', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    assert.equal((await t.app.request(`/api/crews/${crew.id}`, { method: 'DELETE', headers: H })).status, 200)
+    assert.equal(t.ctx.scheduler.get(routine.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('halted crew routines do not post into the thread', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    t.ctx.settings.setHalted(true)
+    await t.ctx.triggers.fireRoutine(routine.id)
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message'), false)
+  } finally { t.cleanup() }
+})
+
+test('overlapping crew routine fires queue the later prompt', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    const sent: string[] = []
+    let release!: () => void
+    t.ctx.loop.sendPrompt = async (r) => {
+      sent.push(r.text)
+      if (sent.length === 1) await new Promise<void>((resolve) => { release = resolve })
+      return { dispatched: true, mode: 'started' }
+    }
+    const first = t.ctx.triggers.fireRoutine(routine.id)
+    await waitFor(() => sent.length === 1)
+    await t.ctx.triggers.fireRoutine(routine.id)
+    release()
+    await first
+    await waitFor(() => sent.length === 2)
   } finally { t.cleanup() }
 })
 
