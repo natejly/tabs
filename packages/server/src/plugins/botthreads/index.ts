@@ -6,13 +6,9 @@ import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { Entry, Agent } from '@boathouse/protocol'
 import type { PluginManifest } from '../types.js'
-import * as compare from './compare.js'
 import { COLL, backfill, backfillLastMessage, create, onAgent, onEntry, open, patch, remove, reorder, threadOfEntry, view } from './threads.js'
 
-const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional(), model: z.literal('').optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined || b.model !== undefined, 'Nothing to change')
-const side = z.object({ agentId: z.string().min(1), model: z.string().max(200).optional() })
-const pair = z.object({ left: side, right: side })
-const send = pair.extend({ prompt: z.string().max(compare.MAX_PROMPT), messageId: z.string().max(100).optional() })
+const body = z.object({ title: z.string().max(200).optional(), archived: z.boolean().optional(), pinned: z.boolean().optional() }).refine((b) => b.title !== undefined || b.archived !== undefined || b.pinned !== undefined, 'Nothing to change')
 const order = z.object({ ids: z.array(z.string()).max(500) })
 
 const botthreads: PluginManifest = {
@@ -41,12 +37,6 @@ const botthreads: PluginManifest = {
     app.put('/api/agents/:id/threads/order', async (c) => (reorder(ctx, c.req.param('id'), order.parse(await c.req.json()).ids), c.json({ ok: true })))
     app.post('/api/agents/:id/threads/:tid/switch', (c) => c.json(open(ctx, c.req.param('id'), c.req.param('tid'))))
     app.patch('/api/agents/:id/threads/:tid', async (c) => c.json(patch(ctx, c.req.param('id'), c.req.param('tid'), body.parse(await c.req.json()))))
-    // Compare: one prompt to two read-only chats (compare.ts).
-    app.post('/api/compare/estimate', async (c) => { const b = pair.parse(await c.req.json()); return c.json(compare.estimate(ctx, b.left, b.right)) })
-    app.post('/api/compare', async (c) => { const b = send.parse(await c.req.json()); return c.json(await compare.start(ctx, b)) })
-    app.get('/api/compare/:cid', (c) => c.json(compare.view(ctx, c.req.param('cid'))))
-    app.post('/api/compare/:cid/keep', async (c) => c.json(compare.keep(ctx, c.req.param('cid'), z.object({ threadId: z.string() }).parse(await c.req.json()).threadId)))
-    app.post('/api/compare/:cid/undo', (c) => c.json(compare.undo(ctx, c.req.param('cid'))))
     app.delete('/api/agents/:id/threads/:tid', (c) => (remove(ctx, c.req.param('id'), c.req.param('tid')), c.json({ ok: true })))
   },
   migrate(ctx) {
@@ -62,8 +52,6 @@ const botthreads: PluginManifest = {
       } catch (e) { log.error('plugin', `[plugin botthreads] ${errMsg(e)}`) } // a tab bug must never break the chat
     })
   },
-  chatPolicy: (ctx, t) => compare.policy(ctx, t.sessionId),
-  turnRoute: (ctx, t) => compare.note(ctx, t.agent),
   halt: () => 0,
   onAgentDelete(ctx, id) { ctx.store(COLL).delByAgent(id) },
 }

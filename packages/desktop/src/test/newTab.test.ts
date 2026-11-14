@@ -25,7 +25,7 @@ const run = (acts: WbAction[], s: WbState = wbInit): WbState => acts.reduce(wbRe
 const th = (ref: string, botId = 'k'): OpenTab => ({ kind: 'thread', ref, botId, title: ref })
 const blank = (ref = 'n1', botId = 'k'): OpenTab => ({ kind: 'new', ref, botId, title: 'New tab' })
 
-test('empty: Bots, then four tiles (no Debate), then a short Recent list mixing threads, files, canvases and open pages', () => {
+test('empty: Bots, then four tiles, then a short Recent list mixing threads, files, canvases and open pages', () => {
   const m = newTabModel('', src)
   assert.deepEqual(m.bots.map((x) => x.label), ['Kite', 'Hex'])
   assert.deepEqual(m.tiles.map((x) => x.label), ['Browser', 'File', 'Canvas', 'Preview'])
@@ -73,7 +73,6 @@ test('typing swaps the page for one result list and pre-selects the best match',
   assert.ok(hex.results.filter((x) => x.kind === 'thread').every((x) => x.botId === 'h')) // its threads follow
   assert.deepEqual(newTabModel('browser', src).results.map((x) => x.label).slice(0, 1), ['Browser']) // a Start tile
   assert.equal(newTabModel('zzzz nothing', { ...src, web: false }).all.length, 0)
-  assert.equal(newTabModel('debate', src).results.some((x) => x.label === 'Debate'), false) // no tile: /debate and the open box
   assert.equal(newTabModel('', { ...src, bots: [bots[1]!], focusBot: bots[1] }).tiles.every((x) => x.botId === 'h'), true)
 })
 
