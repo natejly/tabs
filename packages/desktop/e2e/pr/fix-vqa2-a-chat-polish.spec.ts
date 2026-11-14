@@ -8,7 +8,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 }
 const MD = ['## Weekend plan', '', 'Here is **text** with a [link](https://example.com).', '', '- one', '- two', '', '```ts', 'export function add(a: number, b: number) {', '  return a + b // ' + 'x'.repeat(90), '}', '```', '', 'A closing paragraph.'].join('\n')
 
-test('turn-start character lines up with the first text line; jump button clears code Copy', async ({ page, env }) => {
+test('no reply character; jump button clears code Copy', async ({ page, env }) => {
   const e = env as unknown as { url: string; token: string; fakeScript: string; app: any }
   writeFileSync(e.fakeScript, JSON.stringify({ 'vqa-md': { match: 'vqa md', tool: '', input: {}, reply: MD }, 'vqa-p': { match: 'vqa plain', tool: '', input: {}, reply: 'Done.' } }))
   const bot = await call(e, 'POST', '/api/agents', { name: 'Align Bot' })
@@ -23,18 +23,7 @@ test('turn-start character lines up with the first text line; jump button clears
   for (const w of [1440, 760]) {
     await setMainSize(e.app, page, w, 900)
     await page.waitForTimeout(600)
-    // each turn-start character's vertical centre sits within 3px of its first text line's centre
-    const offs = await page.evaluate(() => Array.from(document.querySelectorAll('.chat .turn-ava')).map((a) => {
-      const item = a.parentElement!
-      const r = document.createRange(); const w = document.createTreeWalker(item, NodeFilter.SHOW_TEXT)
-      let n: Node | null; let first: DOMRect | null = null
-      while ((n = w.nextNode())) { if (!a.contains(n) && n.textContent?.trim()) { r.selectNodeContents(n); const rects = r.getClientRects(); if (rects.length) { first = rects[0]; break } } }
-      const ar = a.getBoundingClientRect()
-      return first ? Math.abs(ar.top + ar.height / 2 - (first.top + first.height / 2)) : -1
-    }))
-    console.log('OFFS', w, JSON.stringify(offs))
-    expect(offs.length).toBeGreaterThan(0)
-    for (const o of offs) expect(o).toBeLessThanOrEqual(3)
+    await expect(page.locator('.chat .turn-ava')).toHaveCount(0) // no character beside Bot replies
     if (OUT) { mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: `${OUT}/align-${w}.png` }) }
   }
   // 760: with the code block scrolled under the jump button, the button does not overlap Copy

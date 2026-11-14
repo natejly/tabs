@@ -1,7 +1,7 @@
 import type { Agent } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppOptional } from '../context'
-import { Avatar } from '../ui'
+import { botStyleOf } from '../lib/botColor'
 import { presenceLine } from '../lib/visibility'
 import { CLOCK_TICK_MS, statusClock, type ClockOut } from '../lib/statusClock'
 
@@ -11,8 +11,7 @@ export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; sho
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
-        <span className="sender-avatar"><Avatar agent={agent} size="sm" /></span>
-        <div className="sender-body">{bubble}</div>
+        <div className="sender-body"><div className="sender-name bot-scope" style={botStyleOf(agent)}>{agent.name}</div>{bubble}</div>
       </div>
     )
   }
@@ -50,8 +49,7 @@ export function StatusIndicator({ agent, activity, label: given, onClick, showAv
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
-        <span className="sender-avatar"><Avatar agent={agent} size="sm" /></span>
-        <div className="sender-body">{content}</div>
+        <div className="sender-body"><div className="sender-name bot-scope" style={botStyleOf(agent)}>{agent.name}</div>{content}</div>
       </div>
     )
   }

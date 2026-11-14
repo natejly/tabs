@@ -195,12 +195,19 @@ test('plan card sits under the strip, solo and in a split pane', async ({ page, 
   await box.fill('stop'); await box.press('Enter')
 })
 
-// A solo pane at 900px: the Bot reply's character hangs left of the column and must stay fully inside the pane.
-test('reply avatar sits fully inside the pane, at every width', async ({ page, env }) => {
+// A solo pane: Bot bubbles sit flush left inside the transcript, with no character, and the column is capped and centered.
+test('reply bubble sits inside the pane, no avatar, column capped at 1040', async ({ page, env }) => {
   writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(readFileSync(env.fakeScript, 'utf8')), 'ava-hi': { match: 'ava hi', tool: 'none', input: {}, reply: 'Hello there.' } }))
   await ask(page, 'ava hi')
-  const ava = page.locator('.transcript.bubbles .turn-ava').first()
-  await expect(ava).toBeVisible({ timeout: 20_000 })
+  const bub = page.locator('.transcript.bubbles .bub-agent .assistant').first()
+  await expect(bub).toBeVisible({ timeout: 20_000 })
+  await page.waitForTimeout(500) // the enter animation
+  await expect(page.locator('.turn-ava')).toHaveCount(0)
+  const a = (await bub.boundingBox())!, t = (await page.locator('.transcript').first().boundingBox())!, c = (await page.locator('.transcript-col').first().boundingBox())!
+  expect(a.x).toBeGreaterThanOrEqual(t.x)
+  expect(a.x + a.width).toBeLessThanOrEqual(t.x + t.width)
+  expect(c.width).toBeLessThanOrEqual(1040)
+})
   await page.waitForTimeout(500) // the enter animation
   const a = (await ava.boundingBox())!, t = (await page.locator('.transcript').first().boundingBox())!
   expect(a.x, 'avatar clears the pane edge').toBeGreaterThanOrEqual(t.x)
