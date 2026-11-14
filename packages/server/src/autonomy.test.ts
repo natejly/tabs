@@ -100,6 +100,22 @@ test('settings migration: matching stays derived; stale defaults rise to high; c
   } finally { cleanup() }
 })
 
+test('settings migration: every missing, null or unknown legacy autonomy value becomes the default scale step', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const run = (autonomy: unknown) => {
+    kvSet(ctx.db, 'settings', JSON.stringify({ autonomy }))
+    ctx.db.prepare("DELETE FROM settings WHERE key='settings_autonomy_source_migrated'").run()
+    return new SettingsStore(ctx.db).get()
+  }
+  try {
+    for (const autonomy of [undefined, null, 'unknown', false, 1, {}]) {
+      const got = run(autonomy)
+      assert.equal(got.autonomy, 'high')
+      assert.equal(got.autonomyOverride, false)
+    }
+  } finally { cleanup() }
+})
+
 test('calendar_create is outbound only with attendees; gmail_send always', () => {
   const cc = tool('calendar_create')
   const base = { title: 't', start: '2026-10-25', end: '2026-10-26' }

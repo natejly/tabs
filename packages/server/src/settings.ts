@@ -10,6 +10,7 @@ import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+const autonomyOf = (value: unknown): Autonomy => (AUTONOMY_LEVELS as readonly unknown[]).includes(value) ? value as Autonomy : 'high'
 const knownModelProvider = (model: string): boolean => {
   const provider = providerOf(model)
   return isBuiltin(provider) || !!configuredCustomProvider(provider)
@@ -187,12 +188,17 @@ export class SettingsStore {
       kvSet(db, 'settings_bubbles_restored_migrated', '1')
     }
     // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
+    const rawAutonomy = kvGet(db, 'settings')
+    if (rawAutonomy) {
+      const s = JSON.parse(rawAutonomy) as Partial<Settings>
+      if (s.autonomy !== undefined && s.autonomy !== autonomyOf(s.autonomy)) kvSet(db, 'settings', JSON.stringify({ ...s, autonomy: 'high', autonomyOverride: false }))
+    }
     if (!kvGet(db, 'settings_autonomy_source_migrated')) {
       const raw = kvGet(db, 'settings')
       if (raw) {
         const s = JSON.parse(raw) as Partial<Settings>
         if (s.autonomyOverride === undefined) {
-          const L = s.autonomy ?? 'high', d = autonomyPatch(L)
+          const L = autonomyOf(s.autonomy), d = autonomyPatch(L)
           const decide = s.assistant?.decide ?? true, on = s.autoReview?.isEnabled ?? true, modes = { ...DEFAULT_APPROVAL_MODES, ...s.approvalModes }
           const same = decide === d.assistant.decide && on === d.autoReview.isEnabled && SURFACES.every((x) => modes[x] === d.approvalModes[x])
           const untouched = SURFACES.every((x) => modes[x] === DEFAULT_APPROVAL_MODES[x]) && s.assistant?.decide !== false && s.autoReview?.isEnabled !== false
@@ -417,7 +423,7 @@ export class SettingsStore {
   modeFor(agent: Agent, surface: Surface): Mode {
     const g = this.get().approvalModes[surface]
     // A chat's own level (agent.autonomy) replaces the global one, but never lifts a surface the owner blocked.
-    return agent.approvalModes?.[surface] ?? (agent.autonomy && g !== 'blocked' ? autonomyPatch(agent.autonomy).approvalModes[surface] : g)
+    return g === 'blocked' ? g : agent.approvalModes?.[surface] ?? (agent.autonomy ? autonomyPatch(agent.autonomy).approvalModes[surface] : g)
   }
   /** Whether the Auto classifier applies: the Bot's flag, but never when the level this chat shows is Ask first (it could allow what that level asks). */
   autoFor(agent: Agent): boolean {
