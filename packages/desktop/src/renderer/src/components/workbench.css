@@ -133,6 +133,11 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-bar .web-caret { width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 0 8px 8px 0; border-left-color: var(--border); background: transparent; color: var(--text-2); }
 .web-down { display: flex; transform: rotate(90deg); }
 .web-menu-wrap { position: relative; flex: none; }
+.web-sug { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
+.web-sug-row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--text); font-size: var(--fs-2); cursor: pointer; }
+.web-sug-row > svg { flex: none; color: var(--text-3); }
+.web-sug-row.sel { background: var(--surface-2); }
+.web-sug-sub { margin-left: auto; padding-left: 12px; max-width: 45%; font-size: 11.5px; color: var(--text-3); }
 .web-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; min-width: 180px; padding: 4px; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
 .web-menu-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
 .web-menu-item:hover, .web-menu-item:focus-visible { background: var(--surface-2); }
