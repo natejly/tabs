@@ -545,6 +545,7 @@ export const api = {
   claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
   claudeSignin: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin'),
   claudeSigninState: () => req<ClaudePlanSignin>('GET', '/api/claude-plan/signin'),
+  claudeSigninOpen: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/open'),
   claudeSigninCode: (code: string) => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/code', { code }),
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),

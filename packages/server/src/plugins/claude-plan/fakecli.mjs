@@ -25,7 +25,7 @@ if (args[0] === 'auth' && args[1] === 'login') {
     }
     process.exit(l.exit ?? 0)
   }
-  process.stdout.write(`Opening browser to sign in...\nIf it does not open, visit: ${l.url ?? 'https://claude.ai/oauth/authorize?x=1'}\n`)
+  process.stdout.write(`Opening browser to authorize...\nIf your browser didn't open automatically, copy this URL manually:\n${l.url ?? 'https://claude.ai/oauth/authorize?x=1'}\n`)
   if (l.needsCode) {
     process.stdout.write('Paste code here if prompted > ')
     readline.createInterface({ input: process.stdin }).once('line', (line) => { log({ ev: 'login-code', code: line }); if (line === l.code) finish(); else process.exit(1) })

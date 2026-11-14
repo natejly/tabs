@@ -2,10 +2,18 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { FAKE, rig } from './rig.js'
-import { browser, cancelSignin, openSystem, signinState, startSignin, submitCode } from './signin.js'
+import { browser, cancelSignin, openSigninPage, openSystem, signinState, startSignin, submitCode } from './signin.js'
 import { claudeStatus, resetStatus } from './status.js'
 
 const out = { loggedIn: false, authMethod: 'none' }
+
+test('sign-in: a printed URL on a foreign host is dropped', async () => {
+  await session({ url: 'https://evil.test/x', delayMs: 500 }, async ({ ctx }) => {
+    startSignin(ctx, FAKE)
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(signinState().url, undefined)
+  })
+})
 
 async function session(login: Record<string, unknown>, fn: (o: { ctx: ReturnType<typeof makeCtx>['ctx']; opened: string[]; r: ReturnType<typeof rig> }) => Promise<void>) {
   resetStatus()
@@ -16,12 +24,15 @@ async function session(login: Record<string, unknown>, fn: (o: { ctx: ReturnType
   try { await fn({ ctx: m.ctx, opened, r }) } finally { cancelSignin(); browser.open = undefined; r.cleanup(); m.cleanup(); resetStatus() }
 }
 
-test('sign-in: opens the printed URL and reports signed in when the CLI exits', async () => {
-  await session({ url: 'https://claude.ai/oauth/authorize?code_challenge=abc' }, async ({ ctx, opened, r }) => {
+test('sign-in: keeps the printed URL for a manual open (never auto-opens) and reports signed in when the CLI exits', async () => {
+  await session({ url: 'https://claude.ai/oauth/authorize?code_challenge=abc', delayMs: 600 }, async ({ ctx, opened, r }) => {
     assert.equal((await claudeStatus(ctx, FAKE)).state, 'signed_out')
     startSignin(ctx, FAKE)
-    await waitFor(() => signinState().phase === 'done')
+    await waitFor(() => signinState().url === 'https://claude.ai/oauth/authorize?code_challenge=abc')
+    await openSigninPage()
     assert.deepEqual(opened, ['https://claude.ai/oauth/authorize?code_challenge=abc'])
+    await waitFor(() => signinState().phase === 'done')
+    assert.equal(opened.length, 1) // only the manual open
     assert.equal((await claudeStatus(ctx, FAKE)).state, 'signed_in')
     assert.deepEqual(r.of('login')[0]!.argv, ['auth', 'login', '--claudeai'])
   })
