@@ -2335,6 +2335,8 @@ button.reaction-pill { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .typing-bubble i { animation: none; opacity: .6; } }
 
 /* Group chats: the sender's name (in its color) above the first bubble of a run. Owner messages have none. */
+.sender-run { display: flex; align-items: flex-start; gap: var(--s-2); }
+.sender-avatar { width: 28px; min-height: 28px; flex: none; }
 .sender-body { min-width: 0; }
 .sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); font-weight: 600; color: var(--bot-strong); }
 .tool-undo { padding: 0 var(--s-2); }

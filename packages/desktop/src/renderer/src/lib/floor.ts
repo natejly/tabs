@@ -113,9 +113,11 @@ export function costLine(res: Pick<FloorTestResponse, 'calls' | 'inputTokens' | 
   }
 }
 
-/** A crew_event entry: "passed" is one quiet row, "agreed" a reaction pill under the previous message. */
-export function crewEventView(type: 'passed' | 'agreed', botName: string): { kind: 'row' | 'pill'; text: string; title?: string } {
-  return type === 'passed'
+/** A crew_event entry: passes and floor handoffs are quiet rows; agreement is a reaction pill. */
+export function crewEventView(type: 'passed' | 'agreed' | 'handoff', botName: string, focus = ''): { kind: 'row' | 'pill'; text: string; title?: string } {
+  return type === 'handoff'
+    ? { kind: 'row', text: `Floor → ${botName}${focus ? `: ${focus}` : ''}` }
+    : type === 'passed'
     ? { kind: 'row', text: `${botName} passed` }
     : { kind: 'pill', text: `${botName} agreed`, title: `${botName} drafted a reply that only agreed, so it was held back` }
 }
