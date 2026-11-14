@@ -4,9 +4,17 @@ deleteBotsItCreates()
 
 test('split tabs sit together in the strip and ungroup when the split closes', async ({ page, env }, info) => {
   const names = ['Kite', 'Wren', 'Lark']
-  for (const name of names) await fetch(env.url + '/api/agents', { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
+  const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  for (const name of names) {
+    const bot = await (await fetch(env.url + '/api/agents', { method: 'POST', headers, body: JSON.stringify({ name }) })).json() as { id: string }
+    // a rail click on a Bot whose thread list is still empty falls back to a bare pane (no tab), so wait for its Main thread first
+    await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents/${bot.id}/threads`, { headers })).json()) as unknown[]).length).toBeGreaterThan(0)
+  }
   const strip = page.locator('.wb-strip')
-  for (const name of names) await page.locator('.rail').getByRole('button', { name, exact: true }).click()
+  for (const name of names) { // one at a time: openMain fetches the thread list first, so overlapping clicks can open tabs out of order
+    await page.locator('.rail').getByRole('button', { name, exact: true }).click()
+    await expect(strip.getByRole('tab', { name })).toBeVisible()
+  }
   const order = () => strip.locator('.wb-tab').evaluateAll((els) => els.map((e) => e.getAttribute('title') ?? e.querySelector('[role="tab"]')?.getAttribute('title') ?? ''))
   await expect(strip.getByRole('tab', { name: 'Kite' })).toBeVisible()
   await expect(strip.getByRole('tab', { name: 'Lark' })).toBeVisible()
