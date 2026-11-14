@@ -189,9 +189,8 @@ export class Scheduler {
 
   private fire(id: string, manual = false): void {
     const r = this.get(id)
-    const agent = r && this.ctx.agents.get(r.agentId)
-    if (!r || !agent) return
-    // Every routine (cron, once, webhook, plugin, reminder) runs as an isolated quiet run; overlap, budget, halt and errors are handled in fireRoutine/admit.
+    if (!r || (!this.ctx.agents.get(r.agentId) && !this.ctx.plugins.threadDriver(r.agentId))) return
+    // Bot routines run isolated; thread routines hand their prompt to the owning driver. fireRoutine handles overlap, budget, halt and errors.
     void this.ctx.triggers.fireRoutine(id, undefined, { manual })
   }
 
