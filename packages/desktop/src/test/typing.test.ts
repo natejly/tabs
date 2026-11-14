@@ -32,6 +32,14 @@ test('statusBots: shimmer for active bots not streaming yet; clears on turn comp
   assert.deepEqual(typingBots(['a'], [text('a', 'Hi'), me]), []) // a stuck stream from an aborted turn doesn't carry over
 })
 
+test('statusBots: work after a finished reply brings the status back; a final reply stays hidden', () => {
+  const work = (kind: string) => ({ agentId: 'a', sessionId: 's', body: { kind } })
+  assert.deepEqual(statusBots(['a'], [text('a', 'On it', false), work('tool_call')]), ['a'])
+  assert.deepEqual(statusBots(['a'], [text('a', 'On it', false), work('thinking')]), ['a'])
+  assert.deepEqual(statusBots(['a'], [text('a', 'On it', false), work('tool_call'), text('a', 'Built', false)]), [])
+  assert.deepEqual(statusBots(['a'], [text('a', 'On it', false), work('approval')]), [])
+})
+
 import { senderRuns } from '../renderer/src/lib/bubbles'
 test('senderRuns: name on the first bubble of a run, avatar on the last, none for the owner', () => {
   const bot = (id: string, author: string) => ({ type: 'entry', entry: { entryId: id, agentId: 'crew', authorAgentId: author, body: { kind: 'assistant_text', text: 'x' } } })
