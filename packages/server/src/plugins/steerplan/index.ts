@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { apply, editStep, loadSteer, markPause, saveSteer, skipStep } from './steer.js'
+import { addStep, answerReplan, apply, askReplan, captureProposal, dropUnanswered, editStep, latestCard, loadSteer, markPause, moveStep, pendingNote, removeStep, replanNote, retryStep, saveSteer, skipStep } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
 const holds = new Map<string, Set<() => void>>()
@@ -12,13 +12,13 @@ const release = (sid: string) => { for (const f of [...(holds.get(sid) ?? [])]) 
 const chat = z.object({ agentId: z.string().min(1), sessionId: z.string().min(1) })
 const known = (ctx: Ctx, agentId: string) => { if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot') }
 
-/** Steerable plan: the owner skips or edits steps that have not started and pauses at a step boundary; the Bot follows. Everything rides the generic `stepBoundary` hook. */
+/** Steerable plan: the owner skips, edits, retries, adds, removes and reorders steps, asks for a replan, and pauses at a step boundary; the Bot follows. Changes ride the generic `stepBoundary` hook, or the next turn's `notes` when nothing runs. */
 const steerplan: PluginManifest = {
   id: 'steerplan',
   name: 'Steerable plan',
   icon: 'list',
   version: '1.0.0',
-  description: 'Skip, edit and pause a running plan',
+  description: 'Skip, edit, retry, add, reorder, replan and pause a plan',
   tools: [],
   hot: [],
   outbound: [],
@@ -41,6 +41,46 @@ const steerplan: PluginManifest = {
       editStep(ctx, q.agentId, q.sessionId, q.id, q.text)
       return c.json({ ok: true })
     })
+    app.post('/api/steerplan/retry', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ id: z.string().min(1), text: z.string().max(2000).optional(), confirm: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      return c.json({ ok: true, ...(await retryStep(ctx, q.agentId, q.sessionId, q.id, { text: q.text, confirm: q.confirm })) })
+    })
+    app.post('/api/steerplan/add', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ text: z.string().max(2000), after: z.string().min(1).optional(), chain: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      return c.json({ ok: true, id: addStep(ctx, q.agentId, q.sessionId, q.text, q.after, q.chain) })
+    })
+    app.post('/api/steerplan/remove', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ id: z.string().min(1) }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      removeStep(ctx, q.agentId, q.sessionId, q.id)
+      return c.json({ ok: true })
+    })
+    app.post('/api/steerplan/move', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ id: z.string().min(1), dir: z.enum(['up', 'down']) }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      moveStep(ctx, q.agentId, q.sessionId, q.id, q.dir)
+      return c.json({ ok: true })
+    })
+    app.post('/api/steerplan/replan', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ text: z.string().max(2000).optional() }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      await askReplan(ctx, q.agentId, q.sessionId, q.text ?? '')
+      return c.json({ ok: true })
+    })
+    app.post('/api/steerplan/replan/answer', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
+      const q = chat.extend({ accept: z.boolean() }).parse(await c.req.json().catch(() => ({})))
+      known(ctx, q.agentId)
+      answerReplan(ctx, q.agentId, q.sessionId, q.accept)
+      return c.json({ ok: true })
+    })
     app.post('/api/steerplan/pause', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const q = chat.extend({ paused: z.boolean() }).parse(await c.req.json().catch(() => ({})))
@@ -61,6 +101,7 @@ const steerplan: PluginManifest = {
   async stepBoundary(ctx, t, { signal, since }) {
     const sid = t.mSessionId
     const clear = () => { saveSteer(ctx, sid, { ...loadSteer(ctx, sid), paused: false, pausedAt: undefined }); markPause(ctx, t.tAgentId, t.tSessionId, undefined) }
+    captureProposal(ctx, t.agent.id, sid, t.tSessionId) // a replan turn's todo_write becomes a proposal, not the plan
     const notes = apply(ctx, t.agent.id, sid, t.tSessionId) // before holding too: the card must show the owner's choices while the Bot waits
     const st = loadSteer(ctx, sid)
     if (st.paused && (st.pausedAt ?? 0) < since) clear() // asked in a run that is gone
@@ -77,10 +118,18 @@ const steerplan: PluginManifest = {
       if (signal.aborted) return
     }
     notes.push(...apply(ctx, t.agent.id, sid, t.tSessionId)) // what changed while it was held
+    if (loadSteer(ctx, sid).replan?.status === 'proposed' && latestCard(ctx, t.agent.id, t.tSessionId)?.body.replan) notes.push('<replan-request>The owner will review your new plan. Do not run any step. Reply with one short sentence.</replan-request>')
     return notes.length ? { notes } : undefined
+  },
+  /** The owner's next turn after changes made while nothing ran, and the replan request itself. */
+  async notes(ctx, agent, m) {
+    if (!m.t || !m.owner) return undefined
+    const text = [replanNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId, m.messageId), pendingNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId)].filter(Boolean).join('\n')
+    return text ? { text } : undefined
   },
   /** A turn that ended with a pause still pending (no boundary came) must not leave the next one paused. */
   turnEnd: async (ctx, t) => {
+    if (!captureProposal(ctx, t.agent.id, t.mSessionId, t.tSessionId)) dropUnanswered(ctx, t.agent.id, t.mSessionId, t.tSessionId)
     const st = loadSteer(ctx, t.mSessionId)
     if (!st.paused) return
     saveSteer(ctx, t.mSessionId, { ...st, paused: false, pausedAt: undefined })

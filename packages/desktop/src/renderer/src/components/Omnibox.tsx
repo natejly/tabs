@@ -16,10 +16,10 @@ import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
 import { isWidgetUrl, type AppRow, type OwnerSite, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
-import { itemTab, focusedTab, lastTabOf, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
+import { itemTab, focusedTab, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
-import { restoreThread } from '../lib/mainChat'
+import { openMain, restoreThread } from '../lib/mainChat'
 import { setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf } from '../lib/tabKinds'
 import { previewLabel } from '../../../shared/previewUrl'
@@ -155,7 +155,6 @@ export function Omnibox() {
       case 'item': return itemTab(r.i.item, r.i.botId)
       case 'preview': return r.botId ? { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } : null
       case 'browser': return { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) }
-      case 'bot': { const t = lastTabOf(wb, r.bot.id); return t ? { kind: t.kind, ref: t.ref, botId: t.botId, title: t.title, ...(t.item ? { item: t.item } : {}) } : r.bot.currentSessionId ? { kind: 'thread', ref: r.bot.currentSessionId, botId: r.bot.id, title: threadsOf(r.bot.id).find((t) => t.id === r.bot.currentSessionId)?.title ?? '' } : null }
       default: return null
     }
   }
@@ -229,6 +228,7 @@ export function Omnibox() {
     if (r.k === 'hit') return openHit(r.h)
     if (r.k === 'cmd') return runCommand(r.c)
     if (r.k === 'bot' && r.message) return void newThread(r.bot.id).then(() => api.sendPrompt(r.bot.id, r.message)).catch(notifyError)
+    if (r.k === 'bot') return void openMain(r.bot.id, r.bot.currentSessionId ?? '', mode === 'split' ? { beside: true } : {}).catch(notifyError) // a Bot opens its Main chat in a pane
     const t = tabOf(r)
     if (t && r.k === 'thread' && r.t.archived) return void restoreThread(r.t.botId, r.t.id).then(() => openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})).catch(notifyError)
     if (t) openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})

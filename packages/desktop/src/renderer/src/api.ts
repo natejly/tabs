@@ -270,9 +270,15 @@ export const api = {
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
-  /** Steerable plan (plugins/steerplan): skip / edit a step that has not started, pause at the next step boundary. */
+  /** Steerable plan (plugins/steerplan): skip, edit, retry, add, remove and move steps, ask for a replan, pause at the next step boundary. */
   steerSkip: (agentId: string, sessionId: string, id: string, skip: boolean) => req<unknown>('POST', '/api/steerplan/skip', { agentId, sessionId, id, skip }),
   steerEdit: (agentId: string, sessionId: string, id: string, text: string) => req<unknown>('POST', '/api/steerplan/edit', { agentId, sessionId, id, text }),
+  steerRetry: (agentId: string, sessionId: string, id: string, o: { text?: string; confirm?: boolean } = {}) => req<{ ok: true; confirm?: string }>('POST', '/api/steerplan/retry', { agentId, sessionId, id, ...o }),
+  steerAdd: (agentId: string, sessionId: string, text: string, after?: string, chain?: boolean) => req<unknown>('POST', '/api/steerplan/add', { agentId, sessionId, text, ...(after ? { after } : {}), ...(chain !== undefined ? { chain } : {}) }),
+  steerRemove: (agentId: string, sessionId: string, id: string) => req<unknown>('POST', '/api/steerplan/remove', { agentId, sessionId, id }),
+  steerMove: (agentId: string, sessionId: string, id: string, dir: 'up' | 'down') => req<unknown>('POST', '/api/steerplan/move', { agentId, sessionId, id, dir }),
+  steerReplan: (agentId: string, sessionId: string, text?: string) => req<unknown>('POST', '/api/steerplan/replan', { agentId, sessionId, ...(text ? { text } : {}) }),
+  steerReplanAnswer: (agentId: string, sessionId: string, accept: boolean) => req<unknown>('POST', '/api/steerplan/replan/answer', { agentId, sessionId, accept }),
   steerPause: (agentId: string, sessionId: string, paused: boolean) => req<unknown>('POST', '/api/steerplan/pause', { agentId, sessionId, paused }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
