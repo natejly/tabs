@@ -13,6 +13,10 @@
 .wb-tab:hover:not(.on) { background: var(--surface-2); }
 .wb-tab.on { background: var(--bg); box-shadow: inset 0 2px 0 var(--bot-strong); z-index: 1; } /* same background as the pane below, no bottom border: the tab and the pane read as one sheet */
 .wb-tab.tiled:not(.on) { background: color-mix(in srgb, var(--bot) 6%, transparent); }
+.wb-tab.grouped { box-shadow: inset 0 -1px 0 var(--border-strong); } /* one split: members share a run with no gap and a joined underline */
+.wb-tab.g-join { margin-right: -2px; border-top-right-radius: 0; } /* closes the strip's 2px gap to the next member */
+.wb-tab.g-mid { border-top-left-radius: 0; }
+.wb-tab.grouped.on { box-shadow: inset 0 2px 0 var(--bot-strong); }
 .wb-tab.dragging { opacity: .45; }
 .wb-tab-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 24px 0 8px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .wb-tab:hover .wb-tab-btn, .wb-tab.on .wb-tab-btn { color: var(--text); }
