@@ -177,7 +177,7 @@ async function handlePairLink(p: { url: string; code: string }) {
   showMain()
   const host = new URL(p.url).host
   const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Boathouse pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
-  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:devices')
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:connections')
 }
 
 if (!e2e && !app.requestSingleInstanceLock()) {

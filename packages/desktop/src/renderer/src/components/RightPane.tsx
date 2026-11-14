@@ -67,7 +67,8 @@ export function RightPane({ agent, crew, request, plan, thread, onClose, viewer 
     crew: !!crew,
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
-  }), [devMode, crew, rec.meeting, rec.phase, id, tasks])
+    computer: !agent?.plugins || agent.plugins.includes('computer'), // pre-v3 Bots have no list: keep the tab
+  }), [devMode, crew, agent?.plugins, rec.meeting, rec.phase, id, tasks])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   // A file opened from Files fills the whole pane, with a back arrow to the list.
   const ps = useRef<PaneState>(loadPaneState(id)) // remembered per Bot/crew: doc, fullscreen, scroll, open folders

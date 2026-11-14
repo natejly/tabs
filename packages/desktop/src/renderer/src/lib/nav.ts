@@ -32,16 +32,9 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
   return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'
 }
 
-/** Every page id the app has ever had still resolves (deep links, persisted choice, plugin and server `navigate` targets). Activity lives in Privacy so plain mode keeps Undo. */
+/** Retired page ids that something outside this repo's current code can still send or hold: `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
 export const ALIASES: Record<string, SettingsPage> = {
-  autonomy: 'privacy', approvals: 'privacy', activity: 'privacy',
-  apps: 'connections', plugins: 'connections', devices: 'connections',
-  providers: 'models', routines: 'bots', tasks: 'bots',
-  health: 'advanced/logs', system: 'advanced/server', server: 'advanced/server',
-  computer: 'advanced/computer', computers: 'advanced/computer',
-  context: 'advanced/tuning', limits: 'advanced/tuning', crew: 'advanced/tuning', 'advanced/context': 'advanced/tuning', 'advanced/loop': 'advanced/tuning',
-  appearance: 'general', notifications: 'connections', briefings: 'bots', checkins: 'bots', 'advanced/voice': 'advanced/engines',
-  loop: 'advanced/logs', rawhealth: 'advanced/logs',
+  activity: 'privacy', health: 'advanced/logs',
 }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
@@ -58,7 +51,7 @@ export const settingsPage = (target: string): SettingsPage | null => {
 export const viewTarget = (target: string): string =>
   target === 'inbox' || target.startsWith('inbox/') ? 'chat' // the Inbox is gone: an old phone link opens the main Bot's chat
   : target === 'apps' ? 'settings:connections'
-  : target === 'tasks' || target === 'routines' ? 'settings:routines'
+  : target === 'tasks' || target === 'routines' ? 'settings:bots'
   : target
 
 /** `connect:<app>[:<account id>]` (without the prefix → pass the rest): the app, and the account to reconnect when the link names one. */
