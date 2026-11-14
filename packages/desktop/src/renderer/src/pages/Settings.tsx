@@ -131,7 +131,11 @@ export function Settings() {
             <Sec title="Clock">
               <TimezoneSection save={save} />
             </Sec>
-            <Sec title="Browser">
+            <Appearance save={save} />
+            <Placed title="Menu bar pill" place="notch" />
+            <Placed title="Avatar" place="appearance" />
+            <MoreSec><AppearanceMore save={save} /></MoreSec>
+            <Sec title="Browser" setting="general.browser">
               <SettingRow setting="general.search-engine" label="Search engine" desc="Used for words typed in a Browser tab's address bar and in the new-tab page.">
                 {(id) => (
                   <select id={id} value={settings.searchEngine ?? 'google'} onChange={(e) => save({ searchEngine: e.target.value as SettingsT['searchEngine'] })}>
@@ -139,12 +143,8 @@ export function Settings() {
                   </select>
                 )}
               </SettingRow>
+              <OwnerImport />
             </Sec>
-            <Appearance save={save} />
-            <Placed title="Menu bar pill" place="notch" />
-            <Placed title="Avatar" place="appearance" />
-            <MoreSec><AppearanceMore save={save} /></MoreSec>
-            <Sec title="Browser" setting="general.browser"><OwnerImport /></Sec>
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
