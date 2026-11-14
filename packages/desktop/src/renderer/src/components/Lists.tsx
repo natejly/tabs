@@ -11,6 +11,7 @@ import { maskUrl, webhookUrl } from '../lib/routines'
 import { RoutineCard } from '../plugins/routines/RoutineCard'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
+import { modelLine, useProviders } from './ModelSelect'
 import { ErrorBanner } from '../pages/common'
 import { askConfirm, ContextMenu, EmptyState, Switch, useNow, type MenuItem } from '../ui'
 
@@ -45,6 +46,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
 /** Status, the task, and elapsed time. A click opens the read-only conversation. Hidden when empty. */
 export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: number; onOpen(t: Task): void }) {
   const rows = subagentRows(tasks, 0)
+  const { list } = useProviders()
   if (rows.length === 0) return null
   return (
     <section className="pane-section">
@@ -56,6 +58,7 @@ export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: numbe
             <li key={t.id} className="item-col task-row">
               <button type="button" className="task-head row gap" onClick={() => onOpen(t)}>
                 <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                {t.model && <span className="hint truncate" title={modelLine(list, t.model)}>{modelLine(list, t.model).split(' · ')[0]}</span>}
                 <span className={`badge ${t.status}`}>{t.status}</span>
                 <span className="hint tnum">{elapsed(t.startedAt, end)}</span>
               </button>

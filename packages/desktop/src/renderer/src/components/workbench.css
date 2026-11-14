@@ -74,11 +74,9 @@
 .wb-pane.solo { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .wb-stage.tiles { display: block; }
 .wb-stage.tiles .tile { position: absolute; }
-.tile.wb-pane.focused { box-shadow: inset 0 0 0 2px var(--bot-strong); }
+.tile.wb-pane, .tile.wb-pane.focused { border: 0; border-radius: 0; box-shadow: none; } /* no card border, ring or shadow on any pane: focus shows only in the header (focused full colour, others muted) */ /* panes are flush: no gaps, square corners */
+.tile.wb-pane::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset -1px 0 0 var(--border), inset 0 -1px 0 var(--border); } /* a 1px divider on each pane's right and bottom (the strip's own line is the top); drawn over the content so a Browser view cannot hide it */
 .wb-pane-head { border: 0; border-radius: 0; }
-/* A pane in the top row sits flush under the tab strip: square corners and no top edge (the strip's own line is the only one), so the active tab and the pane read as one shape. */
-.tile.wb-pane[data-top] { border-radius: 0 0 var(--radius-md) var(--radius-md); box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border), inset 0 -1px 0 var(--border); }
-.tile.wb-pane[data-top].focused { box-shadow: inset 2px 0 0 var(--bot-strong), inset -2px 0 0 var(--bot-strong), inset 0 -2px 0 var(--bot-strong); }
 .wb-pane-head { flex: none; height: 40px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 var(--s-3); cursor: grab; }
 .tile.wb-pane:not(.focused) .wb-pane-head { opacity: .6; }
 .chat-head-thread { min-width: 0; color: var(--text-2); font-size: 13px; }
@@ -99,8 +97,6 @@
 /* ⌘\ hid the rail: the strip is the leftmost thing and clears the traffic lights; the chat bar below it no longer needs to. */
 html[data-rail-hidden] .wb-strip { padding-left: calc(var(--rail-btn-x) + 27px); }
 html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
-
-.wb-badge { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 1; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }
 
 /* Browser tab (WebTab.tsx) */
 .wb-item.web { display: flex; flex-direction: column; min-height: 0; position: relative; }

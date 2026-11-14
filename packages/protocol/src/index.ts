@@ -653,6 +653,8 @@ export interface Task {
   status: TaskStatus
   /** Workstream id for subagent tasks (the first task's own id; follow-ups carry the id of the task they continue). */
   worker?: string
+  /** Model a subagent run uses ('<provider>:<id>'), shown where the worker is listed. */
+  model?: string
   result?: string
   startedAt: number
   endedAt?: number
@@ -816,7 +818,9 @@ export interface LibraryItem {
 export interface LibraryPage { items: LibraryItem[]; total: number; counts?: Record<'all' | LibraryCategory, number>; deleted?: number }
 export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
-export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
+/** A page from a Browser tab, attached as untrusted web content: shown as a chip in the owner's bubble, handed to the model as a fenced data block. `chars`: length of the page text that can be read (absent = none attached). */
+export interface WebPageRef { title: string; url: string; selection?: string; chars?: number }
+export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number; web?: WebPageRef }
 /** A versioned text file attached to one Bot (files plugin). */
 export interface BotFile {
   id: string
@@ -1155,7 +1159,7 @@ export type EntryBody =
   | { kind: 'notice'; text: string }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
-  | { kind: 'plan'; todos: PlanItem[]; pause?: 'next' | 'held' }
+  | { kind: 'plan'; todos: PlanItem[]; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }
   | {
       kind: 'suggestion'
       suggestionId: string
@@ -1422,35 +1426,7 @@ export interface ThreadInfo {
   pinned: boolean
   /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
   order: number
-  /** A model pinned to this chat (a kept compare answer stays on the model that wrote it). Absent: the Bot's own model. */
-  model?: string
-  /** One half of a compare (Workbench "Send to two"): the group id links the two threads. */
-  compare?: { id: string; side: 'a' | 'b'; kept: boolean }
 }
-/** One half of a compare: a Bot thread that got the shared prompt (Workbench "Send to two"). */
-export interface ComparePane {
-  side: 'a' | 'b'
-  threadId: string
-  agentId: string
-  agentName: string
-  model: string
-  /** Plain status words for the pane header. */
-  phase: 'thinking' | 'working' | 'ready' | 'needs'
-  archived: boolean
-  kept: boolean
-  startedAt: number
-  /** null while it is still running. */
-  endedAt: number | null
-  usd: number
-  /** false: the model has no price (or nothing was spent), so `usd` says nothing. */
-  priced: boolean
-  tokens: { input: number; output: number }
-  words: number
-  reply: string
-}
-export interface CompareView { id: string; prompt: string; createdAt: number; keptThreadId: string | null; panes: ComparePane[] }
-export interface CompareEstimate { sides: { model: string; usd: number | null }[]; totalUsd: number | null; /** What the figure rests on. */ basis: string }
-export interface CompareSide { agentId: string; /** '' or absent: the Bot's own model. */ model?: string }
 export interface SseChannelMap {
   entry: Entry
   agent: Agent

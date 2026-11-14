@@ -29,6 +29,7 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
     await expect(page.locator('.page-chip')).toContainText('About this page: Fixture')
+    // (the sent message shows a `.page-ref` chip, never the address as prose)
     await page.getByRole('button', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this tab to / })
     await expect(sheet).toContainText('opens this address in its own browser')
