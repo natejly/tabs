@@ -13,7 +13,7 @@ import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
 import { shortcutLabel } from '../lib/shortcuts'
 import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
-import { isWidgetUrl, type AppRow, type SearchHit } from '@boathouse/protocol'
+import { isWidgetUrl, type AppRow, type OwnerSite, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
 import { itemTab, focusedTab, lastTabOf, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
@@ -101,6 +101,14 @@ export function Omnibox() {
     }, 80)
     return () => { dead = true; clearTimeout(t) }
   }, [open, q, textQ])
+  // The owner's imported Chrome bookmarks and visited pages (matched in desktop main; empty when nothing was imported).
+  const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
+  useEffect(() => {
+    if (!open || !textQ || /^[?@/~#>]/.test(q)) return
+    let dead = false
+    window.desktop.chromeOwner?.sites(textQ).then((rows) => { if (!dead) setSites({ q: textQ, rows }) }).catch(() => {})
+    return () => { dead = true }
+  }, [open, q, textQ])
   const commands = useMemo<OCommand[]>(() => {
     if (!open) return []
     const out: OCommand[] = []
@@ -134,7 +142,7 @@ export function Omnibox() {
     if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
     return out
   }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ])
-  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, textQ, q])
+  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, sites, textQ, q])
   useEffect(() => setIdx(0), [query, filter])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   if (!open) return null
@@ -214,6 +222,7 @@ export function Omnibox() {
     close()
     if (view !== 'chat' && mode !== 'background') navigate('chat')
     if (r.k === 'web') return openTab(newWebTab(r.botId, r.url))
+    if (r.k === 'site') return openTab(newWebTab(r.botId, r.s.url))
     if (r.k === 'external') return void window.desktop.openExternal(r.url).catch(notifyError)
     if (r.k === 'ask') return void send(r.botId, r.text).catch(notifyError)
     if (r.k === 'new') return void newThread(r.botId)

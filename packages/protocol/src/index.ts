@@ -1530,6 +1530,14 @@ export interface ChromeGrant { id: string; agentId: string; site: string; import
 export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
 /** One live share of a site's login from a Browser tab ("Shared with <Bot>"): who and since when, never a value. */
 export interface ChromeWebShare { id: string; agentId: string; agentName: string; site: string; importedAt: number; expiresAt?: number }
+/** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
+export interface OwnerProfile { dir: string; name: string; email?: string }
+export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
+export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number }
+/** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
+export interface OwnerSuggest { rows: OwnerSite[]; inline?: string }
+export interface OwnerCounts { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }
+export interface OwnerWant { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
@@ -1816,6 +1824,22 @@ export interface DesktopApi {
     share(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }>
     /** Copy the Bot browser's cookies for the shared site back into the tab session. Returns how many. */
     take(agentId: string, url: string): Promise<number>
+  }
+  /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
+  chromeOwner?: {
+    profiles(): Promise<OwnerProfile[]>
+    run(profile: string, want: OwnerWant): Promise<{ ok: true; counts: OwnerCounts; skipped: number } | { ok: false; error: string }>
+    onProgress(cb: (step: keyof OwnerWant) => void): () => void
+    status(): Promise<OwnerCounts & { importedAt: number }>
+    removeAll(): Promise<void>
+    passwords: { list(): Promise<OwnerLoginInfo[]>; remove(id: string): Promise<void>; removeAll(): Promise<void> }
+    /** The saved logins that match the page in this Browser tab (main reads the address itself). */
+    autofill: { list(guestId: number): Promise<OwnerLoginInfo[]>; fill(guestId: number, id: string): Promise<{ ok: boolean; error?: string }> }
+    sites(query: string): Promise<OwnerSite[]>
+    /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
+    suggest(text: string): Promise<OwnerSuggest>
+    /** "Clear browsing history": every visited page, recorded here or imported. Bookmarks stay. */
+    clearHistory(): Promise<void>
   }
   /** Open a link from a widget card: https on the Google web apps only (checked in main). */
   openWidgetUrl(url: string): Promise<void>
