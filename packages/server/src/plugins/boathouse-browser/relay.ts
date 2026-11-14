@@ -45,7 +45,7 @@ export class Relay {
     ws.on('message', (raw) => this.onMessage(String(raw)))
     ws.on('error', () => {})
     ws.once('close', () => {
-      if (this.ws !== ws) return
+        if (this.ws !== ws) return
       this.ws = undefined
       this.ctx.audit.log('browser_relay', undefined, { event: 'disconnect' })
       const err = new RelayLost()
@@ -91,7 +91,7 @@ export class Relay {
     const req: RelayRequest = { id, op: 'cdp', agentId, method, ...(params ? { params } : {}), ...(sessionId ? { sessionId } : {}) }
     this.live.add(agentId)
     const r = await new Promise<unknown>((res, rej) => {
-      const timer = setTimeout(() => { this.pending.delete(id); rej(new RelayLost('The tab did not answer.')) }, relayOpts.callMs)
+      const timer = setTimeout(() => { this.pending.delete(id); rej(new Error('The tab did not answer in time.')) }, relayOpts.callMs)
       this.pending.set(id, { agentId, res, rej, timer })
       ws.send(JSON.stringify(req), (e) => { if (e) { this.pending.delete(id); clearTimeout(timer); rej(new RelayLost()) } })
     })
