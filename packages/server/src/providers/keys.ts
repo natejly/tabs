@@ -145,6 +145,13 @@ async function customInfo(ctx: Ctx, cp: CustomProvider, f?: typeof fetch): Promi
   noteModels(models)
   return { id: cp.id, name: cp.name, custom: true, baseUrl: cp.baseUrl, connected: !c.error, source: k ? k.source : null, ...(k ? { last4: k.last4 } : {}), ...(c.error ? { error: c.error } : {}), models }
 }
+/** Model ids the owner can pick right now: the same set the composer's picker offers (plan models, connected providers, a custom provider's models, local when it runs). */
+export async function usableModels(ctx: Ctx, f?: typeof fetch): Promise<string[]> {
+  const list = await allProviders(ctx, f)
+  const ids = new Set<string>()
+  for (const p of list) for (const m of p.models) if (m.pays === 'plan' || p.connected || p.custom) ids.add(m.id)
+  return [...ids]
+}
 export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all([...PROVIDER_IDS, ...ctx.settings.get().customProviders.map((c) => c.id)].map((p) => providerInfo(ctx, p, f)))
 /** Model ids last listed for a provider, or undefined when nothing is cached. */
 export const cachedModels = (ctx: Ctx, p: AnyProviderId): string[] | undefined => cache.get(cacheKey(ctx, p))?.models?.map((m) => m.id)
