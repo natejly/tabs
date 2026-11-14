@@ -211,9 +211,12 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           return `Opened tabId ${r.targetId}.`
         }
         case 'tab_close': {
+          const current = s.current
           const t = await B.tabOf(s, tabId)
           await s.cdp.send('Target.closeTarget', { targetId: t.targetId })
-          s.sids.delete(t.targetId); s.snap = undefined; s.current = undefined
+          s.sids.delete(t.targetId)
+          if (s.snap?.targetId === t.targetId) s.snap = undefined
+          s.current = current === t.targetId ? undefined : current
           return 'Closed the tab.'
         }
         case 'tab_switch': {
