@@ -21,7 +21,7 @@ export interface Checkpoint {
   approvedBy?: 'owner'
   todos: DagStep[]
   /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
-  effects: { key: string; result: string }[]
+  effects: { key: string; result: string; /** The step that was running when it happened. */ step?: string }[]
 }
 
 const keyOf = (agentId: string) => `plan:${agentId}`
@@ -121,7 +121,40 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
 /** Drops the checkpoint once nothing is left to run, so a later identical call is free to run again. */
 export function saveCheckpoint(db: DB, agentId: string, cp: Checkpoint): void {
   kvSet(db, keyOf(agentId), nextStep(cp.todos) ? JSON.stringify(cp) : '')
+  if (cp.effects.some((e) => e.step)) {
+    // The open plan is dropped when a run ends; what it already sent stays on a ledger so the owner is asked before a failed step repeats it.
+    const old = loadLedger(db, agentId)
+    const keep = old.sessionId === cp.sessionId ? old.effects.filter((e) => !cp.effects.some((n) => n.key === e.key)) : []
+    kvSet(db, ledgerKey(agentId), JSON.stringify({ sessionId: cp.sessionId, effects: [...keep, ...cp.effects.filter((e) => e.step)].slice(-50) }))
+  }
 }
+
+const ledgerKey = (agentId: string) => `planfx:${agentId}`
+function loadLedger(db: DB, agentId: string): { sessionId: string; effects: Checkpoint['effects'] } {
+  try {
+    const l = JSON.parse(kvGet(db, ledgerKey(agentId)) || '{}') as { sessionId?: string; effects?: Checkpoint['effects'] }
+    return { sessionId: l.sessionId ?? '', effects: Array.isArray(l.effects) ? l.effects : [] }
+  } catch { return { sessionId: '', effects: [] } }
+}
+
+/** Irreversible calls already made while `stepId` ran, in the open plan or on the ledger of the last one. */
+export function effectsOf(db: DB, agentId: string, sessionId: string, stepId: string): Checkpoint['effects'] {
+  const cp = loadCheckpoint(db, agentId)
+  const l = loadLedger(db, agentId)
+  const all = [...(l.sessionId === sessionId ? l.effects : []), ...(cp && cp.sessionId === sessionId ? cp.effects : [])]
+  return all.filter((e, i) => e.step === stepId && all.findIndex((x) => x.key === e.key) === i)
+}
+
+/** The owner said run it again: forget what `stepId` did, so a matching call is not answered from the record. */
+export function forgetEffects(db: DB, agentId: string, sessionId: string, stepId: string): void {
+  const l = loadLedger(db, agentId)
+  if (l.sessionId === sessionId) kvSet(db, ledgerKey(agentId), JSON.stringify({ ...l, effects: l.effects.filter((e) => e.step !== stepId) }))
+  const cp = loadCheckpoint(db, agentId)
+  if (cp && cp.sessionId === sessionId) kvSet(db, keyOf(agentId), JSON.stringify({ ...cp, effects: cp.effects.filter((e) => e.step !== stepId) }))
+}
+
+/** What a checkpoint rebuilt from the card starts with: the ledger's effects. */
+export const ledgerEffects = (db: DB, agentId: string, sessionId: string): Checkpoint['effects'] => { const l = loadLedger(db, agentId); return l.sessionId === sessionId ? l.effects : [] }
 
 export function clearCheckpoint(db: DB, agentId: string): void {
   kvSet(db, keyOf(agentId), '')
@@ -133,7 +166,7 @@ export function toPlanItems(todos: DagStep[]): PlanItem[] {
 
 export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string, keep = true): Checkpoint {
   const short = result.slice(0, 500)
-  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }] : cp.effects
+  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000), ...(stepId ? { step: stepId } : {}) }] : cp.effects
   const todos = cp.todos.map((t) => (t.id === stepId ? { ...t, result: short } : t))
   return { ...cp, effects, todos }
 }
