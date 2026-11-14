@@ -56,3 +56,19 @@ test('replace: a pick that is already open focuses it and the blank goes; a gone
   assert.equal(s.focus, 'thread:t1')
   assert.deepEqual(run([{ t: 'replace', id: 'new:zzz', tab: th('t5') }], s0).tabs.map((t) => t.id), ['thread:t1', 'new:n1', 'thread:t5'])
 })
+
+test('Browser tab: the Browser row and typed addresses or words open a web tab first, Bot browser and external below', () => {
+  const w: Source = { ...src, web: true }
+  const empty = newTabChoices('', w)
+  assert.deepEqual(empty.filter((x) => x.section === 'browser').map((x) => [x.label, x.act.do]), [['Browser', 'web'], ["Kite's browser", 'open']])
+  assert.deepEqual(empty.find((x) => x.label === 'Browser')!.act, { do: 'web', botId: 'k' }) // blank start
+  const url = newTabChoices('example.com', w)
+  assert.deepEqual(url.map((x) => x.act.do), ['web', 'open', 'external'])
+  assert.deepEqual(url[0]!.act, { do: 'web', botId: 'k', url: 'https://example.com/' })
+  const words = newTabChoices('best pizza near me', w)
+  assert.deepEqual(words.at(-1)!.act, { do: 'web', botId: 'k', url: 'https://duckduckgo.com/?q=best%20pizza%20near%20me' })
+  assert.equal(newTabChoices('hex', w).at(-1)!.act.do, 'web') // a Bot match stays first
+  assert.equal(newTabChoices('hex', w)[0]!.section, 'bot')
+  assert.equal(newTabChoices('@hex plan lunch', w).some((x) => x.act.do === 'web'), false)
+  assert.equal(newTabChoices('example.com', src).some((x) => x.act.do === 'web'), false) // kind not registered
+})

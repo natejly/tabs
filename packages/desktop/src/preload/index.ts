@@ -30,6 +30,13 @@ const api: DesktopApi = {
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  web: {
+    onOpen: (cb) => sub('web:open', cb),
+    onDownload: (cb) => sub('web:download', cb),
+    onKey: (cb) => sub('web:key', cb),
+    share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
+    take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
+  },
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload),

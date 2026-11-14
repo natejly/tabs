@@ -57,7 +57,7 @@ export function grantLine(g: ChromeGrant, now: number): string {
   if (g.status === 'revoking') return "Will be removed when the Bot's computer starts"
   if (g.status === 'missing') return `Not in the Bot's browser any more · ${n} were imported ${formatRelative(g.importedAt, now)}`
   if (g.status === 'expired') return `Expired · removed from the Bot's browser · ${n} were imported ${formatRelative(g.importedAt, now)}`
-  return `${g.source === 'box-signin' ? sourceLabel('box-signin') : 'imported'} ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
+  return `${g.source === 'box-signin' || g.source === 'web-tab' ? sourceLabel(g.source) : 'imported'} ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
 }
 
 export function resultLines(r: ChromeImportResult): string[] {
@@ -78,7 +78,7 @@ export const confirmForget = (n: number): string => `Remove all ${n} imported lo
 export const SIGNIN_LINK = "Sign in on the Bot's computer instead"
 export const SIGNIN_DONE = 'Done signing in'
 export const signinHint = (site: string): string => `Sign in to ${site} on the Bot's screen above, then press Done.`
-export const sourceLabel = (source: ChromeGrant['source']): string => (source === 'box-signin' ? "Signed in on the Bot's computer" : 'From your Mac')
+export const sourceLabel = (source: ChromeGrant['source']): string => (source === 'box-signin' ? "Signed in on the Bot's computer" : source === 'web-tab' ? 'Shared from a Browser tab' : 'From your Mac')
 /** The sign-in link is offered on every grant row and picker row; a sensitive site needs its name typed first. */
 export const signinNeedsName = (site: string): boolean => isSensitiveSite(site)
 
