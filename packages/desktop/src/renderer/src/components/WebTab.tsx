@@ -19,8 +19,8 @@ function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: ()
     if (!open) return
     const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key); window.addEventListener('blur', close) // a click inside the page moves focus to the webview, not a pointerdown here
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); window.removeEventListener('blur', close) }
   }, [open, ref, close])
 }
 

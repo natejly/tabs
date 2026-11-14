@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { cookiesForSite, downloadName, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { cookiesForSite, downloadName, forwardsToApp, guardWebAttach, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -68,4 +68,12 @@ test('logins back into the tab: only that site is written, host-only cookies sta
   assert.equal(jarDetails(c('example.com.evil.net'), 'example.com'), null)
   assert.equal(jarDetails(c('app.example.com'), 'example.com')!.domain, undefined)
   assert.deepEqual([jarDetails(c('.example.com'), 'example.com')!.domain, jarDetails(c('.example.com'), 'example.com')!.url, jarDetails(c('.example.com'), 'example.com')!.sameSite], ['.example.com', 'https://example.com/', 'no_restriction'])
+})
+
+test('only browser-chrome keys leave the page for the app', () => {
+  const k = (key: string, code = '', shift = false) => forwardsToApp({ key, code, shift })
+  for (const key of ['t', 'n', 'w', 'l', 'r', 'f', '1', '9']) assert.equal(k(key), true, key)
+  assert.equal(k('{', 'BracketLeft', true), true)
+  assert.equal(k('}', 'BracketRight', true), true)
+  for (const key of ['c', 'v', 'a', 'z', 'x', 'k', ',', '.', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
 })
