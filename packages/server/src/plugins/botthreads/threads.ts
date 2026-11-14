@@ -202,6 +202,7 @@ export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
 export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean; /** '' drops the model a kept compare thread stays on. */ model?: '' }): ThreadInfo {
   const agent = bot(ctx, agentId)
   const t = mine(ctx, agent, tid)
+  if (p.archived && mainThread(ctx, agent)?.id === tid) throw new HttpError(400, "The Main chat can't be archived")
   const next = { ...t }
   if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
   if (p.archived !== undefined) next.archived = p.archived || undefined
@@ -225,6 +226,7 @@ export function reorder(ctx: Ctx, agentId: string, ids: string[]): void {
 export function remove(ctx: Ctx, agentId: string, tid: string): void {
   const agent = bot(ctx, agentId)
   mine(ctx, agent, tid)
+  if (mainThread(ctx, agent)?.id === tid) throw new HttpError(400, "The Main chat can't be deleted")
   const live = view(ctx, agent).find((t) => t.id === tid)
   if (live && live.state !== 'idle') throw new HttpError(409, 'This thread is still running. Stop it first.')
   if (tid === agent.currentSessionId) {

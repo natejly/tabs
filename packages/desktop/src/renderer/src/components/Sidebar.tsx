@@ -24,6 +24,7 @@ import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { Splitter, usePane } from './Splitter'
 import { appKey } from '../lib/inEditor'
+import { openMain } from '../lib/mainChat'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
@@ -171,7 +172,7 @@ export function Sidebar() {
 
   const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
   /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
-  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
+  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : (select(a.id), void openMain(a.id, a.currentSessionId))
 
   // ---- drag and drop ----
   const zoneOf = (e: DragEvent, el: HTMLElement, rows?: boolean): Zone => {
