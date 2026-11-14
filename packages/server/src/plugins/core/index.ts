@@ -8,6 +8,7 @@ import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import { migrateFold } from './fold.js'
 import { migrateSections } from './sections.js'
 import { migrateOfficeSkills } from './office-skills.js'
+import { migrateAppSkill } from './appskill.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
 import { noticeCards, noticeWidgets } from './notice.js'
@@ -40,7 +41,7 @@ const core: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   guide: CORE_GUIDE,
-  migrate: (ctx) => { migrateGuide(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
+  migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
   // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
