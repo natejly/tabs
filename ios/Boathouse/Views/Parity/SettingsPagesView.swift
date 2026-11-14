@@ -279,6 +279,7 @@ struct AutonomySettingsView: View {
     @State private var level = "high"
     @State private var loaded = false
     @State private var error: String?
+    @State private var confirmAct = false
 
     var body: some View {
         Form {
@@ -340,6 +341,9 @@ struct AutonomySettingsView: View {
         }
         .disabled(!loaded && error == nil || !state.canWrite)
         .parityChrome("Permissions")
+        .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { applyLevel("high") }
+        } message: { Text(PermissionSteps.actConfirmationCopy) }
         .task { await load() }
     }
 
@@ -350,6 +354,13 @@ struct AutonomySettingsView: View {
     }
 
     private func setLevel(_ l: String) {
+        let next = PermissionSteps.steps.first { $0.autonomy == l }?.id ?? "act"
+        let current = PermissionSteps.steps.first { $0.autonomy == level }?.id ?? "act"
+        if PermissionSteps.needsActConfirmation(from: current, to: next) { confirmAct = true; return }
+        applyLevel(l)
+    }
+
+    private func applyLevel(_ l: String) {
         let old = level
         level = l
         Task { if await state.attempt({ _ = try await state.api?.patchSettings(AutonomyModel.levelPatch(l)) }) == false { level = old } }

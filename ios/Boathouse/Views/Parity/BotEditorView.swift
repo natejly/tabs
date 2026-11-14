@@ -12,6 +12,7 @@ struct BotEditorView: View {
     @State private var busy = false
     @State private var archetype = "generalist"
     @State private var photoItem: PhotosPickerItem?
+    @State private var confirmAct = false
 
     private var agent: Agent? { state.agent(id) }
     private var runningWorkers: [TaskItem] { workerTasks.filter { ($0.status == "running" || $0.canRetry) && $0.kind != "subagent" } }
@@ -53,6 +54,9 @@ struct BotEditorView: View {
             }
         }
         .parityChrome(agent?.name ?? "Bot")
+        .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { applyPermission("act") }
+        } message: { Text(PermissionSteps.actConfirmationCopy) }
         .task(id: id) {
             async let t = state.api?.tasks(agentId: id)
             async let r = state.api?.routines(agentId: id)
@@ -127,6 +131,12 @@ struct BotEditorView: View {
     }
 
     private func setPermission(_ step: String) {
+        guard let agent else { return }
+        if PermissionSteps.needsActConfirmation(from: PermissionSteps.chatStep(agent, global: state.autonomy), to: step) { confirmAct = true; return }
+        applyPermission(step)
+    }
+
+    private func applyPermission(_ step: String) {
         Task { await state.rowAction { _ = try await $0.updateAgent(id, PermissionSteps.patch(step)); return nil } }
     }
 
