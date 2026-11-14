@@ -58,6 +58,7 @@ test.beforeEach(async ({ page }) => {
       if (path === `/api/agents/${sc.agentId}/transcript`) return json({ entries: sc.entries })
       const wa = path.match(/^\/api\/widgets\/([^/]+)\/action$/)
       if (wa) { w.__acts.push({ id: wa[1], body: JSON.parse(String(init?.body ?? '{}')) }); await new Promise((r) => setTimeout(r, 250)); return json({ ok: true }) }
+      if (path === `/api/agents/${sc.agentId}/box`) return json({ state: 'running', provider: 'fake', label: 'Fake' }) // the Computer tab needs a computer
       if (path === '/api/tasks') return json(sc.tasks)
       if (path === '/api/inbox') return json({ items: sc.inbox, unread: sc.inbox.length })
       if (/^\/api\/inbox\/[^/]+\/read$/.test(path)) return json({ ok: true })
