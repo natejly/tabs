@@ -26,5 +26,13 @@ test('a device token cannot set withoutAsking, Google perms or holdSeconds; the 
     assert.equal((await send('tok', 'PUT', '/api/apps/imessage/recipients/r1', { withoutAsking: true })).status, 200)
     assert.equal(recipients(m.ctx).get('r1')?.withoutAsking, true)
     assert.equal((await send('tok', 'PATCH', '/api/apps/google/accounts/main', { holdSeconds: 0 })).status, 200)
+
+    const bot = m.ctx.agents.create({ name: 'Bot' })
+    const client = { clientId: 'x-1.apps.googleusercontent.com', clientSecret: 'secret-12345' }
+    for (const [method, path, body] of [['PUT', '/api/apps/google/client', client], ['DELETE', '/api/apps/google/client', undefined], ['PUT', '/api/apps/google/accounts/main/bots', { bots: [bot.id] }], ['PUT', `/api/apps/google/bots/${bot.id}`, { allowed: ['main'], default: 'main' }]] as const) {
+      assert.equal((await send('dev-token', method, path, body)).status, 403, `device ${method} ${path}`)
+      assert.equal((await send('tok', method, path, body)).status, 200, `owner ${method} ${path}`)
+    }
+    assert.equal((await send('dev-token', 'GET', '/api/apps/google/bots/' + bot.id, undefined)).status, 200)
   } finally { m.cleanup() }
 })
