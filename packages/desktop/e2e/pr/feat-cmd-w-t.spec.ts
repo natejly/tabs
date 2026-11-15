@@ -139,10 +139,10 @@ test('in split screen Cmd+W closes the focused tile, not a thread', async ({ pag
 
 test('Cmd+W on a Main-chat tab closes the tab and archives nothing; the rail reopens it', async ({ page, env }) => {
   const call = async (path: string, body?: unknown) => (await fetch(env.url + path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json() as Promise<any>
-  const bot = await call('/api/agents', { name: 'Kite' })
-  const rail = page.locator('.rail').getByRole('button', { name: 'Kite', exact: true })
+  const bot = await call('/api/agents', { name: 'Wren' })
+  const rail = page.locator('.rail').getByRole('button', { name: 'Wren', exact: true })
   await rail.click()
-  const mainTab = page.getByRole('tab', { name: 'Kite', exact: true })
+  const mainTab = page.getByRole('tab', { name: 'Wren', exact: true })
   await expect(mainTab).toHaveCount(1)
   await page.locator('.composer textarea').click()
   await page.mouse.move(1, 1)

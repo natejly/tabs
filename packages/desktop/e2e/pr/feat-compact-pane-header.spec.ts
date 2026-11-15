@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { devOn } from '../devMode'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
@@ -45,6 +46,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
     await shot('1-solo')
 
     // 2. A Browser tab: its own icon (fetched by main, shown as a data: image), not the globe.
+    await devOn(page) // the owner's Browser tab is Dev mode only
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^Browser/ }).first().click()
     const addr = page.getByLabel('Address')

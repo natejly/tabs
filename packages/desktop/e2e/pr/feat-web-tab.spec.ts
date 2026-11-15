@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
@@ -12,6 +13,7 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
   try {
     await page.locator('.rail').waitFor()
+    await devOn(page) // the owner's Browser tab is Dev mode only
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^Browser/ }).first().click()
     const addr = page.getByLabel('Address')
@@ -52,6 +54,7 @@ test('page gets clicks and keys; a later address Enter still navigates', async (
   const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`
   try {
     await page.locator('.rail').waitFor()
+    await devOn(page) // the owner's Browser tab is Dev mode only
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^Browser/ }).first().click()
     const addr = page.getByLabel('Address')

@@ -58,7 +58,7 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await expect(page.getByText("browser is open as tabs in this window")).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
   await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
-  await expect(page.locator('.wb-tab', { hasText: 'Request a quote' })).toHaveCount(1)
+  await expect(page.locator('.wb-tab', { hasText: 'Request a quote' }).first()).toBeVisible() // the page tab (the Browser shell tab takes the page title too)
   await page.screenshot({ path: `${SHOTS}/${size}-driving-${theme}.png` })
   void typed; void clickAt
 
