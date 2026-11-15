@@ -11,7 +11,7 @@ import { moment } from '../lib/moments'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import './chat-fidelity.css'
 import { thinkingLine } from '../lib/crew'
-import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
+import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
@@ -431,10 +431,10 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
       </button>
     </Tip>
   )
-  // Compact pane identity (top-left) and pane actions (top-right, on hover or focus): no header bar. A tile keeps the .chat-head class (and Pop out / Close) to tell the chats apart.
+  // Compact pane identity (top, centred) and pane actions (top-right, on hover or focus): no header bar. A tile keeps the .chat-head class (and Pop out / Close) to tell the chats apart.
   const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
-  const identity = agent && <ChatIdentity agent={agent} status={hdrStatus} label={chatName} statusText={agentStatusLabel(hdrStatus)} />
+  const identity = agent && <ChatIdentity agent={agent} status={hdrStatus} label={chatName} />
   const header = crew ? crewHeader?.(toggle) : agent && (tile && !tile.solo ? (
     <header className="chat-head">
       {identity}
