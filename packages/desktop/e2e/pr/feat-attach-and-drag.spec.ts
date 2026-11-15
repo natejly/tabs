@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import { devOn } from '../devMode'
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
@@ -52,6 +53,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   // A Browser tab on the local page, beside Bot 02's chat.
   await page.locator('.rail').getByRole('button', { name: 'Bot 02', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await devOn(page) // the owner's Browser tab is Dev mode only
   await page.keyboard.press('ControlOrMeta+t')
   await page.getByRole('option', { name: /^Browser/ }).first().click()
   const addr = page.getByLabel('Address')

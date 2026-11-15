@@ -203,6 +203,8 @@ test('plan card: a failed step shows Retry; Edit then Retry starts a new turn in
 test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the finished step', async ({ page, theme }) => {
   await ask(page, 'steer fail demo')
   await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 }) // the run is over: a replan asked while it winds down is a 409
+  await page.waitForTimeout(500)
   await card(page).getByRole('button', { name: /to replan/ }).click()
   const why = card(page).getByRole('textbox', { name: 'What changed' })
   await why.fill('the venue is closed'); await why.press('Enter')

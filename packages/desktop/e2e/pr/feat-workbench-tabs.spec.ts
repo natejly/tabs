@@ -122,8 +122,8 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
 
   // ⌘W: an unsaved file asks first
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await plus.click(); await page.getByRole('button', { name: 'Open file' }).click()
-  await page.getByRole('option', { name: 'draft.txt' }).click()
+  await plus.click(); await page.getByRole('combobox', { name: 'Search' }).fill('draft.txt') // the New tab page (#818/#821) has no Open file button: search for it
+  await choices.getByRole('option', { name: /draft\.txt.*File/ }).click()
   await page.locator('.wb-pane').getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit draft.txt')
   await editor.click()
@@ -155,24 +155,18 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
   await expect(page.locator(`[data-tab="thread:${pebbleThread.id}"]`).first()).toBeVisible({ timeout: 10_000 })
 
   // split: drag a tab onto the pane's right edge; two threads of the same Bot side by side
-  const two = await call('POST', `/api/agents/${kite.id}/threads`)
-  const three = await call('POST', `/api/agents/${kite.id}/threads`)
-  await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  await expect(page.locator(`[data-tab="thread:${two.id}"]`).first()).toBeVisible({ timeout: 10_000 })
-  await expect(page.locator(`[data-tab="thread:${three.id}"]`).first()).toBeVisible({ timeout: 10_000 })
+  // Pebble's Main chat tab beside its side thread: both have messages, so both stay (an empty API-made thread vanishes when focus leaves it)
+  await page.locator('.rail').getByRole('button', { name: 'Pebble', exact: true }).click()
   const stage = page.locator('.wb-stage')
   const sb = (await stage.boundingBox())!
-  await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
-  const dragged = `thread:${three.id}` // a second side thread
-  await page.locator(`[data-tab="${dragged}"] .wb-tab-btn`).click()
-  await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
+  const dragged = `thread:${pebbleThread.id}`
   if (info.project.name.startsWith('small')) { // the 900px window is under the split threshold: one pane, drops are refused
     await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
     await expect(page.locator('.tile')).toHaveCount(0)
   } else {
     await dragTab(page, dragged, sb, { fx: 0.95, fy: 0.5 })
     await expect(page.locator('.tile')).toHaveCount(2)
-    const [l, r] = [await pane(page, 'Kite').first().boundingBox(), await pane(page, 'Kite').nth(1).boundingBox()]
+    const [l, r] = [await pane(page, 'Pebble').first().boundingBox(), await pane(page, 'Pebble').nth(1).boundingBox()]
     expect(l!.x).not.toBe(r!.x)
     await expect(page.locator('.tile.focused')).toHaveCount(1)
     await shot('03-split')
@@ -183,9 +177,10 @@ test('tabs: open every kind from +, reorder, pin, persist; ⌘W order; split wit
     await page.keyboard.press(`${mod}+2`)
     expect(await page.locator('.tile.focused').getAttribute('data-tab')).not.toBe(first)
     const g = page.getByRole('separator', { name: 'Resize panes' })
-    const w0 = (await page.locator('.tile').first().boundingBox())!.width
+    const leftW = () => page.locator('.tile').evaluateAll((els) => (els.map((e) => e.getBoundingClientRect()).sort((a, b) => a.x - b.x)[0]!).width) // DOM order is tab order, so take the left-most pane
+    const w0 = await leftW()
     await g.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight')
-    await expect.poll(async () => (await page.locator('.tile').first().boundingBox())!.width).toBeGreaterThan(w0)
+    await expect.poll(leftW).toBeGreaterThan(w0)
     await page.keyboard.press('Escape')
     await expect(page.locator('.tile')).toHaveCount(0)
     await expect(page.locator('.wb-pane.solo')).toHaveCount(1)

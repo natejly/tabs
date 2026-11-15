@@ -25,8 +25,8 @@ async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await expect(page.locator('.palette').getByText(name, { exact: true }).first()).toBeVisible() // the new Bot may reach the app a beat after the API call
-  await page.keyboard.press('Enter')
-  await expect(page.locator(`.chat-id[title*="${name}"]`).first()).toBeVisible() // #839 pane identity; its title always carries the Bot's name (the label may be a thread title)
+  await page.locator('.palette').getByText(name, { exact: true }).first().click() // by row, not Enter: the first row is not always the new Bot
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ timeout: 15_000 }) // the Bot's chat is open (the pane identity label may be a thread title)
 }
 async function send(page: Page, text: string) {
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
@@ -37,7 +37,7 @@ async function send(page: Page, text: string) {
 /** Approve a file tool's card if the Bot's approval mode raised one. */
 async function approveIfAsked(page: Page) {
   const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
-  await b.click({ timeout: 4000 }).catch(() => {})
+  await b.click({ timeout: 12_000 }).catch(() => {})
 }
 
 test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env }) => {

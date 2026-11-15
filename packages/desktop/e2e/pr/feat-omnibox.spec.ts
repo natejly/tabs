@@ -80,10 +80,10 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await page.keyboard.press('Enter')
   await expect(tab(new RegExp(`localhost:${port}`))).toHaveAttribute('aria-selected', 'true')
 
-  // an external URL offers the in-app Browser tab first (web tab, #811+), then the owner's own browser; Escape opens nothing
+  // an external URL offers the owner's browser and nothing else opens in the app
   await openBox()
   await input.fill('https://example.com/docs')
-  await expect(box.getByRole('option').first()).toHaveText(/Open in Browser tab/)
+  await expect(box.getByRole('option').first()).toHaveText(/Open in (your|.+'s) browser/)
   await expect(box.getByRole('option', { name: /Open in your browser/ })).toBeVisible()
   await shot('03-external')
   await page.keyboard.press('Escape')
