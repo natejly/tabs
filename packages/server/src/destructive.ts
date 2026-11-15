@@ -175,8 +175,8 @@ const check = (argv: string[]): boolean => {
   return false
 }
 
-/** A shell command that fetches outside content (web, remote host, git remote): its output is a stranger's words and taints the turn. */
-// ponytail: substring heuristic; a script that fetches indirectly slips past. A false positive only means a card.
-export const FETCHES_OUTSIDE = /\b(curl|wget|nc|ncat|ssh|scp|rsync|sftp|ftp)\b|https?:\/\/|git\s+(clone|pull|fetch)\b/i
+/** A shell command that pulls a page into its output (curl or wget at command position, after a pipe, `;`, `&`, `(` or `$(`): the output is a stranger's words and taints the turn. */
+// ponytail: indirect fetchers (python, node, gh api, git, package managers) and obfuscation slip past; widen only with a measured miss, since every hit costs the owner a card.
+export const FETCHES_OUTSIDE = /(?:^|[|;&(`]|\$\()\s*(?:sudo\s+)?(?:curl|wget)\b/i
 
 export const isDestructive = (cmd: string): boolean => parse(cmd).some(check)
