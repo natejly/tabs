@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
+import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, needsGrant, OFFERED, PALETTE, type Perms, permsOf, SERVICES, type Level, type Service, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
 import { calendars, calPrefs, dropCalendars } from './calendar.js'
@@ -143,6 +144,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
       if (typeof b.color !== 'string' || !PALETTE.includes(b.color)) throw new HttpError(400, `color must be one of: ${PALETTE.join(', ')}`)
       color = b.color
     }
+    if (b.holdSeconds !== undefined || b.perms !== undefined) { const no = denyNonOwner(c); if (no) return no } // E22: a device never raises autonomy
     let holdSeconds = a.holdSeconds
     if (b.holdSeconds !== undefined) {
       if (!HOLD_CHOICES.includes(b.holdSeconds as HoldSeconds)) throw new HttpError(400, `holdSeconds must be one of: ${HOLD_CHOICES.join(', ')}`)

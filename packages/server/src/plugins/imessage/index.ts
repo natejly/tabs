@@ -10,6 +10,7 @@ import { clearOutbox, haltOutbox, outbox, outboxRoutes, startOutbox } from './ou
 import { addRecipient, recipients } from './recipients.js'
 import { imessageTools } from './tools.js'
 import { cursors, imessageTriggers, startTrigger } from './trigger.js'
+import { denyNonOwner } from '../../auth.js'
 import { imessageWidgets } from './widgets.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
@@ -67,6 +68,7 @@ const owner = (app: Hono, ctx: Ctx): void => {
   })
   app.put('/api/apps/imessage/recipients/:id', async (c) => {
     const b = z.object({ label: z.string().max(100).optional(), withoutAsking: z.boolean().optional() }).parse(await c.req.json().catch(() => ({})))
+    if (b.withoutAsking !== undefined) { const no = denyNonOwner(c); if (no) return no } // E22: a device never waives the send card
     const r = recipients(ctx).get(c.req.param('id'))
     if (!r) throw new HttpError(404, 'No such recipient')
     const label = b.label?.trim()
