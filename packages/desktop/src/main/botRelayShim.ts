@@ -122,12 +122,13 @@ export function toCdpCookie(c: { name: string; value: string; domain?: string; p
 }
 const SAME_EL: Record<string, 'no_restriction' | 'lax' | 'strict' | 'unspecified'> = { None: 'no_restriction', Lax: 'lax', Strict: 'strict' }
 /** What Storage.setCookies asked for, as Electron `cookies.set` details; `remove` when it is the expire-now form chromeimport uses. Null when it names no host. */
-export function fromCdpCookie(c: CdpCookie): { remove: { url: string; name: string } } | { set: { url: string; name: string; value: string; domain?: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite: 'no_restriction' | 'lax' | 'strict' | 'unspecified' } } | null {
+export function fromCdpCookie(c: CdpCookie): { remove: { url: string; name: string; alt?: string } } | { set: { url: string; name: string; value: string; domain?: string; path: string; secure: boolean; httpOnly: boolean; expirationDate?: number; sameSite: 'no_restriction' | 'lax' | 'strict' | 'unspecified' } } | null {
   const host = (c.domain ?? (c.url ? new URL(c.url).hostname : '')).replace(/^\./, '')
   if (!host || !c.name) return null
   const path = c.path || '/'
   const url = `${c.secure ? 'https' : 'http'}://${host}${path}`
-  if (c.expires !== undefined && c.expires > 0 && c.expires <= 86_400) return { remove: { url, name: c.name } } // epoch-ish: "delete this"
+  // Chromium matches a removal like a request to that URL, so an http:// one skips Secure cookies: remove under https, and under http too unless the cookie is known Secure.
+  if (c.expires !== undefined && c.expires > 0 && c.expires <= 86_400) return { remove: { url: `https://${host}${path}`, name: c.name, ...(c.secure ? {} : { alt: `http://${host}${path}` }) } } // epoch-ish: "delete this"
   return { set: { url, name: c.name, value: c.value ?? '', ...(c.domain?.startsWith('.') ? { domain: c.domain } : {}), path, secure: !!c.secure, httpOnly: !!c.httpOnly, ...(c.expires !== undefined && c.expires > 0 ? { expirationDate: c.expires } : {}), sameSite: SAME_EL[c.sameSite ?? ''] ?? 'unspecified' } }
 }
 

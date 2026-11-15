@@ -48,8 +48,8 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
       async set(agentId, c: CdpCookie) {
         const d = fromCdpCookie(c)
         if (!d) return
-        if ('remove' in d) await ses(agentId).cookies.remove(d.remove.url, d.remove.name).catch(() => {})
-        else await ses(agentId).cookies.set(d.set)
+        if ('set' in d) await ses(agentId).cookies.set(d.set)
+        else for (const u of [d.remove.url, d.remove.alt]) if (u) await ses(agentId).cookies.remove(u, d.remove.name).catch(() => {})
       },
     },
   })
