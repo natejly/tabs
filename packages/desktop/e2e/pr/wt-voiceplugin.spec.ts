@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 async function setVoice(page: Page, enabled: boolean) {
@@ -48,12 +48,10 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on, so the voice settings show the speed slider
 
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Voice\b/ }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
   await expect(page.getByRole('dialog', { name: /^Voice call with/ })).toBeVisible({ timeout: 15_000 })
@@ -76,13 +74,11 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0, { timeout: 10_000 })
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toHaveCount(0)
   await expect(page.locator('.chat').getByRole('dialog', { name: /^Voice/ })).toHaveCount(0)
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /^Voice(?! &)\b/ }).first()).toHaveCount(0)
   await page.keyboard.press('Escape')
   expect(errors).toEqual([])
 
@@ -91,5 +87,5 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible({ timeout: 10_000 })
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Voice\b/ }).first()).toBeVisible()
 })

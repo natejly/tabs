@@ -10,7 +10,7 @@ const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
+  await expect(page.locator(`.composer textarea[placeholder^="Message ${name === 'Crew' ? 'the crew' : name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer
 }
 
 /** No visible time anywhere; every nav message keeps it as a tooltip; Option+Up still jumps. */

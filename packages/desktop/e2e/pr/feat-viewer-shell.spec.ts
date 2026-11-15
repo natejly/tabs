@@ -153,9 +153,9 @@ test.describe('viewer shell', () => {
     const full = await openLib(page, 'offsite-plan.md')
     await full.locator('.viewer-doc').getByText('Lakehouse').first().dblclick()
     await page.getByRole('button', { name: /^Ask Bot 02 about this/ }).click()
-    await expect(page.locator('.composer textarea')).toHaveValue(/> Lakehouse/) // the chat is beside the viewer now: the quote lands at once (and takes the selection, so the chip's 'Added to chat' flash is too brief to wait for)
-    await full.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(page.locator('.composer textarea')).toHaveValue(/> Lakehouse/)
+    await expect(page.locator('.composer textarea[placeholder^="Message Bot 02"]')).toHaveValue(/> Lakehouse/) // the chat is beside the viewer now: the quote lands at once (and takes the selection, so the chip's 'Added to chat' flash is too brief to wait for)
+    // opening Bot 02's Main chat beside the viewer drops the expanded overlay (the layout changed), so there is no Close step: the quote stays in the composer
+    await expect(page.locator('.composer textarea[placeholder^="Message Bot 02"]')).toHaveValue(/> Lakehouse/)
   })
 
   test('code, image, pdf, empty, loading and error states wear the same header', async ({ page, env, theme }) => {
@@ -163,7 +163,7 @@ test.describe('viewer shell', () => {
     await expect(full.getByRole('radio', { name: 'Edit' })).toBeVisible()
     await shot(page, theme, 'code')
     await full.getByRole('radio', { name: 'Edit' }).click()
-    await expect(full.locator('.cm-editor')).toBeVisible()
+    await expect(full.getByLabel('Edit retry.ts')).toBeVisible() // the review editor (file-review PRs) is a textarea over highlighted code, not CodeMirror
     await expect(full.getByRole('status')).toContainText(/Saved|Unsaved|Saving/)
     await shot(page, theme, 'code-edit')
     await page.keyboard.press('Escape'); await full.getByRole('button', { name: 'Close', exact: true }).click()

@@ -25,7 +25,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Kite')
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator('.composer textarea[placeholder^="Message Kite"]') // a Main chat is open after boot (#828): wait for Kite's own composer
   await box.fill('make the canvas tools page')
   await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
@@ -34,7 +34,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await card.getByRole('button', { name: 'Open in panel' }).click()
 
   // Pane: the surface fills the viewer body, and the body holds no header of its own.
-  const pane = page.locator('aside[aria-label="Bot panel"]')
+  const pane = page.locator('[aria-label="Kite canvas"]') // the viewer is a workbench tab pane now, not the Bot panel aside
   const body = pane.locator('.viewer-body')
   const frame = pane.locator('iframe.viewer-frame')
   await expect(frame).toBeVisible()
@@ -68,8 +68,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   const live = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
   live['ct-edit'] = { match: 'edit the canvas now', tool: 'canvas_edit', input: { id: cv.id, baseVersion: version, ops: [{ op: 'set_title', title: 'Venue shortlist 3' }] } }
   writeFileSync(env.fakeScript, JSON.stringify(live, null, 2))
-  await box.fill('edit the canvas now')
-  await box.press('Enter')
+  await call('POST', '/api/sendPrompt', { agentId: agent.id, text: 'edit the canvas now', messageId: crypto.randomUUID() }) // the chat is not on screen while the viewer tab fills the window
   const chip = pane.locator('.canvas-chip')
   await expect(chip).toBeVisible()
   await expect(chip).toContainText('Kite is editing')
@@ -93,7 +92,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   await page.getByRole('navigation', { name: 'Library' }).locator('.lib-row', { has: page.locator('span.truncate', { hasText: /^Kite$/ }) }).click()
   await page.getByRole('main', { name: 'Files' }).locator('.lib-card', { hasText: /Venue shortlist/ }).getByRole('button').first().dblclick()
-  const full = page.locator('aside[aria-label="Bot panel"]')
+  const full = page.getByRole('group', { name: /^Kite (canvas|tile)$/ })
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
   await expect(full.locator('.viewer-body').locator('.viewer-head, .canvas-card-head')).toHaveCount(0)
   await full.getByRole('button', { name: 'Zoom in' }).click()

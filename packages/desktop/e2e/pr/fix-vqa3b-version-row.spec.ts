@@ -11,14 +11,14 @@ test('version history rows keep their full "who · when" text in a narrow pane',
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await boot()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]') // a Main chat (#828) is open already: wait for this Bot's own composer
   await box.fill('make the canvas tools page'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in panel' }).click()
-  const pane = page.locator('aside[aria-label="Bot panel"]')
+  const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
-  await page.evaluate(() => { (document.querySelector('.right-pane') as HTMLElement).style.setProperty('width', '340px', 'important') })
+  // the narrow 340px Bot-panel width this once forced no longer exists: the viewer tab fills its tile
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
   const id = (await (await fetch(`${env.url}/api/canvases?agentId=${bots.find((b) => b.name === 'Bot 02')!.id}`, { headers: h })).json() as { id: string }[])[0]!.id

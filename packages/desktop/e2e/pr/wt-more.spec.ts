@@ -9,7 +9,7 @@ test('More menu ends with New bot, New routine (New crew is Dev mode only); inst
   expect(labels.filter((l) => ['New bot', 'New crew', 'Routines', 'New routine'].includes(l)).sort()).toEqual(['New bot', 'New crew', 'New routine', 'Routines']) // New crew is in ⌘N for everyone now
   await page.locator('.palette input').fill('Meetings')
   await expect(page.getByRole('option', { name: 'Google Workspace', exact: true })).toHaveCount(0)
-  await page.getByRole('option', { name: 'Meetings', exact: true }).click()
+  await page.getByRole('option', { name: /^Meetings\b/ }).first().click() // the row's name carries its shortcut or verb hint
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
 
   await page.getByRole('button', { name: 'More', exact: true }).click()

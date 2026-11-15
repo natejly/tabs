@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 
 let undo: (() => Promise<void>) | undefined
@@ -26,10 +26,7 @@ $$E=mc^2$$
 ` + '```mermaid\ngraph TD\n  A[Start] --> B[End]\n```'
 
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await openBotChat(page, name) // waits for this Bot's own composer (a Main chat is open already, #828)
 }
 
 /** WCAG contrast of an element's computed colour against white paper. */

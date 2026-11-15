@@ -12,6 +12,7 @@ import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
 import { NewTabPage } from './NewTab'
 import { ExpandableViewer } from './viewer/ExpandableViewer'
+import { FullView } from './FullView'
 
 const BrowserTab = lazy(() => import('../plugins/boathouse-browser/BrowserTab').then((m) => ({ default: m.BrowserTab })))
 const WebTab = lazy(() => import('./WebTab').then((m) => ({ default: m.WebTab })))
@@ -115,7 +116,8 @@ function FileTab(p: TabViewProps) {
   if (!item || item.type !== 'file') return <ItemView {...p} />
   // ItemView listens for files itself; this branch needs its own listener
 
-  return <div className="wb-item"><FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} /></div>
+  const v = <FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
+  return <div className="wb-item">{expanded ? <FullView onEscape={() => setExpanded(false)}>{v}</FullView> : v}</div> // Expand fills the window (the review editor alone ignored `expanded`; unsaved text comes back from its drafts)
 }
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })

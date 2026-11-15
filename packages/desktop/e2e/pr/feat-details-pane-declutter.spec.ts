@@ -10,6 +10,7 @@ const bot = async (env: { url: string; token: string }, name: string) => ((await
 
 test('empty routines: one empty state, no routines text, no orphan heading, no Add routine', async ({ page, env }) => {
   await page.locator('.rail-tile[aria-label="Bot 03"]').or(page.locator('.rail-tile[aria-label="Bot 01"]')).first().click()
+  await expect(page.getByRole('region', { name: /^Chat with Bot 0[13]$/ })).toBeVisible() // see below: wait for the swap before ⌘I
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await expect(pane).toBeVisible()
@@ -18,7 +19,7 @@ test('empty routines: one empty state, no routines text, no orphan heading, no A
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
   await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
-  await expect(pane.locator('#pane-body')).toHaveText(/^Nothing running\s*Plans, background work and routines for this Bot show up here\.$/) // only the one empty state (34e49dcf), no routine chrome
+  await expect(pane.locator('#pane-body')).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.$/) // only the one empty state (34e49dcf), no routine chrome; the "This thread" section above it (98febe61) is not part of the Routines area
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
@@ -26,6 +27,7 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'Declutter log', prompt: 'log it', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 02"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 02' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
@@ -53,7 +55,7 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
-  await expect(pane.locator('#pane-body')).toHaveText('') // deleting the last routine leaves no heading and no empty text
+  await expect(pane.locator('#pane-body')).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)
 })
 
 test('the Routines page keeps its own Run and Delete buttons', async ({ page, env }) => {
@@ -69,6 +71,7 @@ test('the Routines page keeps its own Run and Delete buttons', async ({ page, en
 
 test('the Computer tab no longer has a Refresh button; Stop and Reset remain', async ({ page }) => {
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // see above
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await pane.getByRole('tab', { name: 'Computer' }).click()

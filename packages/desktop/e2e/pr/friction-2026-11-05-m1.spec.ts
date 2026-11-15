@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
-import { boxOf, expect, inside, test, viewport } from '../fixtures'
+import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import { openLibraryFile } from '../library'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
@@ -41,12 +41,7 @@ async function useScript(env: Env) {
   return () => writeFileSync(env.fakeScript, raw)
 }
 
-async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828), so any composer proves nothing
 
 /** Send `m1-<key>` and return the finished reply bubble (found by its marker word). */
 async function ask(page: Page, key: string): Promise<Locator> {
