@@ -255,7 +255,7 @@ export async function openBotChat(page: Page, name: string): Promise<void> {
   // The Bot's own row (not its "Main chat" row, a thread, or "Ask Boathouse: ..."): a Bot made over the API reaches the box a beat later and the list re-sorts meanwhile, so click the row instead of trusting Enter on whatever is first.
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
-  if (await row.waitFor({ timeout: 5_000 }).then(() => true, () => false)) await row.click()
+  if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
   else await page.keyboard.press('Enter') // the Bot is already open as a tab: the box then lists it under another label, and its first row is the one to take
   await expect(page.locator(`.composer textarea[placeholder^="Message ${name.length > 36 ? name.slice(0, 35).trimEnd() : name}"]`)).toBeVisible()
 }
