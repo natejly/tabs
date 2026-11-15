@@ -23,13 +23,14 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await page.locator('.web-addr-show').click()
     await expect(page.getByLabel('Address')).toHaveValue(url)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'More' }).click() // Find in page lives in the overflow menu
+    await page.getByRole('toolbar', { name: 'Browser' }).getByRole('button', { name: 'More' }).click() // (the rail also has a More) Find in page lives in the overflow menu
     await page.getByRole('menuitem', { name: /^Find in page/ }).click()
     await expect(page.getByRole('search')).toBeVisible()
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
     await expect(page.locator('.page-chip')).toContainText('Browser tab attached')
     // (the sent message shows the same `.page-chip`, never the address as prose)
+    await page.locator('.wb-tab[data-tab^="web:"]').click() // below 900px the chat replaced the page's pane: return to the Browser tab
     await page.getByRole('button', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this tab to / })
     await expect(sheet).toContainText('opens this address in its own browser')
@@ -40,7 +41,7 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
 })
 
 // The page is fully interactive: typing and Enter reach a login form in the page, no overlay eats clicks, and a second address submit still navigates after the first page's title arrived.
-test('page gets clicks and keys; a later address Enter still navigates', async ({ page }) => {
+test('page gets clicks and keys; a later address Enter still navigates', async ({ page, env }) => {
   const seen: string[] = []
   const srv = http.createServer((req, res) => {
     seen.push(req.url ?? '')
@@ -62,7 +63,8 @@ test('page gets clicks and keys; a later address Enter still navigates', async (
     await page.keyboard.type('alice')
     await page.keyboard.press('Enter') // goes to the page, which submits its form
     await expect.poll(() => seen.some((u) => u.startsWith('/done?u=alice'))).toBe(true)
-    await page.keyboard.press('Meta+l') // an app shortcut still reaches the toolbar
+    // Playwright's keyboard goes to the host document, not the focused page. Main forwards the browser-chrome keys the page swallowed as 'web:key' (main/web.ts, forwardsToApp is unit-tested): send that message
+    await env.app.evaluate(({ webContents }) => { const host = webContents.getAllWebContents().find((w) => w.getType() === 'window' && /index\.html|localhost|file:/.test(w.getURL()) && !w.getURL().includes('quick'))!; host.send('web:key', { key: 'l', code: 'KeyL', shift: false, meta: process.platform === 'darwin', control: process.platform !== 'darwin' }) }) // an app shortcut still reaches the toolbar
     await expect(page.getByLabel('Address')).toBeFocused()
     await page.getByLabel('Address').fill(base + '/done2')
     await page.getByLabel('Address').press('Enter') // after titles arrived: used to be queued forever

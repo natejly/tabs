@@ -36,6 +36,7 @@ async function drag(page: Page, src: string, over: string, at: { fx: number; fy:
 }
 
 test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in from the rail', async ({ page, env, theme, size: vp }) => {
+  test.skip(vp.width < 1000, 'the stage is under 900px at this window size, so the workbench refuses splits (NARROW); the narrow refusal itself is asserted at the end of the large run')
   test.setTimeout(150_000)
   mkdirSync(SHOTS, { recursive: true })
   const size = vp.width > 1000 ? 'large' : 'small'

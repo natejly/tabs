@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/threads-composer'
 
-test('thread tabs show at most five, the rest are found with ⌘N; model and mode sit under the composer', async ({ page, env }) => {
+test('every thread is a tab in one scrolling strip (no five-tab cap since the workbench), others are found with ⌘N; model and mode sit under the composer', async ({ page, env }) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
   writeFileSync(env.fakeScript, JSON.stringify({ long: { match: 'hold long', reply: 'Done.', holdMs: 120_000 }, short: { match: 'hold short', reply: 'Done.', holdMs: 5_000 } }))
   const bot = ((await call('GET', '/api/agents')) as any[]).find((a) => a.name === 'Bot 01')
@@ -27,11 +27,15 @@ test('thread tabs show at most five, the rest are found with ⌘N; model and mod
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
   await expect(page.getByRole('tab').first()).toBeVisible()
   const tabs = page.getByRole('tab')
-  expect(await tabs.count()).toBeLessThanOrEqual(5)
+  expect(await tabs.count()).toBeGreaterThanOrEqual(10) // each new thread opens as a tab (Workbench.tsx); the strip scrolls instead of capping
   expect(await tabs.count()).toBeGreaterThanOrEqual(2)
-  await expect(page.getByRole('tab', { name: /Working/ })).toHaveCount(1) // the running thread stays visible though it is old
-  // no horizontal scrolling in the strip
-  expect(await page.locator('.thread-tabs').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  // the first thread is the Bot's Main chat: a pane source, not a tab (#828), so the running one has no tab; the thread whose reply waits for the owner shows its state on its tab
+  await expect(page.getByRole('tab').filter({ has: page.getByRole('img', { name: 'Needs you' }) })).toHaveCount(1)
+  // the strip scrolls sideways when full (small window) and keeps the focused tab in view; the page itself never scrolls
+  await tabs.last().click(); await tabs.first().click() // pick the far ends: the focused one is scrolled into view
+  const [on, strip] = [await page.locator('.wb-tab.on').boundingBox(), await page.locator('.wb-tabs').boundingBox()]
+  expect(on!.x + on!.width).toBeLessThanOrEqual(strip!.x + strip!.width + 1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   // the All threads popover is gone: the ⌘N box finds any thread, running ones first
   await page.keyboard.press('ControlOrMeta+n')
   await page.keyboard.type('garden')
