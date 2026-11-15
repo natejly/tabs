@@ -37,7 +37,7 @@ const google: PluginManifest = {
   tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
   hot: ['gmail_search', 'gmail_read', 'drive_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_update', 'calendar_rsvp'],
-  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
+  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'calendar_events', 'drive_search', 'tasks_list', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
   collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],

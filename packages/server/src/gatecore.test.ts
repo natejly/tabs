@@ -301,7 +301,7 @@ test('mac carryover: a new source kind asks again; a denied card keeps asking', 
   } finally { cleanup() }
 })
 
-test('mac carryover: a clean chat, and non-Mac gateWhenTainted tools (computer, notify, routines share the flag path), do not ask after an earlier read', async () => {
+test('mac carryover: a clean chat does not ask; a non-Mac gateWhenTainted tool (computer, notify, routines) asks once an earlier turn read outside content (chat latch)', async () => {
   const clean = macSetup([sh('a'), [text('x')], sh('b'), [text('x')]] as Script)
   try {
     assert.equal(await turnWith(clean.ctx, clean.main.id, 'deny'), 0)
@@ -310,8 +310,8 @@ test('mac carryover: a clean chat, and non-Mac gateWhenTainted tools (computer, 
   const { ctx, main, cleanup } = setup([[toolUse('r', 'acme_read', {})], [text('read')], [toolUse('g', 'acme_gate', {})], [text('x')]] as Script, { allow: ['acme_gate'] })
   try {
     await turnWith(ctx, main.id, 'deny')
-    assert.equal(await turnWith(ctx, main.id, 'deny'), 0)
-    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'tool_call' && e.body.name === 'acme_gate' && e.body.status === 'done'))
+    assert.equal(await turnWith(ctx, main.id, 'deny'), 1)
+    assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'tool_call' && e.body.name === 'acme_gate' && e.body.status === 'done'))
   } finally { cleanup() }
 })
 

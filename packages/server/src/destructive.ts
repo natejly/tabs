@@ -175,4 +175,8 @@ const check = (argv: string[]): boolean => {
   return false
 }
 
+/** A shell command that fetches outside content (web, remote host, git remote): its output is a stranger's words and taints the turn. */
+// ponytail: substring heuristic; a script that fetches indirectly slips past. A false positive only means a card.
+export const FETCHES_OUTSIDE = /\b(curl|wget|nc|ncat|ssh|scp|rsync|sftp|ftp)\b|https?:\/\/|git\s+(clone|pull|fetch)\b/i
+
 export const isDestructive = (cmd: string): boolean => parse(cmd).some(check)
