@@ -64,9 +64,13 @@ test('crew routines post their prompt into the shared thread', async () => {
     const res = await t.post('/api/routines', { agentId: crew.id, name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
     assert.equal(res.status, 201)
     const routine = await res.json() as Routine
+    const sent: unknown[] = []
+    const orig = t.ctx.loop.sendPrompt.bind(t.ctx.loop)
+    t.ctx.loop.sendPrompt = ((r: { wrapAs?: string }) => { sent.push(r.wrapAs); return orig(r as never) }) as never
     await t.ctx.triggers.fireRoutine(routine.id)
     await floorIdle(t.ctx, crew.id)
-    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text.includes('<routine-fire-payload') && e.body.text.includes('Make today’s plan.') && e.body.initiator === 'routine'), true)
+    assert.deepEqual(sent, ['Daily plan'], 'the model-facing message is wrapped, the stored text stays plain')
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text === 'Make today’s plan.' && e.body.initiator === 'routine'), true)
   } finally { t.cleanup() }
 })
 

@@ -1,4 +1,3 @@
-import { wrapRoutinePayload } from '../../payload.js'
 import crypto from 'node:crypto'
 import { z } from 'zod'
 import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
@@ -276,7 +275,7 @@ export class Triggers {
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: now, state: done ? 'done' : r.state, lastResult: { at: now, outcome: 'quiet' } }, done ? 'done' : undefined)
       const event = payload ? `\n\nEvent from ${payload.label}:\n${payload.text}` : ''
-      await ctx.loop.sendPrompt({ agentId: r.agentId, messageId: uid(), text: wrapRoutinePayload(r.name, `${r.reminder ?? r.prompt}${event}`), initiator: 'routine', why: `Routine "${r.name}" ran` })
+      await ctx.loop.sendPrompt({ agentId: r.agentId, messageId: uid(), text: `${r.reminder ?? r.prompt}${event}`, wrapAs: r.name, initiator: 'routine', why: `Routine "${r.name}" ran` })
     } catch (e) {
       ctx.audit.log('routine_error', r.agentId, { routineId: r.id, error: scrub(errMsg(e)) })
       const cur = ctx.scheduler.get(r.id) as Stored | undefined
