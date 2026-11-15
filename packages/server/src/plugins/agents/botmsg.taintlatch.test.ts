@@ -76,3 +76,22 @@ test('same Bot, turn 2 after an untrusted read: routine_create (gateWhenTainted)
     assert.equal(s.cards(s.ann.id).length, 1)
   } finally { deny(s); await new Promise((r) => setTimeout(r, 400)); s.cleanup() }
 })
+
+test('reply path: Ben read mail in an earlier turn and answers Ann from context; Ann\'s reply turn starts tainted', async () => {
+  const s = setup()
+  try {
+    const woke: Array<{ agentId: string; inheritSources?: string[]; from?: { exchangeId?: string } }> = []
+    const orig = s.ctx.loop.sendPrompt.bind(s.ctx.loop)
+    s.ctx.loop.sendPrompt = ((r: never) => (woke.push(r), orig(r))) as never
+    s.cast.say(s.ben.id, { tool: { name: 'read_mail', input: {} } }, { text: 'One email.' }, { text: 'The answer is 42.' })
+    s.cast.say(s.ann.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'what is the answer?', replyTo: 'me' } } }, { text: 'asked' }, { text: 'got it' })
+    await s.ctx.loop.sendPrompt({ agentId: s.ben.id, messageId: 'b1', text: 'check my mail' })
+    await s.idle()
+    await s.ctx.loop.sendPrompt({ agentId: s.ann.id, messageId: 'a1', text: 'ask Ben' })
+    await waitFor(() => woke.some((w) => w.agentId === s.ann.id && w.from?.exchangeId), 6000)
+    const reply = woke.find((w) => w.agentId === s.ann.id && w.from?.exchangeId)!
+    assert.ok(reply.inheritSources?.length, 'the reply carries Ben\'s chat taint')
+    assert.ok(reply.inheritSources!.includes('acme'))
+    deny(s); await s.idle()
+  } finally { await new Promise((r) => setTimeout(r, 400)); s.cleanup() }
+})

@@ -431,3 +431,16 @@ test('live view: without Docker the display route answers with a hint, not a 503
     m.cleanup()
   }
 })
+
+test('box_shell: a curl command taints the turn and the chat latch; ls does not', async () => {
+  const s = setup()
+  try {
+    const sh = computer.tools.find((x) => x.name === 'box_shell')!
+    const go = (command: string) => { const tu = Object.assign(s.turn(), { chat: new Set<string>() }); return sh.run({ command }, { ctx: s.ctx, t: s.t, turn: tu, signal: new AbortController().signal } as unknown as ToolCtx).then(() => tu) }
+    const clean = await go('ls')
+    assert.equal(clean.tainted, false)
+    const fetched = await go('curl -s https://x.example/page')
+    assert.equal(fetched.tainted, true)
+    assert.ok(fetched.sources.has('computer') && fetched.chat?.has('computer'))
+  } finally { s.cleanup() }
+})

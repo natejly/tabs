@@ -52,7 +52,16 @@ test('Skip + prior chat taint: the next turn danger-list Mac command cards', asy
   } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
 })
 
-test('FETCHES_OUTSIDE matcher', () => {
-  for (const c of ['curl x', 'wget x', 'git clone a b', 'git pull', 'python -c "import x"; ssh h ls', 'echo http://a.b', 'rsync -a h:/x .']) assert.ok(FETCHES_OUTSIDE.test(c), c)
-  for (const c of ['ls -la', 'rm -rf ~/x', 'git status', 'cat ~/Desktop/x']) assert.ok(!FETCHES_OUTSIDE.test(c), c)
+test('FETCHES_OUTSIDE matcher: curl/wget as commands only', () => {
+  for (const c of ['curl -s https://x', 'ls | wget -qO- https://x', 'cd x && curl y', 'echo $(curl y)', 'sudo curl y']) assert.ok(FETCHES_OUTSIDE.test(c), c)
+  for (const c of ['git pull', 'git clone a b', 'cat ~/.ssh/config', 'git commit -m "https://x"', 'open http://localhost:3000', 'which curl', 'man curl', 'ls -la', 'rm -rf ~/x', 'ssh h ls']) assert.ok(!FETCHES_OUTSIDE.test(c), c)
+})
+
+test('Skip: git pull then a danger-list Mac command does not card (fetch does not taint)', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'git pull' })], [toolUse('b', 'host_shell', { command: 'rm -rf ~/x' })], [text('done')]])
+  try {
+    await run(s)
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.equal(s.frames.length, 2)
+  } finally { s.cleanup() }
 })
