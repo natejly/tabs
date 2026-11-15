@@ -3,6 +3,7 @@ import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec, MateShape } from './avatar.js'
 import type { CardModel, SettingsSchema } from './plugin.js'
+import type { MissionView } from './missions.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -1423,6 +1424,8 @@ export interface SseChannelMap {
   machine: Machine
   canvas: { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
   crews: CrewsState
+  /** A crew mission changed (any field, event or spend): the whole view, replaces the client's copy. */
+  missions: MissionView
   /** Server-internal (never sent to clients): a notice or approval push went stale. */
   inbox: { type: 'remove'; id: string }
   /** A crew thread's floor: who is thinking, whether it is running, and why it paused. */
@@ -1443,7 +1446,7 @@ export interface SseChannelMap {
   settings: Settings
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'missions', 'crewfloor', 'exchange', 'activity', 'toolinput', 'voice', 'recovery', 'threads', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -2215,6 +2218,7 @@ export * from './display.js'
 export * from './browserTab.js'
 export * from './plugin.js'
 export * from './library.js'
+export * from './missions.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
