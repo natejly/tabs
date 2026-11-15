@@ -110,6 +110,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Also asks once the chat (an earlier turn) read untrusted content: for tools that create lasting autonomy (routines, outcomes). The chat latch never clears, so keep this off everything else. */
+  gateWhenChatTainted?: boolean
   /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
   ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */

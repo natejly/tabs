@@ -68,7 +68,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   await ctx.loop.sendPrompt({
     agentId: to.id, messageId, text, initiator: 'agent', ...(main ? { sessionId: main } : {}),
     from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
-    ...(c.turn.tainted || c.turn.chatPrior ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
+    ...(c.turn.tainted || c.turn.chatPrior ? { inheritSources: [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])].length ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : ['bot-message'] } : {}),
   })
   if (!to.crew) { ctx.agents.update(to.id, { markedUnread: true }); ctx.agents.touch(to.id) } // the rail's dot
   if (delegate && !to.crew) return waitReply(ctx, ex.id, to.name, c.signal)
