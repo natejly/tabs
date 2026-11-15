@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { devOn } from '../devMode'
 import { mkdirSync } from 'node:fs'
 import { test, expect, setMainSize } from '../fixtures'
 
@@ -20,6 +21,9 @@ test('visual capture', async ({ page, env, theme, size }) => {
       const box = page.getByRole('textbox', { name: 'Message' })
       await expect(box).toBeVisible()
       await page.screenshot({ path: `${OUT}/chat-${tag}.png` })
+      const ch = (await page.locator('.composer').first().boundingBox())!.height
+      expect(ch, 'composer at rest is a thin single line (owner: 44-48px)').toBeGreaterThanOrEqual(44)
+      expect(ch).toBeLessThanOrEqual(50)
       await box.fill('a typed message that is long enough to see the composer at rest and typed')
       await page.screenshot({ path: `${OUT}/chat-typed-${tag}.png` })
       await box.fill('')
@@ -28,6 +32,7 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await page.locator('.palette input').fill('>')
       await page.screenshot({ path: `${OUT}/cmdn-commands-${tag}.png` })
       await page.keyboard.press('Escape')
+      await devOn(page) // the owner's Browser tab is Dev mode only
       await page.keyboard.press('ControlOrMeta+t')
       await page.screenshot({ path: `${OUT}/newtab-${tag}.png` })
       await page.getByRole('option', { name: /^Browser/ }).first().click()
