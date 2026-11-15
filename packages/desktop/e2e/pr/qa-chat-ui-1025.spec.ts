@@ -1,14 +1,9 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 
 const LONG = Array.from({ length: 90 }, (_, i) => `word${i + 1}`).join(' ')
 
-async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828)
 
 test('shimmer status: no ellipsis, 14px (the mockup status line, a step under the 15px reply), left edge as the reply bubble', async ({ page }) => {
   await openBot(page, 'Bot 02')
@@ -32,7 +27,9 @@ test('shimmer status: no ellipsis, 14px (the mockup status line, a step under th
   expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px')
   const rx = await reply.evaluate((e) => (e.closest('.assistant') ?? e).getBoundingClientRect().left)
   test.info().annotations.push({ type: 'alignment', description: `shimmer x=${sh!.x} reply x=${rx}` })
-  expect(Math.abs(sh!.x - rx), `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(4)
+  // The status row leads with the Bot's 28px mini character (#824), so the shimmer text starts that far (plus its gap) right of the reply's left edge.
+  expect(sh!.x - rx, `shimmer x=${sh!.x} reply x=${rx}`).toBeGreaterThanOrEqual(0)
+  expect(sh!.x - rx, `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(28 + 12 + 4)
 })
 
 test('composer while busy: no stop button, steer label, "stop!" ends the turn early', async ({ page }) => {

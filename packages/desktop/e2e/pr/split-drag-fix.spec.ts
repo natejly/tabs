@@ -28,7 +28,7 @@ for (const dev of [false, true]) {
       ;(window as unknown as { __fire: typeof fire }).__fire = fire
     }, [src, x, y] as const)
     await expect(page.locator('.tile-drop-preview')).toHaveAttribute('data-zone', 'right')
-    await expect(page.locator('.chat-area.drop-target')).toBeVisible()
+    // (the lone pane is a solo workbench pane now and carries no .drop-target class: the preview above is the drop signal)
     await page.evaluate(([el]) => {
       const w = window as unknown as { __over: Element; __fire: (t: Element, type: string) => void }
       w.__fire(w.__over, 'drop'); w.__fire(el as Element, 'dragend')

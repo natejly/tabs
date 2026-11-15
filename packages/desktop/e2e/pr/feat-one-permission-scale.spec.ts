@@ -20,6 +20,7 @@ test('Settings > Approvals & privacy: one 3-option level; per-area modes only in
   await level.getByRole('radio', { name: 'Ask first' }).click()
   await expect(level.getByRole('radio', { name: 'Ask first' })).toHaveAttribute('aria-checked', 'true')
   await level.getByRole('radio', { name: 'Act on its own' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn on', exact: true }).click() // Act on its own asks first (#872)
   await expect(level.getByRole('radio', { name: 'Act on its own' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText('How each kind of action is handled')).toHaveCount(0)
 })

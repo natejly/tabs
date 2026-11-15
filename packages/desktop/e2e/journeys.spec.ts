@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, deleteBotsItCreates, expect, test } from './fixtures'
+import { boxOf, deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
@@ -36,12 +36,7 @@ function script(file: string, extra: Record<string, Entry>) {
 }
 
 const sh = (page: Page) => page.locator('.rail')
-const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828), so any composer proves nothing
 
 test.describe.configure({ mode: 'serial' })
 deleteBotsItCreates()
@@ -322,7 +317,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
-  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
+  await page.getByRole('tab', { name: 'Voice & shortcuts', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on: no switch (918c421f)
@@ -345,7 +340,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await expect(plugins).toBeVisible()
   // Dev mode on: the Voice engines page, the Models extras under More, and the catalog under Engines & plugins
   await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
-  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  await page.getByRole('tab', { name: 'Models & accounts', exact: true }).click()
   await page.locator('.settings-page .more-toggle').click()
   await expect(page.getByLabel('Background model')).toBeVisible()
   await shot('models-voice')
