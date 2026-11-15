@@ -218,7 +218,7 @@ export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...
 export const AUTONOMY_LEVELS = ['high', 'balanced', 'careful'] as const
 export type Autonomy = (typeof AUTONOMY_LEVELS)[number]
 /**
- * What each level sets. high: the Bot decides, every surface always-allow (sends, payments and the danger list still force a card).
+ * What each level sets. high: the Bot decides, every surface always-allow (sends and payments still force a card; the danger list too under Ask/Auto, but Skip waives it unless outside content is in play).
  * balanced: the Bot decides, writes/outbound go through auto-review. careful: nothing is decided for the Bot.
  * Auto-review is on for high/balanced (the more autonomous side: off falls back to asking the owner) and off for careful.
  */
@@ -242,7 +242,7 @@ export type PermissionStep = (typeof PERMISSION_STEPS)[number]['id']
 export const stepOfAutonomy = (l: Autonomy): PermissionStep => PERMISSION_STEPS.find((s) => s.autonomy === l)!.id
 export const autonomyOfStep = (s: PermissionStep): Autonomy => PERMISSION_STEPS.find((x) => x.id === s)!.autonomy
 export const nextPermissionStep = (s: PermissionStep): PermissionStep => PERMISSION_STEPS[(PERMISSION_STEPS.findIndex((x) => x.id === s) + 1) % PERMISSION_STEPS.length]!.id
-export const ACT_ON_OWN_CONFIRMATION_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
+export const ACT_ON_OWN_CONFIRMATION_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets, and anything done after it reads outside content (mail, web pages, fetched files). Routines and background runs still ask.'
 export const needsActConfirmation = (from: PermissionStep, to: PermissionStep): boolean => from !== 'act' && to === 'act'
 /** The step a chat shows: act when Skip is on, else its override, else the global level. */
 export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): PermissionStep {

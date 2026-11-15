@@ -1,5 +1,5 @@
 import { presentShell } from './present.js'
-import { isDestructive } from '../../destructive.js'
+import { FETCHES_OUTSIDE, isDestructive } from '../../destructive.js'
 import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolDef } from '../../tools/types.js'
@@ -55,6 +55,7 @@ export const boxTools: ToolDef[] = [
     async run(i, c) {
       const command = str(i.command, 'command')
       const timeoutSec = optNum(i.timeoutSec)
+      if (FETCHES_OUTSIDE.test(command)) (c.turn.tainted = true, c.turn.sources.add('computer'), c.turn.chat?.add('computer')) // its output is outside content
       // Same check as the `computer` tool. Code-mode calls come through this run() too, so they are refused as well.
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {

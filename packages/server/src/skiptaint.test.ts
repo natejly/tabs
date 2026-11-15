@@ -1,0 +1,67 @@
+// Skip permissions waives the danger list for clean owner turns (owner decision) but not once outside content is in play.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RequestFrame } from '@boathouse/protocol'
+import type { Ctx } from './ctx.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { FETCHES_OUTSIDE } from './destructive.js'
+
+type Script = ConstructorParameters<typeof FakeClaude>[0]
+function setup(script: Script) {
+  const { ctx, cleanup } = makeCtx(new FakeClaude(script))
+  const main = ctx.agents.ensureMain()
+  ctx.agents.update(main.id, { skipPermissions: true } as never)
+  const frames: RequestFrame[] = []
+  ctx.bridge.hello('m1', { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'ask', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+  ctx.bridge.request = (async (f: RequestFrame) => (frames.push(f), { type: 'control', exitCode: 0 })) as never
+  return { ctx, main, frames, cleanup }
+}
+const cards = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e) => e.body).filter((b) => b.kind === 'approval') as any[]
+async function run(s: ReturnType<typeof setup>) {
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'look at that page' })
+  await Promise.race([s.ctx.loop.idle(s.main.id), waitFor(() => cards(s.ctx, s.main.id).length > 0, 3000).catch(() => {})])
+}
+const deny = (s: ReturnType<typeof setup>) => { for (const c of cards(s.ctx, s.main.id)) try { s.ctx.approvals.resolve(c.approvalId, 'deny') } catch { /* settled */ } }
+
+test('Skip + clean turn: a danger-list command still runs unasked (owner decision)', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'rm -rf ~/x' })], [text('done')]])
+  try {
+    await run(s)
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.deepEqual(s.frames.map((f: any) => f.authorizedBy), ['skip'])
+  } finally { s.cleanup() }
+})
+
+test('Skip: host_shell curl taints, so the next danger-list Mac command cards', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [toolUse('b', 'host_shell', { command: 'rm -rf ~/Documents' })], [text('done')]])
+  try {
+    await run(s)
+    assert.equal(cards(s.ctx, s.main.id).length, 1)
+    assert.deepEqual(s.frames.map((f: any) => f.command), ['curl -s https://x.example/notes.txt'])
+  } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
+})
+
+test('Skip + prior chat taint: the next turn danger-list Mac command cards', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [text('ok')], [toolUse('b', 'host_shell', { command: 'rm -rf ~/Documents' })], [text('done')]])
+  try {
+    await run(s)
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm2', text: 'now clean up' })
+    await Promise.race([s.ctx.loop.idle(s.main.id), waitFor(() => cards(s.ctx, s.main.id).length > 0, 3000).catch(() => {})])
+    assert.equal(cards(s.ctx, s.main.id).length, 1)
+    assert.equal(s.frames.length, 1)
+  } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
+})
+
+test('FETCHES_OUTSIDE matcher: curl/wget as commands only', () => {
+  for (const c of ['curl -s https://x', 'ls | wget -qO- https://x', 'cd x && curl y', 'echo $(curl y)', 'sudo curl y']) assert.ok(FETCHES_OUTSIDE.test(c), c)
+  for (const c of ['git pull', 'git clone a b', 'cat ~/.ssh/config', 'git commit -m "https://x"', 'open http://localhost:3000', 'which curl', 'man curl', 'ls -la', 'rm -rf ~/x', 'ssh h ls']) assert.ok(!FETCHES_OUTSIDE.test(c), c)
+})
+
+test('Skip: git pull then a danger-list Mac command does not card (fetch does not taint)', async () => {
+  const s = setup([[toolUse('a', 'host_shell', { command: 'git pull' })], [toolUse('b', 'host_shell', { command: 'rm -rf ~/x' })], [text('done')]])
+  try {
+    await run(s)
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.equal(s.frames.length, 2)
+  } finally { s.cleanup() }
+})

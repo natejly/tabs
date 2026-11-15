@@ -27,6 +27,7 @@ export const outcomeTools: ToolDef[] = [
     required: ['goal', 'check'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => `Own outcome "${i.goal}"`,
     detail: (i) => `${i.goal}\ncheck: ${i.check}\ncron: ${i.cron ?? '0 8 * * *'}`,
     async run(i, c) {
@@ -45,6 +46,7 @@ export const outcomeTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => `Update outcome ${i.id}`,
     async run(i, c) {
       const o = liveOutcomes(c.ctx, c.t.tAgentId).find((x) => x.id === str(i.id, 'id'))

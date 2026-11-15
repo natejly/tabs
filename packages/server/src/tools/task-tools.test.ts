@@ -77,6 +77,23 @@ test('a worker that read untrusted content taints the parent turn (foreground) a
   } finally { cleanup() }
 })
 
+test('a task started on turn 2 of a chat that read untrusted content starts its child tainted (chat sources, never empty)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: () => string[] }
+    const seen: Array<string[] | undefined> = []
+    loop.runConversation = async (o: { inheritSources?: string[] }) => (seen.push(o.inheritSources), 'child done')
+    loop.takeSources = () => []
+    const mk = (chat: string[]) => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, chatPrior: true, chat: new Set(chat), sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'a', prompt: 'p', background: false }, mk(['gmail']))
+    await task.run({ description: 'b', prompt: 'p', background: false }, mk([]))
+    assert.deepEqual(seen[0], ['gmail'])
+    assert.ok(seen[1]?.length, 'a non-empty list, or the child counts as clean')
+  } finally { cleanup() }
+})
+
 // ---- config-error jobs are failed + retryable, never auto-retried ----
 function retryRig(ctx: ReturnType<typeof makeCtx>['ctx'], o: { calls?: boolean; blockAll?: boolean } = {}) {
   const agent = ctx.agents.ensureMain()
