@@ -22,18 +22,20 @@ test('compact pane identity, compact page chip with options popover, site icon o
   try {
     await page.locator('.rail').waitFor()
 
-    // 1. A Bot's chat has no header bar: ~28px identity top-left, nothing full width, the transcript starts right below.
+    // 1. A Bot's chat has no header bar: ~28px identity centred on the pane, no status word, nothing full width, the transcript starts right below.
     await expect(page.getByTestId('chat-identity')).toBeVisible()
     const solo = await page.evaluate(() => {
       const id = document.querySelector('[data-testid="chat-identity"]')!.getBoundingClientRect()
       const bar = document.querySelector('.chat-bar')!, b = bar.getBoundingClientRect(), cs = getComputedStyle(bar)
       const chat = document.querySelector('.chat')!.getBoundingClientRect()
       const tr = document.querySelector('.transcript')!
-      return { idH: id.height, idTop: id.top - chat.top, barH: b.height, border: cs.borderBottomWidth, pad: parseFloat(getComputedStyle(tr).paddingTop), sbw: getComputedStyle(tr).scrollbarWidth }
+      return { idH: id.height, idMid: id.left + id.width / 2 - chat.left, chatMid: chat.width / 2, status: document.querySelector('.chat-id-status') !== null, idTop: id.top - chat.top, barH: b.height, border: cs.borderBottomWidth, pad: parseFloat(getComputedStyle(tr).paddingTop), sbw: getComputedStyle(tr).scrollbarWidth }
     })
     expect(solo.idH).toBeGreaterThanOrEqual(24); expect(solo.idH).toBeLessThanOrEqual(32)
     expect(solo.barH, 'no header bar').toBeLessThanOrEqual(1)
     expect(solo.border).toBe('0px')
+    expect(Math.abs(solo.idMid - solo.chatMid), 'identity centred on the pane').toBeLessThanOrEqual(2)
+    expect(solo.status, 'no grey status word').toBe(false)
     expect(solo.idTop + solo.idH).toBeLessThanOrEqual(40)
     expect(solo.pad, 'transcript starts right below the identity').toBeLessThanOrEqual(52)
     expect(solo.sbw, 'scrollbars hidden').toBe('none')
