@@ -1083,7 +1083,7 @@ export class Loop {
     const oc = this.outcomes.get(mSessionId)
     this.outcomes.delete(mSessionId)
     for (const p of this.ctx.plugins.list()) {
-      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
+      try { p.turnDone?.(this.ctx, { agentId: agent.id, source: m.initiator, text, messageId: m.messageId, messageText: m.text, mentions: m.mentions, from: m.from, ...(sources.length ? { sources } : {}), ...(this.chatTaint.get(mSessionId)?.size ? { chatSources: [...this.chatTaint.get(mSessionId)!] } : {}), ...(oc ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) }) } catch (e) { log.error('plugin', `[plugin ${p.id}] turnDone failed: ${errMsg(e)}`) }
     }
   }
 
@@ -1796,7 +1796,7 @@ export class Loop {
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
         // Mac only: the owner's Mac must not be driven by an earlier turn's injected content. Asks when the chat read a source the owner has not seen since they allowed Mac use (a source = the reading plugin's id).
         const carry = !!def.gateWhenTainted && onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && [...(turn.chat ?? [])].some((s) => !ctx.approvals.macSeen(t.mSessionId).has(s))
-        const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && (softTaint || carry))
+        const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && (softTaint || carry || (!!def.gateWhenChatTainted && !!turn.chatPrior)))
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         // Mac host calls: the daemon's own Local tools setting. 'never' fails here; 'ask' takes a human tap or the Bot's Skip permissions ('skip' frame), never a bare 'standing'.
         const macHost = onMacSurface(ctx, snap.owner.get(u.name), gateSurface)

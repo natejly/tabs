@@ -283,6 +283,8 @@ export interface TurnDone {
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
   sources?: string[]
+  /** What the chat read in earlier turns (the chat taint latch): a reply handed on from this chat is tainted by it too. */
+  chatSources?: string[]
   /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */
   outcome?: Outcome
   outcomeReasons?: string[]

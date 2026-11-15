@@ -1,5 +1,5 @@
 import { presentShell } from '../computer/present.js'
-import { isDestructive } from '../../destructive.js'
+import { FETCHES_OUTSIDE, isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
 import { parsePid } from '../../jobs.js'
@@ -70,7 +70,7 @@ export const hostTools: ToolDef[] = [
     destructive: (i) => isDestructive(String(i.command ?? '')),
     async run(i, c) {
       const command = str(i.command, 'command')
-      if (c.turn && UNTRUSTED_STORES.test(command)) (c.turn.tainted = true, c.turn.sources.add('mac'))
+      if (c.turn && (UNTRUSTED_STORES.test(command) || FETCHES_OUTSIDE.test(command))) (c.turn.tainted = true, c.turn.sources.add('mac'), c.turn.chat?.add('mac'))
       const out = new Capture()
       const r = await exec(c).exec(command, {
         cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: Math.min(optNum(i.timeoutSec) ?? 120, SHELL_FG_MAX_SEC), signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
