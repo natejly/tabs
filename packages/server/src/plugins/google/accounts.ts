@@ -119,6 +119,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/apps/google/client', (c) => c.json(clientInfo()))
   app.put('/api/apps/google/client', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // the OAuth client is the owner's
     const b = obj(await c.req.json().catch(() => null))
     const clientId = typeof b.clientId === 'string' ? b.clientId.trim() : ''
     const secret = typeof b.clientSecret === 'string' ? b.clientSecret.trim() : ''
@@ -128,7 +129,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('google_client_set', undefined, { clientId })
     return c.json(clientInfo())
   })
-  app.delete('/api/apps/google/client', (c) => (removeClient(ctx), c.json(clientInfo())))
+  app.delete('/api/apps/google/client', (c) => denyNonOwner(c) ?? (removeClient(ctx), c.json(clientInfo())))
   app.get('/api/apps/google/accounts', (c) => c.json(accounts(ctx).list().map(dto)))
   app.patch('/api/apps/google/accounts/:id', async (c) => {
     one(c.req.param('id'))
@@ -161,6 +162,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   })
   /** Which Bots may use this account: rewrites every Bot's `allowed` list (null = all stays null when listed; unlisted null becomes "all but this one"). */
   app.put('/api/apps/google/accounts/:id/bots', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // widening which Bots use an account raises autonomy
     const a = one(c.req.param('id'))
     const b = obj(await c.req.json().catch(() => null))
     if (!Array.isArray(b.bots) || !b.bots.every((x) => typeof x === 'string' && ctx.agents.get(x))) throw new HttpError(400, 'bots must be a list of Bot ids')
@@ -202,6 +204,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/apps/google/bots/:agentId', (c) => c.json(bot(c.req.param('agentId'))))
   app.put('/api/apps/google/bots/:agentId', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // same: which accounts a Bot may use
     const agentId = c.req.param('agentId')
     bot(agentId)
     const b = obj(await c.req.json().catch(() => null))
