@@ -39,6 +39,7 @@ export const routineTools: ToolDef[] = [
     required: ['name'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => {
       const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
       return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
@@ -75,6 +76,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     present: presentRoutineUpdate,
     // ponytail: only pause/resume is cheap to reverse; other edits have no prior-state snapshot.
     undo: (i) => typeof i.paused === 'boolean' && Object.keys(i).every((k) => k === 'id' || k === 'paused') ? { label: i.paused ? 'Resume routine' : 'Pause routine', tool: 'routine_update', input: { id: i.id, paused: !i.paused } } : undefined,
@@ -108,6 +110,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
     undo: (i, output) => output === 'Deleted' && typeof i.id === 'string' ? { label: 'Restore routine', tool: 'routine_restore', input: { id: i.id } } : undefined,
@@ -127,6 +130,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => `Restore routine ${i.id}`,
     async run(i, c) {
       const id = str(i.id, 'id')

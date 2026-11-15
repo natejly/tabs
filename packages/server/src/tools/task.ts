@@ -115,7 +115,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ? `Follow-up on the same job from the instance you work for. Continue from what you already did and reply with the final result only.${allow}\n\n${i.prompt}`
     : `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).${allow}\n\nJob: ${i.description}\n\n${i.prompt}`
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
-  const inheritSources = c.turn.tainted || c.turn.chatPrior ? [...c.turn.sources] : undefined
+  const inheritSources = c.turn.tainted || c.turn.chatPrior ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : undefined
+  if (inheritSources && !inheritSources.length) inheritSources.push('chat') // the child counts as tainted only with a non-empty list
   const taint = new Set<string>()
   // Zero usable tool calls because of config: no tool call and an empty effective list (unless the job asked for none), or every call rejected as unknown/unavailable.
   const configError = (sid: string, base: number): boolean => {
