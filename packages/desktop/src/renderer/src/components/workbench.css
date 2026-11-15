@@ -1,17 +1,22 @@
 /* Workbench: one tab strip over one pane or a tree of panes (Workbench.tsx). Tab colours come from .bot-scope on each tab and pane. */
 .workbench { flex-direction: column; }
-.wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.wb-strip { position: relative; z-index: 6; flex: none; height: 44px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3) 0 var(--s-2); box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--border); -webkit-app-region: drag; container-type: inline-size; }
 .wb-strip { --needs: #f4c64e; /* amber for "needs you"; the light theme's --warn is the darker AA one */ }
 .wb-strip .thread-state { width: 6px; height: 6px; }
 .wb-strip .thread-state.working { background: var(--bot); }
 .wb-strip > *, .wb-strip button, .wb-strip input, .wb-strip select { -webkit-app-region: no-drag; }
-.wb-tabs { display: flex; flex-wrap: nowrap; align-items: stretch; align-self: flex-end; height: 36px; margin-bottom: -1px; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } /* narrow windows scroll the strip; the focused tab is brought into view */
-.wb-tabs::-webkit-scrollbar { display: none; }
-.wb-tab { position: relative; flex: 0 1 176px; min-width: 112px; max-width: 208px; display: flex; align-items: stretch; border-radius: 8px 8px 0 0; box-sizing: border-box; transition: background-color 80ms; }
+.wb-tabs { display: flex; flex-wrap: nowrap; align-items: stretch; align-self: flex-end; height: 36px; margin-bottom: -1px; gap: 0; min-width: 0; width: min(calc(var(--tab-count) * 240px), calc(100% - 36px)); flex: 0 1 auto; overflow: hidden; } /* one compact run: the + remains directly after it */
+.wb-tab { position: relative; flex: 1 1 160px; min-width: 36px; max-width: 240px; display: flex; align-items: stretch; border-radius: 8px 8px 0 0; box-sizing: border-box; transition: background-color 80ms; }
 .wb-tab.plain { --bot: var(--text-3); --bot-strong: var(--text-3); } /* the owner's own Browser tab is neutral; a Bot-driven one takes the Bot's color */
 .wb-tab.gap { margin-left: var(--s-3); }
-.wb-tab:hover:not(.on) { background: var(--surface-2); }
+.wb-tab:hover:not(.on) { background: var(--surface-hover); border-radius: 8px; margin: 3px 2px 3px 0; }
+.wb-tab.gap:hover:not(.on) { margin-left: var(--s-3); }
 .wb-tab.on { background: var(--bg); box-shadow: inset 0 2px 0 var(--bot-strong); z-index: 1; } /* same background as the pane below, no bottom border: the tab and the pane read as one sheet */
+.wb-tab.on::before, .wb-tab.on::after { content: ''; position: absolute; bottom: 0; width: 12px; height: 12px; pointer-events: none; }
+.wb-tab.on::before { left: -12px; background: radial-gradient(circle at 0 0, transparent 11px, var(--bg) 12px); }
+.wb-tab.on::after { right: -12px; background: radial-gradient(circle at 100% 0, transparent 11px, var(--bg) 12px); }
+.wb-tab:not(.on)::after { content: ''; position: absolute; right: 0; top: 9px; width: 1px; height: 18px; background: var(--border-strong); opacity: .75; }
+.wb-tab:is(:hover, .on)::after, .wb-tab:has(+ .wb-tab:is(:hover, .on))::after { opacity: 0; }
 .wb-tab.tiled:not(.on) { background: color-mix(in srgb, var(--bot) 6%, transparent); }
 .wb-tab.grouped { box-shadow: inset 0 -1px 0 var(--border-strong); } /* one split: members share a run with no gap and a joined underline */
 .wb-tab.g-join { margin-right: -2px; border-top-right-radius: 0; } /* closes the strip's 2px gap to the next member */
@@ -23,9 +28,17 @@
 .wb-tab.on .wb-tab-btn { font-weight: 600; }
 .wb-tab-btn:focus-visible { outline: 2px solid var(--bot-ring); outline-offset: -2px; border-radius: 8px 8px 0 0; }
 .wb-ava, .wb-glyph { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--bot-strong); }
+.wb-tab .thread-label { min-width: 0; overflow: hidden; white-space: nowrap; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
 .wb-x { position: absolute; right: 4px; top: 50%; width: 18px; height: 18px; margin-top: -9px; padding: 0; border: 0; border-radius: var(--radius-sm, 4px); background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; opacity: 0; }
 .wb-tab:hover .wb-x, .wb-tab:focus-within .wb-x, .wb-tab.on .wb-x { opacity: 1; }
 .wb-x:hover { background: var(--surface-hover); color: var(--text); }
+.wb-plus .thread-new { width: 28px; padding: 0; justify-content: center; border: 0; border-radius: var(--radius-full); }
+@container (max-width: 980px) {
+  .wb-tab.crowded:not(.on) .thread-label, .wb-tab.crowded:not(.on) :is(.thread-pin, .thread-state, .wb-live, .wb-dirty) { display: none; }
+  .wb-tab.crowded .wb-tab-btn { justify-content: center; padding: 0 4px; }
+  .wb-tab.crowded.on .wb-tab-btn { justify-content: flex-start; padding-right: 24px; }
+  .wb-tab.crowded:not(.on) .wb-x { display: none; }
+}
 .wb-live, .wb-dirty { flex: none; width: 6px; height: 6px; border-radius: var(--radius-full); }
 .wb-live { background: var(--bot-strong); animation: dot-pulse 1.8s ease-in-out infinite; }
 .wb-dirty { background: var(--text-2); }
