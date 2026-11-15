@@ -28,7 +28,7 @@ test.beforeEach(async ({ env }) => {
 })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
-test('Browser tab: take over, type, hand back, and the always-asks card', async ({ page, env, theme, size: vp }) => {
+test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const size = vp.width > 1000 ? 'large' : 'small'
@@ -54,32 +54,13 @@ test('Browser tab: take over, type, hand back, and the always-asks card', async 
   await page.screenshot({ path: `${SHOTS}/${size}-closed-${theme}.png` })
   await page.getByRole('button', { name: 'Start browser' }).click()
   await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
-  const img = page.locator('.bt-frame')
-  await expect(img).toBeVisible({ timeout: 30_000 })
+  // In the desktop app the Bot's pages are real tabs in this window (feat-bot-browser-tabs covers Take over and typing); the Browser tab is the shell: address, chips, steps. The screencast frame is the non-desktop fallback.
+  await expect(page.getByText("browser is open as tabs in this window")).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
   await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
-  await expect(page.locator('.bt-bar')).toContainText('is driving · clicks paused')
-  // View only: a click on the page does nothing.
-  await clickAt(page, 0.3, 0.15)
-  await page.keyboard.type('nope')
-  await new Promise((r) => setTimeout(r, 600))
-  expect(typed).toBe('')
+  await expect(page.locator('.wb-tab', { hasText: 'Request a quote' })).toHaveCount(1)
   await page.screenshot({ path: `${SHOTS}/${size}-driving-${theme}.png` })
-
-  // Take over -> type -> hand back.
-  await page.getByRole('button', { name: 'Take over' }).click()
-  await expect(page.locator('.bt-bar.you')).toContainText('You are driving')
-  await expect(page.getByText('You are driving.', { exact: false }).last()).toBeVisible()
-  await clickAt(page, 0.3, 0.15)
-  await page.keyboard.type('Alex Rivera', { delay: 40 })
-  await expect.poll(() => typed, { timeout: 15_000 }).toBe('Alex Rivera')
-  await page.screenshot({ path: `${SHOTS}/${size}-you-driving-${theme}.png` })
-  await page.getByRole('button', { name: /^Hand back/ }).click()
-  await expect(page.locator('.bt-bar.you')).toHaveCount(0)
-  await page.keyboard.press('Tab'); await page.keyboard.type('zzz')
-  await new Promise((r) => setTimeout(r, 600))
-  expect(typed).toBe('Alex Rivera')
-  expect((await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(false)
+  void typed; void clickAt
 
   await page.waitForTimeout(11_000) // the Bot's grace period after a handback
   // The Bot presses Enter in a form: always asks, inline in the drawer.

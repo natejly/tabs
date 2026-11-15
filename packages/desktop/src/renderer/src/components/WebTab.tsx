@@ -50,6 +50,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, navigate, settings } = useApp()
   const wv = useRef<Webview | null>(null)
   const addr = useRef<HTMLInputElement>(null)
+  const addrShow = useRef<HTMLButtonElement>(null) // the resting pill: ⌘L clicks it to start editing
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
   const setTitleRef = useRef(setTitle) // Workbench passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
@@ -159,7 +160,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
   // Shortcuts the page swallowed (main forwards them) are replayed as ordinary keydowns, so ⌘T, ⌘W and the tab keys work with the page focused.
   useEffect(() => focused ? window.desktop.web?.onKey((k) => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: k.code, shiftKey: k.shift, metaKey: k.meta, ctrlKey: k.control, bubbles: true, cancelable: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: k.code, shiftKey: k.shift, metaKey: k.meta, ctrlKey: k.control, bubbles: true, cancelable: true }))
   }) : undefined, [focused])
 
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
@@ -169,12 +170,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
-      if (k === 'l') { e.preventDefault(); addr.current?.focus(); addr.current?.select() }
+      if (k === 'l') { e.preventDefault(); if (addr.current) { addr.current.focus(); addr.current.select() } else addrShow.current?.click() }
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true) // capture: KeyNav also binds ⌘L (focus composer) and ⌘F (search) and skips events already handled
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [focused, loading, openFind])
   useEffect(() => { if (focused && !start) addr.current?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -268,7 +269,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           {editing
             ? <input ref={addr} aria-label="Address" placeholder={`Search ${engineLabel(settings.searchEngine)} or type a URL`} value={shownText} onFocus={(e) => e.currentTarget.select()} onChange={typeAddr} onKeyDown={addrKey} onBlur={endEdit} spellCheck={false} autoComplete="off"
               role="combobox" aria-expanded={rows.length > 0} aria-controls="web-sug" aria-autocomplete="both" aria-activedescendant={sel >= 0 ? `web-sug-${sel}` : undefined} />
-            : <button type="button" className="web-addr-show truncate" aria-label={`Address: ${url}`} title={url} onClick={beginEdit}><strong>{shown.host}</strong><span>{shown.rest}</span></button>}
+            : <button ref={addrShow} type="button" className="web-addr-show truncate" aria-label={`Address: ${url}`} title={url} onClick={beginEdit}><strong>{shown.host}</strong><span>{shown.rest}</span></button>}
           {label && !editing && (
             <div className="web-share-wrap" ref={popRef}>
               <button type="button" className="web-share" aria-label={`${label}, details`} aria-expanded={pop} onClick={() => setPop((v) => !v)}>
@@ -326,9 +327,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         </div>
         {bot && (
           <div className="web-bot bot-scope" style={botStyleOf(bot)}>
-            <button type="button" className="btn web-ask" aria-label={`Ask ${name}`} onClick={() => void ask()}>Ask<span className="web-name">&nbsp;{name}</span></button>
+            <button type="button" className="btn web-ask" aria-label={`Ask ${name}`} onClick={() => void ask()}>Ask<span className="web-name">{name}</span></button>
             <div className="web-split" ref={botsRef}>
-              <Tip label={`Your logins in this tab don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">&nbsp;{name}</span></button></Tip>
+              <Tip label={`Your logins in this tab don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
               {bots.length > 1 && (
                 <button type="button" className="btn web-caret" aria-label="Choose which Bot to work with" aria-haspopup="menu" aria-expanded={pickOpen} disabled={!url} onClick={() => setPickOpen((v) => !v)}><span className="web-down"><Icon name="chevron" size={12} /></span></button>
               )}

@@ -39,7 +39,8 @@ async function expectContained(page: Page) {
   expect(bad).toEqual([])
 }
 
-test('split panes: composer and footer stay inside each pane; flush strip; shots', async ({ page, env, theme }) => {
+test('split panes: composer and footer stay inside each pane; flush strip; shots', async ({ page, env, theme, size }) => {
+  test.skip(size.width < 1000, 'sets its own 1280/1600 windows and splits need a stage of 900px+; the 900px project cannot grow past the screen')
   test.setTimeout(150_000)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
