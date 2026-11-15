@@ -36,7 +36,7 @@ const agents: PluginManifest = {
   turnDone: (ctx, e) => {
     if (!e.from) return
     const me = ctx.agents.get(e.agentId)
-    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, e.sources)
+    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, [...new Set([...(e.sources ?? []), ...(e.chatSources ?? [])])])
   },
   // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
   migrate: (ctx) => {
