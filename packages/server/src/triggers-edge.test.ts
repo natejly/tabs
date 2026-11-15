@@ -66,7 +66,7 @@ test('crew routines post their prompt into the shared thread', async () => {
     const routine = await res.json() as Routine
     await t.ctx.triggers.fireRoutine(routine.id)
     await floorIdle(t.ctx, crew.id)
-    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text === 'Make today’s plan.' && e.body.initiator === 'routine'), true)
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text.includes('<routine-fire-payload') && e.body.text.includes('Make today’s plan.') && e.body.initiator === 'routine'), true)
   } finally { t.cleanup() }
 })
 
