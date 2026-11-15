@@ -106,7 +106,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   ctx.trace.event({ type: 'subagent', phase: 'spawn', taskId: id, parentAgentId: t.tAgentId, parentSessionId: t.tSessionId, toolUseId: c.toolUseId })
   // Asking another Bot is a Bot-to-Bot exchange: the card, the Activity tab and the audit trail all read this record. Its id is the task id (the side session is `sub:<id>`).
   if (asked) {
-    saveExchange(ctx, { id: task.id, kind: 'ask', from: t.agent.id, to: persona.id, text: i.prompt.slice(0, 4000), replyTo: false, hop: 1, status: 'thinking', at: Date.now(), fromChat: t.tAgentId, fromEntryId: c.toolEntryId, taint: c.turn.tainted })
+    saveExchange(ctx, { id: task.id, kind: 'ask', from: t.agent.id, to: persona.id, text: i.prompt.slice(0, 4000), replyTo: false, hop: 1, status: 'thinking', at: Date.now(), fromChat: t.tAgentId, fromEntryId: c.toolEntryId, taint: c.turn.tainted || c.turn.chatPrior })
     ctx.audit.log('bot_ask', t.agent.id, { to: persona.id, exchangeId: task.id })
   }
   const done = (status: 'replied' | 'failed', text: string) => { if (asked) patchExchange(ctx, task.id, { status, repliedAt: Date.now(), replyText: text.slice(0, 4000) }) }
@@ -115,7 +115,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ? `Follow-up on the same job from the instance you work for. Continue from what you already did and reply with the final result only.${allow}\n\n${i.prompt}`
     : `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).${allow}\n\nJob: ${i.description}\n\n${i.prompt}`
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
-  const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
+  const inheritSources = c.turn.tainted || c.turn.chatPrior ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : undefined
+  if (inheritSources && !inheritSources.length) inheritSources.push('chat') // the child counts as tainted only with a non-empty list
   const taint = new Set<string>()
   // Zero usable tool calls because of config: no tool call and an empty effective list (unless the job asked for none), or every call rejected as unknown/unavailable.
   const configError = (sid: string, base: number): boolean => {
