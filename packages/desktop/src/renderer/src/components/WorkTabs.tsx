@@ -46,7 +46,14 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
   const { order, grouped } = groupedTabs(wb.tabs, wb.layout ? leaves(wb.layout) : [])
   const threadOf = (t: WbTab) => threadsOf(t.botId).find((x) => x.id === t.ref)
 
-  useEffect(() => { if (wb.focus) row.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(wb.focus)}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) }, [wb.focus])
+  const scrollTab = (tab: HTMLElement | null) => {
+    const strip = row.current
+    if (!strip || !tab) return
+    const left = tab.offsetLeft - strip.offsetLeft - 12, right = left + tab.offsetWidth + 24
+    if (left < strip.scrollLeft) strip.scrollLeft = left
+    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth
+  }
+  useEffect(() => { if (wb.focus) scrollTab(row.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(wb.focus)}"]`) ?? null) }, [wb.focus])
   const hidePeek = () => { clearTimeout(peekTimer.current); setPeek(null) }
   useEffect(() => () => clearTimeout(peekTimer.current), [])
   const showPeek = (what: { t: ThreadInfo } | { tab: WbTab }, el: HTMLElement, instant: boolean) => {
@@ -109,7 +116,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (closable && e.button === 1) { e.preventDefault(); closeTab(t) } }}
                 onContextMenu={(e) => { e.preventDefault(); hidePeek(); setMenu({ x: e.clientX, y: e.clientY, t }) }}
                 onPointerEnter={(e) => { if (drag || e.pointerType === 'touch') return; if (th) showPeek({ t: th }, e.currentTarget, false); else if (tabKindOf(t.kind)?.peek) showPeek({ tab: t }, e.currentTarget, false) }} onPointerLeave={hidePeek}
-                onFocus={(e) => { if (th && e.currentTarget.matches(':focus-visible')) showPeek({ t: th }, e.currentTarget, true) }} onBlur={hidePeek}
+                onFocus={(e) => { scrollTab(e.currentTarget.closest<HTMLElement>('.wb-tab')); if (th && e.currentTarget.matches(':focus-visible')) showPeek({ t: th }, e.currentTarget, true) }} onBlur={hidePeek}
                 onDragStart={(e) => { hidePeek(); dragging = t.id; setDrag(t.id); document.documentElement.classList.add('dnd'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(TAB_MIME, t.id); e.dataTransfer.setData('text/plain', title) }}
                 onDragEnd={() => { dragging = null; setDrag(null); document.documentElement.classList.remove('dnd') }}
                 onDragOver={(e) => { if (dragging && dragging !== t.id) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move' } }}
