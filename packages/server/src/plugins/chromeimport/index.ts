@@ -313,7 +313,12 @@ async function webTake(ctx: Ctx, input: z.infer<typeof takeBody>): Promise<{ coo
 }
 
 function routes(app: Hono, ctx: Ctx): void {
-  app.use('/api/chromeimport/*', ownerOnly) // the owner's real Chrome logins: a paired device (phone, extension) never reaches them
+  // The owner's real Chrome logins: a paired device (phone, extension) never reaches them. E22: it may read the grants list and revoke (lowers autonomy), nothing else.
+  app.use('/api/chromeimport/*', (c, next) => {
+    const p = c.req.path.replace(/\/$/, '')
+    const lowers = (c.req.method === 'GET' && (p === '/api/chromeimport/grants/all' || p === '/api/chromeimport/grants')) || (c.req.method === 'DELETE' && p.startsWith('/api/chromeimport/grants/'))
+    return lowers ? next() : ownerOnly(c, next)
+  })
   app.post('/api/chromeimport/web-share', safe('web_share', async (c) => c.json(await webShare(ctx, webBody.parse(await c.req.json())))))
   app.post('/api/chromeimport/web-take', safe('web_take', async (c) => c.json(await webTake(ctx, takeBody.parse(await c.req.json())))))
   app.post('/api/chromeimport/signin', safe('signin', async (c) => c.json(await signin(ctx, signinBody.parse(await c.req.json())))))

@@ -29,7 +29,7 @@ function setup() {
   const app = createApp(m.ctx, 'tok')
   const bot = m.ctx.agents.create({ name: 'Bot' })
   const post = (tok: string, path: string, body: unknown) => app.request(path, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  return { ...m, bot, post }
+  return { ...m, app, bot, post }
 }
 const ck = (host: string, name: string): ChromeCookie => ({ host, name, value: `${SENT}-${name}`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expires: 2_000_000_000 })
 
@@ -50,5 +50,21 @@ test('a paired device token must not plant cookies into a Bot browser with web-s
     const r = await s.post('dev-token', '/api/chromeimport/web-share', { agentId: s.bot.id, site: 'example.com', cookies: [ck('.example.com', 'fixated')] })
     console.log(`device web-share -> HTTP ${r.status}`)
     assert.equal(r.status, 403)
+  } finally { s.cleanup() }
+})
+
+test('E22: a device may list and revoke logins (lowers autonomy) but not reach origins or import', async () => {
+  const s = setup()
+  try {
+    assert.equal((await s.post('tok', '/api/chromeimport/web-share', { agentId: s.bot.id, site: 'example.com', cookies: [ck('.example.com', 'sess')] })).status, 200)
+    const dev = { authorization: 'Bearer dev-token' }
+    const all = await s.app.request('/api/chromeimport/grants/all', { headers: dev })
+    assert.equal(all.status, 200)
+    const id = ((await all.json()) as { id: string }[])[0]!.id
+    assert.equal((await s.app.request(`/api/chromeimport/grants?agentId=${s.bot.id}`, { headers: dev })).status, 200)
+    assert.equal((await s.app.request('/api/chromeimport/origins', { headers: dev })).status, 403)
+    assert.equal((await s.post('dev-token', '/api/chromeimport/import', { agentId: s.bot.id, sites: ['example.com'] })).status, 403)
+    const del = await s.app.request(`/api/chromeimport/grants/${id}`, { method: 'DELETE', headers: dev })
+    assert.ok(del.status === 200 || del.status === 204, `revoke -> ${del.status}`)
   } finally { s.cleanup() }
 })
