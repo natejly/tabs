@@ -28,6 +28,8 @@
 .bt-empty p { margin: 0; }
 .bt-empty.inner { align-items: center; text-align: center; background: transparent; color: #5C5C6E; }
 .bt-empty.inner strong { color: #1A1A22; }
+.bt-empty.inner .bt-btn { color: #1A1A22; border-color: #8A8A99; } /* the stage is a light page in both themes: theme text colour made the button label invisible in dark */
+.bt-empty.inner .bt-btn:hover:not(:disabled) { background: rgba(0, 0, 0, .06); }
 .bt > .bt-empty { margin: auto; }
 .bt-btn { min-height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .bt-btn:hover:not(:disabled) { background: var(--surface-hover); }

@@ -39,7 +39,8 @@ async function expectContained(page: Page) {
   expect(bad).toEqual([])
 }
 
-test('split panes: composer and footer stay inside each pane; flush strip; shots', async ({ page, env, theme }) => {
+test('split panes: composer and footer stay inside each pane; flush strip; shots', async ({ page, env, theme, size }) => {
+  test.skip(size.width < 1000, 'sets its own 1280/1600 windows and splits need a stage of 900px+; the 900px project cannot grow past the screen')
   test.setTimeout(150_000)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -49,14 +50,16 @@ test('split panes: composer and footer stay inside each pane; flush strip; shots
   mkdirSync(SHOTS, { recursive: true })
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
   const kite = await call('POST', '/api/agents', { name: 'Kite' })
+  for (const n of ['Split A', 'Split B', 'Split C']) await call('POST', '/api/agents', { name: n }) // fresh Bots: the seeded ones carry threads (and so tabs) from earlier specs in this worker
+  await page.evaluate(() => localStorage.removeItem('boathouse.workbench')) // the app is shared by the project's specs: start from no tabs
   await page.reload()
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-  for (const [i, bot] of ['Bot 01', 'Bot 02', 'Bot 05'].entries()) {
+  await page.locator('.rail').getByRole('button', { name: 'Split A', exact: true }).click()
+  for (const [i, bot] of ['Split A', 'Split B', 'Split C'].entries()) {
     await page.keyboard.press('ControlOrMeta+t') // a blank tab; picking a Bot turns it into a fresh thread with that Bot
     await page.locator('.wb-nt-botbtn').filter({ hasText: bot }).click()
     await expect(page.locator('.wb-strip [role="tab"]').nth(i).locator('.wb-ava')).toBeVisible({ timeout: 10_000 })
   }
-  await expect(page.locator('.wb-strip [role="tab"] .wb-ava')).toHaveCount(3)
+  await expect.poll(() => page.locator('.wb-strip [role="tab"] .wb-ava').count()).toBeGreaterThanOrEqual(3) // Split A's own thread tab may come with it
   await expect(page.locator('.wb-strip [data-tab^="thread:new:"]')).toHaveCount(0, { timeout: 10_000 }) // temporary ids settled
   const tid = (i: number) => page.locator('.wb-strip [data-tab]').nth(i).getAttribute('data-tab').then((t) => t!)
   const stage = page.locator('.wb-stage')
