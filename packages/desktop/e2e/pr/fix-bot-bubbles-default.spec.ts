@@ -43,7 +43,7 @@ test('Bot replies are bubbles by default: left, character on the first of a turn
     await expect(page.locator('.turn-ava')).toHaveCount(0) // no character beside Bot replies
     const b = (await bub.boundingBox())!, col = (await page.locator('.transcript-col').boundingBox())!
     expect(Math.abs(b.x - col.x)).toBeLessThanOrEqual(2) // bubbles sit flush left of the column
-    expect(await bub.evaluate((n) => getComputedStyle(n).borderTopLeftRadius)).toBe('18px')
+    expect(await bub.evaluate((n) => getComputedStyle(n).borderTopLeftRadius)).toBe('16px') // #827: 16px bubble corners (was 18px)
     expect(await bub.evaluate((n) => getComputedStyle(n).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     // wide content scrolls inside the bubble, never past it
     for (const sel of ['.md-table', '.codeblock pre']) {

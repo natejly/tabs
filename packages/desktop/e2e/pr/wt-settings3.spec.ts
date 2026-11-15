@@ -68,7 +68,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
   // the autonomy level lives on Privacy & Approvals, visible without Dev mode
   await openSettingsPage(page, 'Approvals & privacy')
-  await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Autonomy level' })).toBeVisible()
 })
 
 test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session view or Hands-free rows (Autonomy is on Approvals & privacy)', async ({ page }) => {

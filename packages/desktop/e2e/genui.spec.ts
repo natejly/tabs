@@ -23,7 +23,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator(`.composer textarea[placeholder^="Message ${name}"]`) // since #828 a Main chat is already open after a reload: wait for this Bot's own composer
   await expect(box).toBeVisible()
   await page.evaluate(() => {
     const w = window as unknown as { __sawLive?: boolean }

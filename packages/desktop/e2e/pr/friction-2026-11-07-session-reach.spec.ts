@@ -67,6 +67,8 @@ async function load(page: Page, sc: Scenario) {
 }
 const openBot = async (page: Page, id: string) => {
   await page.locator(`.rail [data-id="${id}"]`).click()
+  const botName = await page.locator(`.rail [data-id="${id}"]`).first().getAttribute('aria-label')
+  if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): the side-panel toggle below must be this Bot's
   const show = page.getByRole('button', { name: 'Show side panel' })
   if (await show.isVisible().catch(() => false)) await show.click()
 }
@@ -80,7 +82,7 @@ test('a Bot that never coded, or not lately, keeps the quiet pane', async ({ pag
   await page.waitForTimeout(1500) // past a poll
   await expect(codingTab(page)).toHaveCount(0)
   await page.getByRole('tab', { name: 'Details' }).click()
-  await expect(page.locator('#pane-body')).toHaveText(/^Nothing running/) // an idle Bot's Details tab shows only its empty state
+  await expect(page.locator('#pane-body')).toHaveText(/Nothing running/) // an idle Bot's Details tab shows only its empty state (under the "This thread" section, 98febe61)
   await load(page, { sessions: [session(env.throwaway, { createdAt: Date.now() - 30 * DAY, endedAt: Date.now() - 30 * DAY + 60_000 })], tasks: [] })
   await openBot(page, env.throwaway)
   await page.waitForTimeout(1500)

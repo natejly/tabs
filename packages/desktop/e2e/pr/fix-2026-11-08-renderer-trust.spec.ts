@@ -20,7 +20,7 @@ test('side pane at narrow width leaves the composer usable; tabs stay on one row
 
 test('sidebar search tooltip says Search, not More', async ({ page }) => {
   await page.locator('.rail').waitFor()
-  await page.locator('[data-shortcut="switcher"]').hover()
+  await page.locator('[data-shortcut="new"]').hover() // the search tile is the ⌘N box's entry now (#812 dropped the switcher)
   await expect(page.locator('.tip')).toContainText(/^Search · /)
 })
 

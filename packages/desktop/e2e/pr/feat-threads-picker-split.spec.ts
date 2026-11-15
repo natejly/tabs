@@ -68,10 +68,12 @@ test('split view: separate cards with a gap; right pane tabs are clean', async (
     const [a, b] = [await boxOf(tiles.nth(0)), await boxOf(tiles.nth(1))]
     const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a
     const top = a.y < b.y ? a : b, bottom = a.y < b.y ? b : a
-    // side by side or stacked, whichever the grid picked: the cards are separated by a gap
-    expect(Math.max(right.x - (left.x + left.width), bottom.y - (top.y + top.height))).toBeGreaterThanOrEqual(6)
-    const mainTop = (await boxOf(page.locator('.main'))).y
-    expect(top.y - mainTop).toBeLessThanOrEqual(8) // cards start where the single card does
+    // side by side or stacked, whichever the grid picked: the panes are flush with a 1px divider (#835: no gap between cards any more), never overlapping
+    const gap = Math.max(right.x - (left.x + left.width), bottom.y - (top.y + top.height))
+    expect(gap).toBeGreaterThanOrEqual(-0.5)
+    expect(gap).toBeLessThanOrEqual(3)
+    const strip = await boxOf(page.getByRole('tablist', { name: 'Open tabs' }))
+    expect(top.y - (strip.y + strip.height)).toBeLessThanOrEqual(8) // top-row panes sit flush under the tab strip (#835)
   }).toPass({ timeout: 7000 })
   await shot(page, env, 'split')
   await page.locator('.tile').first().getByRole('button', { name: /minimi/i }).first().click().catch(() => {})

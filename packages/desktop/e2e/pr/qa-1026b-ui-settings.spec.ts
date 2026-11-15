@@ -33,15 +33,15 @@ test('chat reply then Usage Details shows payer labels; Models and Usage reachab
 
 test('Privacy & Approvals shows derived default (High) and a change persists', async ({ page, env }) => {
   await settings(page, 'Approvals & privacy')
-  const sel = page.getByLabel('Autonomy level')
-  await expect(sel).toHaveValue('high')
+    await expect(page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Act on its own' })).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByText('Set these myself')).toHaveCount(0) // hidden without Dev mode / override
-  await sel.selectOption('careful')
+  await page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Ask first' }).click()
   await expect.poll(async () => (await (await fetch(env.url + '/api/settings', { headers: { authorization: `Bearer ${env.token}` } })).json()).autonomy).toBe('careful')
   await page.reload(); await page.locator('.rail').waitFor()
   await settings(page, 'Approvals & privacy')
-  await expect(page.getByLabel('Autonomy level')).toHaveValue('careful')
-  await page.getByLabel('Autonomy level').selectOption('high')
+  await expect(page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Ask first' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Act on its own' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn on', exact: true }).click() // Act on its own asks first (#872)
   await expect.poll(async () => (await (await fetch(env.url + '/api/settings', { headers: { authorization: `Bearer ${env.token}` } })).json()).autonomy).toBe('high')
 })
 

@@ -87,19 +87,19 @@ for (const dev of [true, false]) {
     await openModels(page, dev)
     const card = page.getByRole('group', { name: 'Claude plan' })
     await expect(card.getByText('Sign-in expired')).toBeVisible()
-    await expect(card.getByText('Sign in: open Terminal and run claude auth login')).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Copy' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Sign in with Claude' })).toBeVisible() // the CLI's own login runs from the app now (the Terminal-and-Copy step is only the fallback after a failure)
     await expect(card.getByRole('button', { name: 'Use my Claude plan' })).toHaveCount(0)
     await expect(card.getByRole('link', { name: 'Install Claude Code' })).toHaveCount(0)
     await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
   })
 }
 
-test('not installed lists both steps', async ({ page }) => {
+test('not installed lists the install step; sign-in follows once it is installed', async ({ page }) => {
   await stub(page, { state: 'not_installed', enabled: false, prewarm: false })
   await openModels(page, false)
   const card = page.getByRole('group', { name: 'Claude plan' })
   await expect(card.getByText('Not connected', { exact: true })).toBeVisible()
-  await expect(card.getByRole('listitem')).toHaveCount(2)
+  await expect(card.getByRole('listitem')).toHaveCount(1)
   await expect(card.getByRole('link', { name: 'Install Claude Code' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Sign in with Claude' })).toHaveCount(0)
 })

@@ -27,6 +27,7 @@ async function openWith(page: import('@playwright/test').Page, env: { url: strin
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
 }
 const base = (sessionId: string, agentId: string, seq: number, at: number, entryId: string, body: unknown) => ({ seq, updatedSeq: seq, entryId, agentId, sessionId, createdAt: at + seq, body })
 
@@ -56,6 +57,7 @@ test('a throwing entry and an unknown kind leave the chat and composer working',
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
   await expect(page.getByText('This item needs a newer version of Boathouse.')).toHaveCount(1)
   await expect(page.getByText(/This item could not be shown\. .*items\.map/)).toHaveCount(1)
 })
@@ -69,6 +71,7 @@ test('a short canvas card is sized to its content, not 70% of the window', async
   try {
     await boot()
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+    await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('make the tiny canvas')
     await box.press('Enter')

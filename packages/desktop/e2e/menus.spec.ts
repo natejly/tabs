@@ -11,7 +11,7 @@ async function go(page: Page, label: string) {
   }
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(label)
-  await page.getByRole('option', { name: label, exact: true }).click()
+  await page.getByRole('option', { name: new RegExp(`^${label}\\b`) }).first().click() // the ⌘N box row's name carries its shortcut or verb hint (Create ↵), so match the label as a prefix
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 

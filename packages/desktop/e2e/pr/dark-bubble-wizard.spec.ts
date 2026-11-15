@@ -22,7 +22,7 @@ async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer, or the text lands in the old one
 }
 
 test('dark chat bubble is a dark surface; text, link, code and table stay readable', async ({ page, env, theme }) => {

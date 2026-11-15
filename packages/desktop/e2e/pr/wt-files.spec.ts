@@ -35,7 +35,7 @@ test('files: the Library has one search that filters the grid, and a file opens 
   await expect(editor).toHaveCount(0)
   await page.keyboard.press('Escape') // leaves the expanded overlay
   await expect(main).toHaveCount(0)
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  const pane = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file is a workbench tab pane (the Bot panel hosts no viewer)
   await expect(pane.getByRole('button', { name: /^Share/ })).toBeVisible()
 })
 
