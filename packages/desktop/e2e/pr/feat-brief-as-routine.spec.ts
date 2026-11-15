@@ -65,6 +65,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   const r = await call('POST', '/api/routines', { agentId: id, name: 'Pane edit', prompt: 'old words', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 07"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 07' })).toBeVisible() // the rail click swaps the open Main chat for Bot 07's: ⌘I before that lands on the old one
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()

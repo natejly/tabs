@@ -1,4 +1,4 @@
-import { boxOf, expect, inside, test, viewport } from '../fixtures'
+import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -17,10 +17,7 @@ const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env
 let n = 0
 const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}`; const a = await call(env, 'POST', '/api/agents', { name }); return { name, id: a.id as string } }
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await openBotChat(page, name)
 }
 const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
 const SURFACES = ['.right-pane', '.side-panel', '.fullview']
@@ -105,13 +102,14 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
 test('path back: card opens a viewer; Expand, Restore, Close shows the list', async ({ page, env, boot }) => {
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
-  await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true })).toBeVisible() // the card opens the file as a workbench tab (the Bot panel hosts no viewer)
   await page.getByRole('button', { name: 'Expand', exact: true }).click()
   await expect(page.locator('.fullview')).toBeVisible()
   await page.locator('.fullview').getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(page.locator('.right-pane').getByRole('heading', { name: 'Files' })).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true })).toHaveCount(0) // Close drops the tab and the chat is back
+  await expect(page.locator('.composer textarea')).toBeVisible()
 })
 
 test('card actions overlay the thumbnail: no reserved band, no shift on hover, focus reveals, touch is in flow', async ({ page, env, boot }) => {
@@ -151,7 +149,7 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   await card.hover()
   const sp = (await bar.locator('.spacer').boundingBox())!
   await page.mouse.click(sp.x + sp.width / 2, sp.y + sp.height / 2)
-  await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true })).toBeVisible()
 })
 
 test('overlay bar on a v3 card: controls stay inside, Changes, History and the file menu open unclipped', async ({ page, env, boot }) => {
@@ -170,7 +168,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     if (i < 2) await page.waitForTimeout(500)
   }
   const card = page.locator('.transcript .doc-card:not(.gone)').last()
-  await expect(card.locator('.version-menu')).toHaveCount(2, { timeout: 15_000 }) // Changes and History
+  await expect(card.locator('.version-menu')).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
   const bar = card.locator('.doc-card-actions')
   await card.hover()
   await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
@@ -179,7 +177,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
   const [sw, cw] = await bar.evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(sw, `bar scrollWidth vs clientWidth ${cw}`).toBeLessThanOrEqual(cw + 1)
   for (const c of await bar.locator('summary, button').all()) expect(inside(await boxOf(c), cb), `control ${await c.innerText()} inside card`).toBe(true)
   const vp = await viewport(page)
-  for (const name of ['Changes in this version', 'Version history']) {
+  for (const name of ['Changes in this version']) {
     const menu = card.locator('.version-menu', { has: page.locator(`summary[aria-label="${name}"]`) })
     await menu.locator('summary').click()
     const pop = menu.locator('.version-list')

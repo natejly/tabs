@@ -26,7 +26,7 @@ test('crews: hidden in plain mode, members still listed; Dev mode shows them', a
   await expect(rail.locator(`[data-id="${member}"]`).first()).toBeAttached() // a crew member must not vanish
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
-  await expect(page.getByRole('option', { name: 'New crew', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /^New crew\b/ })).toBeVisible() // the ⌘N box offers New crew to everyone (8f38876a; wt-more asserts the same), though the rail still hides crews in plain mode
   await page.keyboard.press('Escape')
   await rail.locator(`[data-id="${member}"]`).first().click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
@@ -36,7 +36,7 @@ test('crews: hidden in plain mode, members still listed; Dev mode shows them', a
   await devOn(page)
   await expect(rail.locator('.rail-folder, .rail-row-crew').first()).toBeVisible()
   await page.keyboard.press('ControlOrMeta+n')
-  await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^New crew\b/ })).toBeVisible()
   await page.keyboard.press('Escape')
 })
 

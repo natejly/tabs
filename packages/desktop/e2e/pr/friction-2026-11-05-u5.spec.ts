@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test, type Box } from '../fixtures'
+import { boxOf, expect, openBotChat, test, type Box } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
@@ -11,10 +11,7 @@ const call = (env: Env, method: string, path: string, body?: unknown) =>
   })
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
+  await openBotChat(page, name)
 }
 const hit = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 const FILLER = 'filler line\n\n'.repeat(40)

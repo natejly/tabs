@@ -21,6 +21,7 @@ export function pageOf(idOrLabel: string): SettingsPage {
 export async function openSettingsPage(page: Page, idOrLabel: string): Promise<void> {
   const label = PAGE_LABELS[pageOf(idOrLabel)]
   if (!(await page.locator('.settings-page').first().isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-page').first().waitFor() // the nav renders a beat after the click: checking tab visibility first sent a wide window to the narrow select
   const tab = page.locator('.set-nav').getByRole('tab', { name: label, exact: true })
   if (await tab.isVisible()) await tab.click()
   else await page.getByLabel('Settings page', { exact: true }).selectOption({ label })

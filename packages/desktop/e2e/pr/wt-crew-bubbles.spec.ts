@@ -33,8 +33,7 @@ test('crew chat: dots only during streaming, sender name on the first bubble and
   const n = await runs.count()
   for (let i = 0; i < n; i++) {
     const r = runs.nth(i)
-    const first = (await r.getAttribute('class'))!.includes('first')
-    await expect(r.locator('.sender-avatar > *')).toHaveCount(first ? 1 : 0)
+    await expect(r.locator('.sender-avatar > *')).toHaveCount(0) // names only, no character beside crew replies (#820; see crew-avatar-top)
   }
   await expect(page.locator('.sender-run .byline')).toHaveCount(0) // no duplicate name inside the bubble
   // owner messages get no sender avatar

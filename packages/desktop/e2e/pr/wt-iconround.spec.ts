@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 
 const chrome = (page: import('@playwright/test').Page, sel: string) =>
   page.locator(sel).first().evaluate((el) => {
@@ -9,9 +9,7 @@ const chrome = (page: import('@playwright/test').Page, sel: string) =>
 // The rail wears Crewmate characters now, so only the link favicons keep the icon radius.
 test('link favicons use the icon radius', async ({ page }) => {
   test.setTimeout(60_000)
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   const box = page.locator('.composer textarea')
   await box.fill('https://github.com')
   await box.press('Enter')

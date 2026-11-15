@@ -32,7 +32,9 @@ test('shimmer status: no ellipsis, 14px (the mockup status line, a step under th
   expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px')
   const rx = await reply.evaluate((e) => (e.closest('.assistant') ?? e).getBoundingClientRect().left)
   test.info().annotations.push({ type: 'alignment', description: `shimmer x=${sh!.x} reply x=${rx}` })
-  expect(Math.abs(sh!.x - rx), `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(4)
+  // The status row leads with the Bot's 28px mini character (#824), so the shimmer text starts that far (plus its gap) right of the reply's left edge.
+  expect(sh!.x - rx, `shimmer x=${sh!.x} reply x=${rx}`).toBeGreaterThanOrEqual(0)
+  expect(sh!.x - rx, `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(28 + 12 + 4)
 })
 
 test('composer while busy: no stop button, steer label, "stop!" ends the turn early', async ({ page }) => {

@@ -246,7 +246,7 @@ test('plain mode shows your own controls: appearance extras under More, by-Bot u
 
 test('palette: Memory lands on the lists, Voice lands on Voice, Stop all and Resume work', async ({ page, env }) => {
   await palette(page, 'memory')
-  await page.getByRole('option', { name: 'Memory', exact: true }).click()
+  await page.getByRole('option', { name: /^Memory\b/ }).first().click() // the ⌘N box row's name carries its shortcut or verb hint
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory & files', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.settings-page').getByLabel('Bot', { exact: true })).toBeVisible()
   // Dev adds the search-model status, after the Bot select.
@@ -262,15 +262,15 @@ test('palette: Memory lands on the lists, Voice lands on Voice, Stop all and Res
   await setDev(page, false)
 
   await palette(page, 'voice')
-  await page.getByRole('option', { name: 'Voice', exact: true }).click()
+  await page.getByRole('option', { name: /^Voice\b/ }).first().click()
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Voice & shortcuts', exact: true })).toHaveAttribute('aria-selected', 'true')
 
   expect(await halted(env)).toBe(false)
   await palette(page, 'stop all')
-  await page.getByRole('option', { name: 'Stop all', exact: true }).click()
+  await page.getByRole('option', { name: /^Stop all\b/ }).first().click()
   await expect.poll(() => halted(env)).toBe(true)
   await palette(page, 'resume')
-  await page.getByRole('option', { name: 'Resume', exact: true }).click()
+  await page.getByRole('option', { name: /^Resume\b/ }).first().click()
   const confirm = page.getByRole('dialog').getByRole('button', { name: /^Resume \d+ routine/ })
   if (await confirm.isVisible({ timeout: 1500 }).catch(() => false)) await confirm.click()
   await expect.poll(() => halted(env)).toBe(false)
@@ -278,7 +278,7 @@ test('palette: Memory lands on the lists, Voice lands on Voice, Stop all and Res
 
 test('cheat sheet lists Stop all; the composer Model picker is visible in plain mode', async ({ page }) => {
   await palette(page, 'keyboard shortcuts')
-  await page.getByRole('option', { name: 'Keyboard shortcuts', exact: true }).click()
+  await page.getByRole('option', { name: /^Keyboard shortcuts\b/ }).first().click()
   await expect(page.locator('.cheat-row', { hasText: 'Stop all' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.locator('.rail-bot').first().click()

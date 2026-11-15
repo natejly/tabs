@@ -31,8 +31,11 @@ const freshBot = async (env: Env, name: string) => {
   return bot
 }
 const open = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API is not in the ⌘N box until the app reloads its roster; Enter before that would ask Boathouse instead
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name)
+  await expect(page.getByRole('option', { name: new RegExp(name) }).first()).toBeVisible() // see above
+  await page.keyboard.press('Enter')
+  await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer
 }
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const say = async (page: Page, text: string) => { await box(page).fill(text); await box(page).press('Enter') }

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, deleteBotsItCreates, expect, test } from './fixtures'
+import { boxOf, deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
@@ -36,12 +36,7 @@ function script(file: string, extra: Record<string, Entry>) {
 }
 
 const sh = (page: Page) => page.locator('.rail')
-const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828), so any composer proves nothing
 
 test.describe.configure({ mode: 'serial' })
 deleteBotsItCreates()

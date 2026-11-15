@@ -129,7 +129,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.locator('.composer textarea').fill('hello crew')
   await page.locator('.composer textarea').press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.sender-run.last .sender-avatar > *').first()).toBeVisible()
+  await expect(page.locator('.sender-run .sender-avatar')).toHaveCount(0) // names only, no character beside crew replies (#820)
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
   await shot(page, 'crew-bubbles')
 

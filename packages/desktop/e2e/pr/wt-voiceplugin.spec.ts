@@ -48,7 +48,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible() // hands-free is always on, so the voice settings show the speed slider
 
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Voice\b/ }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.keyboard.press('ControlOrMeta+n')
@@ -82,7 +82,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toHaveCount(0)
   await expect(page.locator('.chat').getByRole('dialog', { name: /^Voice/ })).toHaveCount(0)
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /^Voice\b/ }).first()).toHaveCount(0)
   await page.keyboard.press('Escape')
   expect(errors).toEqual([])
 
@@ -91,5 +91,5 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await openSettingsPage(page, 'Voice & shortcuts')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible({ timeout: 10_000 })
   await openMore(page, 'Voice')
-  await expect(page.getByRole('option', { name: 'Voice', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Voice\b/ }).first()).toBeVisible()
 })

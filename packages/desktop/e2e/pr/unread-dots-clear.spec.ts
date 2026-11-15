@@ -21,15 +21,19 @@ test('a reply in a visible split-screen tile that is not focused raises no dot',
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]
   const a = bots.find((b) => b.name === 'Bot 01')!, b = bots.find((x) => x.name === 'Bot 02')!
-  await page.evaluate(([x, y]) => { localStorage.setItem('tiles.layout', JSON.stringify({ dir: 'row', a: { bot: x }, b: { bot: y }, ratio: 0.5 })); localStorage.setItem('tiles.focus', x!) }, [a.id, b.id])
-  await page.reload()
-  await page.locator('.rail').waitFor()
   await page.locator(`.rail [data-id="${a.id}"]`).click()
-  await expect(page.locator(`.tile[data-bot="${b.id}"]`)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
+  // split Bot 02 to the right from the ⌘N box (the old tiles.layout storage this seeded is gone with the workbench); Bot 01 keeps focus
+  await page.keyboard.press('ControlOrMeta+n')
+  await page.locator('.palette input').fill('Bot 02')
+  await expect(page.getByRole('option').first()).toHaveText(/Bot 02[\s\S]*Open/)
+  await page.keyboard.press('Shift+Enter')
+  const tileB = page.getByRole('region', { name: 'Chat with Bot 02' })
+  await expect(tileB).toBeVisible()
+  await page.getByRole('region', { name: 'Chat with Bot 01' }).getByRole('textbox', { name: 'Message' }).click()
   await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: b.id, text: 'unread-tile-probe', messageId: crypto.randomUUID() }) })
-  await expect(page.locator(`.tile[data-bot="${b.id}"] .assistant .md`).filter({ hasText: 'unread-tile-probe' })).toBeVisible({ timeout: 30_000 })
+  await expect(tileB.locator('.assistant .md').filter({ hasText: 'unread-tile-probe' })).toBeVisible({ timeout: 30_000 })
   await expect(rail(page, b.id)).toHaveCount(0)
-  await page.evaluate(() => { localStorage.removeItem('tiles.layout'); localStorage.removeItem('tiles.focus') })
 })
 
 /** Crew thread entries are filed under the crew id (members' turns post there), so a crew reply flags the crew, never a member Bot. */

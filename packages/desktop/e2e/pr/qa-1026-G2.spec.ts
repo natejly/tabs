@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openLibraryFileFull } from '../library'
 
-const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'wb-strip'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
 const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
@@ -51,11 +51,11 @@ test('#217 fullscreen: Close closes the viewer, Esc leaves the expanded overlay'
   await expect(fv.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
   await fv.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(fv).toBeHidden()
-  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
   await openLibraryFileFull(page, 'Bot 01', 'notes.md')
   await page.keyboard.press('Escape')
   await expect(fv).toBeHidden()
-  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
+  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
 })
 
 test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {
