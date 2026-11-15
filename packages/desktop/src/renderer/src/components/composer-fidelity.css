@@ -1,5 +1,5 @@
-/* Composer per the mockup: 46px pill, radius 23, 32px buttons, Bot-colored ring on focus. The resting border stays --control-border (>= 3:1); the focus border is --bot-strong (>= 3:1) and the soft ring is --bot-ring. Doubled selectors beat styles.css and glass.css regardless of import order. */
-.composer.composer { min-height: 46px; padding: 6px; gap: 0; border-radius: 23px; background: var(--surface-2); }
+/* Composer per the mockup: 50px pill (8px padding, 4px grid), radius 24, 32px buttons, Bot-colored ring on focus. The resting border stays --control-border (>= 3:1); the focus border is --bot-strong (>= 3:1) and the soft ring is --bot-ring. Doubled selectors beat styles.css and glass.css regardless of import order. */
+.composer.composer { min-height: 48px; padding: 8px; gap: 0; border-radius: 24px; background: var(--surface-2); }
 .composer.composer:has(.attachments, .reply-chip, .page-chip, .attach-error) { border-radius: 24px; gap: var(--s-1); }
 .composer.composer:focus-within { border-color: var(--bot-strong); box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px var(--bot-ring); }
 .composer .composer-row { gap: 8px; }
