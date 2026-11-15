@@ -377,7 +377,7 @@ export class Floor {
   }
   private line(e: Entry): { who: string; text: string } | undefined {
     const b = e.body
-    if (b.kind === 'user_message') return { who: b.from ? b.from.name : 'Owner', text: b.text }
+    if (b.kind === 'user_message') return { who: b.from ? b.from.name : b.initiator === 'user' ? 'Owner' : b.initiator === 'agent' ? 'Bot' : b.initiator[0]!.toUpperCase() + b.initiator.slice(1), text: b.text } // only a real owner message is the Owner
     if (b.kind === 'assistant_text' && !b.streaming) return { who: this.ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot', text: b.text }
     return undefined
   }
@@ -453,6 +453,8 @@ export class Floor {
       const l = this.line(e)
       return l ? [`[${l.who}]: ${clip(l.text)}`] : []
     })
+    // A routine/trigger/task payload this Bot has not yet seen is outside content: the turn that reads it starts tainted, even on the owner's next message.
+    for (const e of fresh) if (e.body.kind === 'user_message' && e.body.initiator !== 'user' && !e.body.from) this.taint.add(e.body.initiator)
     const crewmates = this.members().filter((m) => m.id !== botId).map((m) => `${m.name}${m.role ? ` (${m.role})` : ''}`)
     const ask = sp.wrap
       ? 'The crew has finished talking. Sum up in two to four sentences where they landed: what is agreed, what is still open, and the decision the owner has to make, if any. Do not repeat each message. Call pass only if there is nothing to sum up.'
