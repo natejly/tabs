@@ -1,5 +1,5 @@
 import type { Agent, ThreadInfo } from '@boathouse/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { notifyError } from '../context'
@@ -85,7 +85,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
     <div className="wb-strip" data-wb-strip
       onDragOver={(e) => { if (dragging && tiled.has(dragging)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
       onDrop={(e) => { if (dragging && tiled.has(dragging)) { e.preventDefault(); wbDispatch({ t: 'closePane', id: dragging }); dragging = null; setDrag(null) } }}>
-      <div className="wb-tabs" role="tablist" aria-label="Open tabs" ref={row} onKeyDown={onKeys}>
+      <div className="wb-tabs" role="tablist" aria-label="Open tabs" ref={row} onKeyDown={onKeys} style={{ '--tab-count': order.length } as CSSProperties}>
         {order.map((t, n) => {
           const bot = agents.find((a) => a.id === t.botId)
           const on = t.id === wb.focus
@@ -93,6 +93,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
           const st = th && threadStatus(th)
           const title = th?.main && bot ? bot.name : th ? threadTitle(th) : tabTitle(t)
           const label = t.kind === 'web' ? browserTabLabel('you', undefined, title) : t.kind === 'browser' || t.kind === 'botweb' ? browserTabLabel('bot', bot?.name, title) : title
+          const closable = t.kind !== 'main'
           const prev = order[n - 1], next = order[n + 1]
           const g = grouped.has(t.id), inPrev = g && !!prev && grouped.has(prev.id), inNext = g && !!next && grouped.has(next.id)
           const gap = n > 0 && (inPrev ? false : g || grouped.has(prev!.id) || prev!.botId !== t.botId)
@@ -102,10 +103,10 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') setRenaming(null) }} />
           )
           return (
-            <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${g ? ' grouped' : ''}${inPrev ? ' g-mid' : ''}${inNext ? ' g-join' : ''}${drag === t.id ? ' dragging' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
+            <div key={t.id} role="presentation" className={`wb-tab bot-scope${t.kind === 'web' ? ' plain' : ''}${on ? ' on' : ''}${tiled.has(t.id) ? ' tiled' : ''}${gap ? ' gap' : ''}${g ? ' grouped' : ''}${inPrev ? ' g-mid' : ''}${inNext ? ' g-join' : ''}${drag === t.id ? ' dragging' : ''}${order.length > 10 ? ' crowded' : ''}`} style={botStyleOf(bot)} data-tab={t.id}>
               <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className="wb-tab-btn" draggable
                 aria-label={label} title={label}
-                onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t) } }}
+                onClick={() => { hidePeek(); activate(t.id) }} onAuxClick={(e) => { if (closable && e.button === 1) { e.preventDefault(); closeTab(t) } }}
                 onContextMenu={(e) => { e.preventDefault(); hidePeek(); setMenu({ x: e.clientX, y: e.clientY, t }) }}
                 onPointerEnter={(e) => { if (drag || e.pointerType === 'touch') return; if (th) showPeek({ t: th }, e.currentTarget, false); else if (tabKindOf(t.kind)?.peek) showPeek({ tab: t }, e.currentTarget, false) }} onPointerLeave={hidePeek}
                 onFocus={(e) => { if (th && e.currentTarget.matches(':focus-visible')) showPeek({ t: th }, e.currentTarget, true) }} onBlur={hidePeek}
@@ -122,7 +123,7 @@ export function WorkTabs({ wb, agents, closeTab, activate }: { wb: WbState; agen
                 {t.kind === 'canvas' && <span className="wb-live" role="img" aria-label="Live" />}
                 {t.dirty && <span className="wb-dirty" role="img" aria-label="Unsaved changes" />}
               </button>
-              <button type="button" className="wb-x" aria-label={`Close ${label}`} tabIndex={-1} onClick={() => closeTab(t)}><Icon name="x" size={10} /></button>
+              {closable && <button type="button" className="wb-x" aria-label={`Close ${label}`} tabIndex={-1} onClick={() => closeTab(t)}><Icon name="x" size={10} /></button>}
             </div>
           )
         })}
