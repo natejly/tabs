@@ -4,7 +4,7 @@ import type { CdpClient } from '../../slots.js'
 export { hostMatches } from '@boathouse/protocol'
 import { hostMatches } from '@boathouse/protocol'
 
-interface Live { name: string; domain: string; path: string }
+interface Live { name: string; domain: string; path: string; secure?: boolean }
 const live = async (cdp: CdpClient): Promise<Live[]> => ((await cdp.send('Storage.getCookies', {})) as { cookies?: Live[] }).cookies ?? []
 
 /** The Bot's own browser cookies for these sites (names only, never kept). */
@@ -13,7 +13,7 @@ export const liveFor = async (cdp: CdpClient, sites: string[]): Promise<Live[]> 
 /** Removes every cookie of these sites, including ones the Bot's browsing added later. An already-expired cookie is how a cookie is deleted. */
 export async function removeSites(cdp: CdpClient, sites: string[]): Promise<number> {
   const gone = await liveFor(cdp, sites)
-  if (gone.length) await cdp.send('Storage.setCookies', { cookies: gone.map((c) => ({ name: c.name, value: '', domain: c.domain, path: c.path, expires: 1 })) })
+  if (gone.length) await cdp.send('Storage.setCookies', { cookies: gone.map((c) => ({ name: c.name, value: '', domain: c.domain, path: c.path, ...(c.secure !== undefined ? { secure: c.secure } : {}), expires: 1 })) })
   return gone.length
 }
 
