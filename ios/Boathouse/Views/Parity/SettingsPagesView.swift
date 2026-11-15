@@ -397,7 +397,6 @@ struct LoginsSettingsView: View {
     @State private var rows: [ChromeLogin] = []
     @State private var loaded = false
     @State private var error: String?
-    @State private var importing = false
 
     var body: some View {
         List {
@@ -411,23 +410,19 @@ struct LoginsSettingsView: View {
                                 Text(LoginsModel.line(l, now: Date().timeIntervalSince1970 * 1000)).font(.caption).foregroundStyle(Theme.text3)
                             }
                             Spacer()
-                            if LoginsModel.needsRenew(l) { Button("Renew") { renew = l; importing = true }.buttonStyle(.bordered) }
                             Button("Revoke", role: .destructive) { revoke(l) }.buttonStyle(.borderless)
                         }
                     }
                 }
             }
-            Section { Text("Only cookies are copied. Cookie values are never shown on the phone or sent to the AI model. Revoke removes them from the Bot's computer.").font(.footnote).foregroundStyle(Theme.text3) }
+            Section { Text("Only cookies are copied. Cookie values are never shown on the phone or sent to the AI model. Revoke removes them from the Bot's computer. Import Chrome logins on your Mac.").font(.footnote).foregroundStyle(Theme.text3) }
         }
         .disabled(!state.canWrite && loaded)
         .parityChrome("Logins")
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Import") { renew = nil; importing = true }.disabled(!state.canWrite) } }
         .refreshable { await load() }
         .task { await load() }
-        .sheet(isPresented: $importing, onDismiss: { Task { await load() } }) { LoginsImportSheet(botId: renew?.agentId, site: renew?.site) }
     }
 
-    @State private var renew: ChromeLogin?
 
     private func revoke(_ l: ChromeLogin) {
         Task { if await state.attempt({ try await state.api?.revokeChromeLogin(l.id) }) { await load() } }
