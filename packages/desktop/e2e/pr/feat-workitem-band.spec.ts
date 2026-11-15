@@ -26,9 +26,11 @@ async function openBot(page: Page, name: string) {
   await page.locator('.palette input').fill(name)
   await expect(page.locator('.palette').getByText(name, { exact: true }).first()).toBeVisible() // the new Bot may reach the app a beat after the API call
   await page.keyboard.press('Enter')
-  await expect(page.locator('.chat-id, .chat-bar').getByText(name).first()).toBeVisible()
+  await expect(page.locator(`.chat-id[title*="${name}"]`).first()).toBeVisible() // #839 pane identity; its title always carries the Bot's name (the label may be a thread title)
 }
 async function send(page: Page, text: string) {
+  await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
@@ -99,7 +101,7 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await expect(page.getByText('hello').first()).toBeVisible()
 
   // the file opened as a workbench tab: step back to the thread, the section is still in the pane
-  await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click() // back to the Bot's chat pane (a file opens as a tab in the one pane, #828)
   if (!(await band.isVisible())) await page.keyboard.press('ControlOrMeta+i')
   await expect(band).toBeVisible()
 

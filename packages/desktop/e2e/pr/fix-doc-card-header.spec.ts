@@ -15,7 +15,10 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
   return r.json() as Promise<any>
 }
-const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
+const say = async (page: Page, text: string) => {
+  await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot starts its setup run; a message typed during it is lost
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
+  const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
   const ok = page.locator('button[title^="Approve"]').first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()

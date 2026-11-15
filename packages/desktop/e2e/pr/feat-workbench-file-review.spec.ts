@@ -16,7 +16,10 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
   return r.json() as Promise<any>
 }
 const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...entries, ...JSON.parse(before) }, null, 2))
-const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
+const say = async (page: Page, text: string) => {
+  await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot starts its setup run; a message typed during it is lost
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
+  const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
 const approveIfAsked = async (page: Page) => {
   const ok = page.locator('button[title^="Approve"]').first()
   if (await ok.waitFor({ timeout: 3000 }).then(() => true, () => false)) await ok.click()
@@ -35,9 +38,15 @@ test('review: diff on open, Keep, Revert, edit + Cmd+S, concurrent Bot write -> 
   })
   await boot()
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
+  // The Bot is driven through the API: the file view is a tab in the one pane (#828), so the chat composer is not on screen while it is open.
   const botSays = async (p: string, wait: number) => {
-    await say(page, p); await approveIfAsked(page)
-    await expect.poll(async () => (await call(env, 'GET', `/api/files/${file.id}`)).version, { timeout: 30_000 }).toBe(wait)
+    await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {})
+    await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((b: { id: string }) => b.id === bot.id).status, { timeout: 20_000 }).toBe('idle')
+    await call(env, 'POST', '/api/sendPrompt', { agentId: bot.id, messageId: crypto.randomUUID(), text: p })
+    await expect.poll(async () => {
+      for (const ap of await call(env, 'GET', '/api/approvals')) await call(env, 'POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
+      return (await call(env, 'GET', `/api/files/${file.id}`)).version
+    }, { timeout: 30_000 }).toBe(wait)
   }
   const reviewed = async () => (await call(env, 'GET', `/api/files/${file.id}/reviewed`)).version
 
