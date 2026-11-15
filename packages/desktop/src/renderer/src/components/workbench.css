@@ -11,7 +11,7 @@
 .wb-tab.plain { --bot: var(--text-3); --bot-strong: var(--text-3); } /* the owner's own Browser tab is neutral; a Bot-driven one takes the Bot's color */
 .wb-tab.gap { margin-left: var(--s-3); }
 .wb-tab:hover:not(.on) .wb-tab-btn::before { content: ''; position: absolute; inset: 3px 2px 3px 0; border-radius: 8px; background: var(--surface-hover); pointer-events: none; }
-.wb-tab.on { background: var(--bg); box-shadow: inset 0 2px 0 var(--bot-strong); z-index: 1; } /* same background as the pane below, no bottom border: the tab and the pane read as one sheet */
+.wb-tab.on { background: var(--bg); z-index: 1; } /* same background as the pane below, no bottom border: the tab and the pane read as one sheet */
 .wb-tab.on::before, .wb-tab.on::after { content: ''; position: absolute; bottom: 0; width: 12px; height: 12px; opacity: 1; pointer-events: none; }
 .wb-tab.on::before { left: -12px; background: radial-gradient(circle at 0 0, transparent 11px, var(--bg) 12px); }
 .wb-tab.on::after { right: -12px; background: radial-gradient(circle at 100% 0, transparent 11px, var(--bg) 12px); }
@@ -22,7 +22,7 @@
 .wb-tab.grouped { box-shadow: inset 0 -1px 0 var(--border-strong); } /* one split: members share a run with no gap and a joined underline */
 .wb-tab.g-join { border-top-right-radius: 0; }
 .wb-tab.g-mid { border-top-left-radius: 0; }
-.wb-tab.grouped.on { box-shadow: inset 0 2px 0 var(--bot-strong); }
+.wb-tab.grouped.on { box-shadow: none; }
 .wb-tab.dragging { opacity: .45; }
 .wb-tab-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 24px 0 8px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .wb-tab:hover .wb-tab-btn, .wb-tab.on .wb-tab-btn { color: var(--text); }
@@ -127,7 +127,7 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-bar .btn.icon { width: 32px; flex: none; }
 .web-slot { display: contents; }
 .web-flip { display: flex; transform: rotate(180deg); }
-.web-addr { flex: 1 1 240px; min-width: 240px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
+.web-addr { flex: 1 1 240px; min-width: 240px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
 .web-addr:focus-within { border-color: var(--bot-strong, var(--border)); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
 .web-addr input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); }
 .web-lock { display: flex; color: var(--text-3); }
@@ -136,7 +136,8 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-addr-show strong { color: var(--text); font-weight: 600; }
 .web-who { flex: none; color: var(--text-3); font-size: var(--fs-0); white-space: nowrap; }
 .web-share-wrap { position: relative; flex: none; }
-.web-share { height: 22px; padding: 0 9px; border-radius: 11px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--bot-ring); background: var(--bot-tint); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.web-share { height: 22px; padding: 0 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; } /* nested in the 32px address (radius 8, 1px border, 4px inset): inner radius 8 - 1 - 3 ~ 4, concentric with the parent */
+.web-share:hover { color: var(--text); }
 .web-share-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--bot); flex: none; }
 .web-pop { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: 320px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); box-sizing: border-box; }
 .web-pop-row { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -144,12 +145,12 @@ html[data-rail-hidden] .workbench .chat-bar { padding-left: var(--s-2); }
 .web-pop-s { font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
 .web-pop-link { align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; text-decoration: underline; cursor: pointer; }
 .web-bar .btn.icon.on { background: var(--surface-2); color: var(--text); }
-.web-bot { display: flex; align-items: center; gap: 6px; flex: none; }
-.web-bot .btn { font-weight: 600; white-space: nowrap; }
+.web-bot { display: flex; align-items: center; gap: 8px; flex: none; }
+.web-bot .btn { font-weight: 600; white-space: nowrap; gap: 4px; } /* "Ask Coding" reads as one label */
 .web-split { display: flex; align-items: stretch; position: relative; }
 .web-split .web-hand-btn { border-radius: 8px 0 0 8px; border-right: 0; padding: 0 12px; }
 .web-split .web-hand-btn.solo { border-radius: 8px; border-right: 1px solid var(--border-strong); }
-.web-bar .web-caret { width: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 0 8px 8px 0; border-left-color: var(--border); background: transparent; color: var(--text-2); }
+.web-bar .web-caret { width: 28px; height: 32px; box-sizing: border-box; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 0 8px 8px 0; border-left-color: var(--border); background: transparent; color: var(--text-2); }
 .web-down { display: flex; transform: rotate(90deg); }
 .web-menu-wrap { position: relative; flex: none; }
 .web-sug { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
@@ -208,3 +209,7 @@ html.dnd .wb-stage webview, html.dnd .wb-stage iframe, html.dnd .wb-stage embed,
 .page-chip-title { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .page-text-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .page-text-toggle .hint { margin-left: auto; }
+
+/* Inner fields of a pill are bare text: the global input rules (glass.css) gave them their own border and fill, a pill inside the pill. Doubled class beats those selectors. */
+.wb-nt-search.wb-nt-search input, .wb-nt-search.wb-nt-search input:hover:not(:disabled), .wb-nt-search.wb-nt-search input:focus-visible,
+.web-addr.web-addr input, .web-addr.web-addr input:hover:not(:disabled), .web-addr.web-addr input:focus-visible { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; height: 100%; min-height: 0; }
