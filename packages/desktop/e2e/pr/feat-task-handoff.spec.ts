@@ -118,7 +118,10 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   await expect(page.locator('.assistant .md', { hasText: 'The report is ready.' })).toBeVisible() // the reply above is untouched
   await shot(page, 'done-file', { theme, size }, 'first')
   await done.getByRole('button', { name: 'Open' }).click()
-  await expect(page.locator('.side-panel')).toContainText('Hello from the Bot.')
+  const viewer = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file opens as a workbench tab pane, not the Bot panel
+  await expect(viewer).toContainText('Hello from the Bot.')
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click() // the viewer tab covers the chat: close it to get the cards back
+  await expect(viewer).toHaveCount(0)
 
   const needs = card(page).last()
   await expect(needs.locator('.wg-chip', { hasText: 'Needs you' })).toBeVisible()

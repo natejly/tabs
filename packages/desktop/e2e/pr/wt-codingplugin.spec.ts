@@ -28,7 +28,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
 
   await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
-  await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Coding\b/ }).first()).toBeVisible() // the ⌘N box row's name carries its shortcut or verb hint
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -49,7 +49,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
   await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
-  await expect(page.getByRole('option', { name: 'Coding', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /^Coding\b/ }).first()).toHaveCount(0)
   await page.keyboard.press('Escape')
   expect(stops).toEqual([])
   expect(errors).toEqual([])
@@ -58,7 +58,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await expect(page.getByRole('heading', { name: 'Coding' })).toHaveCount(0) // the Session view row is gone; sessions always open in Terminal
   await page.locator('.rail').getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
-  await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Coding\b/ }).first()).toBeVisible() // the ⌘N box row's name carries its shortcut or verb hint
   await page.keyboard.press('Escape')
   await openSettingsPage(page, 'Apps')
   await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()

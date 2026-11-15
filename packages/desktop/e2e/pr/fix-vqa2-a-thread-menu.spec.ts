@@ -13,6 +13,7 @@ test('the new-tab page stays inside the window at 760px (tiles go two across) an
   await setMainSize(e.app, page, 760, 900)
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail').getByRole('button', { name: 'Menu Fit', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Chat with Menu Fit' })).toBeVisible() // the click swaps the open Main chat (#828)
   await page.getByRole('button', { name: 'New tab' }).click()
   const menu = page.locator('.wb-nt-in')
   await expect(menu).toBeVisible()

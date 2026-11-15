@@ -11,7 +11,7 @@ const open = async (page: import('@playwright/test').Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  await page.locator('.composer textarea').first().waitFor()
+  await page.locator(`.composer textarea[placeholder^="Message ${name}"]`).waitFor() // a Main chat (#828) is already open: wait for this Bot's own composer
 }
 
 test('Details pane shows an empty state instead of a blank body', async ({ page }) => {
@@ -41,7 +41,7 @@ test('canvas pane: zoom bar sits above the tool bar when the pane is narrow, no 
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 40_000 })
   await card.getByRole('button', { name: 'Open in panel' }).click()
-  const pane = page.locator('aside[aria-label="Bot panel"]')
+  const pane = page.locator('[aria-label="Bot 08 canvas"]') // the viewer is a workbench tab pane now
   await expect(pane.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
   const t = (await pane.locator('.canvas-tools').boundingBox())!
   const z = (await pane.locator('.canvas-zoom').boundingBox())!

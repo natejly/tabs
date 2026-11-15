@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { openSettingsPage } from '../settingsNav'
 
@@ -19,12 +19,7 @@ function script(file: string, extra: Record<string, { match: string; tool: strin
 }
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
-const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer (a Main chat is open already, #828)
 const focusIn = (page: Page, sel: string) => page.evaluate((s) => !!document.activeElement?.closest(s), sel)
 /** Blur whatever has focus, then focus the (empty) composer. */
 const focusComposer = async (page: Page) => { await composer(page).click(); await composer(page).fill('') }

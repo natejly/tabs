@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures'
+import { test, expect, openBotChat } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // The daily brief is a seeded routine on the main Bot only: one row there, none on other Bots, same controls as any routine.
@@ -64,8 +64,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   const id = bots.find((a) => a.name === 'Bot 07')!.id
   const r = await call('POST', '/api/routines', { agentId: id, name: 'Pane edit', prompt: 'old words', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.getByRole('option', { name: 'Bot 07', exact: true }).click()
+  await openBotChat(page, 'Bot 07')
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()

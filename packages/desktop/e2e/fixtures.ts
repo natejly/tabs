@@ -247,3 +247,15 @@ export const setMainSize = async (app: ElectronApplication, page: Page, w: numbe
   const win = await app.browserWindow(page)
   await win.evaluate((b, [cw, ch]) => b.setContentSize(cw!, ch!), [w, h])
 }
+
+/** Open a Bot's chat from the ⌘N box and wait for that Bot's own composer. A Main chat is already open after boot (#828), so "a composer is visible" proves nothing: text typed before the swap lands in the old chat. */
+export async function openBotChat(page: Page, name: string): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+n')
+  await page.locator('.palette input').fill(name)
+  // The Bot's own row (not its "Main chat" row, a thread, or "Ask Boathouse: ..."): a Bot made over the API reaches the box a beat later and the list re-sorts meanwhile, so click the row instead of trusting Enter on whatever is first.
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
+  if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
+  else await page.keyboard.press('Enter') // the Bot is already open as a tab: the box then lists it under another label, and its first row is the one to take
+  await expect(page.locator(`.composer textarea[placeholder^="Message ${name.length > 36 ? name.slice(0, 35).trimEnd() : name}"]`)).toBeVisible()
+}

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures'
+import { test, expect, openBotChat } from './fixtures'
 
 test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ page }) => {
   await page.addInitScript(() => {
@@ -19,12 +19,10 @@ test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ pag
   await page.locator('.rail').waitFor()
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('Hands-free voice')
-  await expect(page.getByRole('option', { name: /Hands-free voice/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /Hands-free voice/ }).first()).toBeVisible() // two rows match: the command and its Bot-voice entry
   await page.keyboard.press('Escape')
 
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await expect(mic).toBeVisible()
   await expect(mic).toHaveAttribute('aria-pressed', 'false')

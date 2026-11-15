@@ -48,7 +48,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Approvals & privacy') // the level select is on this page
-  await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
+  await expect(page.getByRole('radiogroup', { name: 'Autonomy level' })).toBeVisible()
   await openSettingsPage(page, 'Agent tuning') // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
   await openSettingsPage(page, 'Engines & plugins') // Voice engines is a section there

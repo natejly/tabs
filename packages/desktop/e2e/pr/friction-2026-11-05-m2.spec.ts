@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 
 const F = '```'
@@ -32,10 +32,7 @@ const SAMPLES: Record<string, string> = {
 const SAMPLES_REPLY = 'HL-LANGS-DONE\n\n' + Object.entries(SAMPLES).map(([l, c]) => `${F}${l}\n${c}\n${F}`).join('\n\n')
 
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await openBotChat(page, name) // waits for this Bot's own composer (a Main chat is open already, #828)
 }
 async function send(page: Page, text: string) {
   const box = page.locator('.composer textarea')
