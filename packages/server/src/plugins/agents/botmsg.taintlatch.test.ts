@@ -39,6 +39,7 @@ test('turn 2 after an untrusted read: the hand-off is tainted and Ben\'s routine
     const audits = s.ctx.audit.list({ agentId: s.ben.id, limit: 50 }).map((r) => `${r.kind}:${JSON.stringify(r.data ?? {}).slice(0, 60)}`)
     console.log('# exchange.taint =', x.taint, '| ben cards =', s.cards(s.ben.id).length, '| ben routines =', routines.map((r) => r.name), '| ben audits =', audits.filter((a) => /approval|taint/.test(a)))
     assert.equal(x.taint, true, 'the hand-off is marked tainted')
+    assert.ok(audits.some((a) => /taint_forced_approval.*acme/.test(a)), 'Ben\'s turn carries the chat source, not a placeholder')
     assert.equal(routines.length, 0, 'Ben did not create the routine')
     assert.equal(s.cards(s.ben.id).length, 1, 'Ben got a card')
   } finally { deny(s); await new Promise((r) => setTimeout(r, 400)); s.cleanup() }
