@@ -101,7 +101,8 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
 
 test('More menu lists Memory and opens the Memory page', async ({ page }) => {
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('option', { name: 'Memory', exact: true }).click()
+  await page.locator('.palette input').fill('Memory') // More opens the ⌘N box (#812), which lists plugin pages once you type
+  await page.getByRole('option', { name: /^Memory\b/ }).first().click() // the row's name carries its shortcut or verb hint
   await expect(page.getByRole('heading', { name: 'Memory', exact: true }).first()).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })

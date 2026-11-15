@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 
 // The fake provider scripts one tool per prompt, so "a same-tool retry that succeeds" is covered by the unit tests (failedSteps); `browse` needs an OpenAI key, so it is unit-covered too.
 const ENTRIES = {
@@ -33,7 +33,7 @@ const freshBot = async (env: { url: string; token: string }, name: string) => {
 }
 
 async function ask(page: Page, bot: string, text: string) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter')
+  await openBotChat(page, bot)
   const box = page.getByRole('textbox', { name: 'Message' })
   await expect(box).toBeVisible()
   await box.fill(text); await box.press('Enter')

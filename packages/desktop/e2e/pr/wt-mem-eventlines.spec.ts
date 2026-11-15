@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 
 test('a new routine shows a centered line in normal chat and opens it', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
@@ -12,9 +12,7 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
   try {
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+n')
-    await page.locator('.palette input').fill('Eventline Bot')
-    await page.keyboard.press('Enter')
+    await openBotChat(page, 'Eventline Bot')
     const box = page.locator('.composer textarea')
     await box.fill('eventline morning digest')
     await box.press('Enter')

@@ -1,8 +1,8 @@
 import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 
-// Only title-bar strips may drag the window; whitespace in pages, settings and chat must not.
-const ALLOWED = ['chat-head', 'chat-bar', 'chat-id', 'main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick']
+// Only title-bar strips (the workbench tab strip included) may drag the window; whitespace in pages, settings and chat must not.
+const ALLOWED = ['chat-head', 'chat-bar', 'chat-id', 'main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'wb-strip']
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
     const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')

@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures'
+import { test, expect, openBotChat } from '../fixtures'
 
 test('the voice thread log is in the call panel', async ({ page }) => {
   await page.addInitScript(() => {
@@ -17,9 +17,7 @@ test('the voice thread log is in the call panel', async ({ page }) => {
   })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   const mic = page.getByRole('button', { name: 'Hands-free voice' })
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })

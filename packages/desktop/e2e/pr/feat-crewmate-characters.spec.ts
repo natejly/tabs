@@ -49,7 +49,10 @@ test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: proje
 
 test('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env, theme: project }) => {
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Throwaway'); await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'New thread', exact: true }).click() // a fresh Bot already holds its setup turn; a new thread is empty
+  await expect(page.locator('.composer textarea[placeholder^="Message Throwaway"]')).toBeVisible()
+  // Enter opened the Bot's Main chat (#828), which holds the setup turn; the empty ⌘N box offers "New thread with <this Bot>" (the header's New thread button went with #836)
+  await page.keyboard.press('ControlOrMeta+n')
+  await page.getByRole('option', { name: /New thread with Throwaway/ }).click()
   const g = page.getByTestId('bot-greeting')
   await expect(g).toBeVisible()
   await expect(g).toContainText("Hi, I'm Throwaway. What can I help you with?")

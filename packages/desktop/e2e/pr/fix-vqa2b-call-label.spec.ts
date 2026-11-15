@@ -8,6 +8,7 @@ test('voice call label clears the outer ring', async ({ page, boot }) => {
   })
   await boot()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // the click swaps the open Main chat (#828)
   await page.getByRole('button', { name: 'Hands-free voice' }).click()
   await expect(page.getByRole('dialog', { name: /Voice call with/ })).toBeVisible({ timeout: 15_000 })
   await page.evaluate(() => { ;(window as any).__voiceWave = { mic: 0.8, out: 0 } })

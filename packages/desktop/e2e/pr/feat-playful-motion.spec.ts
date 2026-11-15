@@ -85,8 +85,10 @@ test.describe('playful motion', () => {
     const p95 = sorted[Math.floor(sorted.length * 0.95)]!
     const mine = seen.filter((a) => MINE.has(a.name))
     console.log('frames', gaps.length, 'p95 gap ms', p95.toFixed(1), 'max gap ms', Math.max(...gaps).toFixed(1), 'ours', [...new Set(mine.map((a) => a.name))].join(','), 'others', [...new Set(seen.filter((a) => !MINE.has(a.name)).map((a) => a.name))].join(','))
-    expect(mine.length).toBeGreaterThan(0)
-    expect(mine.flatMap((a) => a.props).filter((p) => !COMPOSITE.has(p))).toEqual([])
+    // The reply avatar's pop (opacity, scale) left with #820 (no avatar beside replies), so the new reply's own entrance, msg-rise, is the motion to hold to the compositor.
+    const rise = seen.filter((a) => a.name === 'msg-rise')
+    expect(rise.length).toBeGreaterThan(0)
+    expect([...mine, ...rise].flatMap((a) => a.props).filter((p) => !COMPOSITE.has(p))).toEqual([])
     expect(p95).toBeLessThan(34)
     await page.screenshot({ path: `${SHOTS}/transcript-200.png` })
   })
@@ -111,6 +113,10 @@ test.describe('playful motion', () => {
     await threads(env, bot.id, 1)
     await page.evaluate(() => { const w = window as any; w.__moments = []; window.addEventListener('boathouse:moment', (e) => w.__moments.push((e as CustomEvent).detail)) })
     await page.locator('.rail').getByRole('button', { name: 'Motion Empty', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Chat with Motion Empty' })).toBeVisible()
+    // The rail opens the Bot's Main chat now (#828); a fresh empty thread is the ⌘N box's "New thread with <this Bot>".
+    await page.keyboard.press('ControlOrMeta+n')
+    await page.getByRole('option', { name: /New thread with Motion Empty/ }).click()
     await expect(page.locator('.greet-opt').first()).toBeVisible()
     const names = await page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName).filter(Boolean))
     console.log('empty animations', names.join(','))

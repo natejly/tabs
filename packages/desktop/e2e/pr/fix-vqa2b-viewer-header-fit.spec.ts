@@ -10,16 +10,16 @@ test('canvas pane header keeps Pop out and Close inside the pane', async ({ page
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await boot()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]') // a Main chat (#828) is open already: wait for this Bot's own composer
   await box.fill('make the canvas tools page'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in panel' }).click()
-  const pane = page.locator('aside[aria-label="Bot panel"]')
+  const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
   const p = (await pane.boundingBox())!
   for (const name of ['Pop out', 'Close']) {
-    const b = (await pane.locator('.viewer-head').getByRole('button', { name, exact: true }).boundingBox())!
+    const b = (await pane.getByRole('button', { name, exact: true }).boundingBox())!
     expect(b.x + b.width, `${name} right edge`).toBeLessThanOrEqual(p.x + p.width)
   }
   await page.screenshot({ path: '/Users/natejly/Desktop/personal-agent/qa-shots/vqa2-b/after-viewer-header.png' })

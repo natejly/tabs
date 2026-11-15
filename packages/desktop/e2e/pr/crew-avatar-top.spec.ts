@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-test('crew chat: sender name (no avatar) above the first bubble of a run', async ({ page }) => {
+test('crew chat: sender name above the first bubble of a run, avatar only on that first bubble', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator('.rail-folder').first().click()
@@ -9,8 +9,9 @@ test('crew chat: sender name (no avatar) above the first bubble of a run', async
   await box.fill('avatar position check')
   await box.press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.sender-avatar')).toHaveCount(0) // names only, no characters
-  await expect(page.locator('.sender-run .ava-mini').first()).toBeVisible({ timeout: 30_000 }) // the speaking Bot's character left of its name while the status row shows
+  await expect(page.locator('.sender-run.first .sender-avatar > *').first()).toBeVisible() // the first sender gets its avatar again (4705e9ca; 'crew chat shows the first sender avatar')
+  await expect(page.locator('.sender-run:not(.first) .sender-avatar > *')).toHaveCount(0)
+  // #824's mini character in the crew status row is not asserted: the fake reply lands in ms, so that row never mounts here (the solo chat's mini is covered by feat-chat-activity).
   const runs = page.locator('.sender-run')
   const n = await runs.count()
   for (let i = 0; i < n; i++) {

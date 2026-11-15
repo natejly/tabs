@@ -33,7 +33,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
     await page.keyboard.press('ControlOrMeta+n')
     await page.locator('.palette input').fill(name)
     await page.keyboard.press('Enter')
-    await expect(page.locator('.composer textarea')).toBeVisible()
+    await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // since #828 a Main chat is already open after a reload: wait for this Bot's own composer, not any composer
   }
   const closePanel = async () => {
     const panel = page.locator('.side-panel')
@@ -78,7 +78,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
   await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in panel' }).click()
-  const pf = content('aside[aria-label="Bot panel"] iframe.viewer-frame')
+  const pf = content(`[aria-label="${name} canvas"] iframe.viewer-frame`) // the viewer is a workbench tab pane now, not the Bot panel aside
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 })
