@@ -1,12 +1,10 @@
-import { test, expect } from '../fixtures'
+import { test, expect, openBotChat } from '../fixtures'
 
 test('the side panel shows Context in Dev mode, and no Activity tab', async ({ page }) => {
   await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): void } }).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
+  await openBotChat(page, 'Bot 01')
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.getByRole('complementary', { name: 'Bot panel' })
   await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()

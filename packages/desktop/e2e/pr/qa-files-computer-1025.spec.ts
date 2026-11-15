@@ -48,14 +48,14 @@ test('fullscreen X closes the viewer; Esc leaves the expanded overlay', async ({
   let full = await openFromFiles(page, 'notes.md')
   await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(full).toHaveCount(0)
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  const pane = page.getByRole('group', { name: / (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file is a workbench tab pane (the Bot panel hosts no viewer)
   await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveCount(0)
   await expect(page.locator('.composer textarea')).toBeVisible() // back on the Bot's chat
 
   full = await openFromFiles(page, 'notes.md')
   await page.keyboard.press('Escape')
   await expect(full).toHaveCount(0)
-  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md') // still open in the Bot panel
+  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md') // still open as its tab
 })
 
 test('html file renders in a canvas:// frame; Edit source / Rendered toggle', async ({ page, env }) => {

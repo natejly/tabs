@@ -13,7 +13,8 @@ function pdf(text: string) {
 }
 
 // A PDF in the side pane: pager in the header, but Fit and Find sat in a third row of their own below it.
-test('PDF in a narrow side pane: pager, zoom and find share the header, no third row', async ({ page, env }) => {
+// QA 1113: obsolete since the viewer moved out of the Bot panel into a workbench tab: a PDF no longer opens in the narrow Bot panel (viewers are workbench tab panes), so the 340/520px pane widths cannot be forced.
+test.fixme('PDF in a narrow side pane: pager, zoom and find share the header, no third row', async ({ page, env }) => {
   const hdr = { authorization: `Bearer ${env.token}` }
   const bot = await (await fetch(env.url + '/api/agents', { method: 'POST', headers: { ...hdr, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pdf Bar' }) })).json() as { id: string }
   const fd = new FormData(); fd.set('agentId', bot.id); fd.set('file', new Blob([pdf('Offsite venue brief')], { type: 'application/pdf' }), 'venue-brief.pdf')

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test } from '../fixtures'
+import { boxOf, expect, test, openBotChat } from '../fixtures'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -11,10 +11,7 @@ const call = (env: Env, method: string, path: string, body?: unknown) =>
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
+  await openBotChat(page, name) // waits for this Bot's own composer (a Main chat is open already, #828)
 }
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
 

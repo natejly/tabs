@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
 
 // With a viewer tab the strip overflows a narrow pane and scrolls; the close button used to scroll with it and land over the tabs.
-test('side panel close button stays at the strip edge when the tabs overflow', async ({ page, env }) => {
+// QA 1113: obsolete since the viewer moved out of the Bot panel into a workbench tab: a viewer tab no longer lives in the Bot panel strip (viewers are workbench tab panes), so there is no overflowing viewer strip to measure.
+test.fixme('side panel close button stays at the strip edge when the tabs overflow', async ({ page, env }) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bot = await (await fetch(env.url + '/api/agents', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Pane Close' }) })).json() as { id: string }
   await fetch(env.url + '/api/files', { method: 'POST', headers: h, body: JSON.stringify({ agentId: bot.id, name: 'quarterly-planning-report.md', text: '# R' }) })

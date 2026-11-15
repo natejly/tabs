@@ -20,6 +20,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
   await page.keyboard.press('ControlOrMeta+i')
   const pane = page.locator('.right-pane')
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
@@ -58,11 +59,11 @@ test('fullscreen: the Edit toggle edits, X closes the viewer', async ({ page }) 
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
   await full.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
   full = await openFile(page, 'notes.md')
   await page.keyboard.press('Escape') // Esc leaves the expanded overlay
   await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
+  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
 })
 
 test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', async ({ page, env }) => {

@@ -36,7 +36,7 @@ async function row(page: Page, _dev: boolean) {
   expect(Math.abs(bottom(m) - bottom(t))).toBeLessThan(8)
   expect(Math.abs(bottom(s) - bottom(t))).toBeLessThan(8)
   // The model picker is one button in the meta row under the field, in plain mode and Dev mode alike.
-  const picker = page.getByRole('group', { name: 'Model and permissions' }).getByRole('button', { name: /^Model: / })
+  const picker = page.getByRole('group', { name: 'Model and plan' }).getByRole('button', { name: /^Model: / })
   await expect(picker).toBeVisible() // it mounts once the model list has loaded
   const model = await boxOf(picker)
   expect(model.y).toBeGreaterThanOrEqual(t.y + t.height - 1) // under the field, not in the row
