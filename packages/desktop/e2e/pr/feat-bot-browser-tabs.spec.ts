@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { devOn } from '../devMode'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -120,6 +121,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await shot('taken-back')
 
   // 5. The owner's own Browser tab keeps its page when it is not shown (kept mounted, not reloaded).
+  await devOn(page) // the owner's Browser tab is Dev mode only
   await page.keyboard.press('Meta+t')
   await page.getByRole('option', { name: /^Browser/ }).first().click()
   const addr = page.getByLabel('Address')

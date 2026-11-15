@@ -47,11 +47,15 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const bot = () => `Bot ${String(nextBot++ % 24 + 1).padStart(2, '0')}`
-async function ask(page: Page, text: string) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot()); await page.keyboard.press('Enter')
+async function ask(page: Page, text: string, name = bot()) {
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
-  await box.fill(text); await box.press('Enter')
+  // a message typed in the first moments after switching Bots can be dropped by the composer's draft reset: resend until it shows
+  for (let i = 0; i < 4; i++) {
+    await box.fill(text); await box.press('Enter')
+    if (await page.locator('.bubble.user', { hasText: text }).first().waitFor({ timeout: 2500 }).then(() => true, () => false)) break
+  }
 }
 const card = (page: Page) => page.locator('.steer-plan')
 // The band pill and the plan chip share one status word (the chip may add " · step N"; the pill may add the elapsed time).
@@ -167,11 +171,11 @@ test('plan card: edit, add, move and remove steps with no run going; Enter saves
   await expect(card(page).getByRole('button', { name: /to replan/ })).toBeVisible()
   await row(page, 's5').hover()
   await expect(row(page, 's5').getByRole('button', { name: 'Move step 5 up' })).toHaveCount(0) // s4 failed, so s5 cannot pass it
-  await card(page).getByRole('button', { name: 'Add a step' }).click()
+  await card(page).getByRole('button', { name: 'Add a step', exact: true }).click()
   const add = card(page).getByRole('textbox', { name: 'New step' })
   await add.fill('Check parking'); await add.press('Escape')
   await expect(card(page).locator('.sp-row')).toHaveCount(5)
-  await card(page).getByRole('button', { name: 'Add a step' }).click()
+  await card(page).getByRole('button', { name: 'Add a step', exact: true }).click()
   await card(page).getByRole('textbox', { name: 'New step' }).fill('Check parking')
   await card(page).getByRole('textbox', { name: 'New step' }).press('Enter')
   await expect(card(page).locator('.sp-row')).toHaveCount(6)
@@ -199,12 +203,14 @@ test('plan card: a failed step shows Retry; Edit then Retry starts a new turn in
 test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the finished step', async ({ page, theme }) => {
   await ask(page, 'steer fail demo')
   await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 }) // the run is over: a replan asked while it winds down is a 409
+  await page.waitForTimeout(500)
   await card(page).getByRole('button', { name: /to replan/ }).click()
   const why = card(page).getByRole('textbox', { name: 'What changed' })
   await why.fill('the venue is closed'); await why.press('Enter')
   await expect(card(page).locator('.sp-diff')).toBeVisible({ timeout: 20_000 })
   await expect(card(page).locator('.sp-diff .ad')).toContainText('Book the backup room')
-  await expect(card(page).locator('.sp-diff .rm')).not.toContainText('Find venues near the office') // a finished step is never removed
+  await expect(card(page).locator('.sp-diff .rm', { hasText: 'Find venues near the office' })).toHaveCount(0) // a finished step is never removed
   await shot(page, theme, 'plan-replan-diff')
   await card(page).getByRole('button', { name: 'Use this plan' }).click()
   await expect(card(page).locator('.sp-diff')).toHaveCount(0)
@@ -216,8 +222,8 @@ test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the
 // Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
 test('plan card sits under the strip, solo and in a split pane', async ({ page, env, theme }, info) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
-  const name = bot()
-  await ask(page, 'steer plan demo')
+  const name = bot() // the same Bot the card is asked of (ask() used to take the next one)
+  await ask(page, 'steer plan demo', name)
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   const top = async () => {
     const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox()
@@ -233,20 +239,20 @@ test('plan card sits under the strip, solo and in a split pane', async ({ page, 
   if (!info.project.name.startsWith('small')) {
     const bots = await call('GET', '/api/agents') as { id: string; name: string }[]
     const b = bots.find((x) => x.name === name)!
-    const two = await call('POST', `/api/agents/${b.id}/threads`)
-    await page.locator('.rail').getByRole('button', { name, exact: true }).click() // reload the strip's threads
-    await expect(page.locator(`[data-tab="thread:${two.id}"]`).first()).toBeVisible({ timeout: 10_000 })
+    // a new thread through the app (⌘T, then the Bot): the app opens a tab for threads it made itself
+    await page.keyboard.press('ControlOrMeta+t')
+    await page.getByRole('listbox', { name: 'New tab choices' }).locator('.wb-nt-botbtn', { hasText: name }).click()
+    await expect(page.locator('.wb-tab.on')).toBeVisible()
+    const twoTab = (await page.locator('.wb-tab.on').getAttribute('data-tab'))!
     const sb = (await page.locator('.wb-stage').boundingBox()) as Box
-    const dt = async (id: string) => page.evaluate(([tabId, x, y]) => {
-      const src = document.querySelector(`[data-tab="${CSS.escape(tabId as string)}"] .wb-tab-btn`)!
+    const dt = async (sel: string) => page.evaluate(([srcSel, x, y]) => {
+      const src = document.querySelector(srcSel as string)!
       const d = new DataTransfer()
       const fire = (el: Element, type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d, clientX: x as number, clientY: y as number }))
       fire(src, 'dragstart'); const over = document.elementFromPoint(x as number, y as number)!
       fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
-    }, [id, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
-    await page.locator(`[data-tab="thread:${two.id}"] .wb-tab-btn`).click()
-    const running = await page.locator('.wb-tab.bot-scope', { hasText: /steer/i }).first().getAttribute('data-tab')
-    await dt(running!) // the running thread joins the pane beside the new one
+    }, [sel, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
+    await dt(`.rail-bot[data-id="${b.id}"]`) // the running thread is the Bot's Main chat (a pane source, #828): dragging the Bot from the rail tiles it beside the new thread
     await expect(page.locator('.tile')).toHaveCount(2)
     const tile = page.locator('.tile', { has: card(page) })
     await expect(tile).toHaveCount(1) // the card belongs to the pane of its own thread

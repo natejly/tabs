@@ -1,0 +1,48 @@
+import http from 'node:http'
+import { devOn } from '../devMode'
+import { mkdirSync } from 'node:fs'
+import { test, expect, setMainSize } from '../fixtures'
+
+// Visual review capture (QA 1113): rail + chat, New tab page, ⌘N box, Browser toolbar + autocomplete, at 1280 and 1600. Local fixture only.
+const OUT = process.env.QA_SHOTS ?? '/Users/natejly/Desktop/personal-agent/qa-shots/qa-1113'
+test('visual capture', async ({ page, env, theme, size }) => {
+  test.skip(size.width < 1000, 'needs 1280/1600 windows')
+  test.setTimeout(150_000)
+  mkdirSync(OUT, { recursive: true })
+  const srv = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Fixture page</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2716%27 height=%2716%27%3E%3Crect width=%2716%27 height=%2716%27 fill=%27%23e33%27/%3E%3C/svg%3E"><p>hello</p>') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
+  try {
+    for (const w of [1280, 1600]) {
+      const tag = `${w}-${theme}`
+      await setMainSize(env.app, page, w, 800)
+      await page.locator('.rail').waitFor()
+      await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+      const box = page.getByRole('textbox', { name: 'Message' })
+      await expect(box).toBeVisible()
+      await page.screenshot({ path: `${OUT}/chat-${tag}.png` })
+      const ch = (await page.locator('.composer').first().boundingBox())!.height
+      expect(ch, 'composer at rest is a thin single line (owner: 44-48px)').toBeGreaterThanOrEqual(44)
+      expect(ch).toBeLessThanOrEqual(50)
+      await box.fill('a typed message that is long enough to see the composer at rest and typed')
+      await page.screenshot({ path: `${OUT}/chat-typed-${tag}.png` })
+      await box.fill('')
+      await page.keyboard.press('ControlOrMeta+n')
+      await page.screenshot({ path: `${OUT}/cmdn-empty-${tag}.png` })
+      await page.locator('.palette input').fill('>')
+      await page.screenshot({ path: `${OUT}/cmdn-commands-${tag}.png` })
+      await page.keyboard.press('Escape')
+      await devOn(page) // the owner's Browser tab is Dev mode only
+      await page.keyboard.press('ControlOrMeta+t')
+      await page.screenshot({ path: `${OUT}/newtab-${tag}.png` })
+      await page.getByRole('option', { name: /^Browser/ }).first().click()
+      const addr = page.getByRole('combobox', { name: 'Address' }); await addr.fill(url); await addr.press('Enter')
+      await expect(page.locator('.wb-tab.on')).toContainText('Fixture')
+      await page.screenshot({ path: `${OUT}/browser-${tag}.png` })
+      await page.locator('.web-addr-show').last().click(); await page.getByRole('combobox', { name: 'Address' }).last().fill('127')
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${OUT}/autocomplete-${tag}.png` })
+      await page.keyboard.press('Escape')
+    }
+  } finally { srv.close() }
+})

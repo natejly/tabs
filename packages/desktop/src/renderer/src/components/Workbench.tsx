@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { on } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { closePlan } from '../lib/closeKey'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
@@ -173,7 +173,7 @@ export function Workbench() {
       const st = W.current
       if (e.key === 'Escape') { // leave split (a dialog or menu that already handled Esc keeps it)
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !R.current.tiled) return
-        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette, .wb-newtab')) return
+        if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette, .wb-newtab') || document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop')) return // an open popover owns Escape even when focus has left it
         e.preventDefault(); withMotion(() => wbDispatch({ t: 'exitSplit' }))
         return
       }
@@ -183,8 +183,8 @@ export function Workbench() {
         if (e.shiftKey || !R.current.tiled) return
         const dir = ARROWS[e.code]
         const focus = st.focus ?? ''
-        if (dir) { const to = neighbor(R.current.rects, focus, dir); if (to) activate(to) }
-        else if (n) { const to = R.current.ids[Number(n[1]) - 1]; if (to) activate(to) }
+        if (dir) { const to = neighbor(R.current.rects, focus, dir); if (to) { activate(to); setTimeout(() => emit('focus-composer'), 60) } } // the new pane takes the keyboard: typing goes to its composer
+        else if (n) { const to = R.current.ids[Number(n[1]) - 1]; if (to) { activate(to); setTimeout(() => emit('focus-composer'), 60) } }
         else if (e.code === 'KeyX') withMotion(() => wbDispatch({ t: 'closePane', id: focus }))
         else return
         e.preventDefault()
@@ -248,7 +248,8 @@ export function Workbench() {
     if (!c) return null
     const bot = c.bot ? agents.find((a) => a.id === c.bot)! : undefined
     const id = c.id ?? mainPaneId(bot!.id) // a Bot from the rail tiles its Main chat
-    const pane = (e.target as Element).closest?.('.wb-pane') as HTMLElement | null
+    // Over a gutter (or its 4px slop) the pointer is on no pane: use the pane under it, never the whole stage (that read as 'center' and replaced the focused pane)
+    const pane = ((e.target as Element).closest?.('.wb-pane') ?? [...e.currentTarget.querySelectorAll<HTMLElement>('.wb-pane:not(.solo)')].find((p) => { const b = p.getBoundingClientRect(); return e.clientX >= b.left - 4 && e.clientX <= b.right + 4 && e.clientY >= b.top - 4 && e.clientY <= b.bottom + 4 })) as HTMLElement | null
     const target = pane?.dataset.tab ?? wb.focus
     const box = (pane ?? e.currentTarget).getBoundingClientRect()
     const r = { x: box.left, y: box.top, w: box.width, h: box.height }

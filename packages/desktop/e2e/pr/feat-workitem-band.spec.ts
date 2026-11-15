@@ -25,17 +25,19 @@ async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(name)
   await expect(page.locator('.palette').getByText(name, { exact: true }).first()).toBeVisible() // the new Bot may reach the app a beat after the API call
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.chat-id, .chat-bar').getByText(name).first()).toBeVisible()
+  await page.locator('.palette').getByText(name, { exact: true }).first().click() // by row, not Enter: the first row is not always the new Bot
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ timeout: 15_000 }) // the Bot's chat is open (the pane identity label may be a thread title)
 }
 async function send(page: Page, text: string) {
+  await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
+  await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
 }
 /** Approve a file tool's card if the Bot's approval mode raised one. */
 async function approveIfAsked(page: Page) {
   const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
-  await b.click({ timeout: 4000 }).catch(() => {})
+  await b.click({ timeout: 12_000 }).catch(() => {})
 }
 
 test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env }) => {
@@ -99,7 +101,7 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await expect(page.getByText('hello').first()).toBeVisible()
 
   // the file opened as a workbench tab: step back to the thread, the section is still in the pane
-  await page.keyboard.press('ControlOrMeta+Shift+BracketLeft')
+  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click() // back to the Bot's chat pane (a file opens as a tab in the one pane, #828)
   if (!(await band.isVisible())) await page.keyboard.press('ControlOrMeta+i')
   await expect(band).toBeVisible()
 

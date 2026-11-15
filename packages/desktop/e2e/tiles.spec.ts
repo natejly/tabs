@@ -7,7 +7,7 @@ import { boxOf, expect, setMainSize, test } from './fixtures'
  */
 const rail = (page: Page, name: string) => page.locator(`.rail-tile[aria-label="${name}"]`)
 const tile = (page: Page, name: string) => page.getByRole('group', { name: `${name} tile` })
-const area = (page: Page) => page.locator('.chat-area')
+const area = (page: Page) => page.locator('.wb-stage')
 const preview = (page: Page) => page.locator('.tile-drop-preview')
 type Edge = 'left' | 'right' | 'top' | 'bottom'
 
@@ -46,14 +46,18 @@ const composer = (page: Page, name: string) => tile(page, name).locator('.compos
 test.afterEach(({ env, page, size }) => setMainSize(env.app, page, size.width, size.height))
 test.beforeEach(async ({ page }) => {
   await rail(page, 'Bot 01').click()
-  await expect(page.locator('.chat-area')).toBeVisible()
+  await expect(page.locator('.wb-stage')).toBeVisible()
 })
 
-test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each with its own composer and reply', async ({ page }) => {
+// Split panes (workbench). Rewritten for the pane model: #828 Main chats are pane sources, #835 no focus ring / no chat-pane close button (a pane closes from its tab or Mod+Alt+X),
+// #836 compact header, MAX_PANES = 4, below NARROW (900px) only one pane shows. The pre-workbench tile stage (data-shape, Pop out, tiles.layout) is gone; tab/pane persistence is covered by feat-workbench-tabs.
+const panes = (page: Page) => page.locator('.wb-stage.tiles .tile.wb-pane')
+
+test('landing preview follows the nearest edge, drops build 2 then 3 panes, each with its own composer and reply', async ({ page, size }) => {
+  test.skip(size.width < 1000, 'below 900px the workbench shows one pane (rail drops open instead of splitting)')
   for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
     await dragOnto(page, 'Bot 02', await edgePoint(area(page), edge), false)
     await expect(preview(page)).toHaveAttribute('data-zone', edge)
-    await expect(page.locator('.chat-area.drop-target')).toBeVisible()
     // offsetWidth ignores the entrance scale (transform), which shrinks the bounding box for ~480ms
     const a = await area(page).evaluate((el) => ({ width: el.offsetWidth, height: el.offsetHeight }))
     const p = await preview(page).evaluate((el) => ({ width: el.offsetWidth, height: el.offsetHeight }))
@@ -61,21 +65,16 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
     await endDrag(page, 'Bot 02')
     await expect(preview(page)).toHaveCount(0)
   }
-  await expect(page.locator('.tiles')).toHaveCount(0)
+  await expect(panes(page)).toHaveCount(0)
   await expect(page.locator('.composer textarea')).toHaveCount(1)
   await drop(page, 'Bot 02', 'right')
-  await expect(page.locator('.tile')).toHaveCount(2)
+  await expect(panes(page)).toHaveCount(2)
   const [l, r] = [await boxOf(tile(page, 'Bot 01')), await boxOf(tile(page, 'Bot 02'))]
   expect(l.x).toBeLessThan(r.x)
   expect(Math.abs(l.y - r.y)).toBeLessThan(2)
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await expect(page.locator('.tile')).toHaveCount(3)
+  await expect(panes(page)).toHaveCount(3)
   await expect(page.locator('.tile.drop-target')).toHaveCount(0)
-  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[1-9]x[1-9]$/)
-  const shape = await page.locator('.tile-stage').getAttribute('data-shape')
-  const [cols, rows] = shape!.split('x').map(Number)
-  expect(cols! * rows!).toBeGreaterThanOrEqual(3)
-  // each tile has its own composer; a message shows (echo reply) only in its own tile
   await expect(page.locator('.tile .composer textarea')).toHaveCount(3)
   await composer(page, 'Bot 02').fill('zebra-marker-42')
   await composer(page, 'Bot 02').press('Enter')
@@ -84,78 +83,20 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
   await expect(tile(page, 'Bot 05').getByText('zebra-marker-42')).toHaveCount(0)
 })
 
-test('six tiles rebalance, and every close button matches', async ({ page, env }) => {
-  await setMainSize(env.app, page, 1600, 1000)
-  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1600)
+test('panes cap at four; the fifth drop is refused', async ({ page, size }) => {
+  test.skip(size.width < 1000, 'one pane below 900px')
   await drop(page, 'Bot 02', 'right')
-  // Bot 06–09 live in the seed crew, so they are a folder, not rail tiles.
-  for (const name of ['Bot 05', 'Bot 10', 'Bot 11', 'Bot 12']) await drop(page, name, 'right', 'Bot 01')
-  await expect(page.locator('.tile')).toHaveCount(6)
-  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[2-9]x[2-9]$/)
-  const sixth = await page.locator('.tile').nth(5).getAttribute('data-bot')
-  await page.keyboard.press('ControlOrMeta+Alt+6')
-  await expect(page.locator('.tile.focused')).toHaveAttribute('data-bot', sixth!)
-  const boxes = await page.locator('.tile-close').evaluateAll((els) => els.map((e) => {
-    const s = getComputedStyle(e)
-    return `${s.width} ${s.height} ${s.position} ${s.top} ${s.right}`
-  }))
-  expect(boxes).toHaveLength(6)
-  expect(new Set(boxes).size).toBe(1)
-  expect(boxes[0]).toBe('28px 28px static auto auto') // in the chat header since 00b0c21d (absolute overlays covered the right panel's close X)
-  const first = page.locator('.tile-close').first()
-  const idle = await first.evaluate((e) => getComputedStyle(e).backgroundColor)
-  await first.hover()
-  await expect.poll(() => first.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(idle)
-  await expect(page.locator('.tip', { hasText: 'Close tile' })).toBeVisible()
-  // element.focus({ focusVisible }) is ignored in this Electron, so Tab from the button just before it.
-  await first.evaluate((e) => {
-    const start = document.createElement('button')
-    start.type = 'button'
-    start.className = 'qa-focus-start'
-    start.tabIndex = 0
-    e.before(start)
-    start.focus()
-  })
-  await page.keyboard.press('Tab')
-  await expect.poll(() => first.evaluate((e) => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none')).toBe(true)
-  await page.evaluate(() => document.querySelector('.qa-focus-start')?.remove())
+  // Bot 06-09 live in the seed crew, so they are a folder, not rail tiles.
+  for (const name of ['Bot 05', 'Bot 10']) await drop(page, name, 'right', 'Bot 01')
+  await expect(panes(page)).toHaveCount(4)
+  await dragOnto(page, 'Bot 11', await edgePoint(tile(page, 'Bot 01'), 'right'), false)
+  await expect(preview(page)).toHaveCount(0)
+  await endDrag(page, 'Bot 11')
+  await expect(panes(page)).toHaveCount(4)
 })
 
-test('exit split screen from the last tile close and from Escape', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await tile(page, 'Bot 02').getByRole('button', { name: 'Close Bot 02' }).click()
-  await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.locator('.chat-float')).toBeVisible() // single chat: no title bar, just the floating pane toggle
-  await expect(page.locator('.composer textarea')).toHaveCount(1)
-  await drop(page, 'Bot 05', 'right')
-  await expect(page.locator('.tile')).toHaveCount(2)
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.locator('.composer textarea')).toHaveCount(1)
-})
-
-test('adding a tile rebalances rows and columns', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[1-9]x[1-9]$/)
-  const shape2 = await page.locator('.tile-stage').getAttribute('data-shape')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await expect(page.locator('.tile')).toHaveCount(3)
-  await expect(page.locator('.tile-stage')).not.toHaveAttribute('data-shape', shape2!)
-  await expect(page.getByRole('separator', { name: 'Resize tiles' })).toHaveCount(0)
-})
-
-test('close and pop out', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await tile(page, 'Bot 05').getByRole('button', { name: 'Close Bot 05' }).click()
-  await expect(page.locator('.tile')).toHaveCount(2)
-  await tile(page, 'Bot 02').getByRole('button', { name: 'Pop out Bot 02' }).click()
-  await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.getByPlaceholder('Message Bot 02…')).toBeVisible()
-  await expect(page.locator('.composer textarea')).toHaveCount(1)
-})
-
-test('keyboard: Mod+Alt+Arrow moves to the geometric neighbour, digits pick reading order, Mod+Alt+X closes', async ({ page }) => {
+test('keyboard: Mod+Alt+Arrow moves to the geometric neighbour, digits pick reading order, Mod+Alt+X closes', async ({ page, size }) => {
+  test.skip(size.width < 1000, 'one pane below 900px')
   await drop(page, 'Bot 02', 'right')
   await drop(page, 'Bot 05', 'bottom', 'Bot 02')
   const focused = page.locator('.tile.focused')
@@ -189,61 +130,38 @@ test('keyboard: Mod+Alt+Arrow moves to the geometric neighbour, digits pick read
   await page.keyboard.press('ControlOrMeta+Alt+1')
   await is('Bot 01')
   await page.keyboard.press('ControlOrMeta+Alt+x')
-  await expect(page.locator('.tile')).toHaveCount(2)
+  await expect(panes(page)).toHaveCount(2)
   await expect(tile(page, 'Bot 01')).toHaveCount(0)
   await expect(focused).toHaveCount(1)
 })
 
-test('the layout survives a restart and shows again without selecting a tiled bot', async ({ page, boot }) => {
+test('Escape leaves the split, and closing a pane from the keyboard down to one returns to a single chat', async ({ page, size }) => {
+  test.skip(size.width < 1000, 'one pane below 900px')
   await drop(page, 'Bot 02', 'right')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await composer(page, 'Bot 05').click()
-  const saved = await page.evaluate(() => localStorage.getItem('tiles.layout'))
-  expect(saved).toBeTruthy()
-  await boot()
-  await expect(page.locator('.tile')).toHaveCount(3)
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('tiles.layout')))!)).toEqual(JSON.parse(saved!))
-  await expect(tile(page, 'Bot 05')).toHaveClass(/focused/) // the focused tile's bot is reselected
+  await expect(panes(page)).toHaveCount(2)
+  await tile(page, 'Bot 02').locator('.composer textarea').click()
+  await page.keyboard.press('ControlOrMeta+Alt+x')
+  await expect(panes(page)).toHaveCount(0)
+  await expect(page.locator('.composer textarea')).toHaveCount(1)
+  await drop(page, 'Bot 05', 'right')
+  await expect(panes(page)).toHaveCount(2)
+  await page.locator('.wb-stage').press('Escape')
+  await expect(panes(page)).toHaveCount(0)
+  await expect(page.locator('.composer textarea')).toHaveCount(1)
 })
 
-test('narrow window keeps both tiles (scroll or compact) instead of a tab strip', async ({ page, env }) => {
+test('narrow window shows one pane (no tab strip of panes), and the split returns when it widens', async ({ page, env }) => {
   const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
+  test.skip(win.w < 1000, 'already narrow')
   await drop(page, 'Bot 02', 'right')
+  await expect(panes(page)).toHaveCount(2)
   const resize = (w: number) => setMainSize(env.app, page, w, win.h)
   try {
     await resize(560)
-    await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)
-    await expect(page.locator('.tile')).toHaveCount(2)
-    await expect(page.locator('.tile-stage')).toHaveAttribute('data-scroll', /0|1/)
+    await expect(panes(page)).toHaveCount(0)
+    await expect(page.locator('.composer textarea')).toHaveCount(1)
   } finally {
     await resize(win.w)
   }
-  await expect(page.locator('.tile')).toHaveCount(2)
-  await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)
-})
-
-/** macOS drops clicks on anything inside a drag region unless it is marked no-drag; Playwright's synthetic clicks don't, so check both. */
-const region = (l: ReturnType<Page['locator']>) => l.evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region'))
-const onTop = (l: ReturnType<Page['locator']>) => l.evaluate((e) => { const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === e || e.contains(hit)) ? true : `${hit?.tagName}.${typeof hit?.className === 'string' ? hit.className : ''} at ${Math.round(r.x)},${Math.round(r.y)}` })
-
-test('split view: close and pop out are clickable (not drag regions, not covered)', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
-  await expect(page.locator('.tile')).toHaveCount(3)
-  for (const name of ['Bot 01', 'Bot 02', 'Bot 05']) {
-    for (const label of [`Close ${name}`, `Pop out ${name}`]) {
-      const b = tile(page, name).getByRole('button', { name: label })
-      expect(await region(b), label).toBe('no-drag')
-      await expect.poll(() => onTop(b), { message: `${label} is covered` }).toBe(true) // waits out the tile view transition
-    }
-  }
-  await tile(page, 'Bot 01').getByRole('button', { name: 'Close Bot 01' }).click()
-  await expect(tile(page, 'Bot 01')).toHaveCount(0)
-})
-
-test('split view: pop out leaves the split', async ({ page }) => {
-  await drop(page, 'Bot 02', 'right')
-  await tile(page, 'Bot 02').getByRole('button', { name: 'Pop out Bot 02' }).click()
-  await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.getByPlaceholder('Message Bot 02…')).toBeVisible()
+  await expect(panes(page)).toHaveCount(2)
 })
