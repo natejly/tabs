@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures'
 import { openLibraryFile } from '../library'
 import { viewerMenu } from '../viewerMenu'
 import type { Page } from '@playwright/test'
+import { PANE, openStagePanel } from '../stage'
 
 type E = { url: string; token: string }
 const call = async (env: E, method: string, path: string, body?: unknown): Promise<any> => {
@@ -58,28 +59,18 @@ test('Mod+F inside a file editor does not hijack into the switcher', async ({ pa
   await page.keyboard.press('Escape')
 })
 
-test('right panel: one aside, tabs switch, per-chat state persists, width is shared', async ({ page }) => {
+test('details panel: opens on the Stage, other panels switch from the menu, Mod+I closes it', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
   await page.keyboard.press(`${MOD}+i`)
-  const pane = page.locator('aside.right-pane')
+  const pane = page.locator(PANE)
   await expect(pane).toHaveCount(1)
-  const tabs = pane.getByRole('tablist', { name: 'Bot panel' }).getByRole('tab')
-  const names = await tabs.allInnerTexts()
-  console.log('PANE TABS', JSON.stringify(names))
-  expect(names.length).toBeGreaterThan(1)
-  await tabs.nth(1).click()
-  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
-  const w = (await pane.boundingBox())!.width
-  expect(w).toBeGreaterThan(250)
-  // open a file from the Library tab: it becomes a viewer tab in the SAME aside
-  await pane.getByRole('tablist', { name: 'Bot panel' }).getByRole('tab', { name: 'Library' }).click()
-  await pane.getByText('notes.md', { exact: false }).first().click()
-  await expect(page.locator('aside.right-pane')).toHaveCount(1)
-  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md') // the viewer opened as a tab in the same aside
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.locator('body').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press(`${MOD}+i`)
-  await expect(pane).toHaveCount(0)
+  await expect(page.locator('aside.stage')).toBeVisible()
+  await openStagePanel(page, 'Computer')
+  await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toHaveCount(1) // the Stage is one pane at a time unless split
+  await openStagePanel(page, 'Details')
+  await page.keyboard.press(`${MOD}+w`) // closes the current item
+  await page.keyboard.press(`${MOD}+w`)
+  await expect(page.locator(PANE)).toHaveCount(0)
 })
 
 test('styled confirm replaces window.confirm (delete a Bot), Cancel keeps it', async ({ page, env }) => {

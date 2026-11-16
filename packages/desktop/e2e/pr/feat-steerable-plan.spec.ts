@@ -219,39 +219,29 @@ test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the
   await expect(card(page).locator('.sp-row')).toHaveCount(3)
 })
 
-// Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
-test('plan card sits under the strip, solo and in a split pane', async ({ page, env, theme }, info) => {
+// Inside the chat, solo and beside the Stage (the 900px window is under the split threshold: solo only).
+test('plan card sits inside the chat, solo and beside the Stage', async ({ page, env, theme }, info) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
   const name = bot() // the same Bot the card is asked of (ask() used to take the next one)
   await ask(page, 'steer plan demo', name)
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   const top = async () => {
-    const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox()
+    const c = await card(page).first().boundingBox(), chat = await page.locator('.cs-chat').boundingBox()
     expect(c, 'card is laid out').toBeTruthy()
-    expect(c!.y, 'the card starts below the strip').toBeGreaterThanOrEqual(strip!.y + strip!.height - 1)
+    expect(c!.y, 'the card starts inside the chat').toBeGreaterThanOrEqual(chat!.y - 1)
     const vp = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
     expect(c!.y + c!.height).toBeLessThanOrEqual(vp.height)
   }
   await top()
   await expect(card(page).locator('.sp-chip')).toBeVisible()
   await expect(card(page).getByRole('button', { name: 'Pause' })).toBeVisible()
-  await shot(page, theme, 'plan-solo-strip')
+  await shot(page, theme, 'plan-solo')
   if (!info.project.name.startsWith('small')) {
-    const bots = await call('GET', '/api/agents') as { id: string; name: string }[]
-    const b = bots.find((x) => x.name === name)!
-    const other = bots.find((x) => x.name === 'Throwaway')! // a Bot has one chat: a second pane is another Bot's chat
-    const sb = (await page.locator('.wb-stage').boundingBox()) as Box
-    const dt = async (sel: string) => page.evaluate(([srcSel, x, y]) => {
-      const src = document.querySelector(srcSel as string)!
-      const d = new DataTransfer()
-      const fire = (el: Element, type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d, clientX: x as number, clientY: y as number }))
-      fire(src, 'dragstart'); const over = document.elementFromPoint(x as number, y as number)!
-      fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
-    }, [sel, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
-    await dt(`.rail-bot[data-id="${other.id}"]`) // dragging the other Bot from the rail tiles its chat beside this one
-    await expect(page.locator('.tile')).toHaveCount(2)
-    const tile = page.locator('.tile', { has: card(page) })
-    await expect(tile).toHaveCount(1) // the card belongs to the pane of its own Bot
+    await page.keyboard.press('ControlOrMeta+t') // a page on the Stage puts the chat and the Stage side by side
+    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+    await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
+    const tile = page.locator('.cs-chat', { has: card(page) })
+    await expect(tile).toHaveCount(1)
     const tb = (await tile.boundingBox())!, cb = (await card(page).boundingBox())!
     expect(cb.x).toBeGreaterThanOrEqual(tb.x - 1)
     expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width + 1)

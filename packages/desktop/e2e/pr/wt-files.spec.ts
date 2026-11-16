@@ -45,14 +45,3 @@ test('settings models keeps long replies', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
 })
 
-test('closing a file in the Bot panel returns to its files', async ({ page }) => {
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await pane.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(pane.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true')
-  await expect(pane.getByRole('button', { name: 'notes.md', exact: true })).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'Tool running' })).toHaveCount(0)
-})

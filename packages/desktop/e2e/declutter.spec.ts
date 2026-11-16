@@ -3,6 +3,7 @@ import { test } from './fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { openStagePanel } from './stage'
 
 /** Screenshot + inventory sweep for the declutter work. Run with SHOTS=before|after. */
 const SHOTS = process.env.SHOTS ?? 'before'
@@ -57,7 +58,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
         m.chat = { header: await inventory(page, '.chat'), banners: await text(page, '.banner, .hint-bar, [role=status], .badge') }
       })
       await soft('right-pane', async () => {
-        await page.getByRole('button', { name: 'Show side panel' }).click(); await settle()
+        await openStagePanel(page, 'Details'); await settle()
         await shot('chat-rightpane')
         m.rightPane = await inventory(page, '.chat')
         await page.getByRole('button', { name: 'Hide details' }).click()

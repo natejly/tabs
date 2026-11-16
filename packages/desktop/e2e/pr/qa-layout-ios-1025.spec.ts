@@ -3,6 +3,7 @@ import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 import { openSettingsPage } from '../settingsNav'
 import { viewerMenu } from '../viewerMenu'
+import { PANE } from '../stage'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, method: string, path: string, body?: unknown) => {
@@ -22,7 +23,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
   await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
+  const pane = page.locator(PANE)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Daily rowing log')
   await page.keyboard.press('ControlOrMeta+i')
@@ -46,7 +47,7 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Rou
   // Details from the menu while another chat is showing must still open the pane (the request used to go to the outgoing chat).
   await page.locator('.rail-folder').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Details', exact: true }).click()
-  const pane = page.locator('.right-pane')
+  const pane = page.locator(PANE)
   for (const h of ['Members', 'Purpose', 'Files']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0) // empty: no heading, no empty text
   await expect(pane.getByText('No routines')).toHaveCount(0)
@@ -85,5 +86,5 @@ test('agent file writes do not auto-open a side panel or viewer', async ({ page,
   await expect(page.locator('.composer textarea')).toBeVisible()
   await api(env, 'POST', '/api/files', { agentId: await bot01(env), name: 'autoopen.md', text: '# new' })
   await page.waitForTimeout(1500)
-  await expect(page.locator('.fullview, .right-pane, .side-panel')).toHaveCount(0)
+  await expect(page.locator('.fullview, .chat-stage[data-stage="on"]')).toHaveCount(0)
 })

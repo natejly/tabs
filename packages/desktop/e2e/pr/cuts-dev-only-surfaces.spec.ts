@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const devOn = async (page: Page) => {
@@ -13,9 +14,7 @@ const settingsApps = async (page: Page) => {
 }
 const computerTab = async (page: Page, id: string) => {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
-  const open = page.getByRole('button', { name: 'Show side panel' })
-  if (await open.count()) await open.click()
-  await page.getByRole('tab', { name: 'Computer' }).click()
+  await openStagePanel(page, 'Computer')
 }
 
 test('crews: visible in plain mode, New crew does not need Dev mode, and a crew member keeps its own rail row', async ({ page, env }) => {

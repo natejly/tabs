@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { PANE } from '../stage'
 
 // Leave no crew behind for later specs in the worker.
 test.afterEach(async ({ env }) => {
@@ -20,11 +21,11 @@ test('New crew dialog creates a crew and ⌘I shows its members', async ({ page 
   await expect(dlg).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Crew Rowers' }).getByText('1 Bot')).toBeVisible()
 
-  const pane = page.locator('.right-pane')
+  const pane = page.locator(PANE)
   await expect(pane).toHaveCount(0)
-  await page.keyboard.press('Meta+i')
+  await page.keyboard.press('ControlOrMeta+i')
   await expect(pane.getByRole('heading', { name: 'Members' })).toBeVisible()
   await expect(pane).toContainText('Bot 01')
-  await page.keyboard.press('Meta+i')
+  await page.keyboard.press('ControlOrMeta+i')
   await expect(pane).toHaveCount(0)
 })

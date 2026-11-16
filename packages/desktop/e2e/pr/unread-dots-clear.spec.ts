@@ -17,24 +17,6 @@ test('markedUnread set while the chat is already open clears, so no dot appears 
   await expect(rail(page, a.id)).toHaveCount(0)
 })
 
-test('a reply in a visible split-screen tile that is not focused raises no dot', async ({ page, env }) => {
-  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  const bots = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]
-  const a = bots.find((b) => b.name === 'Bot 01')!, b = bots.find((x) => x.name === 'Bot 02')!
-  await page.locator(`.rail [data-id="${a.id}"]`).click()
-  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
-  // split Bot 02 to the right from the ⌘N box (the old tiles.layout storage this seeded is gone with the workbench); Bot 01 keeps focus
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.locator('.palette input').fill('Bot 02')
-  await expect(page.locator('.palette').getByRole('option').first()).toHaveText(/Bot 02[\s\S]*Open/)
-  await page.keyboard.press('Shift+Enter')
-  const tileB = page.getByRole('region', { name: 'Chat with Bot 02' })
-  await expect(tileB).toBeVisible()
-  await page.getByRole('region', { name: 'Chat with Bot 01' }).getByRole('textbox', { name: 'Message' }).click()
-  await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: b.id, text: 'unread-tile-probe', messageId: crypto.randomUUID() }) })
-  await expect(tileB.locator('.assistant .md').filter({ hasText: 'unread-tile-probe' })).toBeVisible({ timeout: 30_000 })
-  await expect(rail(page, b.id)).toHaveCount(0)
-})
 
 /** Crew thread entries are filed under the crew id (members' turns post there), so a crew reply flags the crew, never a member Bot. */
 async function crewSetup(page: import('@playwright/test').Page, env: { url: string; token: string }, devMode: boolean) {

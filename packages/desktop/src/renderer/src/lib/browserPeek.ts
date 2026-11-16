@@ -1,5 +1,5 @@
 import type { BrowserServerMsg } from '@boathouse/protocol'
-import type { WbTab } from './workbench'
+import type { StageItem } from './stage'
 
 /**
  * Read-only watching of a Bot's browser (chat thumbnail, tab hover card). Pure pieces: one shared connection per Bot (opened on the first
@@ -43,7 +43,7 @@ export function throttle<T>(ms: number, fn: (v: T) => void, now: () => number = 
 }
 
 /** The Bot's browser tab a thumbnail click should focus: a botweb tab (the focused one first, else the last), else the screencast Browser tab (opened if absent). */
-export function browserTabFor(tabs: Pick<WbTab, 'id' | 'kind' | 'botId' | 'ref'>[], botId: string, focus: string | null): { id: string } | { open: { kind: 'browser'; ref: string; botId: string; title: string } } {
+export function browserTabFor(tabs: Pick<StageItem, 'id' | 'kind' | 'botId' | 'ref'>[], botId: string, focus: string | null): { id: string } | { open: { kind: 'browser'; ref: string; botId: string; title: string } } {
   const mine = tabs.filter((t) => t.botId === botId && (t.kind === 'botweb' || t.kind === 'browser'))
   const web = mine.filter((t) => t.kind === 'botweb')
   const hit = web.find((t) => t.id === focus) ?? web.at(-1) ?? mine.find((t) => t.id === focus) ?? mine.at(-1)
