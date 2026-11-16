@@ -4,7 +4,7 @@ import { siteOfUrl } from '../../../../shared/webUrl'
 import { errText } from '../../api'
 import { botStyleOf } from '../../lib/botColor'
 import { handOff, type HandOffPage, type HandOffResult } from '../../lib/handOff'
-import { canShareLogin, HAND_LIMIT, HAND_LINES, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
+import { canShareLogin, HAND_LIMIT, IDENTITY_HINT, isIdentitySite, HAND_LINES, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
 import { Avatar } from '../../ui'
 import './handoff.css'
 
@@ -26,11 +26,12 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   const ref = useRef<HTMLDivElement>(null)
   const ids = { task: useId(), bot: useId() }
   const [task, setTask] = useState(HAND_TASK_DEFAULT)
-  const [share, setShare] = useState(true)
+  const [share, setShare] = useState(() => !isIdentitySite(siteOfUrl(page.url))) // identity providers start off: one click would share the whole account
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const site = siteOfUrl(page.url)
   const can = canShareLogin(site)
+  const identity = can && isIdentitySite(site)
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     const down = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose() }
@@ -58,6 +59,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
           <input type="checkbox" checked={can && share} disabled={!can} onChange={(e) => setShare(e.target.checked)} /> {LOGIN_LABEL(site)}
         </label>
       )}
+      {identity && !share && <p className="hos-hint">{IDENTITY_HINT(bot.name, site!)}</p>}
       {site && <p className="hos-hint">{can ? LOGIN_HINT(bot.name, site) : SENSITIVE_REASON(site, bot.name)}</p>}
       <p className="hos-note">{HAND_LIMIT(bot.name)}</p>
       <p className="hos-note">{HAND_LINES(bot.name)[0]}</p>
