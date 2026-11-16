@@ -1,6 +1,6 @@
 import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { clearCheckpoint } from '../../checkpoint.js'
+import { clearCheckpoint, clearLedger } from '../../checkpoint.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import { HttpError } from '../../util.js'
@@ -141,6 +141,7 @@ export function startFresh(ctx: Ctx, agentId: string): Entry {
   ctx.msgs.cut(sid)
   ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(sid) // ctxtree's compaction summaries: ranges into the history that was just cut
   clearCheckpoint(ctx.db, agent.id)
+  clearLedger(ctx.db, agent.id)
   ctx.loop.forgetChat(agent.id, sid)
   ctx.agents.resetModes(agent.id)
   const e = ctx.tx.add(agent.id, sid, { kind: 'notice', fresh: true, text: `New topic · ${agent.name} starts with a clean slate, history stays above` })
