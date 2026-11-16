@@ -220,7 +220,7 @@ export function BotEditor() {
       let saved
       if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(browserAgent !== (existing.browserAgent ?? 'default') ? { browserAgent } : {}), ...(browserFallback !== (existing.browserFallbackModel ?? '') ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(browserAgent !== 'default' ? { browserAgent } : {}), ...(browserFallback ? { browserFallbackModel: browserFallback } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {

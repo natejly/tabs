@@ -169,14 +169,13 @@ test('exchanges API: list for a Bot, mute and unmute a pair, read the ask side s
 test('message_bot to a crew: lands in the thread, the crew floor answers, and the reply goes back to the sender when asked', run(async (s) => {
   const [a, b, c] = s.bots as [S['bots'][0], S['bots'][0], S['bots'][0]]
   const { createCrew } = await import('../crew/store.js')
-  const { floorIdle } = await import('../crew/driver.js')
+  const { roomIdle } = await import('../crew/driver.js')
   const crew = createCrew(s.ctx, { name: 'Trip', memberIds: [b.id, c.id] })
   let n = 0
-  s.cast.route = () => (++n === 1 ? [{ id: b.id, confidence: 0.9 }] : [])
   s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Trip', text: 'Any hotel ideas?', replyTo: 'me' } } }, { text: 'Asked the crew.' }, { text: 'Thanks crew.' }).say(b.id, { text: 'Try the harbour hotel.' })
   await s.owner(a.id, 'ask the trip crew')
   await waitFor(() => ex(s)[0]?.status === 'replied')
-  await floorIdle(s.ctx, crew.id)
+  await roomIdle(s.ctx, crew.id)
   await s.idleAll()
   const thread = s.ctx.tx.page(crew.id).map((e) => e.body)
   assert.ok(thread.some((x) => x.kind === 'user_message' && x.from?.name === 'Ann' && x.text === 'Any hotel ideas?'))

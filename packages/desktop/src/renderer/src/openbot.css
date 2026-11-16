@@ -168,4 +168,4 @@ html[data-mac] { --rail-btn-x: calc(var(--s-2) + 54px + var(--s-2)); } /* past t
 .rail-reveal { position: absolute; z-index: 6; top: calc(var(--s-2) + (var(--s-12) - 28px) / 2); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
 .rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn, #E8A33D); box-shadow: 0 0 0 2px var(--bg); }
 /* Headers clear the button (and the lights) instead of sitting under them. */
-html[data-rail-hidden] :is(.chat-bar, .crew-head) { padding-left: calc(var(--rail-btn-x) + 27px); }
+html[data-rail-hidden] :is(.chat-bar) { padding-left: calc(var(--rail-btn-x) + 27px); }
