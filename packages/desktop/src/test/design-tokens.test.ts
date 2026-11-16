@@ -55,3 +55,32 @@ test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the li
 test('a long doc in the clipping .file-body can still shrink and scroll', () => {
   assert.match(css, /\.file-body > \.viewer-doc\s*\{\s*flex-shrink:\s*1/)
 })
+
+// Settings: spacing and type sit on the design-review scale (design-review-1115/decisions.md).
+const strip = (f: string) => readFileSync(new URL(`../renderer/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const settingsRules = [strip('styles.css'), strip('openbot.css')].flatMap((c) => [...c.matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  .filter(([, sel]) => /\.settings\b|\.settings-|\.set-|\.theme-(row|opt|thumb)/.test(sel!) && !/@media|@keyframes/.test(sel!.replace(/@container[^\n]*/g, '')))
+  .flatMap(([, sel, body]) => body!.split(';').map((d) => d.trim()).filter(Boolean).map((d) => `${sel!.trim().split('\n').pop()} { ${d} }`))
+const SPACE = new Set([0, 2, 4, 8, 12, 16, 24, 32, 48])
+const SPACE_TOKENS = new Set(['--s-1', '--s-2', '--s-3', '--s-4', '--s-6', '--s-8', '--s-12'])
+const legacySettingsOffScale = new Set<string>([]) // ratchet: shrink only
+
+test('Settings spacing is on the 2/4/8/12/16/24/32/48 scale', () => {
+  assert.ok(settingsRules.length > 40, 'found the Settings rules')
+  for (const r of settingsRules.filter((r) => /\{ (padding|margin|gap|row-gap|column-gap)[\w-]*\s*:/.test(r) && !legacySettingsOffScale.has(r))) {
+    for (const [, n] of r.matchAll(/(-?\d*\.?\d+)px/g)) assert.ok(SPACE.has(Math.abs(Number(n))), r)
+    for (const [, t] of r.matchAll(/var\((--s-\d+)\)/g)) assert.ok(SPACE_TOKENS.has(t!), r)
+  }
+})
+
+test('Settings type uses whole-px --t-* sizes, never fractional --fs-* or off-scale px', () => {
+  for (const r of settingsRules.filter((r) => /\{ font-size\s*:/.test(r) && !legacySettingsOffScale.has(r))) {
+    assert.doesNotMatch(r, /--fs-/, r)
+    for (const [, n] of r.matchAll(/(-?\d*\.?\d+)px/g)) assert.ok([11, 12, 13, 15, 17, 22, 28].includes(Number(n)), r)
+    for (const [, t] of r.matchAll(/var\(--t-(\d+)\)/g)) assert.ok([11, 12, 13, 15, 17, 22, 28].includes(Number(t)), r)
+  }
+})
+
+test('Settings text is never dimmed by opacity', () => {
+  assert.equal(settingsRules.filter((r) => /\{ opacity\s*:\s*0?\.\d/.test(r) && /\.routine-item/.test(r)).length, 0)
+})
