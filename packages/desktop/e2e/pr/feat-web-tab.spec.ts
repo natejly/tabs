@@ -30,12 +30,12 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await expect(page.getByRole('search')).toBeVisible()
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
-    await expect(page.locator('.page-chip')).toContainText('Browser tab attached')
+    await expect(page.locator('.page-chip').first()).toContainText('Browser tab attached') // two chat panes can each show it
     // (the sent message shows the same `.page-chip`, never the address as prose)
     await page.locator('.wb-tab[data-tab^="web:"]').click() // below 900px the chat replaced the page's pane: return to the Browser tab
     await page.getByRole('button', { name: /^Hand this tab to / }).click()
-    const sheet = page.getByRole('dialog', { name: /^Hand this tab to / })
-    await expect(sheet).toContainText('opens this address in its own browser')
+    const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
+    await expect(sheet).toContainText('its own browser profile')
     await expect(sheet.getByRole('checkbox')).toBeChecked() // sharing the login is on by default
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)

@@ -1130,6 +1130,20 @@ test('web-share: removal clears the Bot browser and the sealed copy together', a
   } finally { s.cleanup() }
 })
 
+test('web-share: revoking the first site (the Bot has moved on to another) clears only that site\'s cookies from the Bot browser and drops its grant', async () => {
+  const s = setup()
+  try {
+    assert.equal((await share(s, 'example.com', EX)).status, 200)
+    assert.equal((await share(s, 'other.com', [tabCk('.other.com', 'o1')])).status, 200)
+    const a = (await s.grants()).find((g) => g.site === 'example.com')!
+    assert.equal((await s.app.request(`/api/chromeimport/grants/${a.id}`, { method: 'DELETE', headers: H })).status, 200)
+    assert.ok(!s.cookies.some((c) => /example\.com$/.test(c.domain)), 'no example.com cookie is left in the Bot browser')
+    assert.deepEqual(s.cookies.map((c) => c.name), ['o1'], 'the other site is untouched')
+    assert.deepEqual((await s.grants()).map((g) => g.site), ['other.com'])
+    assert.equal(webRows(s).length, 1)
+  } finally { s.cleanup() }
+})
+
 test('web-share refuses a sensitive site and an empty site, and nothing is stored', async () => {
   const s = setup()
   try {

@@ -7,7 +7,10 @@ import { pageFromTab, registerWebView } from '../lib/pageAttach'
 import { setPageContext } from '../lib/pageContext'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, botBrowserTab, canShareLogin, HAND_LIMIT, HAND_LINES, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, lastWebBot, markHanded, openWebBeside, rememberWebBot, SENSITIVE_REASON, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
+import { currentPage, setCurrentPage } from '../lib/currentPage'
+import { on } from '../lib/bus'
 import { replaceTab, showMain, useWorkbench, wbDispatch } from '../lib/workbench'
 import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/addrSuggest'
 import { pagesOf } from '../lib/newTab'
@@ -82,11 +85,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const name = bot?.name ?? 'Bot'
   const pickBot = (id: string) => { setBotId(id); rememberWebBot(id) }
   const [sheet, setSheet] = useState(false) // the hand-over sheet
-  const [shareOn, setShareOn] = useState(true) // its login checkbox
   const [pop, setPop] = useState(false) // the "Shared with" popover
   const [shared, setShared] = useState<ChromeWebShare[]>([])
   const popRef = useRef<HTMLDivElement>(null)
-  const sheetRef = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false) // the overflow menu
   const [pickOpen, setPickOpen] = useState(false) // the Bot menu on the split button
   const moreRef = useRef<HTMLDivElement>(null)
@@ -95,7 +96,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const closePop = useCallback(() => setPop(false), [])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
-  useDismiss(sheet, sheetRef, closeSheet)
   const closeMore = useCallback(() => setMore(false), [])
   const closePick = useCallback(() => setPickOpen(false), [])
   useDismiss(more, moreRef, closeMore)
@@ -198,26 +198,26 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     setPageContext(bot.id, page ?? { title: title || webLabel(url), url })
     showMain(bot.id, { beside: true }) // a question to the Bot goes to its Main chat, in a pane beside the page
   }
-  const openHand = () => { setShareOn(true); setPop(false); setSheet(true) }
-  const hand = async () => {
-    if (!bot || !url) return
-    setSheet(false)
-    rememberWebBot(bot.id)
-    if (site && shareOn && canShareLogin(site)) {
-      const r = await window.desktop.web!.share(bot.id, url).catch(() => ({ ok: false as const, error: 'The login was not shared.' }))
-      if (!r.ok) toast(`${r.error} ${name} opens the page without your login.`)
-    }
-    const next = botBrowserTab(bot.id, url)
-    markHanded(next.id!, true)
+  const openHand = () => { setPop(false); setSheet(true) }
+  // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
+  const moveToBot = (id: string, at: string) => {
+    const next = botBrowserTab(id, at)
+    markHanded(next.id!, true, undefined, siteOfUrl(at)) // Take back revokes this site's share, wherever the Bot goes
     replaceTab(tab.id, next)
   }
   const stopSharing = async (g: ChromeWebShare) => {
-    try { await api.chromeRevoke(g.id); toast(`${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
+    try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
     loadShared()
     setPop(false)
   }
+  // The "@ this page" chip follows the page last in focus; it stays while the owner types in the chat beside it, and goes when the tab closes.
+  useEffect(() => { if (focused && url) setCurrentPage({ url, title: title || webLabel(url) }, tab.id) }, [focused, url, title, tab.id])
+  useEffect(() => () => setCurrentPage(null, tab.id), [tab.id])
+  useEffect(() => on('page-handed-off', (d) => { // "@ this page" or a drag onto a Bot rail: this page becomes that Bot's view
+    const e = d as { botId: string; url: string }
+    if (e.url === url && tab.id === currentPage()?.key) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
+  }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const label = sharedLabel(shared, bot?.id)
-  const canLogin = canShareLogin(site)
 
   const secure = url.startsWith('https:')
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
@@ -359,24 +359,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
       </div>
-      {sheet && bot && (
-        // A sheet on this tab, not a modal over the app: the rest of the window stays usable, Esc or a click elsewhere closes it.
-        <div ref={sheetRef} className="web-sheet bot-scope" style={botStyleOf(bot)} role="dialog" aria-label={HAND_TITLE(name)}>
-          <div className="web-sheet-head"><Avatar agent={bot} size={36} /><div className="web-sheet-title">{HAND_TITLE(name)}</div></div>
-          <p>{HAND_LIMIT(name)}</p>
-          <ul className="web-sheet-lines">{HAND_LINES(name).map((l) => <li key={l}>{l}</li>)}</ul>
-          {site && (
-            <label className={`web-hand-login${canLogin ? '' : ' off'}`}>
-              <input type="checkbox" checked={canLogin && shareOn} disabled={!canLogin} onChange={(e) => setShareOn(e.target.checked)} /> {LOGIN_LABEL(name, site)}
-            </label>
-          )}
-          {site && <p className="hint">{canLogin ? LOGIN_HINT(name, site) : SENSITIVE_REASON(site)}</p>}
-          <div className="web-sheet-act">
-            <button type="button" className="btn sm" onClick={closeSheet}>Cancel</button>
-            <button type="button" className="btn sm web-ask" autoFocus onClick={() => void hand()}>Hand over</button>
-          </div>
-        </div>
-      )}
+      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); showMain(id, { beside: true }) }} />}
     </div>
   )
 }

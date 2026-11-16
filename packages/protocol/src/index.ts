@@ -1472,7 +1472,7 @@ export interface ChromeWebShare { id: string; agentId: string; agentName: string
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
-export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number }
+export interface OwnerSite { kind: 'bookmark' | 'visited'; title: string; url: string; /** ms since epoch; 0 = unknown */ at: number; /** Visit count (history rows). */ visits?: number; /** A bookmark Chrome shows on its bookmarks bar (a direct child of the bar, not of a folder): the Open box's favorites. */ bar?: boolean }
 /** What the address bar gets for typed text: at most a few rows, and the completed text for inline completion (absent = nothing to complete). */
 export interface OwnerSuggest { rows: OwnerSite[]; inline?: string }
 export interface OwnerCounts { cookies: number; sites: number; passwords: number; bookmarks: number; history: number }
@@ -1789,6 +1789,8 @@ export interface DesktopApi {
     /** The saved logins that match the page in this Browser tab (main reads the address itself). */
     autofill: { list(guestId: number): Promise<OwnerLoginInfo[]>; fill(guestId: number, id: string): Promise<{ ok: boolean; error?: string }> }
     sites(query: string): Promise<OwnerSite[]>
+    /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
+    favorites(): Promise<OwnerSite[]>
     /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
     suggest(text: string): Promise<OwnerSuggest>
     /** "Clear browsing history": every visited page, recorded here or imported. Bookmarks stay. */
