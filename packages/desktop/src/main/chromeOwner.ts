@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
-import { cookieToDetails, emptyStore, fillScript, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
+import { cookieToDetails, emptyStore, favoritesOf, fillScript, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles } from './chromeOwnerRead'
 import type { IpcHandle } from './ipc'
 
@@ -95,5 +95,6 @@ export function registerChromeOwner(handle: IpcHandle, getWindow: () => BrowserW
       return r === 'none' ? { ok: false, error: 'No sign-in fields found on this page.' } : { ok: true }
     } catch { return { ok: false, error: 'The page could not be filled.' } }
   })
+  handle('chromeOwner:favorites', () => favoritesOf(load()))
   handle('chromeOwner:sites', (q: unknown) => searchSites(load(), String(q ?? '')))
 }

@@ -1,0 +1,87 @@
+import { SEARCH_ENGINES, type ChromeLogin, type Settings as SettingsT } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
+import { api, errText } from '../../api'
+import { notifyError, useApp } from '../../context'
+import { formatRelative } from '../../lib/format'
+import { SettingRow } from '../../pages/settingRow'
+import { ChromeImportSheet } from './ChromeImportSheet'
+import { fmt, STAYS_LOCAL } from './ownerLib'
+import { useOwnerData } from './OwnerImport'
+import './chromeimport.css'
+
+const MORE = 8
+
+/** Settings > Browser: Boathouse as the owner's own browser. What was imported, what is kept (site and username only for passwords), and which Bots hold a login for one site. */
+export function BrowserSettings() {
+  const { settings, patchSettings, toast } = useApp()
+  const d = useOwnerData()
+  const [sheet, setSheet] = useState(false)
+  const [shares, setShares] = useState<ChromeLogin[]>([])
+  const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => setShares(r.filter((g) => g.source === 'web-tab' && g.status === 'active'))).catch(() => setShares([])) }, [])
+  useEffect(() => { loadShares() }, [loadShares])
+  const revoke = async (g: ChromeLogin) => {
+    try { await api.chromeRevoke(g.id); toast(`${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
+    loadShares()
+  }
+  const s = d.status
+  const rows = d.logins.slice(0, MORE)
+  return (
+    <div className="bset">
+      <SettingRow setting="general.search-engine" label="Search engine" desc="Used for words typed in the address bar and the Open box.">
+        {(id) => (
+          <select id={id} value={settings.searchEngine ?? 'google'} onChange={(e) => void patchSettings({ searchEngine: e.target.value as SettingsT['searchEngine'] }).catch(notifyError)}>
+            {SEARCH_ENGINES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        )}
+      </SettingRow>
+      <div className="bset-block">
+        <h3>Import from Chrome</h3>
+        <p className="hint">Brings your own Chrome browsing into Boathouse. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome&rsquo;s data (cookies and passwords).</p>
+        {d.imported && s ? (
+          <>
+            <div className="bset-tiles">
+              {[[s.sites, 'sites signed in'], [s.passwords, 'passwords'], [s.bookmarks, 'bookmarks'], [s.history, 'pages of history']].map(([n, l]) => <div key={l as string}><strong>{fmt(n as number)}</strong><span>{l}</span></div>)}
+            </div>
+            <p className="hint">Last import: {formatRelative(s.importedAt, Date.now())}.</p>
+            <div className="bset-act">
+              <button type="button" className="btn sm" disabled={!d.available} onClick={() => setSheet(true)}>Import again</button>
+              <button type="button" className="btn sm danger" onClick={() => void d.removeAll().then(loadShares)}>Remove imported data</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">Nothing imported yet.</p>
+            <div className="bset-act"><button type="button" className="btn sm" disabled={!d.available} onClick={() => setSheet(true)}>Import from Chrome…</button></div>
+          </>
+        )}
+      </div>
+      <div className="bset-block" data-setting="general.browser-passwords">
+        <h3>Saved passwords</h3>
+        <p className="hint">{rows.length ? 'Passwords fill only when you click the key on a page. This list shows the site and username only.' : 'None. Passwords are filled only when you click the key on a page.'}</p>
+        {rows.map((l) => (
+          <div key={l.id} className="bset-row"><div><strong>{l.host}</strong><span className="hint">{l.username || 'No username'}</span></div><button type="button" className="btn sm danger" aria-label={`Remove password for ${l.host}`} onClick={() => void d.removeLogin(l)}>Remove</button></div>
+        ))}
+        {d.logins.length > MORE && <p className="hint">And {fmt(d.logins.length - MORE)} more.</p>}
+      </div>
+      <div className="bset-block" data-setting="general.browser-history">
+        <h3>Browsing history</h3>
+        <p className="hint">{s && s.history > 0 ? `${fmt(s.history)} pages kept on this Mac, used for address suggestions.` : '0 pages. Pages you visit here are kept on this Mac for address suggestions.'}</p>
+        <div className="bset-act"><button type="button" className="btn sm" disabled={!s || s.history === 0} onClick={() => void d.clearHistory()}>Clear browsing history</button></div>
+      </div>
+      <div className="bset-block" data-setting="general.browser-shared">
+        <h3>Shared with Bots</h3>
+        {shares.length === 0
+          ? <p className="hint">Nothing right now. Bots browse in their own browser and never touch yours. When you hand a page to a Bot with your login for that one site, it is listed here and you can stop sharing any time.</p>
+          : shares.map((g) => (
+            <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">Your login for {g.site} · shared {formatRelative(g.importedAt, Date.now())}</span></div><button type="button" className="btn sm danger" aria-label={`Revoke ${g.agentName}'s login for ${g.site}`} onClick={() => void revoke(g)}>Revoke</button></div>
+          ))}
+        <p className="hint">{STAYS_LOCAL}</p>
+      </div>
+      <div className="bset-row" data-setting="general.browser-default">
+        <div><strong>Make Boathouse your default browser</strong><span className="hint">Links from other apps would open in Boathouse. Not built yet.</span></div>
+        <span className="bset-later" aria-disabled="true">Later</span>
+      </div>
+      {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
+    </div>
+  )
+}
