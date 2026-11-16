@@ -66,6 +66,7 @@ function turnsAfter(ctx: Ctx, agentId: string, after: number): Turn[] {
   const cut = Date.now() - WINDOW_MS
   for (const e of ctx.tx.after(agentId, after) as Entry[]) { // ponytail: loads every entry past the mark; a long-stale mark pays once, then advances
     const b = e.body
+    if (b.kind === 'notice' && b.fresh) { for (const t of out) if (t.session === e.sessionId) t.clean = false; continue } // Start fresh clears the chat latch, so turns above the divider can no longer prove they were clean
     if (b.kind === 'user_message') {
       if (b.steering) continue
       const t: Turn = { id: e.entryId, seq: e.seq, at: e.createdAt, session: e.sessionId, owner: b.text.trim(), reply: '', running: false, clean: b.initiator === 'user' && !b.from && !e.authorAgentId && !JSON.parse(kvGet(ctx.db, `chattaint:${e.sessionId}`) || '[]').length }

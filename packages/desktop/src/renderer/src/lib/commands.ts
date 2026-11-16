@@ -42,7 +42,7 @@ export interface Command {
 const pane = (name: string, tab: PaneTab, description: string): Command => ({ name, description, run: (_, e) => e.openPane(tab) })
 
 export const COMMANDS: Command[] = [
-  { name: 'clear', aliases: ['new'], description: 'Start a new chat', run: (_, e) => e.newChat() },
+  { name: 'fresh', aliases: ['clear', 'new'], description: 'Start fresh: a new topic with a clean slate', run: (_, e) => e.newChat() },
   { name: 'stop', description: "Stop the Bot's current work", run: async (_, e) => { await e.stop() } },
   {
     name: 'remember', args: '<text>', description: 'Save a memory without a model turn',

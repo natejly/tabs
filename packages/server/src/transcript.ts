@@ -1,5 +1,5 @@
 import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
-import type { DB } from './db.js'
+import { kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
 import { errMsg, uid } from './util.js'
@@ -246,22 +246,31 @@ export class Messages {
   append(sessionId: string, msg: Msg): void {
     this.db.prepare('INSERT INTO messages(session_id,data) VALUES(?,?)').run(sessionId, JSON.stringify(msg))
   }
+  /** Rows at or below this id are before the session's latest Start fresh: the model never sees them. 0 = no cut. */
+  private floor(sessionId: string): number {
+    return Number(kvGet(this.db, `ctxfloor:${sessionId}`) ?? 0)
+  }
+  /** Start fresh: every later `load` begins after the messages stored now. The rows stay (the transcript is separate and untouched). */
+  cut(sessionId: string): void {
+    const top = (this.db.prepare('SELECT MAX(id) AS id FROM messages WHERE session_id=?').get(sessionId) as { id: number | null }).id ?? 0
+    kvSet(this.db, `ctxfloor:${sessionId}`, String(top))
+  }
   load(sessionId: string): Msg[] {
     return this.db
-      .prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id')
-      .all(sessionId)
+      .prepare('SELECT data FROM messages WHERE session_id=? AND id>? ORDER BY id')
+      .all(sessionId, this.floor(sessionId))
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
   }
   clear(sessionId: string): void {
     this.db.prepare('DELETE FROM messages WHERE session_id=?').run(sessionId)
   }
   last(sessionId: string): Msg | undefined {
-    const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
+    const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? AND id>? ORDER BY id DESC LIMIT 1').get(sessionId, this.floor(sessionId))
     return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined
   }
   /** Add a note to the last user message, or append one. A second `<resume>` note is ignored. */
   appendNote(sessionId: string, text: string): void {
-    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId) as { id: number; data: string } | undefined
+    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? AND id>? ORDER BY id DESC LIMIT 1').get(sessionId, this.floor(sessionId)) as { id: number; data: string } | undefined
     if (row) {
       const m = JSON.parse(row.data) as Msg
       if (m.role === 'user') {

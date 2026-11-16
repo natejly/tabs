@@ -77,7 +77,7 @@ attributed by `authorAgentId`.
   `machine` (Machine). On connect replay entries with `updatedSeq > since` for that agent (or all agents if no
   agentId, entries only for the last 200). Heartbeat comment every 15 s.
 - Agents: `GET /api/agents`, `POST /api/agents`, `PATCH /api/agents/:id`, `DELETE /api/agents/:id`,
-  `POST /api/agents/:id/fresh` (new session; old transcript stays visible, notice entry).
+  `POST /api/agents/:id/fresh` (Start fresh: same session, a `notice` entry with `fresh: true` as the divider; the model context starts after it).
 - `GET /api/agents/:id/transcript?before=<seq>&limit=100` (newest last).
 - `POST /api/sendPrompt {agentId, messageId, text, images?}` → `{dispatched: true, mode: 'started'|'queued'}`.
   If a run is active the message is queued and delivered when the current turn finishes.

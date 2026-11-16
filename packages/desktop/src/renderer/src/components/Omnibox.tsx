@@ -19,12 +19,11 @@ import { newWebTab } from '../lib/webTab'
 import { itemTab, focusedTab, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
-import { openMain, restoreThread } from '../lib/mainChat'
-import { setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
+import { openMain } from '../lib/mainChat'
+import { oldThreads, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf } from '../lib/tabKinds'
 import { previewLabel } from '../../../shared/previewUrl'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { newThread } from './WorkTabs'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
 
@@ -89,7 +88,7 @@ export function Omnibox() {
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bots = useMemo<OBot[]>(() => live.map((a) => ({ id: a.id, name: a.name, status: a.status, role: a.role, currentSessionId: a.currentSessionId })), [live])
-  const threads = useMemo<OThread[]>(() => live.flatMap((a) => threadsOf(a.id).map((t) => ({ id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage, archived: t.archived, hot: t.state !== 'idle' || t.approval }))), [live, tick, open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const threads = useMemo<OThread[]>(() => live.flatMap((a) => oldThreads(threadsOf(a.id)).map((t) => ({ id: t.id, botId: a.id, title: t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick, open]) // eslint-disable-line react-hooks/exhaustive-deps
   const q = query.trim()
   const textQ = q.startsWith('>') ? q.slice(1).trim() : q
   // Search over chats, files, Library, memory, tasks and routines (the old ⌘K typed search): keyword list first, the vector-fused one replaces it.
@@ -152,7 +151,7 @@ export function Omnibox() {
   const close = () => setOpen(false)
   const tabOf = (r: Row): OpenTab | null => {
     switch (r.k) {
-      case 'thread': return { kind: 'thread', ref: r.t.id, botId: r.t.botId, title: r.t.title }
+      case 'thread': return { kind: 'history', ref: r.t.id, botId: r.t.botId, title: r.t.title }
       case 'item': return itemTab(r.i.item, r.i.botId)
       case 'preview': return r.botId ? { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } : null
       case 'browser': return { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) }
@@ -161,9 +160,7 @@ export function Omnibox() {
   }
   const send = async (botId: string, text: string) => {
     const bot = agents.find((a) => a.id === botId)
-    const cur = focusedTab(wb)
-    // the Bot's open thread gets the message: bring it up unless its thread tab is already the focused one
-    if (bot && !(cur?.kind === 'thread' && cur.botId === botId)) openTab({ kind: 'thread', ref: bot.currentSessionId, botId, title: threadsOf(botId).find((t) => t.id === bot.currentSessionId)?.title ?? '' })
+    if (bot) openMain(bot.id) // its one chat gets the message: bring it up
     await api.sendPrompt(botId, text)
   }
   const openHit = (h: SearchHit) => {
@@ -225,13 +222,11 @@ export function Omnibox() {
     if (r.k === 'site') return openTab(newWebTab(r.botId, r.s.url))
     if (r.k === 'external') return void window.desktop.openExternal(r.url).catch(notifyError)
     if (r.k === 'ask') return void send(r.botId, r.text).catch(notifyError)
-    if (r.k === 'new') return void newThread(r.botId)
     if (r.k === 'hit') return openHit(r.h)
     if (r.k === 'cmd') return runCommand(r.c)
-    if (r.k === 'bot' && r.message) return void newThread(r.bot.id).then(() => api.sendPrompt(r.bot.id, r.message)).catch(notifyError)
-    if (r.k === 'bot') return void openMain(r.bot.id, r.bot.currentSessionId ?? '', mode === 'split' ? { beside: true } : {}).catch(notifyError) // a Bot opens its Main chat in a pane
+    if (r.k === 'bot' && r.message) { openMain(r.bot.id); return void api.sendPrompt(r.bot.id, r.message).catch(notifyError) }
+    if (r.k === 'bot') return openMain(r.bot.id, mode === 'split' ? { beside: true } : {}) // a Bot opens its one chat in a pane
     const t = tabOf(r)
-    if (t && r.k === 'thread' && r.t.archived) return void restoreThread(r.t.botId, r.t.id).then(() => openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})).catch(notifyError)
     if (t) openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})
   }
   const onKey = (e: React.KeyboardEvent) => {
@@ -244,7 +239,7 @@ export function Omnibox() {
   }
   const botOf = (id: string) => agents.find((a) => a.id === id)
   const icon = (r: Row) => {
-    const who = r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'new' ? r.botId : undefined
+    const who = r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : undefined
     if (who) return <span className="omni-mate"><BotCrewmate agent={botOf(who) ?? { id: who }} size={24} still /></span>
     if (r.k === 'cmd') return <span className="palette-icon omni-ico"><Icon name={r.c.create ? 'plus' : 'sparkle'} /></span>
     if (r.k === 'hit') return <span className="palette-icon omni-ico"><Icon name={r.h.kind === 'memory' ? 'brain' : r.h.kind === 'chat' ? 'sparkle' : 'folder'} /></span>
@@ -255,13 +250,12 @@ export function Omnibox() {
   const sub = (r: Row): string => {
     if (r.k === 'bot') return [r.bot.role, statusWord(r.bot.status)].filter(Boolean).join(' · ')
     if (r.k === 'item') return botOf(r.i.botId)?.name ?? ''
-    if (r.k === 'thread' && r.t.archived) return 'Archived'
     if (r.k === 'cmd') return r.c.detail ?? ''
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
     return ''
   }
-  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'new' ? 'New' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.tabs.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
-  const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' || r.k === 'new' ? r.botId : undefined)
+  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.tabs.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
+  const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (
     <div className="modal-backdrop palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>

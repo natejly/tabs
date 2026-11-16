@@ -13,7 +13,7 @@ export const isPageTab = (t: Pick<WbTab, 'kind'> | undefined): boolean => t?.kin
 
 export function dropKind(o: { dragged?: Pick<WbTab, 'kind'>; host?: Pick<WbTab, 'kind'>; fromRail: boolean; inComposer: boolean; zone: DropZone; narrow: boolean; empty: boolean }): DropKind {
   if (o.empty) return o.fromRail ? 'open' : 'tile'
-  if (isPageTab(o.dragged) && (o.host?.kind === 'thread' || o.host?.kind === 'main') && (o.inComposer || o.zone === 'center')) return 'attach'
+  if (isPageTab(o.dragged) && o.host?.kind === 'main' && (o.inComposer || o.zone === 'center')) return 'attach'
   if (o.narrow) return o.fromRail ? 'open' : 'narrow'
   return 'tile'
 }
