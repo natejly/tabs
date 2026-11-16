@@ -435,8 +435,15 @@ export class Loop {
   constructor(private ctx: Ctx) {}
 
   hasActiveRun = (agentId: string): boolean => this.runsOf(agentId).length > 0
-  /** A run or a parallel side turn is going. */
-  isBusy = (agentId: string): boolean => this.hasActiveRun(agentId) || this.sides.has(agentId)
+  /** Why the chat's context cannot be cut right now (Start fresh): a run, a side turn or an invited reply is going, or an approval waits (live or revived after a restart). */
+  cutBlocker(agentId: string): string | undefined {
+    const a = this.ctx.agents.get(agentId)
+    if (!a) return undefined
+    const sid = a.currentSessionId
+    if (this.ctx.approvals.pending().some((p) => p.botId === agentId || p.agentId === agentId) || this.ctx.approvals.hasReplay(sid) || this.ctx.approvals.hasRevived(sid)) return 'An approval is waiting in this chat. Answer it first, then start fresh.'
+    if (this.hasActiveRun(agentId) || this.sides.has(agentId) || (this.aux.get(agentId)?.size ?? 0) > 0) return `${a.name} is still working. Stop the reply or wait for it, then start fresh.`
+    return undefined
+  }
   /** One run per chat (thread), keyed by its session id. */
   private runs = new Map<string, Run>()
   private runsOf = (agentId: string): Run[] => [...this.runs.values()].filter((r) => r.agentId === agentId)
@@ -1239,7 +1246,9 @@ export class Loop {
 
   /** `<reply_to>` head block: the quoted message (or card) the owner replied to. */
   private replyNote(id?: string): { type: 'text'; text: string }[] {
-    const b = id ? this.ctx.tx.get(id)?.body : undefined
+    const entry = id ? this.ctx.tx.get(id) : undefined
+    if (entry && entry.seq <= this.ctx.tx.freshSeq(entry.agentId, entry.sessionId)) return [] // above a Start fresh divider: it must not come back as a quote
+    const b = entry?.body
     const q = b?.kind === 'user_message' || b?.kind === 'assistant_text' ? b.text : b?.kind === 'widget' ? b.fallback : ''
     return q ? [{ type: 'text', text: `<reply_to id="${id}">${q.slice(0, 300)}</reply_to>` }] : []
   }

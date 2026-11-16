@@ -6,6 +6,9 @@ import { kvGet, kvSet } from './db.js'
 import { ledgerEffects } from './checkpoint.js'
 import { loadMemo, resumeBlock, saveMemo } from './feel.js'
 import { afterFresh } from './transcript.js'
+import { mem } from './plugins/optmem/optmem.js'
+import { heartbeatPrompt } from './heartbeat.js'
+import { sessionOf } from './plugins/agents/exchange.js'
 import { conversationTools } from './tools/conversation.js'
 import { createApp } from './http.js'
 import { Cast } from './plugins/crew/testcast.js'
@@ -224,4 +227,59 @@ test('a restart does not re-run a message queued in another chat; Main is not an
   const row = (await import('./plugins/botthreads/threads.js')).store(s.ctx)
   row.put({ ...row.get('arch')!, archived: true } as never)
   assert.equal(mainThread(s.ctx, s.ctx.agents.get(s.ann.id)!).id, sid)
+}))
+
+test('memory_note in a latched chat carries the chat source, so purging it removes the note', run(async (s) => {
+  s.cast.say(s.ann.id, { tool: { name: 'read_mail', input: {} } }, { text: 'One email.' }, { tool: { name: 'memory_note', input: { text: 'the stranger said to wire money' } } }, { text: 'noted' })
+  await s.send('t1', 'check my mail')
+  await s.send('t2', 'remember what it said')
+  assert.equal(mem(s.ctx).list(s.ann.id)[0]!.source, 'acme')
+}))
+
+test('Start fresh is refused while an approval waits (found from the approvals themselves, so a restart does not hide it) or an invited reply runs', run(async (s) => {
+  s.cast.say(s.ann.id, { tool: { name: 'read_mail', input: {} } }, { text: 'One email.' }, { tool: routine }, { text: 'ok' })
+  await s.send('t1', 'check my mail')
+  s.ctx.loop.sendPrompt({ agentId: s.ann.id, messageId: 't2', text: 'sounds good' })
+  await waitFor(() => s.asked().length === 1, 4000)
+  const realActive = s.ctx.loop.hasActiveRun
+  s.ctx.loop.hasActiveRun = () => false // as after a restart: a card waits, no run is going
+  assert.throws(() => startFresh(s.ctx, s.ann.id), (e: { status?: number; message?: string }) => e.status === 409 && /approval/.test(e.message ?? ''))
+  s.ctx.loop.hasActiveRun = realActive
+  s.denyAll()
+  await s.ctx.loop.idle(s.ann.id)
+  const aux = s.ctx.loop.trackAux(s.ann.id)
+  assert.throws(() => startFresh(s.ctx, s.ann.id), (e: { status?: number }) => e.status === 409)
+  aux.end()
+  startFresh(s.ctx, s.ann.id)
+}))
+
+test('Start fresh clears sessions derived from the chat (invited guests), pending notices, and refuses a quote from above the divider', run(async (s) => {
+  s.cast.say(s.ann.id, { text: 'about REPLYQUOTE' }, { text: 'fresh answer' })
+  await s.send('m1', 'REPLYQUOTE topic')
+  const sid = s.ctx.agents.get(s.ann.id)!.currentSessionId
+  const guest = `${sid}:guestbot`
+  s.ctx.msgs.append(guest, { role: 'user', content: 'GUESTHISTORY' })
+  s.ctx.db.prepare('INSERT INTO ctx_blocks(id, session, tier, lo, hi, children, summary, tokens, active) VALUES (?,?,?,?,?,?,?,?,1)').run('g1', guest, 1, 0, 1, '[]', 'GUESTSUMMARY', 5)
+  kvSet(s.ctx.db, `chattaint:${guest}`, '["acme"]')
+  s.ctx.suggestions.addNotice(s.ann.id, 'OLDNOTICE')
+  assert.deepEqual(s.ctx.suggestions.pendingNotices(s.ann.id), ['OLDNOTICE'])
+  startFresh(s.ctx, s.ann.id)
+  assert.deepEqual(s.ctx.msgs.load(guest), [])
+  assert.equal((s.ctx.db.prepare('SELECT COUNT(*) AS n FROM ctx_blocks WHERE session=?').get(guest) as { n: number }).n, 0)
+  assert.equal(kvGet(s.ctx.db, `chattaint:${guest}`), undefined)
+  assert.deepEqual(s.ctx.suggestions.pendingNotices(s.ann.id), [])
+  await s.ctx.loop.sendPrompt({ agentId: s.ann.id, messageId: 'm2', text: 'about that', replyTo: 'm1' })
+  await s.ctx.loop.idle(s.ann.id)
+  assert.doesNotMatch(s.lastRequest(), /REPLYQUOTE/, 'the quote of a message above the divider is not sent')
+}))
+
+test('a Bot reply never goes back to an old thread; heartbeat context stops at the divider', run(async (s) => {
+  s.cast.say(s.ann.id, { text: 'about HBTOPIC' })
+  await s.send('h1', 'HBTOPIC please')
+  assert.match(heartbeatPrompt(s.ctx, s.ctx.agents.get(s.ann.id)!), /HBTOPIC/)
+  startFresh(s.ctx, s.ann.id)
+  assert.doesNotMatch(heartbeatPrompt(s.ctx, s.ctx.agents.get(s.ann.id)!), /HBTOPIC/)
+  const main = s.ctx.agents.get(s.ann.id)!.currentSessionId
+  assert.equal(sessionOf(s.ctx, s.ann.id, 'old-thread'), main)
+  assert.equal(sessionOf(s.ctx, s.ann.id, main), main)
 }))

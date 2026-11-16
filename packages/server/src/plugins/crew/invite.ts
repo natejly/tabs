@@ -33,7 +33,7 @@ export function inviteFromTurn(ctx: Ctx, e: TurnDone): void {
     for (const id of guests) {
       const guest = ctx.agents.get(id)
       if (!guest) continue
-      try { await invite(ctx, host, guest, bot.includes(id) ? host.name : 'the owner', e.sources ?? []) } catch (err) { ctx.audit.log('invite_failed', id, { host: host.id, error: errMsg(err) }) }
+      try { await invite(ctx, host, guest, bot.includes(id) ? host.name : 'the owner', [...new Set([...(e.sources ?? []), ...(e.chatSources ?? [])])]) } catch (err) { ctx.audit.log('invite_failed', id, { host: host.id, error: errMsg(err) }) }
     }
   })()
 }
