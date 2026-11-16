@@ -4,8 +4,9 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 
 ## Concepts
 
-- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for New chat, Edit and Copy ID.
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for Start fresh, Edit and Copy ID.
 - **The Boathouse agent**: the first tile in the rail. It is your main Bot and the default place to chat.
+- **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+N. It opens with the banner "Old thread · read only" and no message box.
 - **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
 - **@mentions**: type `@` in any chat to tag a Bot, a crew, or (inside a crew) everyone. See Crews below.
 - **Plugins**: bundles of tools a Bot can use (plus optional Google Workspace, MCP servers, Voice and Providers). **Core** is one card in Settings > Plugins with sections: Basics (Memory, Web, Docs, Canvas, Files, Routines, Subagents, always on), Generative UI (interactive cards and PowerPoint decks, always on), Code (Code mode, Python and the private sandbox; the sandbox is always available), Computers (the Bot's computer and Your Mac) and Self-improvement. Code mode, Python, the Bot's computer, Your Mac and Self-improvement keep a per-Bot switch inside their section, with the same defaults as before; Your Mac stays opt-in.
@@ -39,7 +40,7 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 
 Type `/` in the composer to see them. Use `/help` to list them.
 
-- `/clear` (alias `/new`): start a new chat.
+- `/fresh` (aliases `/clear`, `/new`): start fresh. A Bot has one chat, like a person you message. Start fresh drops a thin divider ("New topic") into it; from there the Bot starts with a clean slate (its memory and instructions still apply) and the history stays above, visible and scrollable. It is also in the chat menu (the three dots at the top right). Start fresh waits while the Bot is replying or an approval is waiting. For parallel work, ask or make another Bot.
 - `/stop`: stop the Bot's current work.
 - `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Plan is its own toggle: the Plan button under the message box, or ⌘⇧P (Ctrl+Shift+P off the Mac).
 - `/ask`, `/review`, `/act`: set this chat's permission step. **Ask first**: the Bot asks before every write or send. **Review, then act**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments, force pushes / hard resets and saved secrets (`/auto` and `/skip` still work as aliases of `/review` and `/act`). Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles the three steps; the chip shows the chat's step, or your Settings > Approvals & privacy level when the chat has none of its own.
@@ -193,9 +194,9 @@ The agent box is the device where Bots run their tools. By default it is the hom
 
 Use Cmd on Mac, Ctrl elsewhere.
 
-- Cmd+N: open anything (a Bot, thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
-- Cmd+T: new tab, a blank page to pick a Bot (starts a new thread), browser, file, canvas or local page.
-- Cmd+W: close the open tab. On a side thread nothing is deleted: the thread moves to All threads > Archived, the most recently active thread opens, and the toast offers Undo (opening an archived thread also brings it back). If the thread is running or waiting for you, you are asked first; closing never stops the run, and a reply or approval from a closed thread brings its tab back. The Main chat (the tab named after the Bot, marked Main) is never archived or deleted: Cmd+W only closes its tab, and clicking the Bot in the rail brings it back. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the thread. In a pop-out window Cmd+W closes that window.
+- Cmd+N: open anything (a Bot, an old thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
+- Cmd+T: new tab, a blank page to pick a Bot, browser, file, canvas or local page.
+- Cmd+W: close the open tab (a file with unsaved changes asks first). A Bot's chat is not a tab: Cmd+W does nothing on it unless the window is split, where it closes the focused tile. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the tab. In a pop-out window Cmd+W closes that window.
 - Cmd+Shift+W: close the window (Cmd+W no longer does).
 - Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B still widens or narrows the sidebar.
 - Cmd+, : Settings.

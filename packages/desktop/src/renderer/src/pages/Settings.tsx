@@ -5,7 +5,6 @@ import {
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
-import { threadsOf } from '../lib/threads'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -493,7 +492,7 @@ function PrivacyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <SettingRow setting="autonomy.level" label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some areas are set by hand in Dev mode. Pick a step to reset them.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
         </SettingRow>
-        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id, { sessionId: threadsOf(waitingBots[0]!.id).find((t) => t.approval)?.id }))}</SettingRow>
+        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && link('Open the chat', () => select(waitingBots[0]!.id, { open: true }))}</SettingRow>
       </Sec>
       <Sec title="Always asks"><DangerList save={save} /></Sec>
       <Sec title="Fine-tune by area">

@@ -1,31 +1,27 @@
 import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { offline } from '../../offline.js'
+import { kvSet } from '../../db.js'
+import { clearCheckpoint, clearLedger } from '../../checkpoint.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
-import { HttpError, uid } from '../../util.js'
+import { HttpError } from '../../util.js'
 
-/** One conversation of a Bot. `id` is the session id its transcript entries carry (`Agent.currentSessionId`). */
+/**
+ * One conversation a Bot has had. A Bot has exactly one live chat, its Main chat (`main`, always `Agent.currentSessionId`); the other rows are
+ * old threads from before that rule: read-only history, found through search and the Past threads list. `id` is the session id its transcript entries carry.
+ */
 export interface Thread {
   id: string
   agentId: string
-  /** '' until the first owner message names it. */
+  /** Set by an old thread's first owner message; '' on the Main chat until then. */
   title: string
   createdAt: number
   lastActivityAt: number
-  /** Last reply (or approval card) that wanted the owner's eyes. */
-  lastReplyAt: number
-  /** When the owner last had this thread open. */
-  seenAt: number
-  archived?: boolean
   /** Plain-text excerpt of the latest owner or Bot message (see excerpt). */
   lastMessage?: string
-  pinned?: boolean
-  /** Position the owner gave it in the tab order; unset sorts after every placed thread, by creation. */
-  order?: number
-  /** The Bot's Main chat: where a message from another Bot lands (see mainThread). */
+  /** The Bot's Main chat (see mainThread). */
   main?: boolean
-  // Rows written by the removed /debate may still carry a `compare` field: never read, so those threads are plain side threads.
+  // Rows from before one-chat-per-Bot may still carry lastReplyAt, seenAt, archived, pinned, order and compare: never read.
 }
 
 export const COLL = 'bot_threads'
@@ -40,31 +36,29 @@ export const excerpt = (text: string): string => {
   return t.length > MAX_EXCERPT ? `${t.slice(0, MAX_EXCERPT - 1).trimEnd()}…` : t
 }
 
-/** Approval cards waiting on the owner, by entry id -> thread. Kept from the entry stream (a card's status update arrives as an entry too). */
-const waiting = new CtxWeakMap<Map<string, string>>()
-const UNPLACED = 1e13 // beats any index; + createdAt keeps unplaced threads in creation order
-
 export const titleFrom = (text: string): string => {
   const t = redactSecrets(text).replace(/\s+/g, ' ').trim()
   return t.length > MAX_TITLE ? `${t.slice(0, MAX_TITLE - 1).trimEnd()}…` : t
 }
 
-/** The row for a Bot's open chat, created when missing (a fresh chat from anywhere: the sidebar, a slash command). */
+/** Approval cards waiting on the owner, by entry id -> thread. Kept from the entry stream (a card's status update arrives as an entry too). */
+const waiting = new CtxWeakMap<Map<string, string>>()
+
+/** The row for a Bot's open chat, created when missing. */
 export function ensure(ctx: Ctx, agent: Agent, sid = agent.currentSessionId, at = Date.now()): Thread {
   const s = store(ctx)
-  return s.get(sid) ?? s.put({ id: sid, agentId: agent.id, title: '', createdAt: at, lastActivityAt: at, lastReplyAt: 0, seenAt: at })
+  return s.get(sid) ?? s.put({ id: sid, agentId: agent.id, title: '', createdAt: at, lastActivityAt: at })
 }
 
-/** The Bot's Main chat: the flagged thread, else its oldest open (non-archived) one, which then gets the flag. undefined when it has no thread rows. */
-export function mainThread(ctx: Ctx, agent: Agent): Thread | undefined {
+/** The Bot's Main chat: the flagged thread, else its oldest one, which then gets the flag. */
+export function mainThread(ctx: Ctx, agent: Agent): Thread {
   const s = store(ctx)
   if (!s.list(agent.id).length) ensure(ctx, agent)
   const all = s.list(agent.id)
-  const cur = all.find((t) => t.main && !t.archived)
+  const cur = all.find((t) => t.main)
   if (cur) return cur
-  const first = all.filter((t) => !t.archived).sort((a, b) => a.createdAt - b.createdAt)[0]
-  if (!first) return undefined
-  for (const t of all) if (t.main) s.put({ ...t, main: undefined })
+  const open = all.filter((t) => !(t as { archived?: boolean }).archived) // rows from before may carry the old archived flag
+  const first = [...(open.length ? open : all)].sort((a, b) => a.createdAt - b.createdAt)[0]!
   return s.put({ ...first, main: true })
 }
 
@@ -74,9 +68,8 @@ export function view(ctx: Ctx, agent: Agent): ThreadInfo[] {
   const load = ctx.loop.chatLoad(agent.id)
   const asking = new Set(waiting.get(ctx)?.values())
   return store(ctx).list(agent.id).sort((a, b) => a.createdAt - b.createdAt).map((t): ThreadInfo => ({
-    id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt, archived: !!t.archived,
-    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', pinned: !!t.pinned, ...(t.main ? { main: true } : {}), order: t.order ?? UNPLACED + t.createdAt,
-    unread: t.id !== agent.currentSessionId && t.lastReplyAt > t.seenAt,
+    id: t.id, agentId: t.agentId, title: t.title, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt,
+    approval: asking.has(t.id), lastMessage: t.lastMessage ?? '', ...(t.main ? { main: true } : {}),
     state: load.running.includes(t.id) ? 'working' : load.queued.includes(t.id) ? 'queued' : 'idle',
   }))
 }
@@ -94,27 +87,17 @@ export function push(ctx: Ctx, agentId: string): void {
   ctx.hub.publish('threads', { agentId, threads })
 }
 
-/** An empty thread (no owner message, nothing the Bot said) is not worth a tab once the owner has left it. */
-const prune = (ctx: Ctx, sid: string): void => {
-  const t = store(ctx).get(sid)
-  if (t && !t.title && !t.lastReplyAt) store(ctx).del(sid)
+/** Settle one Bot onto its one chat: its open session is its Main chat. Bots that were last on a side thread move back; the thread stays listed as an old one. */
+export function settle(ctx: Ctx, agent: Agent): void {
+  if (agent.kind !== 'bot') return
+  const main = mainThread(ctx, agent)
+  if (agent.currentSessionId !== main.id) ctx.agents.switchTo(agent.id, main.id)
 }
 
-const lastOpen = new CtxWeakMap<Map<string, string>>()
-/** The Bot's open chat may have changed (switch, New chat, sidebar): settle the rows. */
+/** The Bot is new or its status changed: it has a row for its chat, and clients get the list (it also carries working/idle). */
 export function onAgent(ctx: Ctx, agent: Agent): void {
   if (agent.kind !== 'bot') return
-  const m = lastOpen.get(ctx) ?? new Map<string, string>()
-  lastOpen.set(ctx, m)
-  const prev = m.get(agent.id), cur = agent.currentSessionId
-  if (prev && prev !== cur) {
-    const p = store(ctx).get(prev)
-    if (p) store(ctx).put({ ...p, seenAt: Date.now() }) // it was being read until now
-    prune(ctx, prev)
-  }
-  m.set(agent.id, cur)
-  const t = ensure(ctx, agent)
-  if (prev !== cur) store(ctx).put({ ...t, seenAt: Date.now() })
+  ensure(ctx, agent)
   push(ctx, agent.id)
 }
 
@@ -126,42 +109,16 @@ export function onEntry(ctx: Ctx, e: Entry): void {
     if (b.status === 'pending' ? w.get(e.entryId) !== e.sessionId : w.has(e.entryId)) { b.status === 'pending' ? w.set(e.entryId, e.sessionId) : w.delete(e.entryId); push(ctx, e.agentId) }
   }
   const owner = b.kind === 'user_message' && b.initiator === 'user'
-  const reply = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'approval' && b.status === 'pending')
+  const reply = b.kind === 'assistant_text' && !b.streaming && !b.held
   if ((!owner && !reply) || !plain(e.sessionId)) return
   const agent = ctx.agents.get(e.agentId)
   if (!agent || agent.kind !== 'bot') return
-  const s = store(ctx)
-  const t = s.get(e.sessionId) ?? (owner || e.sessionId === agent.currentSessionId ? ensure(ctx, agent, e.sessionId, e.createdAt) : undefined)
+  const t = store(ctx).get(e.sessionId)
   if (!t) return
   const next: Thread = { ...t, lastActivityAt: Math.max(t.lastActivityAt, e.createdAt) }
   if (b.kind === 'user_message' || b.kind === 'assistant_text') { const x = excerpt(b.text); if (x) next.lastMessage = x }
-  const naming = owner && !t.title && b.kind === 'user_message'
-  if (naming) next.title = titleFrom(b.text)
-  if (reply) next.lastReplyAt = e.createdAt
-  if (reply && t.archived) next.archived = undefined // a closed thread that keeps running (⌘W) comes back as a tab when it answers or wants an approval
-  if (e.sessionId === agent.currentSessionId) next.seenAt = Math.max(t.seenAt, e.createdAt) // read as it lands
-  s.put(next)
+  store(ctx).put(next)
   push(ctx, e.agentId)
-  if (naming && b.kind === 'user_message' && next.title) void autoTitle(ctx, agent, next.id, next.title, b.text)
-}
-
-const SCHEMA = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false }
-const SYSTEM = 'You name chat threads. Given the owner\'s first message, reply with a title of 2 to 5 words in sentence case: no quotes, no trailing punctuation, no emoji. Name the topic, do not answer the message.'
-/** One-line cleanup of the model's title; '' when nothing usable is left. */
-export const cleanTitle = (x: unknown): string => (typeof x === 'string' ? x : '').replace(/\s+/g, ' ').replace(/^["'`“”‘’\s]+|["'`“”‘’\s.!?:;,]+$/g, '').slice(0, MAX_TITLE)
-
-/** The small model renames a thread once, after the instant placeholder. An owner rename (or any other change) wins: it only replaces the placeholder it was asked about. Failures keep the placeholder. */
-export async function autoTitle(ctx: Ctx, agent: Agent, tid: string, placeholder: string, text: string): Promise<void> {
-  if (offline() || ctx.settings.get().halted) return
-  try {
-    const user = redactSecrets(text).slice(0, 1000)
-    const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user, schema: SCHEMA, agentId: agent.id, sessionId: tid, source: 'thread-title', signal: AbortSignal.timeout(15_000) })) as { title?: unknown }
-    const title = cleanTitle(r?.title)
-    const t = store(ctx).get(tid)
-    if (!title || !t || t.title !== placeholder) return
-    store(ctx).put({ ...t, title })
-    push(ctx, agent.id)
-  } catch { /* the placeholder stays */ }
 }
 
 const bot = (ctx: Ctx, id: string): Agent => {
@@ -169,78 +126,33 @@ const bot = (ctx: Ctx, id: string): Agent => {
   if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
   return a
 }
-const mine = (ctx: Ctx, agent: Agent, tid: string): Thread => {
-  const t = store(ctx).get(tid)
-  if (!t || t.agentId !== agent.id) throw new HttpError(404, 'No such thread')
-  return t
-}
-const info = (ctx: Ctx, agent: Agent, tid: string): ThreadInfo => view(ctx, agent).find((t) => t.id === tid)!
 
-/** A new thread, opened. When the open one is still empty it is reused: no pile of blank tabs. */
-export function create(ctx: Ctx, agentId: string): ThreadInfo {
+/**
+ * Start fresh: a thin divider in the Main chat, and from there the Bot's model context excludes everything above it (memory and the system prompt still apply).
+ * The chat's outside-content latch clears with it, and only because nothing from before the divider can reach the model afterwards:
+ * the message history is cut (Messages.cut), the context tree's summaries for the chat are dropped (their ranges pointed into the old history),
+ * and the plan checkpoint is cleared. A run in progress, or a waiting approval, refuses it (409): either would carry old content past the cut.
+ */
+export function startFresh(ctx: Ctx, agentId: string): Entry {
   const agent = bot(ctx, agentId)
-  const cur = ensure(ctx, agent)
-  if (cur.title || cur.lastReplyAt) {
-    const a = ctx.agents.switchTo(agentId, uid()) // onAgent adds the row
-    return info(ctx, a, a.currentSessionId)
-  }
-  return info(ctx, agent, cur.id)
-}
-
-export function open(ctx: Ctx, agentId: string, tid: string): ThreadInfo {
-  const agent = bot(ctx, agentId)
-  const t = mine(ctx, agent, tid)
-  if (t.archived) store(ctx).put({ ...t, archived: false }) // opening an archived thread brings its tab back
-  const a = ctx.agents.switchTo(agentId, tid)
-  push(ctx, agentId)
-  return info(ctx, a, tid)
-}
-
-export function patch(ctx: Ctx, agentId: string, tid: string, p: { title?: string; archived?: boolean; pinned?: boolean }): ThreadInfo {
-  const agent = bot(ctx, agentId)
-  const t = mine(ctx, agent, tid)
-  if (p.archived && mainThread(ctx, agent)?.id === tid) throw new HttpError(400, "The Main chat can't be archived")
-  const next = { ...t }
-  if (p.title !== undefined) next.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 80) // the owner's name stands; auto-titling only fills an empty one
-  if (p.archived !== undefined) next.archived = p.archived || undefined
-  if (p.pinned !== undefined) next.pinned = p.pinned || undefined
-  store(ctx).put(next)
-  // Archiving the open thread leaves nothing open: move to a fresh one.
-  if (p.archived && tid === agent.currentSessionId) { ctx.agents.switchTo(agentId, uid()) }
-  push(ctx, agentId)
-  return info(ctx, ctx.agents.get(agentId)!, tid)
-}
-
-/** The thread an entry (an approval or card a notification points at) lives in; undefined when it is unknown or in no thread of this Bot. Side turns (`<tid>~..`) belong to their thread. */
-export function threadOfEntry(ctx: Ctx, agentId: string, entryId: string): string | undefined {
-  const agent = bot(ctx, agentId)
-  const row = ctx.db.prepare('SELECT session_id AS sid FROM entries WHERE agent_id=? AND entry_id=?').get(agent.id, entryId) as { sid: string } | undefined
-  const sid = row?.sid.split('~')[0]
-  return sid && store(ctx).get(sid)?.agentId === agent.id ? sid : undefined
-}
-
-/** The owner's tab order: `ids` (this Bot's threads) take positions 1..n in that order; unlisted threads keep theirs. */
-export function reorder(ctx: Ctx, agentId: string, ids: string[]): void {
-  const agent = bot(ctx, agentId)
-  ids.forEach((id, i) => { const t = store(ctx).get(id); if (t && t.agentId === agent.id) store(ctx).put({ ...t, order: i + 1 }) })
-  push(ctx, agentId)
-}
-
-/** Delete a thread and its transcript (side turns `<tid>~..` included). The open one is replaced by the newest other thread, else a fresh chat. */
-export function remove(ctx: Ctx, agentId: string, tid: string): void {
-  const agent = bot(ctx, agentId)
-  mine(ctx, agent, tid)
-  if (mainThread(ctx, agent)?.id === tid) throw new HttpError(400, "The Main chat can't be deleted")
-  const live = view(ctx, agent).find((t) => t.id === tid)
-  if (live && live.state !== 'idle') throw new HttpError(409, 'This thread is still running. Stop it first.')
-  if (tid === agent.currentSessionId) {
-    const next = store(ctx).list(agentId).filter((t) => t.id !== tid && !t.archived).sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0]
-    ctx.agents.switchTo(agentId, next?.id ?? uid())
-  }
-  ctx.db.prepare("DELETE FROM entries WHERE agent_id=? AND (session_id=? OR session_id LIKE ? ESCAPE '\\')").run(agentId, tid, `${tid.replace(/[\\%_]/g, '\\$&')}~%`)
-  store(ctx).del(tid)
-  for (const [k, v] of waiting.get(ctx) ?? []) if (v === tid) waiting.get(ctx)!.delete(k)
-  push(ctx, agentId)
+  const sid = agent.currentSessionId
+  const why = ctx.loop.cutBlocker(agent.id)
+  if (why) throw new HttpError(409, why)
+  ctx.msgs.cut(sid)
+  ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(sid) // ctxtree's compaction summaries: ranges into the history that was just cut
+  // Sessions derived from this chat (an invited Bot's `<sid>:<guest>`) hold copies of the old history too.
+  const kids = `${sid.replace(/[\\%_]/g, '\\$&')}:%`
+  ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE ? ESCAPE '\\'").run(kids)
+  ctx.db.prepare("DELETE FROM ctx_blocks WHERE session LIKE ? ESCAPE '\\'").run(kids)
+  ctx.db.prepare("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\' OR key LIKE ? ESCAPE '\\'").run(`chattaint:${kids}`, `thread:${kids}`)
+  kvSet(ctx.db, `notices:${agent.id}`, '[]') // pending "owner accepted..." notes written before the divider
+  clearCheckpoint(ctx.db, agent.id)
+  clearLedger(ctx.db, agent.id)
+  ctx.loop.forgetChat(agent.id, sid)
+  ctx.agents.resetModes(agent.id)
+  const e = ctx.tx.add(agent.id, sid, { kind: 'notice', fresh: true, text: `New topic · ${agent.name} starts with a clean slate, history stays above` })
+  push(ctx, agent.id)
+  return e
 }
 
 /** Boot, once: every past chat with an owner message becomes a thread (the newest 100 per Bot). */
@@ -256,7 +168,7 @@ export function backfill(ctx: Ctx): void {
       const f = first && (JSON.parse(first.data) as Entry)
       if (!f || f.body.kind !== 'user_message') continue
       const last = (ctx.db.prepare("SELECT MAX(json_extract(data,'$.createdAt')) AS t FROM entries WHERE agent_id=? AND session_id=? AND kind IN ('user_message','assistant_text')").get(agent.id, sid) as { t: number | null }).t ?? f.createdAt
-      s.put({ id: sid, agentId: agent.id, title: titleFrom(f.body.text), createdAt: f.createdAt, lastActivityAt: last, lastReplyAt: 0, seenAt: last })
+      s.put({ id: sid, agentId: agent.id, title: titleFrom(f.body.text), createdAt: f.createdAt, lastActivityAt: last })
     }
   }
 }

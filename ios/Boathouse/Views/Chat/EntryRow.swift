@@ -47,7 +47,11 @@ struct EntryRow: View, Equatable {
                     Text(i.preview).font(.subheadline); if let w = i.why { Text(w).font(.caption).foregroundStyle(Theme.text3) }
                 } }
             } }
-        case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
+        case .notice(let n):
+            if n.fresh == true {
+                HStack(spacing: 8) { Rectangle().fill(Theme.text3.opacity(0.35)).frame(height: 1); Text(n.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true); Rectangle().fill(Theme.text3.opacity(0.35)).frame(height: 1) }
+                    .accessibilityIdentifier("fresh-divider")
+            } else { Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity) }
         case .eventLine(let e): EventLineRow(line: e)
         case .crewEvent(let e): CrewEventRow(event: e, bot: state.agent(e.botId))
         case .error(let e):

@@ -227,7 +227,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.agents.remove(id)
     return c.json({ ok: true })
   })
-  app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
   app.get('/api/agents/:id/transcript', (c) => {
     const id = c.req.param('id')
     if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')

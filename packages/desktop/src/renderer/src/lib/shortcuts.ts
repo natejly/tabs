@@ -23,7 +23,7 @@ export function shortcutLabel(id: string): string | null {
 }
 
 /** The Settings > Voice & shortcuts line for the thread keys. */
-export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} new tab (pick a Bot, browser, file, canvas or page) · ${mac ? '⌘W' : 'Ctrl+W'} close it (a thread is kept as Archived, found in ⌘T and ⌘N, Undo in the toast)`
+export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} new tab (pick a Bot, browser, file, canvas or page) · ${mac ? '⌘W' : 'Ctrl+W'} close it`
 
 /** The Settings > Voice & shortcuts line for hiding the sidebar. */
 export const sidebarKeyLabel = (mac: boolean) => `${mac ? '⌘\\' : 'Ctrl+\\'} hides or shows the sidebar (also View menu, ⌘N > Toggle sidebar, and the button beside the window controls)`
@@ -40,7 +40,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
   ] },
   { group: 'Create and act', rows: [
-    ['Mod T', 'New tab: a blank page to pick a Bot (new thread), browser, file, canvas or local page. New thread with a Bot is also in the Mod N box'], ['Mod N', 'Open anything as a tab: a Bot, thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # thread, > commands. Shift Enter splits right, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the tab (a thread is kept as Archived, found in Mod T and Mod N; Undo in the toast; a file with unsaved changes asks). First closes an open menu, dialog, Quick Look or expanded viewer; in split screen it closes the focused tile'], ['Mod Shift [ / ]', 'Previous / next tab'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
+    ['Mod T', 'New tab: a blank page to pick a Bot, browser, file, canvas or local page'], ['Mod N', 'Open anything as a tab: a Bot, an old thread, file, canvas or local page. Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter splits right, Opt Enter opens in the background, Tab changes the target'], ['Mod W', 'Close the tab (a file with unsaved changes asks). First closes an open menu, dialog, Quick Look or expanded viewer; in split screen it closes the focused tile'], ['Mod Shift [ / ]', 'Previous / next tab'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Shift Tab / Mod Shift M', 'Cycle Auto, Plan, Skip permissions (asks first) and Normal in the message box'], ['Mod .', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'], ['Mod D', 'Dictate in the message box (again to insert, Esc cancels)'],
   ] },
   { group: 'Panels', rows: [['Mod B', 'Widen or narrow the sidebar'], ['Mod \\', 'Hide or show the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
   { group: 'Read and scroll (nothing typed in)', rows: [

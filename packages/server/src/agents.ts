@@ -172,7 +172,7 @@ export class Agents {
     this.hub.publish('agent', a)
   }
 
-  /** New session; the old transcript stays visible. */
+  /** Session rotation primitive (a new session id, old transcript kept). No route reaches it: a Bot has one chat, and Start fresh (plugins/botthreads) keeps the session. Tests use it to get a clean session. */
   fresh(id: string, notice = 'Started a fresh conversation'): Agent {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
@@ -186,10 +186,22 @@ export class Agents {
   /** Per-chat modes never carry into another chat. */
   private open(a: Agent, sessionId: string): void {
     a.currentSessionId = sessionId
+    this.dropModes(a)
+  }
+  private dropModes(a: Agent): void {
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
     delete a.autonomy
     a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
+  }
+  /** Start fresh: the same per-chat modes reset as for a new chat, on the same session. */
+  resetModes(id: string): Agent {
+    const a = this.get(id)
+    if (!a) throw new HttpError(404, 'No such agent')
+    this.dropModes(a)
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+    return a
   }
 
   /** Open a chat this Bot already has (the transcript keeps it as it was). */

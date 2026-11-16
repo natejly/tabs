@@ -9,16 +9,15 @@ import type { PanelItem } from './panel'
  * Prefixes force a meaning: `@name` Bot, `?` ask, `/` or `~` file path, `#` thread, `>` commands (the old ⌘K palette). Otherwise the first match wins: a URL, then a Bot name, then fuzzy text.
  */
 export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 'search'
-export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
+export const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'thread', label: 'Old threads' }, { id: 'file', label: 'Files' }, { id: 'canvas', label: 'Canvases' }, { id: 'bot', label: 'Bots' }, { id: 'command', label: 'Commands' }, { id: 'search', label: 'Search' }]
 
 export interface OBot { id: string; name: string; status: AgentStatus; role?: string; currentSessionId?: string }
-export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string; /** Closed: found by search only, picking restores it. */ archived?: boolean; /** Running or waiting on the owner: ranks first. */ hot?: boolean }
+export interface OThread { id: string; botId: string; title: string; lastActivityAt: number; lastMessage?: string; /** Running or waiting on the owner: ranks first. */ hot?: boolean }
 /** A command (⌘K's old Actions, Apps, Settings jumps, Crews, plugin actions, creating things). `run` is what the box does; `create` ones rank high on "new". */
 export interface OCommand { id: string; label: string; run: string; detail?: string; shortcut?: string; keywords?: string; create?: boolean; strict?: boolean; always?: boolean }
 export interface OItem { kind: 'file' | 'canvas'; item: PanelItem; botId: string; updatedAt: number }
 
 export type Row =
-  | { k: 'new'; botId: string }
   | { k: 'bot'; bot: OBot; message: string }
   | { k: 'thread'; t: OThread }
   | { k: 'item'; i: OItem }
@@ -32,7 +31,7 @@ export type Row =
   | { k: 'cmd'; c: OCommand }
   | { k: 'hit'; h: SearchHit }
 export type Group = 'command' | 'bot' | 'thread' | 'file' | 'canvas' | 'link' | 'ask' | 'search'
-export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'web' || r.k === 'site' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'new' || r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
+export const groupOf = (r: Row): Group => (r.k === 'item' ? r.i.kind : r.k === 'preview' || r.k === 'web' || r.k === 'site' || r.k === 'browser' || r.k === 'external' ? 'link' : r.k === 'cmd' ? 'command' : r.k === 'hit' ? 'search' : r.k)
 
 export type Parsed =
   | { mode: 'empty' }
@@ -90,7 +89,6 @@ export function commandScore(q: string, c: OCommand): number {
   const s = Math.max(textScore(t, c.label), fuzzyMatch(t, c.label) >= 0 ? 20 : 0, c.keywords?.includes(t.toLowerCase()) ? 30 : 0)
   return s ? s + (c.create ? CREATE_BOOST : 0) : c.always && /\s/.test(t) ? 1 : 0 // "Start a task" is always offered for a typed phrase
 }
-const THREAD_CMD = 'new thread'
 
 /** Bot name beats everything: exact name or a prefix of 2+ letters. */
 const botRank = (q: string, name: string): number => { const s = textScore(q, name); return s === 100 ? 1000 : s === 80 && q.trim().length >= 2 ? 900 : s }
@@ -100,20 +98,18 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
   const askText = p.mode === 'bot' ? p.message || raw.trim() : p.mode === 'empty' ? '' : p.mode === 'ask' || p.mode === 'auto' ? p.text : raw.trim()
   const ask: Row[] = fb && askText ? [{ k: 'ask', botId: fb.id, text: askText }] : []
   if (p.mode === 'empty') {
-    // Recent real things across kinds; a thread still called "New thread" is noise.
+    // Recent real things across kinds. Old threads are history: found by typing, not offered here.
     const pool: { r: Row; at: number }[] = [
-      ...src.threads.filter((t) => t.title && t.title !== 'New thread' && !t.archived).map((t) => ({ r: { k: 'thread', t } as Row, at: t.lastActivityAt })),
       ...src.items.map((i) => ({ r: { k: 'item', i } as Row, at: i.updatedAt })),
     ].filter((x) => filter === 'all' || filter === groupOf(x.r))
     const recent = pool.sort((a, b) => b.at - a.at).slice(0, 6).map((x) => x.r)
     const create = filter === 'all' || filter === 'command' ? (src.commands ?? []).filter((c) => c.create && !c.keywords?.includes('template')).slice(0, 3).map((c): Row => ({ k: 'cmd', c })) : []
-    return [...(fb ? [{ k: 'new', botId: fb.id } as Row] : []), ...recent, ...create]
+    return [...recent, ...create]
   }
   if (p.mode === 'ask') return p.text ? ask : []
   if (p.mode === 'cmd') {
     const hits = (src.commands ?? []).map((c) => ({ c, s: commandScore(p.text, c) })).filter((x) => x.s > 0)
-    const newRow: Row[] = fb && (!p.text || textScore(p.text, THREAD_CMD) > 0) ? [{ k: 'new', botId: fb.id }] : []
-    return [...newRow, ...(p.text ? hits.sort((a, b) => b.s - a.s) : hits).slice(0, PER_COMMANDS).map((x): Row => ({ k: 'cmd', c: x.c }))]
+    return [...(p.text ? hits.sort((a, b) => b.s - a.s) : hits).slice(0, PER_COMMANDS).map((x): Row => ({ k: 'cmd', c: x.c }))]
   }
   const text = p.mode === 'bot' ? p.name : p.text
   const scored: { r: Row; s: number; g: Group }[] = []
@@ -125,7 +121,7 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     if (p.mode !== 'path' && p.mode !== 'thread' && show('bot')) for (const b of src.bots) add({ k: 'bot', bot: b, message: p.mode === 'bot' ? p.message : '' }, blank ? 1 : botRank(text, b.name))
     // A Bot's name also surfaces its threads and canvases, at 60%.
     const via = (id: string) => (p.mode === 'auto' ? textScore(text, botName(id)) * 0.6 : 0)
-    if (p.mode !== 'path' && p.mode !== 'bot' && show('thread')) for (const t of src.threads) { const b = blank ? 1 : Math.max(textScore(text, t.title || 'New thread'), via(t.botId)); add({ k: 'thread', t }, b ? b + recency(t.lastActivityAt, now) + (t.hot ? 15 : 0) : 0) }
+    if (p.mode !== 'path' && p.mode !== 'bot' && show('thread')) for (const t of src.threads) { const b = blank ? 1 : Math.max(textScore(text, t.title || 'Old thread'), via(t.botId)); add({ k: 'thread', t }, b ? b + recency(t.lastActivityAt, now) + (t.hot ? 15 : 0) : 0) }
     for (const i of src.items) {
       if (p.mode === 'thread' || p.mode === 'bot' || !show(i.kind)) continue
       const b = blank ? 1 : Math.max(textScore(text, i.item.title), via(i.botId))
@@ -133,7 +129,6 @@ export function buildRows(raw: string, src: Source, filter: Filter = 'all'): Row
     }
     if (p.mode === 'auto' && show('command')) {
       for (const c of src.commands ?? []) add({ k: 'cmd', c }, commandScore(text, c))
-      if (fb && textScore(text, THREAD_CMD) > 0) add({ k: 'new', botId: fb.id }, textScore(text, THREAD_CMD) + CREATE_BOOST)
     }
     return scored.sort((a, b) => b.s - a.s || TIE.indexOf(a.g) - TIE.indexOf(b.g)).filter((x, _i, all) => filter !== 'all' || all.filter((y) => y.g === x.g && y.s > x.s).length < (x.g === 'command' ? PER_COMMANDS : PER_GROUP)).map((x) => x.r)
   }
@@ -151,9 +146,8 @@ export const statusWord = (s: AgentStatus): string => CALLS[s] ?? CALLS.idle
 export const rowLabel = (r: Row, bots: OBot[]): string => {
   const name = (id: string) => bots.find((b) => b.id === id)?.name ?? 'Bot'
   switch (r.k) {
-    case 'new': return `New thread with ${name(r.botId)}`
     case 'bot': return r.bot.name
-    case 'thread': return r.t.title || 'New thread'
+    case 'thread': return r.t.title || 'Old thread'
     case 'item': return r.i.item.title
     case 'preview': return `Open preview: ${previewLabel(r.url)}`
     case 'web': return 'Open in Browser tab'

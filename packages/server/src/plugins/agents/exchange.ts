@@ -81,10 +81,10 @@ export function pruneExchanges(ctx: Ctx): void {
 }
 
 /** The session a reply goes to: the thread the sender asked from while it still exists, else the Bot's open one (a crew's thread session for a crew). */
-const sessionOf = (ctx: Ctx, chat: string, asked?: string): string | undefined => {
+export const sessionOf = (ctx: Ctx, chat: string, asked?: string): string | undefined => {
   const bot = ctx.agents.get(chat)
   if (!bot) return ctx.store<Crew>('crews').get(chat)?.threadSessionId
-  return asked && (asked === bot.currentSessionId || ctx.tx.page(chat, undefined, 1, asked).length) ? asked : bot.currentSessionId // deleting a thread deletes its entries: an empty one is gone, fall back
+  return bot.currentSessionId // a Bot has one chat: an old thread is read-only, so a reply never goes back to one
 }
 
 /**
