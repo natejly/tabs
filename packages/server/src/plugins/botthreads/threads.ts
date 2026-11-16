@@ -1,5 +1,6 @@
 import type { Agent, Entry, ThreadInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { kvSet } from '../../db.js'
 import { clearCheckpoint, clearLedger } from '../../checkpoint.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
@@ -135,11 +136,16 @@ const bot = (ctx: Ctx, id: string): Agent => {
 export function startFresh(ctx: Ctx, agentId: string): Entry {
   const agent = bot(ctx, agentId)
   const sid = agent.currentSessionId
-  const load = ctx.loop.chatLoad(agent.id)
-  if (load.running.includes(sid) || load.queued.includes(sid) || ctx.loop.isBusy(agent.id)) throw new HttpError(409, `${agent.name} is still working. Stop the reply or wait for it, then start fresh.`)
-  if ([...(waiting.get(ctx)?.values() ?? [])].some((w) => store(ctx).get(w)?.agentId === agent.id)) throw new HttpError(409, 'An approval is waiting in this chat. Answer it first, then start fresh.')
+  const why = ctx.loop.cutBlocker(agent.id)
+  if (why) throw new HttpError(409, why)
   ctx.msgs.cut(sid)
   ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(sid) // ctxtree's compaction summaries: ranges into the history that was just cut
+  // Sessions derived from this chat (an invited Bot's `<sid>:<guest>`) hold copies of the old history too.
+  const kids = `${sid.replace(/[\\%_]/g, '\\$&')}:%`
+  ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE ? ESCAPE '\\'").run(kids)
+  ctx.db.prepare("DELETE FROM ctx_blocks WHERE session LIKE ? ESCAPE '\\'").run(kids)
+  ctx.db.prepare("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\' OR key LIKE ? ESCAPE '\\'").run(`chattaint:${kids}`, `thread:${kids}`)
+  kvSet(ctx.db, `notices:${agent.id}`, '[]') // pending "owner accepted..." notes written before the divider
   clearCheckpoint(ctx.db, agent.id)
   clearLedger(ctx.db, agent.id)
   ctx.loop.forgetChat(agent.id, sid)

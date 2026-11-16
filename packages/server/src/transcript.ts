@@ -132,6 +132,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
+  /** Seq of the latest Start fresh divider in a chat; 0 when it has none. */
+  freshSeq(agentId: string, sessionId: string): number {
+    return (this.db.prepare("SELECT MAX(seq) AS q FROM entries WHERE agent_id=? AND session_id=? AND kind='notice' AND json_extract(data,'$.body.fresh')=1").get(agentId, sessionId) as { q: number | null }).q ?? 0
+  }
+
   /** P7: past user/assistant text containing any query word, best match then newest first. ponytail: LIKE scan of the newest 3000 rows, FTS5 if this gets slow. */
   search(agentId: string, query: string, sinceMs: number, limit = 20, modelFacing = false): Entry[] {
     // modelFacing: text above a chat's latest Start fresh divider must not reach a model through search
