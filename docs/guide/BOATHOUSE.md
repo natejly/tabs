@@ -477,23 +477,25 @@ With "reduce motion" turned on in your system, every one of these is a still fra
 
 ## Crews
 
-A crew is a folder in the rail that holds Bots, gives all of them the same brief and files, and has one thread they all take part in.
+A crew is a group-chat room: you and several Bots in one chat, with a shared brief and shared files. A crew is only a room. Its members keep their own rail entries, 1:1 chats, threads and settings, exactly as before.
 
-- **Make one**: click the plus tile "New crew" and give it a name in the small box that appears, or drag a Bot onto another Bot (name it in the same box), or right-click a Bot, Move to, New crew. A crew never creates a Bot. Add members in Crew settings (the gear in the crew view).
-- **Open it**: the folder tile shows up to four member faces (and +N for more). Click it to open the crew view: the name, a row of member avatars (click one for your own chat with that Bot), the gear for instructions, files and members, a Stop button while the Bots are working, and the Thread and Activity tabs.
-- **A Bot can be in several crews.** It shows inside one folder on the rail (the one you dragged it into); take it out of the folder with Move to, Remove from crew, or take it out of the crew in Crew settings.
-- **Right-click a crew**: Rename, Color, Crew settings, New Bot here, Ungroup, Delete crew. Delete asks twice and says how many crew files go with it. Ungroup keeps the crew files: they move to the main Bot, and a toast says so.
-- **Reorder**: drag tiles, or focus one and press Alt+Up or Alt+Down. Drop onto the pinned area at the top to pin; drag a pinned tile down to unpin.
-- **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the crew thread and in its own chat with you, as their own block, so editing it does not disturb the Bot's own instructions.
+- **Make one**: click the plus tile "New crew" and give it a name, or drag a Bot onto another Bot, or right-click a Bot, Crews, New crew. Dragging a Bot onto a crew (or right-click, Crews) adds it to the crew; it stays on the rail. A crew never creates a Bot.
+- **The room**: it looks like a Bot chat. The header shows the crew name, the member faces and "N Bots"; click it for the crew's settings (name, color, brief, files, members, Delete crew). Each Bot message carries that Bot's face and name. There is no thread picker, mode switch or options row.
+- **Who speaks**: when anything is posted, every Bot gets a turn, one after another, and either replies or stays quiet. A Bot speaks if it is @mentioned, the question is in its area or it has something new; it stays quiet if the point is covered, it is not its job or it would only agree. An @mention always gets a reply, and `@everyone` makes every Bot answer. Bots can @mention each other, and can build on or push back on each other.
+- **It stops on its own**: each Bot sends at most 3 messages per message of yours, 8 Bot messages in all, and when a round passes with nobody having anything new the room goes quiet. Say "stop", "everyone stop" or "quiet" and everything halts at once; the Stop button does the same.
+- **What Bots know**: each Bot brings its own memory from your 1:1 chats. Tell a Bot to keep something out of the room and it does. A Bot that needs to tell you something privately sends it to its own chat with you.
+- **Right-click a crew**: Rename, Color, Crew settings, Ungroup, Delete crew. Delete asks twice and says how many crew files go with it. Ungroup keeps the crew files: they move to the main Bot, and a toast says so.
+- **A Bot can be in several crews.**
+- **Safety**: only your own message carries your authority. A crewmate's message is labelled with that Bot's name and is a colleague's request; anything a Bot read from the web or email taints the rest of the room's turns, and approvals still come to you.
+- **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the room and in its own chat with you, as their own block.
 - **Shared files**: files in Crew settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "crew". Taking a Bot out of the crew removes them from its context; nothing is copied.
-- **How the thread runs**: there are no fixed turns. After each message a Bot speaks next only if it was tagged, or if a small fast model judges that it has something new to add; when nobody does, the conversation simply ends. A Bot that is picked can pass and say nothing. Up to two Bots think at once and their messages appear one after another as they finish. "Planner is thinking..." shows under the thread.
-- **Brakes**: at most 16 Bot messages per message of yours and 6 per Bot, a cost cap (default $1.00, set in Dev mode > Crew), and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the thread says "Crew paused. Say continue to keep going."
+- **Brakes**: a cost cap (default $1.00, set in Dev mode > Crew) and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the room says "Crew paused. Say continue to keep going."
 - **Old group chats and sections**: they became crews with the same members, brief, files and conversation.
 
 ## @mentions
 
 - **Tag from the composer**: type `@` in any chat and pick from the list of Bots and crews (it filters as you type; inside a crew thread `@everyone` is there too). The tag is stored as a chip and shows highlighted in the message.
-- **In a crew thread**: a tagged Bot gets the floor next, in the order you tagged them. `@everyone` gives every member the floor once. A Bot can tag a crewmate in its own message with `@Name` to hand the floor over (inside the brakes).
+- **In a crew room**: a tagged Bot goes first and must reply, in the order you tagged them. `@everyone` makes every member reply. A Bot can tag a crewmate in its own message with `@Name` to pull it in (inside the caps).
 - **In a one-to-one chat with a Bot**: `@Budget` invites Budget to chime in once. It reads the recent messages, replies right there with its own face, and does not stay; your Bot sees what it said on its next turn. A Bot can invite a colleague the same way, but only one invite per message of yours.
 
 ## Bots working together

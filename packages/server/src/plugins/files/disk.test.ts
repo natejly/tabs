@@ -373,7 +373,6 @@ test('the folder tree route lists files and empty folders; folders can be made a
 
 test('crew folder: shared files live in crews/<id>/files, a member reaches them with @crew/, a stranger does not', () => withCtx(async ({ ctx, a, root }) => {
   ctx.store('crews').put({ id: 's1', name: 'Crew', color: 'blue', collapsed: false, memberIds: [a], instructions: '', threadSessionId: 'ts1', createdAt: 1 } as never)
-  ctx.agents.update(a, { homeCrewId: 's1' } as never)
   const outsider = ctx.agents.create({ name: 'Out' }).id
   const made = await call(ctx, a, 'file_create', { path: 'plan/shared.md', text: 'SHARED', scope: 'crew' })
   assert.match(made, /Created file/)

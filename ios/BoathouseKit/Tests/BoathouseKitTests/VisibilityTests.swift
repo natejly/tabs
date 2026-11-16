@@ -89,32 +89,33 @@ final class VisibilityTests: XCTestCase {
     }
 
     func testRailModel() {
-        func agent(_ id: String, last: Double, archived: Bool = false, home: String? = nil) -> Agent {
-            try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","lastActiveAt":\#(last),"archived":\#(archived),"isMain":false\#(home.map { ",\"homeCrewId\":\"\($0)\"" } ?? "")}"#.utf8))
+        func agent(_ id: String, last: Double, archived: Bool = false) -> Agent {
+            try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","lastActiveAt":\#(last),"archived":\#(archived),"isMain":false}"#.utf8))
         }
         let now = 100.0 * 86_400_000
         let st = CrewsState(crews: [try! JSONDecoder().decode(Crew.self, from: Data(#"{"id":"c","name":"C","memberIds":["m"]}"#.utf8))],
-                            layout: CrewLayout(order: ["c"], pins: ["p"], members: ["c": ["m"]]))
-        let m = Rail.model(agents: [agent("p", last: now), agent("m", last: now, home: "c"), agent("r", last: now - 1), agent("old", last: 1), agent("arc", last: now, archived: true)], crewsState: st, nowMs: now)
+                            layout: CrewLayout(order: ["c"], pins: ["p"]))
+        let m = Rail.model(agents: [agent("p", last: now), agent("m", last: now), agent("r", last: now - 1), agent("old", last: 1), agent("arc", last: now, archived: true)], crewsState: st, nowMs: now)
         XCTAssertEqual(m.pinned, ["p"])
-        XCTAssertEqual(m.crews.first?.homeMembers, ["m"])
-        XCTAssertEqual(m.recent, ["r"])
+        XCTAssertEqual(m.crews.map(\.crew.id), ["c"])
+        XCTAssertEqual(m.recent, ["m", "r"]) // a crew member keeps its own row
         XCTAssertEqual(m.bench, ["old", "arc"])
         let u = Rail.unlisted(agents: ["arc", "h", "o", "v"].map { id in try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","kind":"bot","isMain":false,"archived":\#(id == "arc"),"hidden":\#(id == "h" || id == "o")}"#.utf8)) }, keep: "o")
         XCTAssertEqual(u.map(\.id), ["h", "arc"])
     }
 
-    func testRailModelHidesArchivedCrewMembers() {
-        let member = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"member","name":"Member","kind":"bot","archived":true,"isMain":false,"homeCrewId":"crew"}"#.utf8))
+    func testRailModelKeepsArchivedCrewMemberOnTheBench() {
+        let member = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"member","name":"Member","kind":"bot","archived":true,"isMain":false}"#.utf8))
         let crew = try! JSONDecoder().decode(Crew.self, from: Data(#"{"id":"crew","name":"Crew","memberIds":["member"]}"#.utf8))
-        let model = Rail.model(agents: [member], crewsState: CrewsState(crews: [crew], layout: CrewLayout(order: ["crew"], members: ["crew": ["member"]])), nowMs: 0)
-        XCTAssertEqual(model.crews.first?.homeMembers, [])
+        let model = Rail.model(agents: [member], crewsState: CrewsState(crews: [crew], layout: CrewLayout(order: ["crew"])), nowMs: 0)
+        XCTAssertEqual(model.crews.map(\.crew.id), ["crew"])
+        XCTAssertEqual(model.bench, ["member"])
         XCTAssertEqual(Rail.unlisted(agents: [member]).map(\.id), ["member"])
     }
 
     func testRailModelMovesArchivedPinnedBotToBench() {
         let archived = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"archived","name":"Archived","archived":true,"isMain":false,"lastActiveAt":8640000000}"#.utf8))
-        let model = Rail.model(agents: [archived], crewsState: CrewsState(crews: [], layout: CrewLayout(order: [], pins: ["archived"], members: [:])), nowMs: 8640000000)
+        let model = Rail.model(agents: [archived], crewsState: CrewsState(crews: [], layout: CrewLayout(order: [], pins: ["archived"])), nowMs: 8640000000)
         XCTAssertEqual(model.pinned, [])
         XCTAssertEqual(model.bench, ["archived"])
     }

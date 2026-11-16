@@ -6,7 +6,7 @@ import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { createApp } from './http.js'
 import { BlockStreams } from './loop.js'
 import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
-import { floorIdle } from './plugins/crew/driver.js'
+import { roomIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
@@ -564,10 +564,9 @@ test('L3: crew member and host are idle once the floor finishes', async () => {
     const a = ctx.agents.create({ name: 'Ann', instructions: 'Ann things' })
     const b = ctx.agents.create({ name: 'Ben', instructions: 'Ben things' })
     const crew = createCrew(ctx, { name: 'Trip', memberIds: [a.id, b.id] })
-    cast.route = () => []
     cast.say(a.id, { text: 'hello' })
     await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'm1', text: '@Ann hi' })
-    await floorIdle(ctx, crew.id)
+    await roomIdle(ctx, crew.id)
     await waitFor(() => ctx.agents.get(a.id)!.status === 'idle' && ctx.agents.get(b.id)!.status === 'idle', 100)
     assert.equal(ctx.agents.get(a.id)!.status, 'idle')
   } finally { cleanup() }

@@ -41,7 +41,6 @@ const agentPatch = z.object({
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
-  homeCrewId: z.string().min(1).max(64).nullable(),
   hidden: z.boolean(),
   markedUnread: z.boolean(),
   archived: z.boolean(),

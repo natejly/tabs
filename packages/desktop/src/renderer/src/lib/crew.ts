@@ -1,13 +1,5 @@
 // Small pure helpers for the crew view and the Bench (unit-tested).
 
-/** "Planner is thinking", "Planner and Coder are thinking", "A, B and C are thinking"; null when nobody is. */
-export function thinkingLine(names: string[]): string | null {
-  const n = names.filter(Boolean)
-  if (n.length === 0) return null
-  if (n.length === 1) return `${n[0]} is thinking`
-  return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]} are thinking`
-}
-
 /** A Bot's role line: the first non-empty line of its instructions, trimmed and shortened. */
 export function roleLine(instructions: string | undefined, max = 100): string {
   const line = (instructions ?? '').split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? ''

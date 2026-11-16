@@ -32,7 +32,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(ModelTier.label("openai:gpt-6-astra"), "Best")
         XCTAssertEqual(ModelTier.label("anthropic:claude-sonnet-5-5"), "Standard")
         let agent = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","name":"Scout","status":"idle","instructions":"Look things up.","model":"openai:gpt-6-luna","proactivity":{"heartbeat":{"enabled":true,"everyMinutes":60},"activeHours":{"start":"09:00","end":"17:00"}}}"#.utf8))
-        let crews = CrewsState(crews: [try crew()], layout: CrewLayout(order: [], pins: ["a"], members: [:]))
+        let crews = CrewsState(crews: [try crew()], layout: CrewLayout(order: [], pins: ["a"]))
         let p = BotProfile(agent: agent, crews: crews)
         XCTAssertEqual(p.avatar, "S")
         XCTAssertEqual(p.model, "Fast")

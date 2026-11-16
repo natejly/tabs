@@ -1,6 +1,6 @@
 {
-  "seq": 18,
-  "updatedSeq": 18,
+  "seq": 17,
+  "updatedSeq": 17,
   "entryId": "e-plan",
   "agentId": "a-1",
   "sessionId": "sess-1",
@@ -17,5 +17,5 @@
       }
     ]
   },
-  "createdAt": 1760000000017
+  "createdAt": 1760000000016
 }

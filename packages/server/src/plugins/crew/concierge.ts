@@ -1,6 +1,6 @@
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { roleOf } from './floor.js'
+import { roleOf } from './room.js'
 import { crews } from './store.js'
 
 /** What a Bot can do, in a few words: its enabled plugins that do something for the owner. */
