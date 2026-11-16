@@ -279,7 +279,7 @@ async function webShare(ctx: Ctx, input: z.infer<typeof webBody>): Promise<{ sha
   const agent = botOf(ctx, input.agentId)
   const mine = forSite(input.cookies, input.site) // anything outside the site is dropped here, whatever the app sent
   try {
-    if (isSensitiveSite(input.site)) throw new Fail('bad_request', `${input.site} can move money or reset other accounts, so a login is not shared from a browser tab. Use Import from Chrome and type the site's name.`)
+    if (isSensitiveSite(input.site)) throw new Fail('bad_request', `${input.site} can move money or reset other accounts, so its login is never shared with a Bot from a browser tab.`)
     if (!mine.length) throw new Fail('no_login', `No login found for ${input.site} in this tab.`)
     const b = browserFor(ctx, agent)
     if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')

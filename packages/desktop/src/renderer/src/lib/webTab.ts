@@ -8,7 +8,7 @@ import { openTab, replaceTab, tabId, type OpenTab } from './workbench'
  * (restored after a reload) and the "came from a Browser tab" mark for Bot browser tabs live in this small local store.
  */
 type Store = Pick<Storage, 'getItem' | 'setItem'>
-const URLS = 'boathouse.web.urls', HANDED = 'boathouse.web.handed', BOT = 'boathouse.web.bot'
+const URLS = 'boathouse.web.urls', HANDED = 'boathouse.web.handed', HANDED_SITE = 'boathouse.web.handedSite', BOT = 'boathouse.web.bot'
 const read = <T,>(key: string, dflt: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(key) ?? 'null') ?? dflt } catch { return dflt } }
 const write = (key: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(key, JSON.stringify(v)) } catch { /* private mode */ } }
 
@@ -34,11 +34,25 @@ export const isHanded = (tabId: string, st?: Store): boolean => {
   const legacy = legacyHandedId(tabId)
   return read<string[]>(HANDED, [], st).some((id) => id === tabId || id === legacy)
 }
-export function markHanded(tabId: string, on: boolean, st?: Store): void {
+/** `site`: the site handed over (its login may have been shared). Take back revokes that site's share, wherever the Bot has navigated since. */
+export function markHanded(tabId: string, on: boolean, st?: Store, site?: string | null): void {
   const legacy = legacyHandedId(tabId)
   const l = read<string[]>(HANDED, [], st).filter((x) => x !== tabId && x !== legacy)
   write(HANDED, (on ? [...l, tabId] : l).slice(-100), st)
+  const m = read<Record<string, string>>(HANDED_SITE, {}, st)
+  delete m[tabId]; delete m[legacy]
+  if (on && site) m[tabId] = site
+  const keys = Object.keys(m)
+  for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete m[k]
+  write(HANDED_SITE, m, st)
 }
+/** The site handed over with this Bot tab, if it was recorded. */
+export const handedSiteOf = (tabId: string, st?: Store): string | null => { const m = read<Record<string, string>>(HANDED_SITE, {}, st); return m[tabId] ?? m[legacyHandedId(tabId)] ?? null }
+
+/** Identity providers: one login here signs a Bot in to the whole account (mail, code, shopping, social), so sharing it is off until the owner turns it on. */
+const IDENTITY_SITES = new Set(['google.com', 'apple.com', 'microsoft.com', 'live.com', 'github.com', 'amazon.com', 'facebook.com', 'x.com', 'okta.com'])
+export const isIdentitySite = (site: string | null): boolean => !!site && IDENTITY_SITES.has(site.toLowerCase())
+export const IDENTITY_HINT = (bot: string, site: string): string => `This signs ${bot} in to your whole ${site} account.`
 
 /** The Bot the toolbar offers first: the last one used, if it still exists, else the tab's own. */
 export const lastWebBot = (ids: string[], fallback: string, st?: Store): string => { const b = read<string>(BOT, '', st); return ids.includes(b) ? b : ids.includes(fallback) ? fallback : (ids[0] ?? fallback) }
@@ -67,16 +81,18 @@ export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): stri
 export const browserTabLabel = (who: 'bot' | 'you' | 'chrome', bot?: string, page?: string): string =>
   [browserWho(who, bot), page].filter(Boolean).join(' \u2014 ')
 
-export const HAND_TITLE = (bot: string): string => `Hand this tab to ${bot}?`
-export const HAND_LIMIT = (bot: string): string => `${bot} opens this address in its own browser, not in this tab. Sends, payments and sign-ins there still ask you first.`
-export const LOGIN_LABEL = (bot: string, site: string): string => `Let ${bot} use your login for ${site}`
+export const HAND_TITLE = (bot: string): string => `Hand this page to ${bot}?`
+export const HAND_TASK_LABEL = (bot: string): string => `What should ${bot} do?`
+export const HAND_TASK_DEFAULT = 'Finish this for me'
+export const HAND_LIMIT = (bot: string): string => `${bot} browses in its own browser profile and never touches yours, except the one site\u2019s login you choose to share. Bots never see your passwords.`
+export const HAND_LINES = (bot: string): string[] => [`The page becomes ${bot}\u2019s view, with the steps in its chat. Sends, payments and sign-ins still ask you first. Take it back at any time; nothing is closed.`]
+export const LOGIN_LABEL = (site: string): string => `Share my login for ${site}`
 
-/** Why a bank or identity site cannot share its login from a tab (the server refuses it with the same words). */
-export const SENSITIVE_REASON = (site: string): string => `${site} can move money or reset other accounts, so a login is not shared from a browser tab. Use Import from Chrome and type the site's name.`
+/** Why a bank or identity site cannot share its login (the server refuses it too). */
+export const SENSITIVE_REASON = (site: string, bot = 'The Bot'): string => `${site} can move money or reset other accounts, so its login is never shared. ${bot} can still open the page in its own browser, signed out.`
 /** Whether the hand-over sheet may offer to share this site's login. */
 export const canShareLogin = (site: string | null): site is string => !!site && !isSensitiveSite(site)
-export const HAND_LINES = (bot: string): string[] => [`The tab becomes ${bot}\u2019s browser view, with the steps beside it.`, 'You can take it back at any time. Nothing is closed.']
-export const LOGIN_HINT = (bot: string, site: string): string => `Only cookies for ${site} are copied, kept sealed on this Mac, and never shown to ${bot}. Remove them any time in Settings, Logins.`
+export const LOGIN_HINT = (bot: string, site: string): string => `Only cookies for ${site} are copied, kept sealed on this Mac, and never shown to ${bot}. Remove them any time in Settings, Browser.`
 export const SHARE_NOTE = (bot: string): string => `Cookies for this site are sealed on this Mac. ${bot} never sees them, and sends still ask you first.`
 
 /** The badge text: the picked Bot first when it is one of the sharers, then "+N" for the rest. Null when nobody has the login. */

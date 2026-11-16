@@ -56,6 +56,7 @@ const api: DesktopApi = {
     passwords: { list: () => ipcRenderer.invoke('chromeOwner:pwList'), remove: (id) => ipcRenderer.invoke('chromeOwner:pwRemove', id), removeAll: () => ipcRenderer.invoke('chromeOwner:pwRemoveAll') },
     autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id) },
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
+    favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
     clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
   },
