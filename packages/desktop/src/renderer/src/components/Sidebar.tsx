@@ -180,7 +180,7 @@ export function Sidebar() {
 
   const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
   /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
-  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : (select(a.id), void openMain(a.id, a.currentSessionId))
+  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : (select(a.id), openMain(a.id))
 
   // ---- drag and drop ----
   const zoneOf = (e: DragEvent, el: HTMLElement, rows?: boolean): Zone => {
@@ -243,7 +243,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} beside={a.archived || a.hidden ? undefined : () => void openMain(a.id, a.currentSessionId, { beside: true })} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} beside={a.archived || a.hidden ? undefined : () => openMain(a.id, { beside: true })} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
@@ -257,7 +257,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const drag = dragFor(id, true)!
     return (
-      <RailHover key={a.id} label={state(a, st)} onBeside={() => void openMain(a.id, a.currentSessionId, { beside: true })}>
+      <RailHover key={a.id} label={state(a, st)} onBeside={() => openMain(a.id, { beside: true })}>
         <button data-nav-item="" data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable onDragStart={(e) => { startDrag(e, id); if (!a.isMain) drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
@@ -342,9 +342,7 @@ export function Sidebar() {
   const agentMenu = (m: Extract<Menu, { kind: 'agent' }>): MenuItem[] => {
     const a = m.agent
     const isHome = a === home
-    const newChat: MenuItem = m.confirm
-      ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
-      : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) }
+    const newChat: MenuItem = { label: 'Start fresh', icon: 'newchat', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
     const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
     const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'bell', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []

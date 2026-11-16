@@ -52,7 +52,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
             ))}
           </ul>
           <div className="ctx-cached">Cached: {data.cachedPct}%</div>
-          {level === 'bad' && <button type="button" className="btn sm primary" onClick={() => { setOpen(false); onNewChat() }}><Icon name="newchat" /> Start a new chat</button>}
+          {level === 'bad' && <button type="button" className="btn sm primary" onClick={() => { setOpen(false); onNewChat() }}><Icon name="newchat" /> Start fresh</button>}
           <p className="ctx-note">Older tool results are cleared and long chats are compacted automatically.</p>
         </div>
       )}
