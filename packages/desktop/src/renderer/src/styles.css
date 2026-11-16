@@ -1438,8 +1438,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 2; justify-self: end; width: 100%; }
 .settings-page > .sec > .field > :is(.hint, .error-text, .row) { grid-column: 1 / -1; }
 .settings-page > .sec > .field > label + :is(.hint, .error-text) { grid-column: 1; grid-row: 2; }
-.settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { min-height: 32px; border-radius: var(--radius-sm); }
-.settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon) { height: 32px; }
+.settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { min-height: 32px; border-radius: var(--radius-sm); } /* .settings prefix: glass.css makes inputs and selects pills with the same specificity and loads later */
+.settings .settings-page :is(input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { padding-inline: var(--s-3); }
+.settings .settings-page select { padding-right: var(--s-8); background-position: calc(100% - 17px) 14px, calc(100% - 12px) 14px; }
+.settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon) { height: 32px; }
 .settings-page .btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
 .set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-3); row-gap: var(--s-3); }
 .set-row.block { grid-template-columns: 1fr; }
@@ -1454,11 +1456,18 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-row.block .set-row-control { justify-self: stretch; width: 100%; justify-content: flex-start; }
 .settings-page .routine-item { border: 0; border-radius: 0; background: none; padding: var(--s-3) 0; }
 .settings-page .routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 1; } /* paused: said by the switch and the label, never by dimming text below 4.5:1 */
-@container settings (max-width: 32rem) {
+/* Narrow page column (900px window and below): stack every row on purpose. Label and helper on top, control left-aligned below with 8 between, up to 320 wide. */
+@container settings (max-width: 560px) {
   .settings-page > .sec > .set-row:not(.block),
-  .settings-page > .sec > .field:not(:has(textarea)) { grid-template-columns: 1fr; }
+  .settings-page > .sec > .field:not(:has(textarea)) { grid-template-columns: 1fr; row-gap: var(--s-2); }
   .set-row-label, .settings-page > .sec > .field > label { white-space: normal; }
-  .set-row-control, .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { justify-self: stretch; width: 100%; }
+  .set-row-copy { min-width: 0; }
+  .set-row-control, .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 1; justify-self: start; justify-content: flex-start; width: 100%; max-width: 320px; }
+  .set-row-control > select { max-width: none; }
+}
+@media (max-width: 1100px) { /* about 1000px of settings area once the rail and margins are out */
+  .settings { gap: var(--s-6); }
+  .set-nav-wrap { min-width: 180px; max-width: 180px; }
 }
 @media (max-width: 760px) {
   .settings { flex-direction: column; }

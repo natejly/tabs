@@ -43,11 +43,22 @@ test('every page: one column, 17/24 section titles, 32px controls, no fractional
         left: Math.round(pg.left), wide: pg.width <= 720,
         titles: titles.map((t) => [px(t, 'font-size'), px(t, 'line-height')]),
         ctl: ctl.map((c) => [c.getBoundingClientRect().height, px(c, 'border-top-left-radius')]),
+        narrow: innerWidth <= 1000,
+        nav: document.querySelector('.set-nav-wrap')!.getBoundingClientRect().width,
+        rows: [...document.querySelectorAll('.settings-page > .sec > .set-row:not(.block)')].filter((r) => (r as HTMLElement).offsetParent).map((r) => {
+          const row = r.getBoundingClientRect(), copy = r.querySelector('.set-row-copy')?.getBoundingClientRect(), c = r.querySelector('.set-row-control')?.getBoundingClientRect()
+          return c && copy ? { sameLeft: Math.abs(c.left - copy.left) < 1, below: c.top - copy.bottom, w: c.width, rightGap: row.right - c.right } : null
+        }).filter(Boolean) as { sameLeft: boolean; below: number; w: number; rightGap: number }[],
         frac: [...document.querySelectorAll('.settings *')].filter((e) => (e as HTMLElement).offsetParent && !Number.isInteger(px(e, 'font-size')) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => `${e.tagName}.${e.className}=${getComputedStyle(e).fontSize}`).slice(0, 5),
       }
     })
     lefts.add(m.left)
     expect(m.wide, id).toBe(true)
+    expect(m.nav, id).toBe(m.narrow ? 180 : 232)
+    for (const r of m.rows) {
+      if (m.narrow) { expect(r.sameLeft, `${id}: stacked control is left-aligned under its label`).toBe(true); expect(r.below, id).toBeGreaterThanOrEqual(8); expect(r.w, id).toBeLessThanOrEqual(320) }
+      else expect(r.rightGap, `${id}: control sits at the right of a wide row`).toBeLessThanOrEqual(17)
+    }
     for (const t of m.titles) expect(t, id).toEqual([17, 24])
     for (const c of m.ctl) expect(c, id).toEqual([32, 8])
     expect(m.frac, `${id} has fractional font sizes`).toEqual([])
