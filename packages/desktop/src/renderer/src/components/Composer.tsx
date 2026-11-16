@@ -6,6 +6,8 @@ import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCom
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
+import { interceptSend } from '../lib/composerHooks'
+import { PluginPanels } from './PluginSurfaces'
 import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useWorkbench } from '../lib/workbench'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
@@ -315,6 +317,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
+    const hooked = images.length === 0 && ready.length === 0 && !pageCtx ? interceptSend(agentId, t) : null // a plugin took the text over ("@ this page")
+    if (hooked) { setText(''); setChips([]); void hooked.catch((e) => setError(errText(e))); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
@@ -374,6 +378,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         className={`composer${dragging ? ' dragging' : ''}${plan ? ' mode-plan' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
+        <PluginPanels slot="composer-actions" agentId={agentId} />
         {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
         {reply && (
           <div className="reply-chip" role="status">
