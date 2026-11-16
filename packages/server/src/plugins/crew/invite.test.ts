@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor } from '../../testutil.js'
+import { startFresh } from '../botthreads/threads.js'
 import { Cast } from './testcast.js'
 
 function setup() {
@@ -68,4 +69,16 @@ test('a Bot-tagged guest whose model refuses background turns is not woken: a no
   await s.owner('and you @Ben', 'b2', [{ type: 'mention', id: s.b.id, name: 'Ben' }])
   await waitFor(() => s.cast.calls.filter((r) => r.agentId === s.b.id).length === 1)
   await s.settle()
+}))
+
+test('after Start fresh the invited Bot is shown only lines from below the divider, never the old topic', run(async (s) => {
+  s.cast.say(s.a.id, { text: 'About ZEBRAFACT: stripes.' }, { text: 'Noted, new topic.' }).say(s.b.id, { text: 'Ben here.' })
+  await s.owner('tell me ZEBRAFACT', 'f1')
+  await s.settle()
+  startFresh(s.ctx, s.a.id)
+  await s.owner('new topic: budget? @Ben', 'f2', [{ type: 'mention', id: s.b.id, name: 'Ben' }])
+  await waitFor(() => s.cast.calls.some((r) => r.agentId === s.b.id))
+  const seen = JSON.stringify(s.cast.calls.find((r) => r.agentId === s.b.id)!.messages)
+  assert.match(seen, /new topic: budget\?/)
+  assert.doesNotMatch(seen, /ZEBRAFACT|stripes/)
 }))
