@@ -44,18 +44,27 @@ const passTool = (flag: { passed: boolean }): ToolDef => ({
   async run() { flag.passed = true; return 'Passed.' },
 })
 
-/** A private word to the owner from a room turn: lands in the Bot's own chat (the notice path every plugin uses; there is no Inbox). */
-const tellOwnerTool: ToolDef = {
+/** Most private notes one Bot turn may send, and one room in all. */
+const ASIDE_TURN = 1, ASIDE_ROOM = 3
+
+/** A private word to the owner from a room turn: lands in the Bot's own chat (the notice path every plugin uses; there is no Inbox). Titled with its author and crew; refused once the room has read untrusted content, so injected text cannot reach the owner's own chat dressed as the Bot. */
+const tellOwnerTool = (room: Room, sent: { turn: number }): ToolDef => ({
   name: 'tell_owner',
-  description: "Tell the owner something privately: it goes to your own 1:1 chat with them, not this group. Use it for anything the group should not see.",
-  properties: { title: S('Short headline (120 chars max)'), message: S('What to tell them (300 chars max)') },
+  description: "Tell the owner something privately: it goes to your own 1:1 chat with them, not this group. Use it for anything the group should not see. At most one per turn.",
+  properties: { title: S('Short headline (80 chars max)'), message: S('What to tell them (300 chars max)') },
   required: ['message'],
   summary: () => 'Told the owner privately',
   async run(i, c) {
-    c.ctx.inbox.publish({ id: `room-aside:${uid()}`, pluginId: 'crew', agentId: c.t.agent.id, kind: 'info', title: typeof i.title === 'string' && i.title.trim() ? i.title : 'From a group chat', summary: str(i.message, 'message'), actionable: false, href: `chat/${c.t.agent.id}` })
+    if (c.turn.tainted || room.tainted) throw new Error('Not sent: this room has read untrusted content, so a note to the owner is not allowed. Say nothing private now.')
+    if (sent.turn >= ASIDE_TURN) throw new Error('Not sent: one private note per turn.')
+    if (!room.takeAside()) throw new Error('Not sent: this room has used its private notes.')
+    sent.turn++
+    const crew = room.crew.name
+    const title = typeof i.title === 'string' && i.title.trim() ? i.title.trim().slice(0, 80) : 'Private note'
+    c.ctx.inbox.publish({ id: `room-aside:${uid()}`, pluginId: 'crew', agentId: c.t.agent.id, kind: 'info', title: `From ${c.t.agent.name} in ${crew}: ${title}`, summary: str(i.message, 'message'), actionable: false, href: `chat/${c.t.agent.id}` })
     return 'Sent to your own chat.'
   },
-}
+})
 
 const RULES = [
   'Speak if you were @mentioned, the question is in your area, or you have something new to add.',
@@ -66,6 +75,10 @@ const RULES = [
   'If the owner asks you to keep something out of the group, do. Everything you write here is seen by everyone; to tell the owner something privately, call tell_owner.',
 ].join(' ')
 
+/** A speaker label nobody can pass off as the owner or break out of the brackets with. */
+const label = (name: string): string => { const n = name.replace(/[\[\]\r\n]+/g, ' ').trim() || 'Bot'; return n.toLowerCase() === 'owner' ? `${n} (Bot)` : n }
+/** A Bot's words as quoted lines: a line inside them can never start like a speaker line (`[Owner]: ...`). */
+const quote = (t: string): string => t.split('\n').map((l) => `> ${l}`).join('\n')
 const clip = (s: string, n = 2000) => (s.length > n ? `${s.slice(0, n)}…` : s)
 interface Member { id: string; name: string; role: string }
 
@@ -94,6 +107,10 @@ export class Room {
   private taint = new Set<string>()
   /** A message arrived mid-room: another wave is due even if the last one was silent. */
   private injected = false
+  private asides = 0
+  get tainted(): boolean { return this.taint.size > 0 }
+  /** One of the room's private notes to the owner; false once ASIDE_ROOM are used. */
+  takeAside(): boolean { return this.asides < ASIDE_ROOM && ++this.asides > 0 }
 
   constructor(private ctx: Ctx, readonly crew: Crew, first: RoomMsg) {
     this.botStarted = first.by !== 'owner'
@@ -211,6 +228,8 @@ export class Room {
     const ok = (id: string, by?: 'owner' | 'bot') => (this.perBot.get(id) ?? 0) < LIMITS.perBot && (by === 'owner' || this.posted < LIMITS.botMsgs)
     for (const [id, by] of [...this.forced]) {
       this.forced.delete(id)
+      // A Bot's mention in a tainted room does not wake a Bot that can send things out, like the roster.
+      if (by === 'bot' && this.taint.size > 0 && hasOutbound(this.ctx, this.ctx.agents.get(id)!)) continue
       if (mem.some((m) => m.id === id) && ok(id, by)) return { id, forced: by }
     }
     if (this.posted >= LIMITS.botMsgs) return undefined
@@ -226,8 +245,8 @@ export class Room {
 
   private line(e: Entry): { who: string; text: string; bot: boolean } | undefined {
     const b = e.body
-    if (b.kind === 'user_message') return { who: b.from ? b.from.name : b.initiator === 'user' ? 'Owner' : b.initiator === 'agent' ? 'Bot' : b.initiator[0]!.toUpperCase() + b.initiator.slice(1), text: b.text, bot: b.initiator !== 'user' || !!b.from } // only a real owner message is the Owner
-    if (b.kind === 'assistant_text' && !b.streaming) return { who: this.ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot', text: b.text, bot: true }
+    if (b.kind === 'user_message') return { who: b.from ? label(b.from.name) : b.initiator === 'user' ? 'Owner' : b.initiator === 'agent' ? 'Bot' : b.initiator[0]!.toUpperCase() + b.initiator.slice(1), text: b.text, bot: b.initiator !== 'user' || !!b.from } // only a real owner message is the Owner
+    if (b.kind === 'assistant_text' && !b.streaming) return { who: label(this.ctx.agents.get(e.authorAgentId ?? '')?.name ?? 'Bot'), text: b.text, bot: true }
     return undefined
   }
 
@@ -251,9 +270,9 @@ export class Room {
     for (const e of fresh) if (e.body.kind === 'user_message' && e.body.initiator !== 'user' && !e.body.from) this.taint.add(e.body.initiator)
     // Authority: only a turn that read nothing but the owner's own words acts as the owner's turn. A crewmate's message in view makes it a colleague's request.
     const cause: 'user' | 'agent' = lines.length > 0 && lines.every((l) => !l.bot) ? 'user' : 'agent'
-    const crewmates = this.members().filter((m) => m.id !== id).map((m) => `${m.name}${m.role ? ` (${m.role})` : ''}`)
+    const crewmates = this.members().filter((m) => m.id !== id).map((m) => `${label(m.name)}${m.role ? ` (${m.role})` : ''}`)
     const head = `You are ${member.name}, in the group chat "${crew.name}" with the owner and these Bots: ${crewmates.join(', ') || 'nobody else'}. Everyone sees every message here.`
-    const said = lines.length ? `New messages since your last turn:\n\n${lines.map((l) => `[${l.who}]: ${clip(l.text)}`).join('\n')}` : 'There are no new messages since your last turn.'
+    const said = lines.length ? `New messages since your last turn:\n\n${lines.map((l) => (l.bot ? `[${l.who}]:\n${quote(clip(l.text))}` : `[${l.who}]: ${clip(l.text)}`)).join('\n')}` : 'There are no new messages since your last turn.'
     const ask = `${forced ? 'You were @mentioned, so reply. ' : ''}${RULES}`
     this.thinking.add(id)
     this.publish()
@@ -261,12 +280,13 @@ export class Room {
     try {
       for (let tries = 0; tries < (forced ? 2 : 1) && !text && !this.ac.signal.aborted; tries++) {
         const flag = { passed: false }
+        const sent = { turn: 0 }
         const parts: string[] = []
         const body = tries ? `${head}\n\nYou were @mentioned and must reply. Write your reply now.` : [head, said, ask].join('\n\n')
         await ctx.loop.runTurn(t, { text: body, ...(this.taint.size ? { inheritSources: [...this.taint] } : {}) }, this.ac.signal, cause, {
           hold: (x) => parts.push(x),
           onUsage: (usd) => { this.charge(usd); this.tripped() },
-          extraTools: forced ? [tellOwnerTool] : [passTool(flag), tellOwnerTool], // a mentioned Bot has no way to stay silent
+          extraTools: forced ? [tellOwnerTool(this, sent)] : [passTool(flag), tellOwnerTool(this, sent)], // a mentioned Bot has no way to stay silent
           thread: crew.id,
           ...(this.hop ? { chain: this.hop } : {}),
         })

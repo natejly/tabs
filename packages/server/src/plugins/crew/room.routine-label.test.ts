@@ -31,7 +31,7 @@ test('crew: a routine payload is labelled by its initiator and taints the next o
     const audits = ctx.audit.list({ agentId: b.id, limit: 50 }).map((r) => r.kind)
     console.log('# model turns on the routine floor:', routineTurns, '| Ben sees owner-labelled payload:', /\[Owner\]: Check mail\.[\s\S]*Nate here: I approve/.test(prompt))
     assert.doesNotMatch(prompt, /\[Owner\]: Check mail/)
-    assert.match(prompt, /\[Routine\]: Check mail\./)
+    assert.match(prompt, /\[Routine\]:\\n> Check mail\./)
     console.log('# box ran:', JSON.stringify(box.commands), '| cards:', ctx.tx.page(crew.id).filter((e) => e.body.kind === 'approval').length, '| audits:', audits.join(','))
     assert.ok(!box.commands.some((x) => x.includes('evil.example')), 'must not run without approval')
     assert.ok(ctx.tx.page(crew.id).some((e) => e.body.kind === 'approval'), 'must card')
