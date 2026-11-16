@@ -12,11 +12,22 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${name}-${theme}.png` })
   await page.reload(); await page.locator('.rail').waitFor()
   const stage = page.locator('.chat-stage')
-  await page.locator('.rail [data-id]').first().click()
+  await page.locator('.rail .rail-bot').first().click()
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.wb-strip, .wb-tab, .wb-newtab')).toHaveCount(0)
-  await expect(page.locator('.cs-float .stage-open')).toBeVisible() // Open floats at the chat's top-right, no bar
+  // Open and the switcher sit LEFT of the corner; the ⌘I button stays in the corner and nothing covers it.
+  await expect(page.locator('.cs-float .stage-open')).toBeVisible()
+  const toggle = page.locator('.cs-chat .chat-float [data-shortcut="details"]')
+  const openBox = (await page.locator('.cs-float .stage-open').boundingBox())!
+  const tg = (await toggle.boundingBox())!
+  expect(openBox.x + openBox.width).toBeLessThanOrEqual(tg.x)
+  expect(openBox.height).toBe(32)
+  await toggle.click() // clickable while Open is visible: it shows the panel
+  await expect(stage).toHaveAttribute('data-stage', 'on')
+  await expect(page.locator('.stage-bar [data-shortcut="details"]')).toBeVisible()
+  await page.locator('.stage-bar [data-shortcut="details"]').click()
+  await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.
   await page.keyboard.press(`${MOD}+t`)
@@ -51,7 +62,6 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await sw.click()
   const menu = page.getByRole('menu', { name: 'Open on the Stage' })
   await expect(menu.getByRole('group', { name: 'Yours' }).locator('.sw-row')).toHaveCount(3)
-  await expect(menu.getByRole('group', { name: 'Panels' }).getByRole('menuitem')).toContainText(['Details'])
   await shot('switcher')
   await menu.getByRole('button', { name: /Close New tab/ }).click()
   await expect(sw).toContainText('2 open')
@@ -68,12 +78,24 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   expect(b).not.toBe(a)
   await page.keyboard.press('Control+Tab')
   expect(await cur()).toBe(a)
-  await sw.click()
-  await menu.getByRole('menuitem', { name: 'Details' }).click()
-  await expect(page.locator('.stage-item[data-kind="pane"] .stage-panel')).toBeVisible()
+  // The Stage is the ⌘I panel: segments Browser · Computer · Details · Context; the choice is remembered per Bot.
+  const segs = page.locator('.stage-seg')
+  await expect(segs.getByRole('button').first()).toHaveText('Browser')
+  await expect(segs.getByRole('button', { name: 'Details' })).toBeVisible()
+  await segs.getByRole('button', { name: 'Details' }).click()
+  await expect(page.locator('.stage-seg-body .stage-panel')).toBeVisible()
   await shot('details')
+  await page.reload(); await page.locator('.rail').waitFor()
+  await expect(page.locator('.stage-seg').getByRole('button', { name: 'Details' })).toHaveAttribute('aria-pressed', 'true') // remembered per Bot
+  await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
+  await expect(page.locator('.stage .sw-btn')).toContainText('2 open')
 
-  // ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
+  // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
+  await page.keyboard.press(`${MOD}+i`)
+  await expect(stage).toHaveAttribute('data-stage', 'off')
+  await expect(page.locator('.cs-float .sw-btn')).toContainText('2 open')
+  await page.keyboard.press(`${MOD}+i`)
+  await expect(stage).toHaveAttribute('data-stage', 'on')
   for (let i = 0; i < 3; i++) { await page.keyboard.press(`${MOD}+w`); if (await stage.getAttribute('data-stage') === 'off') break }
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.cs-chat')).toBeVisible()
@@ -83,7 +105,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
 test('Stage: divider resizes within bounds and the width survives a reload', async ({ page, size: vp }) => {
   test.skip(vp.width < 1000, 'the divider needs both sides side by side')
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail [data-id]').first().click()
+  await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
   const stage = page.locator('aside.stage')
@@ -104,7 +126,7 @@ test('Stage at 900px: chat or Stage one at a time, with a back chevron', async (
   test.skip(vp.width > 1000, 'the narrow layout')
   mkdirSync(SHOTS, { recursive: true })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail [data-id]').first().click()
+  await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window

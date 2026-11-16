@@ -43,7 +43,9 @@ export function OpenBox() {
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
     let dead = false
-    void window.desktop.chromeOwner?.home?.().then((h) => { if (!dead) setHome(h) }).catch(() => {}) // nothing imported (or no desktop bridge): the lists stay empty
+    // Favorites are the bookmarks bar (main); recent pages come from history. Nothing imported (or no desktop bridge): both stay empty.
+    const o = window.desktop.chromeOwner
+    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ favorites: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     api.library({ limit: 200 }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? owner?.id ?? '', updatedAt: i.updatedAt ?? 0 }] : [] }))
     }).catch(() => {})

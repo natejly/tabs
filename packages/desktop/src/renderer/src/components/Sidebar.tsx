@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { notifyError, useApp, type View } from '../context'
-import { emit, on, requestPane } from '../lib/bus'
+import { emit, on } from '../lib/bus'
+import { openPanel } from '../lib/stage'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
@@ -171,7 +172,7 @@ export function Sidebar() {
     api.files(c.id).then((l) => setMenu((m) => (m?.kind === 'crew' && m.crew.id === c.id ? { ...m, files: l.length } : m))).catch(() => {})
   }
   /** Opens the Details pane. Switching chats remounts Chat, which consumes the request on mount; emitting then would hand it to the outgoing chat. */
-  const showDetails = (id: string) => requestPane('Details', undefined, view === 'chat' && selectedId === id)
+  const showDetails = (id: string) => openPanel(id, 'Details') // that Bot's or crew's own panel, not whichever chat is open
   const bringBack = (a: Agent) => {
     api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
   }

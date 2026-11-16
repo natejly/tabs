@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { openItem, openPanel, stageDispatch, useStage, type PanelName, type StageItem } from '../lib/stage'
+import { openItem, setSegment, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { webUrlOf } from '../lib/webTab'
 import { Avatar } from '../ui'
@@ -14,11 +14,11 @@ const driven = (i: StageItem): boolean => i.kind === 'botweb' || i.kind === 'bro
 const urlOf = (i: StageItem): string | undefined => (i.kind === 'web' ? webUrlOf(i.ref) || undefined : i.kind === 'browser' && /^https?:\/\//i.test(i.ref) ? i.ref : undefined)
 
 /**
- * "<current title> ▾ · N open": everything open on the Stage, grouped "Yours" and "Bots are using", with Details, Computer and Context at the bottom.
+ * "<current title> ▾ · N open": everything open on the Stage, grouped "Yours" and "Bots are using", (Details, Computer and Context are segments of the panel).
  * ponytail: rows show favicon + title, not page thumbnails (a snapshot per page costs a capture each); add when main can hand out cheap thumbnails.
  */
 export function StageSwitcher() {
-  const { agents, selectedId, selected, devMode } = useApp()
+  const { agents, selectedId } = useApp()
   const st = useStage()
   const close = useCloseItem()
   const [open, setOpen] = useState(false)
@@ -38,8 +38,7 @@ export function StageSwitcher() {
   }, [open])
   const groups = useMemo(() => [{ label: 'Yours', rows: st.items.filter((i) => !driven(i)) }, { label: 'Bots are using', rows: st.items.filter(driven) }].filter((g) => g.rows.length), [st.items])
   const n = st.items.length
-  const panels: PanelName[] = ['Details', ...(selected?.kind === 'bot' ? ['Computer' as const] : []), ...(devMode && selected ? ['Context' as const] : [])]
-  const pick = (id: string) => { stageDispatch({ t: 'focus', id }); setOpen(false) }
+  const pick = (id: string) => { if (selectedId) setSegment(selectedId, 'Browser'); stageDispatch({ t: 'focus', id }); setOpen(false) }
   const status = (i: StageItem): string | null => {
     const b = bot(i.botId)
     return !driven(i) || !b ? null : b.status === 'waiting' ? 'Needs you' : 'Driving'
@@ -82,11 +81,6 @@ export function StageSwitcher() {
             </div>
           ))}
           {!n && <div className="sw-none">Nothing is open.</div>}
-          {selectedId && (
-            <div className="sw-foot" role="group" aria-label="Panels">
-              {panels.map((p) => <button key={p} type="button" role="menuitem" className="sw-panel" onClick={() => { openPanel(selectedId, p); setOpen(false) }}>{p}</button>)}
-            </div>
-          )}
         </div>
       )}
     </div>
