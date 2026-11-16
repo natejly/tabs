@@ -6,7 +6,7 @@ import { Coll } from './db.js'
 import { createApp } from './http.js'
 import { clock, net, push, resetPushLimits } from './plugins/notify/push.js'
 import { cleanPayload, migrateRoutines, scrub, type Stored } from './plugins/routines/triggers.js'
-import { floorIdle } from './plugins/crew/driver.js'
+import { roomIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
 import { open } from './secrets.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -68,7 +68,7 @@ test('crew routines post their prompt into the shared thread', async () => {
     const orig = t.ctx.loop.sendPrompt.bind(t.ctx.loop)
     t.ctx.loop.sendPrompt = ((r: { wrapAs?: string }) => { sent.push(r.wrapAs); return orig(r as never) }) as never
     await t.ctx.triggers.fireRoutine(routine.id)
-    await floorIdle(t.ctx, crew.id)
+    await roomIdle(t.ctx, crew.id)
     assert.deepEqual(sent, ['Daily plan'], 'the model-facing message is wrapped, the stored text stays plain')
     assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text === 'Make today’s plan.' && e.body.initiator === 'routine'), true)
   } finally { t.cleanup() }

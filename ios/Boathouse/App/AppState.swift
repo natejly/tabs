@@ -54,12 +54,12 @@ final class AppState {
     var showNewBot = false
     /// Top-level selection from the sidebar or a shortcut: replaces the detail in split, pushes on the phone.
     func open(_ d: NavDestination) { if split { path = [d] } else { path.append(d) } }
-    /// Bot ids in sidebar order (main, pinned, crew members, recent), for ⌘1–9 and ⌘[ ⌘].
+    /// Bot ids in sidebar order (main, pinned, recent), for ⌘1–9 and ⌘[ ⌘].
     var orderedBotIds: [String] {
         let r = Rail.model(agents: agents, crewsState: crews, unread: [], nowMs: Date().timeIntervalSince1970 * 1000)
         var seen = Set<String>()
         let main = agents.first(where: { $0.isMain == true }).map(\.id)
-        return (Array(main.map { [$0] } ?? []) + r.pinned + r.crews.flatMap(\.homeMembers) + r.recent).filter { seen.insert($0).inserted }
+        return (Array(main.map { [$0] } ?? []) + r.pinned + r.recent).filter { seen.insert($0).inserted }
     }
     /// The Bot whose screen is open. A handoff push sets this.
     var screen: ScreenRoute?

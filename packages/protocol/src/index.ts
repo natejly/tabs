@@ -474,8 +474,6 @@ export interface Agent {
   plugins?: string[]
   /** Enabled skill names (v3 K1). */
   skills?: string[]
-  /** Rail folder (crew plugin): the one crew this Bot shows inside. It can be a member of several crews. */
-  homeCrewId?: string
   /** Last time the Bot did anything for the owner (a turn, a message): the rail's Recent / Bench split. */
   lastActiveAt?: number
   /** The Bot is archived: off the rail and out of the default switcher results; its routines are paused. */
@@ -530,7 +528,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
   Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
-> & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
+> & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
@@ -544,69 +542,26 @@ export interface Crew {
   color: CrewColor
   /** Rail folder open/closed (legacy: kept so the folder remembers it). */
   collapsed: boolean
-  /** Every member Bot. A Bot can be in several crews; `Agent.homeCrewId` is only where it shows in the rail. */
+  /** Every member Bot. A Bot can be in several crews and always keeps its own rail entry. */
   memberIds: string[]
   /** Shared brief: added to the context of every member, in the crew thread and in 1:1 chats. */
   instructions: string
   /** The crew thread's current session (transcript scope = the crew id). */
   threadSessionId: string
   createdAt: number
-  /** The lead Bot: answers when the floor manager is unsure and sums up discussions. Always a member (defaults to the first one). */
-  leadId: string
-  /** How the crew takes turns by default. */
-  style: CrewStyle
-  /** Rounds in Discuss style (1-4). */
-  discussRounds: number
-  /** Per-member participation. Absent = on. A muted Bot is never picked or asked; it still answers when tagged. */
-  participation: Record<string, CrewParticipation>
 }
-export type CrewStyle = 'one-voice' | 'discuss' | 'round-robin'
-export type CrewParticipation = 'on' | 'muted'
-export const CREW_STYLES: CrewStyle[] = ['one-voice', 'discuss', 'round-robin']
-export const MAX_DISCUSS_ROUNDS = 4
-/** What the owner can arm for the next message (the chips above the composer; POST /api/crews/:id/arm, a crew-plugin route). `just`: only that Bot answers and cannot tag crewmates. */
-export type FloorOverride = { mode: 'everyone' } | { mode: 'just'; botId: string } | { mode: 'discuss'; rounds: number }
-/** Rail order. `order` mixes ungrouped Bot ids and crew ids; `members` is each crew folder's own order (Bots whose home is that crew). */
+/** Rail order. `order` mixes Bot ids and crew ids. A crew is only a room: its member Bots keep their own rail entries. */
 export interface CrewLayout {
   order: string[]
   pins: string[]
-  members: Record<string, string[]>
 }
-/** Live state of a crew thread. */
-/** One speaker the floor manager (or a rule) chose, with the one-line job it was given and why. */
-export interface FloorPick { id: string; focus: string; reason: string; confidence: number }
-/** How the current speakers were chosen. */
-export type FloorHow = 'tagged' | 'reply' | 'solo' | 'only' | 'manager' | 'lead' | 'clarify' | 'everyone' | 'round-robin' | 'discuss' | 'wrap'
+/** Live state of a crew room: who is working on a reply right now. */
 export interface CrewFloor {
   crewId: string
   running: boolean
-  /** Bot ids holding the floor right now. */
+  /** Bot ids with a turn in progress. */
   thinking: string[]
   paused?: string
-  lead?: string
-  how?: FloorHow
-  /** Speakers chosen and not yet posted (running or queued), in order. */
-  next?: FloorPick[]
-  /** Bots that were picked and passed in this floor. */
-  passed?: string[]
-  /** Discuss: the round now running. */
-  round?: { n: number; of: number }
-}
-/** POST /api/crews/:id/floor/test: who would the floor manager pick for this message? One Background-model call, no Bot runs. */
-export interface FloorTestRequest { message: string }
-export interface FloorTestRow { id: string; name: string; confidence: number; reason: string; focus: string; /** Counted in the pick (at or above the line, taking part). */ picked: boolean; takesPart: boolean }
-export interface FloorTestResponse {
-  plan: 'speak' | 'lead' | 'clarify' | 'none'
-  lead: string
-  rows: FloorTestRow[]
-  /** The confidence a Bot must reach to be picked. */
-  line: number
-  /** Why no model ran, when none did (one Bot, nobody taking part, a tag in the message). */
-  skipped?: string
-  calls: number
-  inputTokens: number
-  outputTokens: number
-  usd: number
 }
 export type ExchangeStatus = 'delivered' | 'thinking' | 'replied' | 'passed' | 'failed' | 'muted' | 'blocked'
 /** One Bot-to-Bot message (message_bot) or question (ask_bot), kept so both sides, the crew Activity tab and the audit trail can show it. */
@@ -639,30 +594,19 @@ export interface BotExchange {
   note?: string
 }
 export interface CrewsState { crews: Crew[]; layout: CrewLayout }
-export const EMPTY_LAYOUT: CrewLayout = { order: [], pins: [], members: {} }
+export const EMPTY_LAYOUT: CrewLayout = { order: [], pins: [] }
 const uniq = <T,>(l: T[]): T[] => [...new Set(l)]
 /**
- * Make a stored layout consistent with what exists: drops unknown ids, derives membership from each Bot's `homeCrewId`
- * (the source of truth), appends anything new in creation order. The main Bot is the rail mark, never in the layout.
+ * Make a stored layout consistent with what exists: drops unknown ids, appends anything new in creation order. The main Bot is the rail mark, never in the layout.
  * Pure and shared so the server and the rail agree.
  */
-export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | 'homeCrewId' | 'isMain'>[], crewIds: string[]): CrewLayout {
-  const secs = new Set(crewIds)
-  const list = agents.filter((a) => !a.isMain)
-  const known = new Set(list.map((a) => a.id))
-  const grouped = (a: Pick<Agent, 'homeCrewId'>) => !!a.homeCrewId && secs.has(a.homeCrewId)
-  const members: Record<string, string[]> = {}
-  for (const sid of crewIds) {
-    const mine = list.filter((a) => a.homeCrewId === sid).map((a) => a.id)
-    const want = new Set(mine)
-    members[sid] = uniq([...(layout.members[sid] ?? []).filter((id) => want.has(id)), ...mine])
-  }
-  const ungrouped = list.filter((a) => !grouped(a)).map((a) => a.id)
-  const okOrder = new Set([...ungrouped, ...crewIds])
+export function normalizeLayout(layout: CrewLayout, agents: Pick<Agent, 'id' | 'isMain'>[], crewIds: string[]): CrewLayout {
+  const list = agents.filter((a) => !a.isMain).map((a) => a.id)
+  const known = new Set(list)
+  const okOrder = new Set([...list, ...crewIds])
   return {
     pins: uniq(layout.pins.filter((id) => known.has(id))),
-    members,
-    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...ungrouped, ...crewIds]),
+    order: uniq([...layout.order.filter((id) => okOrder.has(id)), ...list, ...crewIds]),
   }
 }
 
@@ -1064,9 +1008,8 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 /** Discriminated on `kind`. */
 export type EntryBody =
   | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
-  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string }; /** Crew thread: the one-line job the floor manager gave this Bot for the reply, shown beside its name. */ focus?: string }
+  | { kind: 'assistant_text'; text: string; streaming: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   /** Crew thread: a Bot that was picked and passed, or one whose drafted reply only agreed and was held back (shown as a reaction). */
-  | { kind: 'crew_event'; type: 'passed' | 'agreed' | 'handoff'; botId: string; /** Plain text for text surfaces ("Pebble passed" or a handoff focus). */ text: string }
   | { kind: 'thinking'; summary: string; streaming: boolean }
   | {
       kind: 'tool_call'

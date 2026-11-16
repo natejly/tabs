@@ -1,6 +1,6 @@
 {
-  "seq": 17,
-  "updatedSeq": 17,
+  "seq": 16,
+  "updatedSeq": 16,
   "entryId": "e-digest",
   "agentId": "a-1",
   "sessionId": "sess-1",
@@ -15,5 +15,5 @@
       }
     ]
   },
-  "createdAt": 1760000000016
+  "createdAt": 1760000000015
 }

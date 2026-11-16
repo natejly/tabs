@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { kvGet, kvSet } from '../../db.js'
 import { uid } from '../../util.js'
-import { crews, floorDefaults } from './store.js'
+import { crews } from './store.js'
 
 /** Pre-crew shapes, read raw (the protocol types no longer carry them). */
 type LegacySection = { id: string; name: string; color: Crew['color']; collapsed?: boolean; instructions?: string; createdAt: number }
@@ -26,7 +26,7 @@ export function migrateCrews(ctx: Ctx): void {
       crews(ctx).put({
         id: s.id, name: s.name, color: s.color, collapsed: !!s.collapsed,
         memberIds: all.filter((a) => a.sectionId === s.id && a.kind !== 'room').map((a) => a.id),
-        instructions: s.instructions ?? '', threadSessionId: uid(), createdAt: s.createdAt, ...floorDefaults(all.filter((a) => a.sectionId === s.id && a.kind !== 'room').map((a) => a.id)),
+        instructions: s.instructions ?? '', threadSessionId: uid(), createdAt: s.createdAt,
       })
     }
     legacy.del(s.id)
@@ -45,13 +45,13 @@ export function migrateCrews(ctx: Ctx): void {
         crews(ctx).put({
           id: a.id, name: a.name, color: 'blue', collapsed: false,
           memberIds: (a.memberAgentIds ?? []).filter((m) => botIds.has(m)),
-          instructions: a.instructions ?? '', threadSessionId: a.currentSessionId, createdAt: a.createdAt, ...floorDefaults((a.memberAgentIds ?? []).filter((m) => botIds.has(m))),
+          instructions: a.instructions ?? '', threadSessionId: a.currentSessionId, createdAt: a.createdAt,
         })
       }
       raw.del(a.id)
     } else if (a.sectionId !== undefined) {
       const { sectionId, ...rest } = a
-      raw.put({ ...rest, ...(a.homeCrewId ? {} : { homeCrewId: sectionId }) } as RawAgent)
+      raw.put(rest as RawAgent)
     }
   }
 
@@ -61,13 +61,18 @@ export function migrateCrews(ctx: Ctx): void {
   for (const f of rows.list()) if ((f.ownerKind as string | undefined) === 'section') rows.put({ ...f, ownerKind: 'crew' })
 }
 
-/** Crews from before the floor manager get a lead (the first member), One voice and everyone taking part. Idempotent: only missing or dangling fields change. */
-export function backfillFloor(ctx: Ctx): void {
+/** Crews lose the floor-manager settings they once had (lead, style, rounds, participation). Idempotent: only a row that still carries one is rewritten. */
+export function dropFloorFields(ctx: Ctx): void {
   for (const c of crews(ctx).list()) {
-    const raw = c as Partial<Crew> & Crew
-    const lead = c.memberIds.includes(raw.leadId) ? raw.leadId : (c.memberIds[0] ?? '')
-    if (raw.leadId === lead && raw.style && raw.discussRounds && raw.participation) continue
-    crews(ctx).put({ ...c, leadId: lead, style: raw.style ?? 'one-voice', discussRounds: raw.discussRounds ?? 2, participation: raw.participation ?? {} })
+    const { leadId, style, discussRounds, participation, ...rest } = c as Crew & Record<string, unknown>
+    if (leadId === undefined && style === undefined && discussRounds === undefined && participation === undefined) continue
+    crews(ctx).put(rest as Crew)
+  }
+  // A crew is only a room now: no Bot lives inside a crew's rail folder any more.
+  const bots = new Coll<Agent>(ctx.db, 'agents')
+  for (const a of bots.list()) {
+    const { homeCrewId, ...rest } = a as Agent & { homeCrewId?: string }
+    if (homeCrewId !== undefined) bots.put(rest as Agent)
   }
 }
 

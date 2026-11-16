@@ -19,7 +19,6 @@ final class ParityTests: XCTestCase {
         let st = try JSONDecoder().decode(CrewsState.self, from: Data(contentsOf: url))
         XCTAssertEqual(st.crews.first?.memberIds, ["a-1", "a-2"])
         XCTAssertEqual(st.crews.first?.color, "green")
-        XCTAssertEqual(st.layout.members["crew-1"], ["a-1", "a-2"])
         XCTAssertEqual(st.layout.pins, ["a-1"])
     }
 

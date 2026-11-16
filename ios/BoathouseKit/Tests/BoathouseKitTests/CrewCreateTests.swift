@@ -13,11 +13,10 @@ final class CrewCreateTests: XCTestCase {
     }
 
     func testMovingCrewChangesOnlyCrewOrder() {
-        let layout = CrewLayout(order: ["bot", "crew-a", "crew-b"], pins: ["pin"], members: ["crew-a": ["a"]])
+        let layout = CrewLayout(order: ["bot", "crew-a", "crew-b"], pins: ["pin"])
         let moved = layout.movingCrew(from: IndexSet(integer: 1), to: 0, crewIds: ["crew-a", "crew-b"])
         XCTAssertEqual(moved.order, ["bot", "crew-b", "crew-a"])
         XCTAssertEqual(moved.pins, layout.pins)
-        XCTAssertEqual(moved.members, layout.members)
     }
 
     func testMovingCrewsDownPreservesBots() {
