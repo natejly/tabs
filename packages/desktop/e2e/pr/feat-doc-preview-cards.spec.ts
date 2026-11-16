@@ -23,5 +23,5 @@ test('attachment cards are compact, side by side, and open the document', async 
   await expect(cards.first().getByRole('button', { name: /^Open / })).toBeVisible()
   await cards.first().getByRole('button', { name: /^Open / }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tab', { name: 'notes.md' })).toHaveAttribute('aria-selected', 'true') // the document opens as a workbench tab (the Bot panel is gone)
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /^notes\.md,/) // the document opens on the Stage
 })

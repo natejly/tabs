@@ -57,6 +57,7 @@ const api: DesktopApi = {
     autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id) },
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
     favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
+    home: () => ipcRenderer.invoke('chromeOwner:home'),
     suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
     clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
   },

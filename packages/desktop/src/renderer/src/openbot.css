@@ -132,27 +132,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
   .tool-row.status-running .tool-head { animation: none !important; }
 }
 
-/* ---------- split screen: each tile is its own card on the frosted frame ---------- */
-/* .main is the single-chat card; with tiles it drops its own surface so the tiles (same recipe) float on the frame. Cells already leave an 8px gap (TILE_GAP) and 4px at the edge, so the outer margin shrinks by 4 to keep the gap even. */
-.main:has(.tiles) { background: transparent; border-color: transparent; box-shadow: none; margin: calc(var(--s-2) - 4px); }
-html.vibrant .main:has(.tiles) { background: transparent; }
-.tiles { position: relative; }
-/* Exit lives in the title-bar strip above the cards (no layout row), so the cards start where the single card does. */
-.tile.focused .chat-head { box-shadow: none; } /* focus = stronger card shadow, not an underline */
-.tile { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); box-shadow: 0 1px 2px rgba(20, 16, 40, 0.05); }
-.tile.focused { box-shadow: 0 2px 10px rgba(20, 16, 40, 0.14); }
-.tile.drop-target { outline-offset: 0; }
-:root:not([data-theme='light']) .tile { border-color: transparent; }
 
-/* ---------- right pane tab strip: one pill for the selected tab, no rule, no per-button boxes ---------- */
-.pane-tabs { border: 0; box-shadow: none; background: var(--surface); align-items: center; }
-.pane-tabs [role='tab'] { display: inline-flex; align-items: center; background: transparent; box-shadow: none; }
-.pane-tabs [role='tab']:hover:not([aria-selected='true']) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-.pane-tabs [role='tab'][aria-selected='true'] { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.pane-close { top: calc(var(--s-4) + 1px); }
-
-/* ---------- app chrome is not selectable (a stray selection painted grey boxes behind pane tabs); content stays selectable ---------- */
-button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .pane-tabs, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
+/* ---------- app chrome is not selectable (a stray selection painted grey boxes behind tabs); content stays selectable ---------- */
+button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
 
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
 html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }

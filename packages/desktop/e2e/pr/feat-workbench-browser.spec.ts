@@ -58,7 +58,7 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await expect(page.getByText("browser is open as tabs in this window")).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
   await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
-  await expect(page.locator('.wb-tab', { hasText: 'Request a quote' }).first()).toBeVisible() // the page tab (the Browser shell tab takes the page title too)
+  await expect(page.locator('.stage-item[data-kind="botweb"]')).toHaveCount(1) // the Bot's page is a Stage item too
   await page.screenshot({ path: `${SHOTS}/${size}-driving-${theme}.png` })
   void typed; void clickAt
 
@@ -83,7 +83,7 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   // Closing the tab while holding hands the browser back.
   await page.locator('.bt').getByRole('button', { name: /^Take over/ }).click()
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(true)
-  await page.locator('.wb-tab.on').hover()
+  await page.mouse.move(1, 1)
   await page.keyboard.press('ControlOrMeta+w')
   await expect(page.locator('.bt')).toHaveCount(0)
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held, { timeout: 15_000 }).toBe(false)

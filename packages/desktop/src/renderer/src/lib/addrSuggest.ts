@@ -1,5 +1,5 @@
 import { SEARCH_ENGINES, type OwnerSite, type SearchEngineId } from '@boathouse/protocol'
-import type { OPage } from './newTab'
+import type { OPage } from './openBox'
 import { searchUrl } from '../../../shared/webUrl'
 
 /** The Browser tab's address-bar dropdown: Chrome-style, local data only (no network suggestions). Pure; the component is components/WebTab.tsx. */

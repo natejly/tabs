@@ -105,13 +105,13 @@ test.describe('Library Quick Look', () => {
     const { bot, tile } = await open(page, env, `QL Beside ${theme}`)
     await tile('a-brief').dblclick()
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.getByRole('tab', { name: /a-brief/ })).toHaveAttribute('aria-selected', 'true') // the file opens as a workbench tab (the Bot panel is gone)
+    await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /a-brief/) // the file opens on the Stage
     await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').focus()
     await page.keyboard.press('Enter')
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.getByRole('tab', { name: /d-notes/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /d-notes/)
   })
 
   test('Open beside chat and Ask drop the file where the Bot is', async ({ page, env, theme }) => {
@@ -119,14 +119,14 @@ test.describe('Library Quick Look', () => {
     await tile('a-brief').click()
     await page.getByRole('button', { name: 'Open beside chat' }).click()
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.getByRole('tab', { name: /a-brief/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /a-brief/)
     await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').click()
     await shot(page, theme, '05-actions')
     await page.getByRole('button', { name: `Ask ${bot.name} about this` }).click()
     await expect(dlg(page)).toHaveCount(0)
-    await expect(page.getByTestId('chat-identity').filter({ hasText: bot.name })).toBeVisible() // the Bot's Main chat opens beside the file tab from the first step
+    await expect(page.getByTestId('chat-identity').filter({ hasText: bot.name })).toBeVisible() // the Bot's Main chat opens beside the file from the first step
     await expect(page.locator('.composer .attachment.doc, .attachments .attachment.doc').first()).toHaveAttribute('title', /d-notes\.txt/)
   })
 

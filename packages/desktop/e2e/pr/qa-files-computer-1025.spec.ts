@@ -71,17 +71,3 @@ test('html file renders in a canvas:// frame; Edit source / Rendered toggle', as
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
 })
 
-test('Bot panel Library: html Edit source toggles; Back to Files returns to the list', async ({ page, env }) => {
-  const call = api(env)
-  await call('POST', '/api/files', { agentId: await bot01(call), name: 'files-computer-side.html', text: '<p>Side QA</p>' })
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'files-computer-side.html', exact: true }).click()
-  await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await pane.getByRole('radio', { name: 'Edit' }).click()
-  await expect(pane.getByLabel('Edit files-computer-side.html')).toContainText('<p>Side QA</p>')
-  await pane.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(pane.getByRole('button', { name: 'files-computer-side.html', exact: true })).toBeVisible()
-})

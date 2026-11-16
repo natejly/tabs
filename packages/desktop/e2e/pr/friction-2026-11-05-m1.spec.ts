@@ -4,6 +4,7 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { bubblesOn } from '../bubbles'
 import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import { openLibraryFile } from '../library'
+import { openStagePanel } from '../stage'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
 
@@ -225,9 +226,10 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
     const full = await ask(page, 'longfence')
     const one = await ask(page, 'oneline')
     for (const panel of [false, true]) {
-      if (panel) await page.getByRole('button', { name: 'Show side panel' }).click()
+      if (panel) await openStagePanel(page, 'Details')
       for (const s of SIZES) {
         await resize(env, page, s.w, s.h)
+        if (await page.locator('.cs-chat').isHidden()) continue // below 1000px the Stage and the chat never share the window
         for (const [label, a] of [['full-column', full], ['one-line', one]] as const) {
           await a.scrollIntoViewIfNeeded()
           await a.hover()
@@ -236,7 +238,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           const vp = await viewport(page)
           const tools = bar.locator('.reaction-tools')
           expect(inside(await boxOf(tools), vp, 0), `${label} @${s.w} panel=${panel}: toolbar inside window`).toBe(true)
-          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('.right-pane')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.transcript')!.getBoundingClientRect().right } })
+          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('aside.stage')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.transcript')!.getBoundingClientRect().right } })
           if (!hit.ok && panel && hit.paneLeft !== null && hit.paneLeft < hit.trRight) { // the Bot panel overlays the chat at this width, so text is covered too: nothing to hover
             test.info().annotations.push({ type: 'panel-overlays-chat', description: `${label} @${s.w}: pane left ${hit.paneLeft} < transcript right ${hit.trRight}` })
             await page.mouse.move(2, 2)
@@ -262,7 +264,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           await page.mouse.move(2, 2)
         }
       }
-      if (panel) await page.getByRole('button', { name: 'Hide side panel' }).click().catch(() => {})
+      if (panel) await page.getByRole('button', { name: 'Hide details' }).click({ timeout: 1000 }).catch(() => {})
     }
   } finally { await resize(env, page, size.width, size.height).catch(() => {}); restore() }
 })
@@ -333,7 +335,7 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
     await shot(page, 'viewer', theme)
     await page.keyboard.press('Escape')
     await pane.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('button', { name: 'Hide side panel' }).click().catch(() => {})
+    await page.getByRole('button', { name: 'Hide details' }).click({ timeout: 1000 }).catch(() => {})
 
     // crew chat
     await openBot(page, 'Crew')

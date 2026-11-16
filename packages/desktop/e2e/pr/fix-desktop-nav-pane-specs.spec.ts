@@ -3,24 +3,6 @@ import { openSettingsPage } from '../settingsNav'
 
 // A10 and A11: the narrow-window Bot panel keeps every tab inside it, and openSettingsPage works through the narrow select (700 px).
 
-test('Bot panel at 900 px: no handle, every tab sits inside the strip', async ({ page }) => {
-  test.skip((await page.evaluate(() => innerWidth)) > 1000, 'narrow window only')
-  await page.locator('.rail-bot').first().click()
-  await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await expect(pane).toBeVisible()
-  await expect(pane.getByRole('separator', { name: 'Resize Bot panel' })).toBeHidden()
-  // Poll: the pane settles into place just after it opens.
-  await expect.poll(async () => {
-    const strip = (await page.locator('.pane-tabs').boundingBox())!
-    const bad: string[] = []
-    for (const name of ['Details', 'Library', 'Computer', 'Context']) {
-      const b = (await pane.getByRole('tab', { name, exact: true }).boundingBox())!
-      if (b.x < strip.x - 1 || b.x + b.width > strip.x + strip.width - 32 + 1) bad.push(name)
-    }
-    return bad
-  }).toEqual([])
-})
 
 test('openSettingsPage goes through the "Settings page" select at 700 px without a label collision', async ({ page, env }) => {
   await page.locator('.rail-bot').first().waitFor()

@@ -1,6 +1,7 @@
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { openStagePanel } from '../stage'
 
 // WORKITEM_SHOTS=<dir> also saves screenshots of the ⌘I pane (dark + light, 1600 + 900).
 const SHOTS = process.env.WORKITEM_SHOTS
@@ -45,8 +46,7 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   const orig = '# Plan\n\none\n'
   const file = await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'plan.md', text: orig })
   await openBot(page, 'Band Bot')
-  await page.keyboard.press('ControlOrMeta+i') // the thread's work item lives at the top of the details pane
-  await expect(page.getByRole('complementary', { name: 'Bot panel' })).toBeVisible()
+  await openStagePanel(page, 'Details') // the thread's work item lives at the top of the details pane
   const band = page.getByRole('region', { name: 'This thread' })
   await expect(page.locator('.chat').getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
   await send(page, 'wi edit')
@@ -100,9 +100,8 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await expect(page.locator('.viewer, .viewer-doc, .doc-surface').first()).toBeVisible()
   await expect(page.getByText('hello').first()).toBeVisible()
 
-  // the file opened as a workbench tab: step back to the thread, the section is still in the pane
-  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click() // back to the Bot's chat pane (a file opens as a tab in the one pane, #828)
-  if (!(await band.isVisible())) await page.keyboard.press('ControlOrMeta+i')
+  // the file opened as a Stage item: step back to the thread, the section is still in the pane
+  await openStagePanel(page, 'Details') // the file is another item on the Stage: step back to the Details item
   await expect(band).toBeVisible()
 
   if (SHOTS) {

@@ -1,8 +1,8 @@
 import { expect, test } from '../fixtures'
-import { devOn } from '../devMode'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import { openStagePanel } from '../stage'
 
 // The Bot's browser as a real Boathouse tab (relay -> Electron webview in the Bot's own session). Local fixture pages only: never the internet,
 // never the owner's Chrome. Take over holds the Bot (its next action answers HELD), Take back releases it, and switching tabs never reloads a page.
@@ -44,8 +44,10 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
     'bt-free': { match: 'bt poke after take back', steps: [step({ action: 'read_page' })] },
   }))
   await page.reload(); await page.locator('.rail').waitFor()
-  const tabs = page.locator('.wb-tab')
-  const active = () => page.locator('.wb-tab.on').getAttribute('data-tab').catch(() => '') // by id: a Main chat tab's label changes once the thread list loads
+  const botItem = page.locator('.stage-item[data-kind="botweb"]')
+  const active = () => page.locator('.chat-stage').getAttribute('data-stage') // whether the Stage is showing
+  /** Show an item by title from the switcher (the menu closes on pick). */
+  const show = async (title: string) => { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: title }).click() }
 
   /** Sends a prompt, approves what the Bot asks (a loopback address is never pre-trusted), and waits for the run to end. */
   const run = async (text: string) => {
@@ -61,44 +63,42 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   }
   const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
 
-  // 1. The Bot opens a page: a tab appears in the strip, in the background (the focused tab does not change), and the page is really loaded.
-  await expect(page.locator('.wb-tab.on')).toHaveCount(1) // the rail opens the selected Bot's Main chat tab; let it settle
+  // 1. The Bot opens a page: a Stage item appears, in the background (the focused tab does not change), and the page is really loaded.
+  await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')
-  await expect(tabs.filter({ hasText: 'Bot Fixture' })).toHaveCount(1, { timeout: 20_000 })
-  expect(await active(), 'a Bot tab never steals focus').toBe(focusedBefore)
+  await expect(botItem).toHaveCount(1, { timeout: 20_000 })
+  expect(await active(), 'a Bot page never steals focus').toBe(focusedBefore)
   expect(loads['/']).toBe(1)
   const outs = await outputs()
   expect(outs[0]).toContain('Bot Fixture')
   expect(outs[0]).not.toContain('lost your tab') // it ran through the relay, not the headless fallback
   await shot('background-tab')
 
-  // 1b. A parked (not shown) Bot page must never eat the owner's real mouse input: composer, a rail Bot and a strip tab, by coordinates, anywhere over the stage.
+  // 1b. A parked (not shown) Bot page must never eat the owner's real mouse input: composer and a rail Bot, by coordinates, anywhere over the chat.
   const real = async (l: ReturnType<typeof page.locator>) => { const b = (await l.boundingBox())!; await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2) }
   const composer = page.getByRole('textbox', { name: 'Message' })
   await expect(composer).toBeVisible() // the Main chat is the shown pane; the Bot page is parked over the same stage
   await page.locator('body').click({ position: { x: 5, y: 5 } }) // focus elsewhere first
   await real(composer)
   await expect(composer).toBeFocused()
-  const stageBox = (await page.locator('.wb-stage').boundingBox())!
+  const stageBox = (await page.locator('.chat-stage').boundingBox())!
   for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.3], [0.8, 0.7], [0.1, 0.9], [0.9, 0.1]]) await page.mouse.click(stageBox.x + stageBox.width * fx!, stageBox.y + stageBox.height * fy!)
   const rail = page.locator('.rail [data-id]').nth(2)
   const railId = await rail.getAttribute('data-id')
   await real(rail)
   await expect(page.locator(`.rail [data-id="${railId}"]`)).toHaveClass(/on|active|selected/, { timeout: 5000 }).catch(() => {}) // the app took the click (its selected look varies); the page counter below is the proof
-  await real(tabs.filter({ hasText: 'Bot Fixture' }))
-  await expect(page.locator('.bw-bar')).toBeVisible() // the strip tab switched the pane
   expect(loads['/clicked'] ?? 0, 'no real click reached the parked Bot page').toBe(0)
-  await tabs.first().click()
+  await show('Bot Fixture')
+  await expect(page.locator('.bw-bar')).toBeVisible() // the switcher showed the page
 
   // 2. Show the tab: the driving banner and Take over. Switching away and back does not reload the page.
-  await tabs.filter({ hasText: 'Bot Fixture' }).click()
   const bar = page.locator('.bw-bar')
   await expect(bar).toContainText('is driving this tab')
   await expect(page.locator('.bw-view')).toBeVisible()
   await shot('driving-banner')
-  await tabs.first().click() // another tab (or the first one) and back
-  await tabs.filter({ hasText: 'Bot Fixture' }).click()
+  await openStagePanel(page, 'Details') // another item, and back
+  await show('Bot Fixture')
   await expect(bar).toBeVisible()
   expect(loads['/'], 'switching away and back did not reload the Bot page').toBe(1)
 
@@ -121,18 +121,17 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await shot('taken-back')
 
   // 5. The owner's own Browser tab keeps its page when it is not shown (kept mounted, not reloaded).
-  await devOn(page) // the owner's Browser tab is Dev mode only
-  await page.keyboard.press('Meta+t')
-  await page.getByRole('option', { name: /^Browser/ }).first().click()
+  await page.keyboard.press('ControlOrMeta+t')
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   const addr = page.getByLabel('Address')
   await addr.fill(`http://127.0.0.1:${port}/owner`)
   await addr.press('Enter')
-  await expect(page.locator('.wb-tab.on')).toContainText('Owner Fixture', { timeout: 20_000 })
+  await expect(page.locator('.sw-btn').first()).toContainText('Owner Fixture', { timeout: 20_000 })
   expect(loads['/owner']).toBe(1)
-  await tabs.filter({ hasText: 'Bot Fixture' }).click()
+  await show('Bot Fixture')
   await expect(bar).toBeVisible()
-  await tabs.filter({ hasText: 'Owner Fixture' }).click()
-  await expect(page.locator('.wb-tab.on')).toContainText('Owner Fixture')
+  await show('Owner Fixture')
+  await expect(page.locator('.sw-btn').first()).toContainText('Owner Fixture')
   await new Promise((r) => setTimeout(r, 800))
   expect(loads['/owner'], 'the owner tab did not reload after being hidden').toBe(1)
   await shot('owner-tab-kept')

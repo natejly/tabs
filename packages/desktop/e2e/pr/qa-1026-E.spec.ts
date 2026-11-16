@@ -38,22 +38,6 @@ test('md fullscreen: view switch, live preview edit, file menu export, no Source
   await expect(more).toHaveCount(1)
 })
 
-test('html file panel: buttons', async ({ page, env }) => {
-  const call = api(env)
-  await call('POST', '/api/files', { agentId: await bot01(call), name: 'side.html', text: '<p>Side QA</p>' })
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'side.html', exact: true }).click()
-  await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await expect(pane.getByRole('button', { name: 'Expand', exact: true })).toBeVisible() // an icon button
-  await expect(pane.getByRole('radio', { name: 'Edit' })).toBeVisible()
-  await openViewerMenu(pane)
-  const paneItems = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())
-  for (const b of ['Rename', 'Download']) expect(paneItems).toContain(b)
-  await page.keyboard.press('Escape')
-})
 
 test('html fullscreen: Edit source toggles', async ({ page, env }) => {
   const call = api(env)

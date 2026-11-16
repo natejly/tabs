@@ -7,7 +7,6 @@ import { PLAIN } from '../renderer/src/lib/plain'
 import { startersFor } from '../renderer/src/lib/starters'
 import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
-import { paneTabs } from '../renderer/src/lib/paneTabs'
 
 test('everyday: one welcome line, and settings lists the task pages', () => {
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
@@ -25,14 +24,6 @@ test('everyday: one welcome line, and settings lists the task pages', () => {
   for (const off of ['code', 'computer', 'edit']) assert.equal(names.includes(off), false, off)
   assert.equal(findCommand('talk', false)?.name, 'talk')
   assert.equal(findCommand('code', false), undefined)
-})
-
-test('everyday and coder: activity tabs show only while that work is on', () => {
-  const idle = { dev: false, meeting: false, subagents: false, computer: true }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer'])
-  assert.deepEqual(paneTabs({ ...idle, dev: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.equal((paneTabs({ ...idle, dev: true }) as string[]).includes('Coding'), false) // coding work is a chat card, not a tab
-  assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 
 test('productivity: Routines live under Bots in both modes', () => {

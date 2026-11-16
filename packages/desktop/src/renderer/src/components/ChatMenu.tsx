@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
-import { openTab } from '../lib/workbench'
+import { openItem } from '../lib/stage'
 import { ContextMenu, Tip, type MenuItem } from '../ui'
 import { Icon } from './icons'
 
@@ -12,7 +12,7 @@ export function ChatMenu({ agentId, sessionId, onFresh }: { agentId: string; ses
   const items: MenuItem[] = [
     { label: 'Start fresh', icon: 'newchat', onSelect: onFresh },
     ...(old.length ? [{
-      label: 'Past threads', icon: 'chat' as const, sub: old.slice(0, 30).map((t) => ({ label: `${threadTitle(t)} · ${formatRelative(t.lastActivityAt, Date.now())}`, onSelect: () => openTab({ kind: 'history', ref: t.id, botId: agentId, title: t.title }) })),
+      label: 'Past threads', icon: 'chat' as const, sub: old.slice(0, 30).map((t) => ({ label: `${threadTitle(t)} · ${formatRelative(t.lastActivityAt, Date.now())}`, onSelect: () => openItem({ kind: 'history', ref: t.id, botId: agentId, title: t.title }) })),
     }] : []),
   ]
   return (

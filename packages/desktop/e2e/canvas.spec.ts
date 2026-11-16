@@ -36,8 +36,8 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
     await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // since #828 a Main chat is already open after a reload: wait for this Bot's own composer, not any composer
   }
   const closePanel = async () => {
-    const panel = page.locator('.side-panel')
-    if (await panel.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.panel-tab.on .panel-tab-x').click(); await expect(panel).toHaveCount(0) }  // a tab's viewer has no header close of its own
+    const on = page.locator('.chat-stage[data-stage="on"]')
+    if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.stage-bar').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) } // the viewer is a Stage item: close it from the Stage bar
   }
   await boot()
   await open()
@@ -78,7 +78,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
   await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in panel' }).click()
-  const pf = content(`[aria-label="${name} canvas"] iframe.viewer-frame`) // the viewer is a workbench tab pane now, not the Bot panel aside
+  const pf = content(`[aria-label="${name} canvas"] iframe.viewer-frame`) // the viewer is a Stage item
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 })

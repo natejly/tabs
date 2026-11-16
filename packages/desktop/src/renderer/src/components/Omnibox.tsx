@@ -16,10 +16,9 @@ import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
 import { isWidgetUrl, type AppRow, type OwnerSite, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
-import { itemTab, focusedTab, openTab, useWorkbench, type OpenTab } from '../lib/workbench'
+import { itemFor, currentItem, openItem, useStage, type OpenItem, type PanelName } from '../lib/stage'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
-import { openMain } from '../lib/mainChat'
 import { oldThreads, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf } from '../lib/tabKinds'
 import { previewLabel } from '../../../shared/previewUrl'
@@ -48,7 +47,7 @@ function reveal(id: string) {
 /** ⌘N: open anything as a tab (a Bot, thread, file, canvas or local page), create things, run commands (`>`), search, or ask the focused Bot. Rules: lib/omnibox.ts. */
 export function Omnibox() {
   const { agents, crews, routines, selected, selectedId, navigate, view, select, setEditor, openBeside, openInLibrary, devMode, refreshAgents, halted, stopAll, resume, tasks, toast } = useApp()
-  const wb = useWorkbench()
+  const wb = useStage()
   const tick = useThreadsTick()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -65,7 +64,7 @@ export function Omnibox() {
 
   useEffect(() => on('omnibox', () => setOpen((o) => !o)), [])
   const live = useMemo(() => agents.filter((a) => !a.archived && !a.hidden), [agents])
-  const focusId = focusedTab(wb)?.botId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+  const focusId = currentItem(wb)?.botId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
   useEffect(() => {
     if (!open) return
     setQuery(''); setFilter('all'); setIdx(0); setHits({ q: '', hits: [] }); setResumeSetup(false)
@@ -142,17 +141,17 @@ export function Omnibox() {
     if (textQ) for (const a of agents.filter((x) => x.archived || x.hidden)) add(`restore-${a.id}`, a.name, `restore:${a.id}`, { detail: a.archived ? 'Archived' : 'Hidden' })
     return out
   }, [open, resumeSetup, pluginRows, plug, plugins.enabled, plugins.more, selected, routines, crews.crews, agents, halted, devMode, textQ])
-  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: devMode && !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, sites, textQ, q, devMode])
+  const rows = useMemo(() => (open ? buildRows(query, { bots, threads, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === focusId), now: Date.now(), browser: !!tabKindOf('browser'), web: !!tabKindOf('web'), commands, hits: hits.q === textQ ? hits.hits : [], sites: sites.q === textQ ? sites.rows : [] }, q.startsWith('>') ? 'command' : filter) : []), [open, query, bots, threads, lib, focusId, filter, commands, hits, sites, textQ, q, devMode])
   useEffect(() => setIdx(0), [query, filter])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
   if (!open) return null
 
   const eff: Filter = q.startsWith('>') ? 'command' : filter
   const close = () => setOpen(false)
-  const tabOf = (r: Row): OpenTab | null => {
+  const tabOf = (r: Row): OpenItem | null => {
     switch (r.k) {
       case 'thread': return { kind: 'history', ref: r.t.id, botId: r.t.botId, title: r.t.title }
-      case 'item': return itemTab(r.i.item, r.i.botId)
+      case 'item': return itemFor(r.i.item, r.i.botId)
       case 'preview': return r.botId ? { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } : null
       case 'browser': return { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) }
       default: return null
@@ -160,14 +159,14 @@ export function Omnibox() {
   }
   const send = async (botId: string, text: string) => {
     const bot = agents.find((a) => a.id === botId)
-    if (bot) openMain(bot.id) // its one chat gets the message: bring it up
+    if (bot) select(bot.id) // its one chat gets the message: bring it up
     await api.sendPrompt(botId, text)
   }
   const openHit = (h: SearchHit) => {
     const t = hitTarget(h, tasks)
     if (!t) return
     if (t.to === 'chat') {
-      if (t.pane) requestPane(t.pane, undefined, view === 'chat' && selectedId === t.agentId)
+      if (t.pane) requestPane(t.pane as PanelName, undefined, view === 'chat' && selectedId === t.agentId)
       select(t.agentId)
       if (t.entryId) reveal(`entry-${t.entryId}`)
     }
@@ -198,7 +197,7 @@ export function Omnibox() {
     else if (run === 'resume-setup') emit('resume-setup')
     else if (run === 'stop-all') void stopAll().catch(notifyError)
     else if (run === 'resume-all') void resume().catch(notifyError)
-    else if (run === 'browser') { if (anyBot) { openTab({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
+    else if (run === 'browser') { if (anyBot) { openItem({ kind: 'browser', ref: anyBot.id, botId: anyBot.id, title: 'Browser' }); select(anyBot.id) } }
     else if (run === 'shortcuts') emit('cheatsheet')
     else if (run === 'toggle-rail') toggleRail(true)
     else if (run === 'talk') { if (anyBot) { select(anyBot.id); navigate('chat'); emit('talk:toggle', anyBot.id) } }
@@ -218,16 +217,16 @@ export function Omnibox() {
     if (r.k === 'cmd' && r.c.run === 'preview') { setQuery('http://localhost:'); input.current?.focus(); return } // wait for the port
     close()
     if (view !== 'chat' && mode !== 'background') navigate('chat')
-    if (r.k === 'web') return openTab(newWebTab(r.botId, r.url))
-    if (r.k === 'site') return openTab(newWebTab(r.botId, r.s.url))
+    if (r.k === 'web') return openItem(newWebTab(r.botId, r.url))
+    if (r.k === 'site') return openItem(newWebTab(r.botId, r.s.url))
     if (r.k === 'external') return void window.desktop.openExternal(r.url).catch(notifyError)
     if (r.k === 'ask') return void send(r.botId, r.text).catch(notifyError)
     if (r.k === 'hit') return openHit(r.h)
     if (r.k === 'cmd') return runCommand(r.c)
-    if (r.k === 'bot' && r.message) { openMain(r.bot.id); return void api.sendPrompt(r.bot.id, r.message).catch(notifyError) }
-    if (r.k === 'bot') return openMain(r.bot.id, mode === 'split' ? { beside: true } : {}) // a Bot opens its one chat in a pane
+    if (r.k === 'bot' && r.message) { select(r.bot.id); return void api.sendPrompt(r.bot.id, r.message).catch(notifyError) }
+    if (r.k === 'bot') return select(r.bot.id) // a Bot opens its one chat
     const t = tabOf(r)
-    if (t) openTab(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})
+    if (t) openItem(t, mode === 'split' ? { beside: true } : mode === 'background' ? { focus: false } : {})
   }
   const onKey = (e: React.KeyboardEvent) => {
     const n = rows.length
@@ -254,7 +253,7 @@ export function Omnibox() {
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
     return ''
   }
-  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.tabs.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
+  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.items.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (
@@ -285,7 +284,7 @@ export function Omnibox() {
           {!rows.length && <li className="palette-none" role="presentation">Nothing matches.</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> split right</span><span><kbd className="kbd">⌥↵</kbd> background</span><span><kbd className="kbd">⇥</kbd> change target</span>
+          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span><kbd className="kbd">⇥</kbd> change target</span>
           <span className="spacer" />
           <span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
         </div>

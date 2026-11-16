@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { PANE, openStagePanel } from '../stage'
 
 const TSX = `import { Section, Table } from 'boathouse/canvas'
 export default function Canvas() {
@@ -16,9 +17,8 @@ const open = async (page: import('@playwright/test').Page, name: string) => {
 
 test('Details pane shows an empty state instead of a blank body', async ({ page }) => {
   await open(page, 'Bot 07')
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await page.getByRole('tab', { name: 'Details' }).click()
-  await expect(page.locator('#pane-body').getByText('Nothing running')).toBeVisible()
+  await openStagePanel(page, 'Details')
+  await expect(page.locator(PANE).getByText('Nothing running')).toBeVisible()
 })
 
 test('Usage: the chart data table is screen-reader only, not drawn or scrolling the page', async ({ page }) => {
