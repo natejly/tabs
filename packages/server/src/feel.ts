@@ -375,6 +375,11 @@ export function loadMemo(db: DB, sessionId: string): ThreadMemo | undefined {
   } catch { return undefined }
 }
 
+/** Start fresh: the chat's rolling resume memo (summary and todos) must not outlive the context it summarised. */
+export function forgetMemo(db: DB, sessionId: string): void {
+  db.prepare('DELETE FROM settings WHERE key=?').run(memoKey(sessionId))
+}
+
 export function saveMemo(db: DB, sessionId: string, m: ThreadMemo): void {
   kvSet(db, memoKey(sessionId), JSON.stringify(m))
 }

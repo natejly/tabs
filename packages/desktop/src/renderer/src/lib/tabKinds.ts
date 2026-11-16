@@ -6,11 +6,11 @@ import type { WbTab } from './workbench'
  * The tab-kind registry: how the workbench draws and closes each kind of tab. Other parts plug in by calling `registerTabKind`
  * once at module load (the last registration for a kind wins, so a richer file tab can replace the built-in viewer).
  *
- *   kind       the tab's `kind` ('thread', 'canvas', 'file', 'preview', or your own)
+ *   kind       the tab's `kind` ('history', 'canvas', 'file', 'preview', or your own)
  *   icon       strip and pane-header glyph: an icon name, or a function of the tab
  *   component  the content; rendered once per tab shown in a pane (props: TabViewProps)
  *   canClose   asked before the tab closes; false cancels. Default: a dirty tab asks "Discard changes?"
- *   onClose    side effects after the tab is gone (a thread archives itself); never blocks the close
+ *   onClose    side effects after the tab is gone; never blocks the close
  */
 export interface TabViewProps {
   tab: WbTab
@@ -25,7 +25,6 @@ export interface TabViewProps {
   setDirty(dirty: boolean): void
 }
 export interface TabCloseEnv {
-  /** Bots with their open thread. */
   agents: { id: string; currentSessionId: string }[]
   toast(msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }): void }
 export interface TabKind {

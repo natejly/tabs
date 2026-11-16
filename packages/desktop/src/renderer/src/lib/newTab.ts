@@ -9,16 +9,12 @@ import { itemTab, openTab, type OpenTab, type WbTab } from './workbench'
  * The blank "New tab" page (design A, the launcher): what it offers and what each choice does. Pure (the UI is components/NewTab.tsx).
  * Typed text goes through the ⌘N matcher (lib/omnibox.ts buildRows) and swaps the page for a grouped result list;
  * empty text shows Bots, four Start tiles and a short Recent list.
- * A pick replaces the blank tab in place (replaceTab), except a new thread, which is made first (WorkTabs.newThread).
+ * A pick replaces the blank tab in place (replaceTab); a Bot opens its one chat (its Main chat) in the blank tab's place.
  */
 export type Act =
-  /** `message` is sent; `prefill` is only put in the composer for the owner to finish. */
-  | { do: 'thread'; botId: string; message?: string; prefill?: string }
+  /** A Bot's Main chat; `message` is sent, `prefill` is only put in the composer for the owner to finish. */
+  | { do: 'main'; botId: string; message?: string; prefill?: string }
   | { do: 'open'; tab: OpenTab }
-  /** An archived thread: brought back first (lib/mainChat restoreThread), then opened. */
-  | { do: 'restore'; tab: OpenTab }
-  /** A Bot's Main chat (the secondary action on a Bot). */
-  | { do: 'main'; botId: string }
   /** A Browser tab: made when picked (it needs its own id), blank when `url` is absent (its address bar takes focus). */
   | { do: 'web'; botId: string; url?: string }
   | { do: 'external'; url: string }
@@ -30,7 +26,7 @@ export type Act =
 export type Kind = 'bot' | 'thread' | 'file' | 'canvas' | 'page' | 'link' | 'tile'
 export interface Choice {
   group: string; kind: Kind; label: string; sub?: string; botId?: string
-  /** Plain status word (threads, Bots): Ready / Thinking / Working / Needs you. */
+  /** Plain status word (Bots): Ready / Thinking / Working / Needs you. */
   status?: string
   /** Right-hand word on the row when it is not selected ("2h ago"). */
   when?: string
@@ -38,11 +34,10 @@ export interface Choice {
   verb: string
   act: Act
   /** Bots: the Main chat action. */
-  main?: Act
   /** A page or link row: its address, for the site icon. */
   url?: string
 }
-export const GROUP = { threads: 'Threads', files: 'Files and canvases', pages: 'Open pages', bots: 'Bots', make: 'Open', start: 'Start', search: 'Search' } as const
+export const GROUP = { threads: 'Old threads', files: 'Files and canvases', pages: 'Open pages', bots: 'Bots', make: 'Open', start: 'Start', search: 'Search' } as const
 
 let n = 0
 /** A blank tab for `botId`, focused. Each one is its own tab (unique ref). */
@@ -66,8 +61,6 @@ export interface NewTabSource extends Source {
   /** Search engine for "Search the web" (Settings). */
   searchEngine?: SearchEngineId
   pages: OPage[]
-  /** Thread id -> Ready / Thinking / Working / Needs you. */
-  words: Record<string, string>
 }
 /** Empty text: `bots`, `tiles`, `recent`. Typed text: `results`. `all` is the arrow-key order of whichever is shown. */
 export interface Model { bots: Choice[]; tiles: Choice[]; recent: Choice[]; results: Choice[]; all: Choice[]; /** Index in `all` of the pre-selected choice. */ best: number }
@@ -83,18 +76,15 @@ function pageChoice(p: OPage, src: Source): Choice {
 function fromRow(r: Row, src: NewTabSource): Choice | null {
   const start = { group: GROUP.make } as const
   switch (r.k) {
-    case 'bot': return { ...start, group: GROUP.bots, kind: 'bot', label: r.bot.name, sub: r.bot.role, status: statusWord(r.bot.status), botId: r.bot.id, verb: r.message ? 'Send' : 'New thread', act: { do: 'thread', botId: r.bot.id, message: r.message || undefined }, main: { do: 'main', botId: r.bot.id } }
-    case 'thread': {
-      const tab = { kind: 'thread', ref: r.t.id, botId: r.t.botId, title: r.t.title }
-      return { group: GROUP.threads, kind: 'thread', label: r.t.title || 'New thread', sub: [botName(src, r.t.botId), r.t.archived ? 'Archived' : ''].filter(Boolean).join(SEP), status: r.t.archived ? undefined : src.words[r.t.id], when: r.t.archived ? formatRelative(r.t.lastActivityAt, src.now) : undefined, botId: r.t.botId, verb: r.t.archived ? 'Restore' : 'Open', act: r.t.archived ? { do: 'restore', tab } : { do: 'open', tab } }
-    }
+    case 'bot': return { ...start, group: GROUP.bots, kind: 'bot', label: r.bot.name, sub: r.bot.role, status: statusWord(r.bot.status), botId: r.bot.id, verb: r.message ? 'Send' : 'Open', act: { do: 'main', botId: r.bot.id, ...(r.message ? { message: r.message } : {}) } }
+    case 'thread': return { group: GROUP.threads, kind: 'thread', label: r.t.title || 'Old thread', sub: [botName(src, r.t.botId), 'Old thread'].join(SEP), when: formatRelative(r.t.lastActivityAt, src.now), botId: r.t.botId, verb: 'Read', act: { do: 'open', tab: { kind: 'history', ref: r.t.id, botId: r.t.botId, title: r.t.title } } }
     case 'item': { const tab = itemTab(r.i.item, r.i.botId); return tab ? { group: GROUP.files, kind: r.i.kind, label: r.i.item.title, sub: `${r.i.kind === 'canvas' ? 'Canvas' : 'File'}${SEP}${botName(src, r.i.botId)}`, when: formatRelative(r.i.updatedAt, src.now), botId: r.i.botId, verb: 'Open', act: { do: 'open', tab } } : null }
     case 'preview': return r.botId ? { ...start, kind: 'link', label: `Open preview: ${previewLabel(r.url)}`, botId: r.botId, verb: 'Preview', act: { do: 'open', tab: { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } } : null
     case 'site': return { ...start, group: r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited', kind: 'link', label: r.s.title, sub: `${r.s.kind === 'bookmark' ? 'Bookmark' : 'Visited'}${SEP}${hostOf(r.s.url)}`, botId: r.botId, url: r.s.url, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.s.url } }
     case 'web': return { ...start, kind: 'link', label: 'Open in Browser', sub: r.url, botId: r.botId, verb: 'Browser', act: { do: 'web', botId: r.botId, url: r.url } }
     case 'browser': return { ...start, kind: 'link', label: `Open in ${botName(src, r.botId)}'s browser`, sub: r.url, botId: r.botId, verb: 'Bot browser', act: { do: 'open', tab: { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) } } }
     case 'external': return { ...start, kind: 'link', label: 'Open in your browser', sub: r.url, verb: 'Default browser', act: { do: 'external', url: r.url } }
-    default: return null // 'new' and 'ask' belong to the ⌘N box
+    default: return null // 'ask' belongs to the ⌘N box
   }
 }
 
@@ -111,15 +101,13 @@ function tiles(src: NewTabSource): Choice[] {
   ]
 }
 
-const hot = (t: { id: string; lastActivityAt: number; hot?: boolean }) => (t.hot ? 1e15 : 0) + t.lastActivityAt
 const RECENT = 5, RECENT_PAGES = 2
 
-/** The compact Recent list: open pages first (at most two), then threads (running or waiting ones lead), files and canvases, newest first. */
+/** The compact Recent list: open pages first (at most two), then files and canvases, newest first. Old threads are found by typing. */
 function recentOf(src: NewTabSource): Choice[] {
   const pages = src.pages.slice(0, RECENT_PAGES).map((p) => pageChoice(p, src))
-  const live = src.threads.filter((t) => !t.archived && t.title && t.title !== 'New thread').map((t) => ({ at: hot(t), c: fromRow({ k: 'thread', t }, src) }))
   const things = src.items.map((i) => ({ at: i.updatedAt, c: fromRow({ k: 'item', i }, src) }))
-  return [...pages, ...[...live, ...things].sort((a, b) => b.at - a.at).flatMap((x) => x.c ?? [])].slice(0, RECENT)
+  return [...pages, ...things.sort((a, b) => b.at - a.at).flatMap((x) => x.c ?? [])].slice(0, RECENT)
 }
 
 /** What the page shows for `query`. Typed text goes through the ⌘N matcher (buildRows) plus the open pages; empty text shows Bots, tiles and Recent. */

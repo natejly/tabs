@@ -260,7 +260,8 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
     public var card: JSONValue?
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
-public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
+/// `fresh`: the Start fresh divider. The Bot's context begins after it; history above stays.
+public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var fresh: Bool? }
 public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
 public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }

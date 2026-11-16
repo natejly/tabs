@@ -239,11 +239,7 @@ test('plan card sits under the strip, solo and in a split pane', async ({ page, 
   if (!info.project.name.startsWith('small')) {
     const bots = await call('GET', '/api/agents') as { id: string; name: string }[]
     const b = bots.find((x) => x.name === name)!
-    // a new thread through the app (⌘T, then the Bot): the app opens a tab for threads it made itself
-    await page.keyboard.press('ControlOrMeta+t')
-    await page.getByRole('listbox', { name: 'New tab choices' }).locator('.wb-nt-botbtn', { hasText: name }).click()
-    await expect(page.locator('.wb-tab.on')).toBeVisible()
-    const twoTab = (await page.locator('.wb-tab.on').getAttribute('data-tab'))!
+    const other = bots.find((x) => x.name === 'Throwaway')! // a Bot has one chat: a second pane is another Bot's chat
     const sb = (await page.locator('.wb-stage').boundingBox()) as Box
     const dt = async (sel: string) => page.evaluate(([srcSel, x, y]) => {
       const src = document.querySelector(srcSel as string)!
@@ -252,10 +248,10 @@ test('plan card sits under the strip, solo and in a split pane', async ({ page, 
       fire(src, 'dragstart'); const over = document.elementFromPoint(x as number, y as number)!
       fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
     }, [sel, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
-    await dt(`.rail-bot[data-id="${b.id}"]`) // the running thread is the Bot's Main chat (a pane source, #828): dragging the Bot from the rail tiles it beside the new thread
+    await dt(`.rail-bot[data-id="${other.id}"]`) // dragging the other Bot from the rail tiles its chat beside this one
     await expect(page.locator('.tile')).toHaveCount(2)
     const tile = page.locator('.tile', { has: card(page) })
-    await expect(tile).toHaveCount(1) // the card belongs to the pane of its own thread
+    await expect(tile).toHaveCount(1) // the card belongs to the pane of its own Bot
     const tb = (await tile.boundingBox())!, cb = (await card(page).boundingBox())!
     expect(cb.x).toBeGreaterThanOrEqual(tb.x - 1)
     expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width + 1)

@@ -20,7 +20,7 @@ import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { pruneImages, stubImages } from './transcript.js'
+import { afterFresh, pruneImages, stubImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -40,7 +40,7 @@ import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
-import { dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
@@ -435,6 +435,15 @@ export class Loop {
   constructor(private ctx: Ctx) {}
 
   hasActiveRun = (agentId: string): boolean => this.runsOf(agentId).length > 0
+  /** Why the chat's context cannot be cut right now (Start fresh): a run, a side turn or an invited reply is going, or an approval waits (live or revived after a restart). */
+  cutBlocker(agentId: string): string | undefined {
+    const a = this.ctx.agents.get(agentId)
+    if (!a) return undefined
+    const sid = a.currentSessionId
+    if (this.ctx.approvals.pending().some((p) => p.botId === agentId || p.agentId === agentId) || this.ctx.approvals.hasReplay(sid) || this.ctx.approvals.hasRevived(sid)) return 'An approval is waiting in this chat. Answer it first, then start fresh.'
+    if (this.hasActiveRun(agentId) || this.sides.has(agentId) || (this.aux.get(agentId)?.size ?? 0) > 0) return `${a.name} is still working. Stop the reply or wait for it, then start fresh.`
+    return undefined
+  }
   /** One run per chat (thread), keyed by its session id. */
   private runs = new Map<string, Run>()
   private runsOf = (agentId: string): Run[] => [...this.runs.values()].filter((r) => r.agentId === agentId)
@@ -445,6 +454,15 @@ export class Loop {
     const rs = this.runsOf(agentId)
     const running = rs.filter((r) => r.current).map((r) => r.sid)
     return { running, queued: rs.filter((r) => !r.current && r.queue.some((q) => q.initiator === 'user')).map((r) => r.sid) }
+  }
+
+  /** Start fresh: the chat's outside-content latch goes with the context it described (memory and kv both, so a restart does not bring it back), and so do its "allow in this chat" rules. Callers guarantee nothing before the cut can reach the model again. */
+  forgetChat(agentId: string, sessionId: string): void {
+    this.chatTaint.delete(sessionId)
+    forgetMemo(this.ctx.db, sessionId)
+    this.ctx.approvals.forgetMac(sessionId)
+    this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`chattaint:${sessionId}`)
+    for (const r of this.ctx.approvals.chatRulesFor(agentId)) this.ctx.approvals.revokeChatRule(agentId, r.id)
   }
 
   /** A thread started or ended while the Bot's status did not change: clients refresh the per-thread working state from this. */
@@ -458,6 +476,7 @@ export class Loop {
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
+    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
@@ -570,7 +589,7 @@ export class Loop {
     if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted && (!run.turn || run.turn.sid === cur)) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
     for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted && s.sid.startsWith(`${cur}~`)) out.push({ messageId: s.messageId, text: s.text })
     if (replyTo) {
-      const entries = this.ctx.tx.page(agentId, undefined, 200, cur)
+      const entries = afterFresh(this.ctx.tx.page(agentId, undefined, 200, cur))
       for (const l of out) l.replyEntryIds = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.replyTo === l.messageId).map((e) => e.entryId)
     }
     return out
@@ -957,7 +976,7 @@ export class Loop {
     const { ctx } = this
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
-      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId)) // a message queued in another chat is not run again from here
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
       // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.
@@ -1227,7 +1246,9 @@ export class Loop {
 
   /** `<reply_to>` head block: the quoted message (or card) the owner replied to. */
   private replyNote(id?: string): { type: 'text'; text: string }[] {
-    const b = id ? this.ctx.tx.get(id)?.body : undefined
+    const entry = id ? this.ctx.tx.get(id) : undefined
+    if (entry && entry.seq <= this.ctx.tx.freshSeq(entry.agentId, entry.sessionId)) return [] // above a Start fresh divider: it must not come back as a quote
+    const b = entry?.body
     const q = b?.kind === 'user_message' || b?.kind === 'assistant_text' ? b.text : b?.kind === 'widget' ? b.fallback : ''
     return q ? [{ type: 'text', text: `<reply_to id="${id}">${q.slice(0, 300)}</reply_to>` }] : []
   }

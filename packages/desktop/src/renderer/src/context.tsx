@@ -12,7 +12,7 @@ import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
-import { openMain, threadOfEntry, wantThread } from './lib/mainChat'
+import { openMain } from './lib/mainChat'
 import { isMock } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
@@ -95,7 +95,7 @@ interface AppState {
   /** The open crew, when `selectedId` is a crew id. */
   selectedCrew: Crew | undefined
   /** Open a Bot (or crew). `sessionId`: the thread an item belongs to (a side thread's approval or card); without it a Bot opens on its Main chat. */
-  select(id: string, o?: { sessionId?: string }): void
+  select(id: string, o?: { open?: boolean }): void
   view: View
   setView(v: View): void
   /** Side-panel tab state per Bot; survives leaving the chat view. */
@@ -259,9 +259,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
     if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
-  const select = useCallback((id: string, o?: { sessionId?: string }) => {
-    const bot = agentsRef.current.find((a) => a.id === id)
-    if (o?.sessionId && bot) { wantThread(id, o.sessionId); void openMain(id, bot.currentSessionId) } // also when the Bot is already selected, where no rail change would fire
+  const select = useCallback((id: string, o?: { open?: boolean }) => {
+    if (o?.open && agentsRef.current.some((a) => a.id === id)) openMain(id) // also when the Bot is already selected, where no rail change would fire
     setSelectedId(id); setView('chat'); markRead(id)
   }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
@@ -291,12 +290,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!t) return
     if (!t.entryId) return select(t.agentId)
     setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
-    void threadOfEntry(t.agentId, t.entryId).then((sessionId) => select(t.agentId, { sessionId }))
+    select(t.agentId, { open: true })
   }, [select])
 
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
-    if (target.startsWith('chat:')) { const [id, q] = target.slice(5).split('?thread='); return select(id!, q ? { sessionId: q } : undefined) } // chat:<id> or chat:<id>?thread=<session>
+    if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
       const a = agentsRef.current
@@ -328,7 +327,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘T new thread, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T new tab, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
@@ -352,7 +351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tn]$/i.test(e.key))) return
       if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
-      else if (e.key.toLowerCase() === 't') { // ⌘T: a new thread in the open Bot
+      else if (e.key.toLowerCase() === 't') { // ⌘T: a new tab in the open Bot
         e.preventDefault()
         if (e.repeat) return
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }

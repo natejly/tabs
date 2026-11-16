@@ -4,20 +4,22 @@ import { expect, test, deleteBotsItCreates, setMainSize, type Box } from '../fix
 
 /**
  * Split panes: the composer, its model/mode row and every other child stay inside their pane (the column cap and side padding follow the PANE width,
- * not the window), panes sit flush under the tab strip, only the focused pane has a ring. Drags are replayed with DragEvents (see feat-workbench-tabs).
+ * not the window), panes sit flush under the tab strip, only the focused pane has a ring. Drags are replayed with DragEvents (replayed from the rail).
  */
 const SHOTS = process.env.SPLIT_SHOTS ?? '/Users/natejly/Desktop/personal-agent/qa-shots/split-pane-layout'
 deleteBotsItCreates()
 
-async function dragTab(page: Page, id: string, to: Box, at: { fx: number; fy: number }) {
-  await page.evaluate(([tabId, x, y]) => {
-    const src = document.querySelector(`[data-tab="${CSS.escape(tabId as string)}"] .wb-tab-btn`)!
+/** A Bot dragged from the rail onto the stage tiles its one chat (chats are no longer tabs). */
+async function dragBot(page: Page, botId: string, to: Box, at: { fx: number; fy: number }) {
+  await page.evaluate(([bot, x, y]) => {
+    const src = document.querySelector(`.rail [data-id="${CSS.escape(bot as string)}"]`)!
     const dt = new DataTransfer()
+    dt.setData('application/x-boathouse-bot', bot as string)
     const fire = (el: Element, type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x as number, clientY: y as number }))
     fire(src, 'dragstart')
     const over = document.elementFromPoint(x as number, y as number)!
     fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
-  }, [id, to.x + to.width * at.fx, to.y + to.height * at.fy] as const)
+  }, [botId, to.x + to.width * at.fx, to.y + to.height * at.fy] as const)
 }
 
 /** Every visible descendant of each pane's composer area must end inside the pane (and the pane's chat must not scroll sideways). */
@@ -50,29 +52,22 @@ test('split panes: composer and footer stay inside each pane; flush strip; shots
   mkdirSync(SHOTS, { recursive: true })
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
   const kite = await call('POST', '/api/agents', { name: 'Kite' })
-  for (const n of ['Split A', 'Split B', 'Split C']) await call('POST', '/api/agents', { name: n }) // fresh Bots: the seeded ones carry threads (and so tabs) from earlier specs in this worker
+  const ids: string[] = []
+  for (const n of ['Split A', 'Split B', 'Split C']) ids.push((await call('POST', '/api/agents', { name: n })).id)
   await page.evaluate(() => localStorage.removeItem('boathouse.workbench')) // the app is shared by the project's specs: start from no tabs
   await page.reload()
   await page.locator('.rail').getByRole('button', { name: 'Split A', exact: true }).click()
-  for (const [i, bot] of ['Split A', 'Split B', 'Split C'].entries()) {
-    await page.keyboard.press('ControlOrMeta+t') // a blank tab; picking a Bot turns it into a fresh thread with that Bot
-    await page.locator('.wb-nt-botbtn').filter({ hasText: bot }).click()
-    await expect(page.locator('.wb-strip [role="tab"]').nth(i).locator('.wb-ava')).toBeVisible({ timeout: 10_000 })
-  }
-  await expect.poll(() => page.locator('.wb-strip [role="tab"] .wb-ava').count()).toBeGreaterThanOrEqual(3) // Split A's own thread tab may come with it
-  await expect(page.locator('.wb-strip [data-tab^="thread:new:"]')).toHaveCount(0, { timeout: 10_000 }) // temporary ids settled
-  const tid = (i: number) => page.locator('.wb-strip [data-tab]').nth(i).getAttribute('data-tab').then((t) => t!)
+  await expect(page.locator('.wb-pane[data-kind="main"]')).toHaveCount(1) // Split A's chat, a pane: no tabs
   const stage = page.locator('.wb-stage')
 
   // solo, wide (1600) and 1280
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1600)
-  await page.locator('.wb-strip [data-tab]').nth(0).locator('.wb-tab-btn').click()
   await shot('solo-wide')
   await expectContained(page)
 
   await setMainSize(env.app, page, 1280, 800)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
-  await dragTab(page, await tid(1), (await stage.boundingBox())!, { fx: 0.95, fy: 0.5 })
+  await dragBot(page, ids[1]!, (await stage.boundingBox())!, { fx: 0.95, fy: 0.5 })
   await expect(page.locator('.tile')).toHaveCount(2)
   await page.waitForTimeout(500)
   await expectContained(page)
@@ -101,7 +96,7 @@ test('split panes: composer and footer stay inside each pane; flush strip; shots
   await page.keyboard.press('ControlOrMeta+i')
 
   // three panes
-  await dragTab(page, await tid(2), (await stage.boundingBox())!, { fx: 0.95, fy: 0.5 })
+  await dragBot(page, ids[2]!, (await stage.boundingBox())!, { fx: 0.95, fy: 0.5 })
   await expect(page.locator('.tile')).toHaveCount(3)
   await page.waitForTimeout(500)
   await expectContained(page)

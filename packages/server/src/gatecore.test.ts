@@ -302,6 +302,27 @@ test('mac carryover: a new source kind asks again; a denied card keeps asking', 
   } finally { cleanup() }
 })
 
+test('mac carryover and Start fresh: read, Mac approved in this chat, Start fresh, a new read, and the next Mac call asks again', async () => {
+  const { ctx, main, cleanup } = macSetup([
+    [toolUse('r', 'acme_read', {})], [text('read')], // turn 1: outside content
+    sh('a'), sh('b'), [text('x')], // turn 2: one card, approved; the grant then covers the rest
+    sh('c'), [text('x')], // turn 3: no card
+    [toolUse('r2', 'acme_read', {})], [text('read')], // turn 4, after Start fresh: outside content again
+    sh('d'), [text('x')], // turn 5: asks again
+  ] as Script)
+  try {
+    await turnWith(ctx, main.id, 'allow-once')
+    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 1)
+    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 0)
+    assert.equal(ctx.approvals.macAllowed(main.currentSessionId), true)
+    const { startFresh } = await import('./plugins/botthreads/threads.js')
+    startFresh(ctx, main.id)
+    assert.equal(ctx.approvals.macAllowed(main.currentSessionId), false, 'the Mac grant belonged to the old topic')
+    await turnWith(ctx, main.id, 'allow-once')
+    assert.equal(await turnWith(ctx, main.id, 'allow-once'), 1, 'the Mac call shows a card again')
+  } finally { cleanup() }
+})
+
 test('mac carryover: a clean chat does not ask; gateWhenTainted tools (computer, notify) do not ask after an earlier turn read; only gateWhenChatTainted ones (routines, outcomes) do', async () => {
   const clean = macSetup([sh('a'), [text('x')], sh('b'), [text('x')]] as Script)
   try {

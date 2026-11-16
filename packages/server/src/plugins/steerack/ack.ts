@@ -1,3 +1,4 @@
+import { afterFresh } from '../../transcript.js'
 import type { Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
@@ -33,7 +34,7 @@ export async function ack(ctx: Ctx, t: { agentId: string; sessionId: string; sin
   if (!agent || !t.text?.trim()) return
   let timer: NodeJS.Timeout | undefined
   try {
-    const user = buildUser(t.text, activityNote(ctx.tx.page(t.agentId, undefined, 30, t.sessionId), t.since))
+    const user = buildUser(t.text, activityNote(afterFresh(ctx.tx.page(t.agentId, undefined, 30, t.sessionId)), t.since))
     const call = ctx.claude.review({ model: ctx.settings.lowModel(agent), system: SYSTEM, user: ctx.vault?.scrubAll?.(user) ?? user, schema: SCHEMA, agentId: t.agentId, sessionId: t.sessionId, source: 'steer_ack' })
     call.catch(() => {}) // a loser of the race must not become an unhandled rejection
     const r = await Promise.race([call, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('timeout')), timeoutMs)))]) as { ack?: unknown }

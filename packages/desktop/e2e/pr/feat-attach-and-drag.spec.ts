@@ -47,7 +47,7 @@ test('attach a Browser tab to a chat, tile a web tab, and drag the main Bot in f
   const agents = await call('GET', '/api/agents')
   const main = agents.find((b: { isMain: boolean }) => b.isMain)
   const bot = agents.find((b: { name: string }) => b.name === 'Bot 02')
-  const T = `.wb-pane[data-kind="thread"][data-bot="${bot.id}"]` // the rail click opened Bot 02's Main chat as a thread tab
+  const T = `.wb-pane[data-kind="main"][data-bot="${bot.id}"]` // the rail click opened Bot 02's chat (its one Main chat, a pane)
   const page_ = (tabPrefix: string) => `.wb-pane[data-tab^="${tabPrefix}"]`
 
   // A Browser tab on the local page, beside Bot 02's chat.

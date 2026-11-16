@@ -61,7 +61,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
       if (scope === 'owner' && !cleanOwnerTurn(c)) return OWNER_REFUSAL
-      const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
+      const source = [...c.turn.sources][0] ?? [...(c.turn.chat ?? [])][0] // the chat latch counts: a note from a latched chat is purged with its source; ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },

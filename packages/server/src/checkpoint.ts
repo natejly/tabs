@@ -160,6 +160,11 @@ export function clearCheckpoint(db: DB, agentId: string): void {
   kvSet(db, keyOf(agentId), '')
 }
 
+/** Start fresh: what the last plan already sent must not follow the owner into a new topic. (A finished run keeps it: clearCheckpoint leaves the ledger.) */
+export function clearLedger(db: DB, agentId: string): void {
+  db.prepare('DELETE FROM settings WHERE key=?').run(ledgerKey(agentId))
+}
+
 export function toPlanItems(todos: DagStep[]): PlanItem[] {
   return todos.map((t) => ({ content: t.content, status: t.status, id: t.id, dependsOn: t.dependsOn, ...(t.result ? { result: t.result } : {}) }))
 }
