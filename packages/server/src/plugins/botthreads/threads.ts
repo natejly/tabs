@@ -56,7 +56,8 @@ export function mainThread(ctx: Ctx, agent: Agent): Thread {
   const all = s.list(agent.id)
   const cur = all.find((t) => t.main)
   if (cur) return cur
-  const first = [...all].sort((a, b) => a.createdAt - b.createdAt)[0]!
+  const open = all.filter((t) => !(t as { archived?: boolean }).archived) // rows from before may carry the old archived flag
+  const first = [...(open.length ? open : all)].sort((a, b) => a.createdAt - b.createdAt)[0]!
   return s.put({ ...first, main: true })
 }
 
@@ -135,7 +136,7 @@ export function startFresh(ctx: Ctx, agentId: string): Entry {
   const agent = bot(ctx, agentId)
   const sid = agent.currentSessionId
   const load = ctx.loop.chatLoad(agent.id)
-  if (load.running.includes(sid) || load.queued.includes(sid) || ctx.loop.hasActiveRun(agent.id)) throw new HttpError(409, `${agent.name} is still working. Stop the reply or wait for it, then start fresh.`)
+  if (load.running.includes(sid) || load.queued.includes(sid) || ctx.loop.isBusy(agent.id)) throw new HttpError(409, `${agent.name} is still working. Stop the reply or wait for it, then start fresh.`)
   if ([...(waiting.get(ctx)?.values() ?? [])].some((w) => store(ctx).get(w)?.agentId === agent.id)) throw new HttpError(409, 'An approval is waiting in this chat. Answer it first, then start fresh.')
   ctx.msgs.cut(sid)
   ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(sid) // ctxtree's compaction summaries: ranges into the history that was just cut

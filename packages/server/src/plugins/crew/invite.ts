@@ -1,3 +1,4 @@
+import { afterFresh } from '../../transcript.js'
 import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -52,7 +53,7 @@ async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string, sources: 
   ctx.agents.touch(guest.id)
   const aux = ctx.loop.trackAux(host.id)
   try {
-    const history = ctx.tx.page(host.id, undefined, 40, host.currentSessionId).flatMap((e) => lineOf(ctx, host, e) ?? []).slice(-INVITE.history)
+    const history = afterFresh(ctx.tx.page(host.id, undefined, 40, host.currentSessionId)).flatMap((e) => lineOf(ctx, host, e) ?? []).slice(-INVITE.history)
     const text = [
       `You are ${guest.name}. ${by === 'the owner' ? 'The owner' : by} invited you to chime in on a chat between the owner and ${host.name}.`,
       `Recent messages:\n\n${history.join('\n')}`,
