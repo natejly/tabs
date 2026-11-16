@@ -1,6 +1,6 @@
 import {
   ACT_ON_OWN_CONFIRMATION_COPY, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, needsActConfirmation, PERMISSION_STEPS, SURFACES, SURFACE_TITLES, toolAction, toolLabel,
-  ACCENTS, SEARCH_ENGINES, THEMES, autonomyOfStep, autonomyPatch, stepOfAutonomy, themeById, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Settings as SettingsT, type Surface,
+  ACCENTS, THEMES, autonomyOfStep, autonomyPatch, stepOfAutonomy, themeById, type DangerId, type Mode, type PermissionLevel, type PermissionStep, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
@@ -27,7 +27,6 @@ import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { SystemPromptView } from '../components/SystemPromptView'
 import { Placed } from '../components/PluginSurfaces'
-import { OwnerImport } from '../plugins/chromeimport/OwnerImport'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
@@ -134,16 +133,7 @@ export function Settings() {
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Avatar" place="appearance" />
             <MoreSec><AppearanceMore save={save} /></MoreSec>
-            {devMode && <Sec title="Browser" setting="general.browser">
-              <SettingRow setting="general.search-engine" label="Search engine" desc="Used for words typed in a Browser tab's address bar and in the new-tab page.">
-                {(id) => (
-                  <select id={id} value={settings.searchEngine ?? 'google'} onChange={(e) => save({ searchEngine: e.target.value as SettingsT['searchEngine'] })}>
-                    {SEARCH_ENGINES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                  </select>
-                )}
-              </SettingRow>
-              <OwnerImport />
-            </Sec>}
+            <Placed title="Browser" place="browser" setting="general.browser" />
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">

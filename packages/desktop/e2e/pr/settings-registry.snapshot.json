@@ -3,7 +3,12 @@
     "General": [
       "autonomy.resume",
       "general.browser",
+      "general.browser-default",
+      "general.browser-history",
+      "general.browser-passwords",
+      "general.browser-shared",
       "general.dev-mode",
+      "general.search-engine",
       "general.setup",
       "general.timezone",
       "health.checklist"
@@ -135,7 +140,12 @@
     "General": [
       "autonomy.resume",
       "general.browser",
+      "general.browser-default",
+      "general.browser-history",
+      "general.browser-passwords",
+      "general.browser-shared",
       "general.dev-mode",
+      "general.search-engine",
       "general.setup",
       "general.timezone",
       "health.checklist"
