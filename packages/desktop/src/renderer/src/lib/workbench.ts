@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
 import type { PanelItem } from './panel'
-import { mainOf, threadsOf } from './threads'
 import { leaves, MAX_PANES, place, remove, replaceLeaf, sanitize, setRatio, type DropZone, type Path, type TileNode } from './tiles'
 
 /**
@@ -15,7 +14,7 @@ export interface WbTab {
   kind: string
   /** The owning Bot (colour, character, ⌘T and ⌘N target). */
   botId: string
-  /** What the tab shows, unique within its kind: a thread id, a canvas/file id, a URL. */
+  /** What the tab shows, unique within its kind: an old thread's id, a canvas/file id, a URL. */
   ref: string
   title: string
   pinned?: boolean
@@ -46,10 +45,9 @@ export const sourceOf = (id: string): PaneSource => (isMainPane(id) ? { kind: 'm
 export const paneIdOf = (src: PaneSource): string => (src.kind === 'main' ? mainPaneId(src.botId) : src.tabId)
 
 export const tabId = (kind: string, ref: string, botId?: string): string => kind === 'browser' && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`
-export const threadTabId = (threadId: string): string => tabId('thread', threadId)
 
 export type WbAction =
-  | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean; /** The Bot's Main chat: a pane already showing it becomes this tab, so one chat is never in two panes. */ absorbMain?: boolean }
+  | { t: 'open'; tab: OpenTab; beside?: boolean; focus?: boolean }
   | { t: 'main'; botId: string; beside?: boolean }
   | { t: 'replace'; id: string; tab: OpenTab }
   | { t: 'focus'; id: string }
@@ -106,13 +104,6 @@ export function wbReducer(s: WbState, a: WbAction): WbState {
   switch (a.t) {
     case 'open': {
       const id = a.tab.id ?? tabId(a.tab.kind, a.tab.ref, a.tab.botId)
-      const mp = mainPaneId(a.tab.botId)
-      if (a.absorbMain && s.layout && leaves(s.layout).includes(mp)) {
-        // A stale bare Main pane can coexist with its tab after a restored layout. Keep the existing tab pane; never show the chat twice.
-        s = leaves(s.layout).includes(id)
-          ? { ...s, layout: remove(s.layout, mp), focus: s.focus === mp ? id : s.focus }
-          : { ...s, layout: replaceLeaf(s.layout, mp, id), focus: s.focus === mp ? id : s.focus }
-      }
       const have = s.tabs.find((t) => t.id === id)
       const next: WbState = have
         ? { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, title: a.tab.title || t.title, ...(a.tab.item ? { item: a.tab.item } : {}) } : t)) }
@@ -253,7 +244,7 @@ export function sanitizeState(raw: unknown): WbState {
   const tabs: WbTab[] = []
   for (const v of Array.isArray(r.tabs) ? r.tabs : []) {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-    if (!str(o.kind) || !str(o.ref) || !str(o.botId)) continue
+    if (!str(o.kind) || !str(o.ref) || !str(o.botId) || o.kind === 'thread') continue // chat tabs are gone: a Bot's chat is its Main pane
     const id = tabId(o.kind, o.ref, o.botId)
     if (seen.has(id)) continue
     seen.add(id)
@@ -322,9 +313,8 @@ export const useWorkbench = (): WbState => useSyncExternalStore(subscribe, get)
 /** Test hook: replaces the window's state. */
 export function wbReset(s: WbState = wbInit): void { state = s; subs.forEach((f) => f()) }
 /** Open (or focus) a tab from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
-const isMainThread = (tab: OpenTab): boolean => tab.kind === 'thread' && mainOf(threadsOf(tab.botId))?.id === tab.ref
-export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts, ...(isMainThread(tab) ? { absorbMain: true } : {}) })
-/** Show a Bot's Main chat as a bare pane (no tab): a question from a page tab, a rail drag. A rail click opens its tab instead (lib/mainChat openMain). */
+export const openTab = (tab: OpenTab, opts: { beside?: boolean; focus?: boolean } = {}): void => wbDispatch({ t: 'open', tab, ...opts })
+/** Show a Bot's Main chat as a bare pane (no tab): a rail click, a question from a page tab, a rail drag. */
 export const showMain = (botId: string, opts: { beside?: boolean } = {}): void => wbDispatch({ t: 'main', botId, ...opts })
 /** A picked choice replaces the blank tab `id` in place. */
 export const replaceTab = (id: string, tab: OpenTab): void => {
@@ -342,8 +332,3 @@ export function viewingItem(s: WbState, botId: string): PanelItem | null {
   const t = ids.map((id) => s.tabs.find((x) => x.id === id)).find((x) => x?.botId === botId && x.item)
   return t?.item ?? null
 }
-
-/** Bots whose tab changes were made by closing a thread: the server's "open thread" moves, but no tab should open for it. */
-const quiet = new Map<string, number>()
-export const quietFor = (botId: string, ms = 1200): void => void quiet.set(botId, Date.now() + ms)
-export const isQuiet = (botId: string): boolean => (quiet.get(botId) ?? 0) > Date.now()

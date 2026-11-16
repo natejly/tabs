@@ -107,7 +107,7 @@ export function groupNotes(notes: DeskNote[]): { agentId: string; sessionId?: st
 }
 
 /** Where clicking a notification goes: the chat that holds the card. */
-export const clickTarget = (n: { agentId: string; sessionId?: string }): string => `chat:${n.agentId}${n.sessionId ? `?thread=${n.sessionId}` : ''}`
+export const clickTarget = (n: { agentId: string }): string => `chat:${n.agentId}`
 
 /** Approvals notify unless the owner is already looking at that exact chat; everything else only while unfocused. */
 export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused: boolean; visible: boolean; visibleChat: string | null; agentId: string }): boolean {

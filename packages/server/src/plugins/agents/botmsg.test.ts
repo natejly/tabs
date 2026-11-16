@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { BotExchange, Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
-import { ensure, mainThread, store, view } from '../botthreads/threads.js'
+import { mainThread } from '../botthreads/threads.js'
 import { BOT_MSG, completeExchange, exchanges, refusal, saveExchange, setMuted } from './exchange.js'
 
 function setup(n = 3, refuse: number[] = []) {
@@ -256,59 +256,6 @@ test('message_bot lands in the target Bot\'s Main chat, queued behind its run, e
   assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 1, 'no second turn started while Main was running')
   await s.idleAll()
   assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 2)
-  // the owner opens a second thread: the next message still goes to Main
-  const B2 = s.ctx.agents.switchTo(b.id, 'thread-b2').currentSessionId
-  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'second ping' } } }, { text: 'sent' }).say(b.id, { text: 'ok' })
-  await s.owner(a.id, 'tell Ben again')
-  await s.idleAll()
-  assert.equal(fromOf(inThread(s, b.id, B1), 'Ann').length, 2)
-  assert.equal(fromOf(inThread(s, b.id, B2), 'Ann').length, 0)
-}))
-
-test('Main chat: flagged in the thread store, exposed as ThreadInfo.main, moves to the oldest open thread when archived', run(async (s) => {
-  const b = s.bots[1]!
-  const agent = s.ctx.agents.get(b.id)!
-  const B1 = agent.currentSessionId
-  ensure(s.ctx, agent, B1, Date.now() - 10) // the plugin's onAgent hook does this when the owner leaves a thread
-  const B2 = s.ctx.agents.switchTo(b.id, 'thread-b2').currentSessionId
-  ensure(s.ctx, s.ctx.agents.get(b.id)!, B2, Date.now() + 10)
-  assert.deepEqual(view(s.ctx, s.ctx.agents.get(b.id)!).filter((t) => t.main).map((t) => t.id), [B1])
-  store(s.ctx).put({ ...store(s.ctx).get(B1)!, archived: true })
-  assert.equal(mainThread(s.ctx, s.ctx.agents.get(b.id)!)!.id, B2)
-  assert.deepEqual(view(s.ctx, s.ctx.agents.get(b.id)!).filter((t) => t.main).map((t) => t.id), [B2])
-}))
-
-test('replyTo "me": the reply returns to the thread that asked, even after the owner opened another thread', run(async (s) => {
-  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
-  const A1 = s.ctx.agents.get(a.id)!.currentSessionId
-  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'total?', replyTo: 'me' } } }, { text: 'asked' }, { text: 'got it' }).say(b.id, { text: 'The total is 42.', delay: 300 })
-  await s.owner(a.id, 'ask Ben')
-  await waitFor(() => ex(s).length === 1)
-  const A2 = s.ctx.agents.switchTo(a.id, 'thread-a2').currentSessionId // the owner moves on while Ben works
-  await waitFor(() => ex(s)[0]!.status === 'replied')
-  await s.idleAll()
-  assert.equal(ex(s)[0]!.fromSession, A1)
-  assert.equal(fromOf(inThread(s, a.id, A1), 'Ben').length, 1, 'reply is in the asking thread')
-  assert.equal(fromOf(inThread(s, a.id, A2), 'Ben').length, 0, 'not in the thread the owner has open')
-  assert.ok(s.cast.calls.some((c) => c.agentId === a.id && JSON.stringify(c.messages).includes('The total is 42.')), 'it woke the sender')
-}))
-
-test('replyTo "chat": the reply bubble lands in the asking thread, and a deleted asking thread falls back to the open one', run(async (s) => {
-  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
-  const A1 = s.ctx.agents.get(a.id)!.currentSessionId
-  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'total?', replyTo: 'chat' } } }, { text: 'asked' }).say(b.id, { text: 'The total is 42.', delay: 300 })
-  await s.owner(a.id, 'ask Ben')
-  await waitFor(() => ex(s).length === 1)
-  const A2 = s.ctx.agents.switchTo(a.id, 'thread-a2').currentSessionId
-  await waitFor(() => ex(s)[0]!.status === 'replied')
-  await s.idleAll()
-  const bubbles = (sid: string) => inThread(s, a.id, sid).filter((e) => e.body.kind === 'assistant_text' && e.body.text === 'The total is 42.')
-  assert.equal(bubbles(A1).length, 1)
-  assert.equal(bubbles(A2).length, 0)
-  // a thread the owner deleted (no entries left) is not resurrected: the open thread gets the reply
-  saveExchange(s.ctx, { id: 'x-del', kind: 'message', from: a.id, to: b.id, text: 't', replyTo: true, replyMode: 'chat', hop: 1, status: 'delivered', at: Date.now(), fromChat: a.id, fromSession: 'gone-s' })
-  completeExchange(s.ctx, { agentId: a.id, name: 'Ann', hop: 1, exchangeId: 'x-del', replyTo: 'chat' } as never, { id: b.id, name: 'Ben' }, 'late')
-  assert.equal(inThread(s, a.id, A2).filter((e) => e.body.kind === 'assistant_text' && e.body.text === 'late').length, 1)
 }))
 
 test('concierge relay (delegate): the answer comes back as the tool result of the asking turn, nothing is written into another thread', run(async (s) => {

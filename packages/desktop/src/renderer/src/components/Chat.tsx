@@ -50,8 +50,8 @@ import type { PaneTab } from '../lib/commands'
 import { TileClose } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey, inEditor } from '../lib/inEditor'
-import { setThreads, threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
-import { openTab } from '../lib/workbench'
+import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
+import { ChatMenu } from './ChatMenu'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -117,9 +117,9 @@ export function Chat({ header: crewHeader }: { header?: (toggle: React.ReactNode
   }, [])
   const [loadGen, setLoadGen] = useState(0)
   const [tail, setTail] = useState(true)
-  // A Bot's old chats stay as threads, so no confirm. The new thread is listed at once so its tab can be the one the composer sends to (same as WorkTabs.newThread; its tab takes focus even while a recent close has the auto-open quiet). A crew room is one continuous chat: no threads.
+  // Start fresh: a new topic in the same chat (a divider; the Bot's context begins after it). A crew room has no such thing.
   const startFresh = () => {
-    api.newThread(agentId).then((t) => { setThreads(agentId, [t, ...threadsOf(agentId).filter((x) => x.id !== t.id)]); openTab({ kind: 'thread', ref: t.id, botId: agentId, title: t.title }) }).catch((e) => setError(errText(e)))
+    api.freshSession(agentId).catch((e) => setError(errText(e))) // a Bot keeps its one chat: the divider arrives as an entry
   }
 
   const load = useCallback((force = false) => {
@@ -406,6 +406,8 @@ export function Chat({ header: crewHeader }: { header?: (toggle: React.ReactNode
       </button>
     </Tip>
   )
+  const readOnly = !!tile?.readOnly
+  const menu = agent && !crew && !readOnly ? <ChatMenu agentId={agentId} sessionId={sessionId} onFresh={startFresh} /> : null
   // Compact pane identity (top, centred) and pane actions (top-right, on hover or focus): no header bar. A tile keeps the .chat-head class (and Pop out / Close) to tell the chats apart.
   const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
@@ -416,17 +418,19 @@ export function Chat({ header: crewHeader }: { header?: (toggle: React.ReactNode
       <div className="chat-float">
         <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
         <TileClose label={name} onClose={tile.close} />
+        {menu}
         {toggle}
       </div>
     </header>
   ) : (
     <div className="chat-bar">
       {identity}
-      <div className="chat-float">{toggle}</div>
+      <div className="chat-float">{menu}{toggle}</div>
     </div>
   ))
   const body = (
     <>
+      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
       {agent && !crew && <PluginPanels slot="chat-top" agentId={agent.id} thread={{ entries, sessionId, busy }} />}
       <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
@@ -498,10 +502,12 @@ export function Chat({ header: crewHeader }: { header?: (toggle: React.ReactNode
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>
       )}
-      <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-        above={<><ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
-        onNewChat={startFresh}
-        onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
+      {!readOnly && (
+        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+          above={<><ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+          onNewChat={startFresh}
+          onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
+      )}
     </>
   )
   const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)

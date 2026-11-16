@@ -97,7 +97,7 @@ test('drop zone math: edges split, the middle third replaces, and the preview co
 
 test('what a drag does: page tabs attach on a chat composer or transcript middle; a narrow window refuses a split with a reason; a rail Bot still opens', () => {
   const base = { fromRail: false, inComposer: false, zone: 'right' as DropZone, narrow: false, empty: false }
-  const web = { kind: 'web' }, chat = { kind: 'thread' }
+  const web = { kind: 'web' }, chat = { kind: 'main' }
   assert.equal(dropKind({ ...base, dragged: web, host: chat, inComposer: true }), 'attach')
   assert.equal(dropKind({ ...base, dragged: web, host: chat, zone: 'center' }), 'attach')
   assert.equal(dropKind({ ...base, dragged: { kind: 'browser' }, host: chat, zone: 'center' }), 'attach')

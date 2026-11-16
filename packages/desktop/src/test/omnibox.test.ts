@@ -84,13 +84,11 @@ test('a Bot name also surfaces its threads and canvases', () => {
   assert.ok(r.includes('thread') && r.includes('item'))
 })
 
-test('empty query: New thread with the focused Bot, then up to 6 recent real items across kinds; no Ask row', () => {
-  const r = buildRows('', { ...src, threads: [...src.threads, { id: 't9', botId: 'k', title: 'New thread', lastActivityAt: NOW }] })
-  assert.equal(r[0]!.k, 'new')
-  assert.equal(rowLabel(r[0]!, bots), 'New thread with Kite')
-  assert.deepEqual(r.slice(1).map((x) => rowLabel(x, bots)), ['notes.md', 'Plan the Lisbon trip', 'Offsite venue shortlist', 'Venue shortlist', 'Notes from the vendor call', 'plan.md'])
-  assert.ok(!r.some((x) => x.k === 'ask'))
-  assert.equal(r.length, 7)
+test('empty query: up to 6 recent files and canvases (old threads are found by typing); no new-thread row, no Ask row', () => {
+  const r = buildRows('', src)
+  assert.ok(!r.some((x) => x.k === 'ask' || x.k === 'thread'))
+  assert.ok(r.length <= 6)
+  assert.equal(rowLabel(r[0]!, bots), 'notes.md')
 })
 
 test('Ask is always last and carries the typed text; no match leaves only Ask', () => {
@@ -129,17 +127,18 @@ const labels = (q: string, f?: Parameters<typeof buildRows>[2]) => buildRows(q, 
 test('`>` shows only commands, all of them when blank, ranked when typed', () => {
   assert.deepEqual(parseQuery('>side'), { mode: 'cmd', text: 'side' })
   const all = buildRows('>', withCmds)
-  assert.ok(all.every((r) => r.k === 'cmd' || r.k === 'new'))
+  assert.ok(all.every((r) => r.k === 'cmd'))
   assert.equal(all.filter((r) => r.k === 'cmd').length, commands.length)
   assert.deepEqual(labels('>sidebar'), ['Toggle sidebar'])
   assert.equal(labels('> hide')[0], 'Toggle sidebar') // keyword alias
   assert.ok(!kinds('>notes').some((k) => k === 'bot' || k === 'thread' || k === 'item' || k === 'ask'))
 })
 
-test('typing new lists every create command ahead of threads, plus New thread for the focused Bot', () => {
+test('typing new lists every create command ahead of threads, and offers no new thread', () => {
   const l = labels('new')
-  for (const x of ['New bot', 'New crew', 'New routine', 'New thread with Kite']) assert.ok(l.includes(x), x)
-  assert.ok(l.slice(0, 4).every((x) => x.startsWith('New')))
+  for (const x of ['New bot', 'New crew', 'New routine']) assert.ok(l.includes(x), x)
+  assert.ok(!l.some((x) => /new thread/i.test(x)))
+  assert.ok(l.slice(0, 3).every((x) => x.startsWith('New')))
 })
 
 test('commands rank with the same matcher in All, and have their own filter', () => {
@@ -162,7 +161,6 @@ test('Stop all needs a deliberate 3+ letter prefix; Start a task shows for any p
 
 test('empty state keeps recents and adds a short Create group', () => {
   const r = buildRows('', withCmds)
-  assert.equal(r[0]!.k, 'new')
   const create = r.filter((x) => x.k === 'cmd').map((x) => rowLabel(x, bots))
   assert.deepEqual(create, ['New bot', 'New crew', 'New routine'])
   assert.deepEqual(r.slice(-3).map((x) => x.k), ['cmd', 'cmd', 'cmd'])

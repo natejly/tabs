@@ -13,7 +13,7 @@ import { registerIpc } from './ipc'
 import { clearBounces, dismissAll, dismissHandled, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { parseChatLink, parseChatThread, parsePairLink } from './remote'
+import { parseChatLink, parsePairLink } from './remote'
 import { clickTarget } from './logic'
 import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
@@ -189,7 +189,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const p = parsePairLink(url)
     const inbox = ['boathouse://inbox', 'grokbot-clone://inbox'].find((s) => url.startsWith(s)) // retired: an old push opens the chat
     if (p) void handlePairLink(p)
-    else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)!, sessionId: parseChatThread(url) }))
+    else if (parseChatLink(url)) navigate(clickTarget({ agentId: parseChatLink(url)! }))
     else if (url.startsWith('boathouse://connect/')) navigate(`connect:${url.slice('boathouse://connect/'.length)}`)
     else if (inbox) navigate('chat')
     else showMain()
