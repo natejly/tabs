@@ -1125,7 +1125,8 @@ export type EntryBody =
   | { kind: 'error'; message: string; code?: string }
   /** One centered chat line for something the agent just did. Never an assistant message. */
   | { kind: 'event_line'; text: string; /** Opens Settings or the side panel. Absent when nothing is left to open. */ open?: { kind: 'routine' | 'todo' | 'memory' | 'subagent' | 'code'; id?: string }; /** Collapsed sub-items shown when the user expands via chevron. */ items?: string[] }
-  | { kind: 'notice'; text: string }
+  /** `fresh`: Start fresh marker. The Bot's model context begins after it; the history above stays visible. */
+  | { kind: 'notice'; text: string; fresh?: true }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
   | { kind: 'plan'; todos: PlanItem[]; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }
@@ -1373,28 +1374,21 @@ export interface RecoveryItem {
   interruptedAt: number
   status: 'interrupted' | 'running' | 'resumed' | 'dismissed' | 'finished'
 }
-/** One conversation of a Bot (a tab in its chat header). `id` is the session id its transcript entries carry. */
+/** One conversation a Bot has had. Every Bot has exactly one live chat (`main`); the rest are old threads, kept as read-only history. `id` is the session id its transcript entries carry. */
 export interface ThreadInfo {
-  /** The Bot's Main chat: messages from other Bots land here. */
+  /** The Bot's Main chat: its one live chat. Every other row is an old thread (read only). */
   main?: boolean
   id: string
   agentId: string
   title: string
   createdAt: number
   lastActivityAt: number
-  archived: boolean
-  /** A reply landed here while another thread was open. */
-  unread: boolean
-  /** working: the Bot is running a turn in it; queued: an owner message in it waits for the Bot to finish elsewhere. */
+  /** working: the Bot is running a turn in it; queued: an owner message in it waits. Only the Main chat ever runs. */
   state: 'idle' | 'working' | 'queued'
   /** An approval card in it is waiting for the owner. */
   approval: boolean
   /** Plain-text excerpt (at most 140 chars) of the latest owner or Bot message; never tool output. '' before any. */
   lastMessage: string
-  /** Pinned tabs stay first and always visible. */
-  pinned: boolean
-  /** Per-Bot tab order, ascending. Threads the owner never placed sort after placed ones, by creation. */
-  order: number
 }
 export interface SseChannelMap {
   entry: Entry
@@ -1418,7 +1412,7 @@ export interface SseChannelMap {
   voice: { type: 'summary'; agentId: string; text: string }
   /** The crash-recovery list changed: refetch GET /api/recovery. */
   recovery: { changedAt: number }
-  /** A Bot's thread list changed (new, renamed, archived, switched, working/queued/unread): the whole list, replaces the client's. */
+  /** A Bot's chat list changed (its Main chat working/queued/approval, or the old-thread list): the whole list, replaces the client's. */
   threads: { agentId: string; threads: ThreadInfo[] }
   /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
   settings: Settings

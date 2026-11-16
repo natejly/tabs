@@ -447,6 +447,13 @@ export class Loop {
     return { running, queued: rs.filter((r) => !r.current && r.queue.some((q) => q.initiator === 'user')).map((r) => r.sid) }
   }
 
+  /** Start fresh: the chat's outside-content latch goes with the context it described (memory and kv both, so a restart does not bring it back), and so do its "allow in this chat" rules. Callers guarantee nothing before the cut can reach the model again. */
+  forgetChat(agentId: string, sessionId: string): void {
+    this.chatTaint.delete(sessionId)
+    this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`chattaint:${sessionId}`)
+    for (const r of this.ctx.approvals.chatRulesFor(agentId)) this.ctx.approvals.revokeChatRule(agentId, r.id)
+  }
+
   /** A thread started or ended while the Bot's status did not change: clients refresh the per-thread working state from this. */
   private changed(agentId: string): void { const a = this.ctx.agents.get(agentId); if (a) this.ctx.hub.publish('agent', a) }
 
@@ -458,6 +465,7 @@ export class Loop {
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
+    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'That is an old thread and it is read only. Message the Bot in its Main chat.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)

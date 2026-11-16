@@ -47,7 +47,8 @@ test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: proje
   await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
 })
 
-test('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env, theme: project }) => {
+// One chat per Bot: a Bot's only chat already holds its setup turn, so the empty greeting can no longer be reached from the UI (it needed a new thread). Needs a seeded empty Bot.
+test.fixme('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env, theme: project }) => {
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Throwaway'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea[placeholder^="Message Throwaway"]')).toBeVisible()
   // Enter opened the Bot's Main chat (#828), which holds the setup turn; the empty ⌘N box offers "New thread with <this Bot>" (the header's New thread button went with #836)

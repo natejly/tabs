@@ -5,21 +5,18 @@ import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { panelItemOf } from '../lib/library'
 import { emit } from '../lib/bus'
-import { openMain, restoreThread } from '../lib/mainChat'
+import { openMain } from '../lib/mainChat'
 import { newTabModel, pagesOf, type Choice } from '../lib/newTab'
 import { classifyUrl, type OBot, type OItem, type OThread } from '../lib/omnibox'
 import { previewLabel } from '../../../shared/previewUrl'
-import { setThreads, threadsLoaded, threadsOf, threadStatus, useThreadsTick } from '../lib/threads'
+import { oldThreads, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
 import { tabKindOf, type TabViewProps } from '../lib/tabKinds'
 import { itemTab, openTab, replaceTab, useWorkbench, type OpenTab } from '../lib/workbench'
 import { newWebTab, webUrlOf } from '../lib/webTab'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
-import { newThread } from './WorkTabs'
 
-/** Ready / Thinking / Working / Needs you: one plain word per thread. */
-const wordOf = (t: ThreadInfo, bot?: OBot): string => (threadStatus(t) === 'needs' ? 'Needs you' : t.state === 'working' ? (t.main && bot?.status === 'thinking' ? 'Thinking' : 'Working') : 'Ready')
 const extOf = (title: string): string => (/\.([a-z0-9]{1,4})$/i.exec(title)?.[1] ?? 'doc').toUpperCase()
 const TILE_ICON: Record<string, IconName> = { Browser: 'globe', File: 'file', Canvas: 'panel', Preview: 'globe' }
 type Mode = 'open' | 'split' | 'bg'
@@ -52,11 +49,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bots = useMemo<OBot[]>(() => live.map((a) => ({ id: a.id, name: a.name, status: a.status, role: a.role, currentSessionId: a.currentSessionId })), [live])
-  const { threads, words } = useMemo(() => {
-    const words: Record<string, string> = {}
-    const threads = live.flatMap((a) => threadsOf(a.id).map((t): OThread => { words[t.id] = wordOf(t, bots.find((b) => b.id === a.id)); return { id: t.id, botId: a.id, title: t.main ? 'Main chat' : t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage, archived: t.archived, hot: t.state !== 'idle' || t.approval } }))
-    return { threads, words }
-  }, [live, bots, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const threads = useMemo(() => live.flatMap((a) => oldThreads(threadsOf(a.id)).map((t): OThread => ({ id: t.id, botId: a.id, title: t.title, lastActivityAt: t.lastActivityAt, lastMessage: t.lastMessage }))), [live, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const pages = useMemo(() => pagesOf(wb.tabs, webUrlOf).filter((p) => bots.some((b) => b.id === p.botId)), [wb.tabs, bots])
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] }) // imported Chrome bookmarks and visited pages, matched in desktop main
   useEffect(() => {
@@ -66,7 +59,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
     window.desktop.chromeOwner?.sites(q).then((rows) => { if (!dead) setSites({ q, rows }) }).catch(() => {})
     return () => { dead = true }
   }, [query])
-  const model = useMemo(() => newTabModel(query, { sites: sites.q === query.trim() ? sites.rows : [], bots, threads, words, pages, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: devMode && !!tabKindOf('web'), searchEngine: settings.searchEngine }), [query, settings.searchEngine, devMode, sites, bots, threads, words, pages, lib, tab.botId])
+  const model = useMemo(() => newTabModel(query, { sites: sites.q === query.trim() ? sites.rows : [], bots, threads, pages, items: lib.filter((i) => bots.some((b) => b.id === i.botId)), focusBot: bots.find((b) => b.id === tab.botId), now: Date.now(), browser: !!tabKindOf('browser'), web: devMode && !!tabKindOf('web'), searchEngine: settings.searchEngine }), [query, settings.searchEngine, devMode, sites, bots, threads, pages, lib, tab.botId])
   const { all } = model
   useEffect(() => setIdx(Math.max(0, model.best)), [query]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
@@ -83,9 +76,14 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
       case 'canvases': setQuery(''); return setCanvasOpen((o) => !o)
       case 'web': return go(newWebTab(a.botId, a.url))
       case 'open': return go(a.tab)
-      case 'restore': return void restoreThread(a.tab.botId, a.tab.ref).then(() => go(a.tab)).catch(notifyError)
-      case 'main': return mode === 'bg' ? undefined : void openMain(a.botId, bots.find((b) => b.id === a.botId)?.currentSessionId ?? '', { beside: !!side?.beside }).then(() => { if (!side) close() }).catch(notifyError)
-      case 'thread': return void newThread(a.botId, side ? undefined : tab.id, side ?? {}).then(() => { if (a.prefill) setTimeout(() => emit('prefill', a.prefill), 300); return a.message ? api.sendPrompt(a.botId, a.message) : undefined }).catch(notifyError) // the composer mounts a beat after the tab; the owner finishes and sends
+      case 'main': {
+        if (mode === 'bg') return
+        openMain(a.botId, { beside: !!side?.beside })
+        if (!side) close()
+        if (a.prefill) setTimeout(() => emit('prefill', a.prefill), 300) // the composer mounts a beat after the pane; the owner finishes and sends
+        if (a.message) void api.sendPrompt(a.botId, a.message).catch(notifyError)
+        return
+      }
     }
   }
   const openLocal = () => {
@@ -144,13 +142,12 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
                   {botCh.map((c) => {
                     const i = all.indexOf(c), on = i === idx, bot = botOf(c.botId)
                     return (
-                      <div key={i} className={`wb-nt-bot bot-scope${on ? ' sel' : ''}`} style={bot ? botStyleOf(bot) : undefined} role="presentation" onContextMenu={(e) => { e.preventDefault(); pick({ ...c, act: c.main! }) }}>
+                      <div key={i} className={`wb-nt-bot bot-scope${on ? ' sel' : ''}`} style={bot ? botStyleOf(bot) : undefined} role="presentation">
                         <button id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={on} className="wb-nt-botbtn" onMouseMove={() => setIdx(i)} onClick={click(c)}>
                           <BotCrewmate agent={bot ?? { id: c.botId }} size={48} still />
                           <span className="wb-nt-name truncate">{c.label}</span>
                           <span className={`wb-nt-st st-${(c.status ?? '').replace(' ', '-').toLowerCase()}`}>{c.status}</span>
                         </button>
-                        <button type="button" className="wb-nt-main" onClick={() => pick({ ...c, act: c.main! })}>Main chat</button>
                       </div>
                     )
                   })}
@@ -173,7 +170,7 @@ export function NewTabPage({ tab, focused, close }: TabViewProps) {
                 {canvasOpen && (
                   <div className="wb-nt-pop" role="presentation">
                     {canvases.flatMap((i) => { const t = itemTab(i.item, i.botId); return t ? [<button key={i.item.id} type="button" className="wb-nt-item" onClick={() => replaceTab(tab.id, t)}><span className="wb-nt-ico"><Icon name="panel" size={16} /></span><span className="wb-nt-text truncate">{i.item.title}</span></button>] : [] })}
-                    <button type="button" className="wb-nt-item" onClick={() => pick({ ...tiles[0]!, act: { do: 'thread', botId: tab.botId, prefill: 'Start a new canvas: ' } })}><span className="wb-nt-ico"><Icon name="plus" size={16} /></span><span className="wb-nt-text truncate">New canvas</span></button>
+                    <button type="button" className="wb-nt-item" onClick={() => pick({ ...tiles[0]!, act: { do: 'main', botId: tab.botId, prefill: 'Start a new canvas: ' } })}><span className="wb-nt-ico"><Icon name="plus" size={16} /></span><span className="wb-nt-text truncate">New canvas</span></button>
                   </div>
                 )}
                 {previewing && (

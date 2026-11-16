@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
@@ -11,9 +10,8 @@ import type { Agent } from '@boathouse/protocol'
 import { openMain } from '../lib/mainChat'
 import { dropKind } from '../lib/dropPlan'
 import { attachPage } from '../lib/pageAttach'
-import { mainOf, threadsLoaded, setThreads, threadsOf, useThreadsTick } from '../lib/threads'
 import { dropRect, dropZoneAt, gutters, leafRects, leaves, MAX_PANES, NARROW, neighbor, place, ratioBounds, type DropZone, type Gutter, type Rect } from '../lib/tiles'
-import { isQuiet, mainPaneId, openTab, paneTab, showMain, threadTabId, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
+import { mainPaneId, paneTab, showMain, wbDispatch, useWorkbench, type WbState, type WbTab } from '../lib/workbench'
 import { ErrorBoundary } from '../lib/reportError'
 import { Avatar, askConfirm } from '../ui'
 import { draggedTab, TAB_MIME, WorkTabs } from './WorkTabs'
@@ -34,8 +32,6 @@ type Plan = { c: { id?: string; bot?: string }; id: string; target: string; zone
   | { kind: 'attach'; host: WbTab }
   | { kind: 'narrow' }
 )
-/** The thread a pane talks to: a thread tab's own, or the Bot's Main thread for a Main-chat pane. */
-const threadRef = (t: WbTab | undefined): string | undefined => (t?.kind === 'thread' ? t.ref : t?.kind === 'main' ? mainOf(threadsOf(t.botId))?.id : undefined)
 const MAC = /Mac/.test(navigator.platform)
 const ARROWS: Record<string, 'left' | 'right' | 'top' | 'bottom'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
@@ -56,7 +52,6 @@ function useSize<T extends HTMLElement>() {
 export function Workbench() {
   const { agents, selectedId, select, toast } = useApp()
   const wb = useWorkbench()
-  const tick = useThreadsTick()
   const [stage, { w, h }] = useSize<HTMLDivElement>()
   const [drop, setDrop] = useState<{ zone: DropZone | 'attach'; target: string; rect: Rect } | null>(null)
   const railBot = useRef<string | null>(null)
@@ -70,14 +65,7 @@ export function Workbench() {
   const rects = useMemo(() => (tiled && w > 0 && h > 0 ? leafRects(wb.layout!, w, h) : {}), [tiled, wb.layout, w, h])
   const focusTab = paneTab(wb, wb.focus)
 
-  /** Focus a tab. A thread also becomes the Bot's open thread now (not after a render): the composer sends to the open one. */
-  const activate = useCallback((id: string) => {
-    wbDispatch({ t: 'focus', id })
-    const t = paneTab(W.current, id)
-    const bot = t && A.current.find((a) => a.id === t.botId)
-    const ref = threadRef(t)
-    if (ref && bot && bot.currentSessionId !== ref && threadsOf(bot.id).some((x) => x.id === ref && !x.archived)) api.openThread(bot.id, ref).catch(notifyError)
-  }, [])
+  const activate = useCallback((id: string) => wbDispatch({ t: 'focus', id }), [])
 
   const closeTab = useCallback(async (tab: WbTab) => {
     const kind = tabKindOf(tab.kind)
@@ -89,34 +77,12 @@ export function Workbench() {
     try { await kind?.onClose?.(fresh, env) } catch (e) { notifyError(e) }
   }, [])
 
-  // ---- housekeeping: forget tabs of deleted Bots and of threads that are archived or gone ----
-  const born = useRef(new Map<string, number>())
-  const firstRun = useRef(true)
+  // ---- housekeeping: forget tabs of deleted Bots ----
   useEffect(() => {
     const bots = new Set(agents.map((a) => a.id))
     if (!bots.size) return
-    const now = Date.now()
-    for (const t of wb.tabs) if (!born.current.has(t.id)) born.current.set(t.id, firstRun.current ? 0 : now) // tabs restored at launch are old
-    firstRun.current = false
-    for (const id of [...born.current.keys()]) if (!wb.tabs.some((t) => t.id === id)) born.current.delete(id) // a reopened tab (Undo) gets its grace again
-    for (const bot of new Set(wb.tabs.filter((t) => t.kind === 'thread' && bots.has(t.botId)).map((t) => t.botId))) {
-      if (!threadsLoaded(bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {})
-    }
-    wbDispatch({
-      bots: (b) => bots.has(b),
-      t: 'keep', keep: (t) => {
-        if (!bots.has(t.botId)) return false
-        if (t.kind !== 'thread' || !threadsLoaded(t.botId)) return true
-        const th = threadsOf(t.botId).find((x) => x.id === t.ref)
-        return (!!th && !th.archived) || now - (born.current.get(t.id) ?? 0) < 4000
-      },
-    })
-  }, [agents, wb.tabs, wb.layout, wb.focus, tick])
-
-  // Thread titles live on the server; the tab copies them for the picker and a relaunch.
-  useEffect(() => {
-    for (const t of wb.tabs) if (t.kind === 'thread') { const th = threadsOf(t.botId).find((x) => x.id === t.ref); if (th && th.title !== t.title) wbDispatch({ t: 'patch', id: t.id, patch: { title: th.title } }) }
-  }, [wb.tabs, tick])
+    wbDispatch({ bots: (b) => bots.has(b), t: 'keep', keep: (t) => bots.has(t.botId) })
+  }, [agents, wb.tabs, wb.layout, wb.focus])
 
   // ---- the rail and the workbench agree on one Bot ----
   const prev = useRef<{ sel: string | null; bot: string | null } | null>(null)
@@ -128,42 +94,9 @@ export function Workbench() {
     if (!p && focusBot) S.current.select(focusBot) // the first mount keeps the restored panes: the selected Bot follows them
     else if (!p || p.sel !== selectedId) { // a rail click (or the first mount with nothing open): that Bot's Main chat
       const bot = A.current.find((a) => a.id === selectedId)
-      if (bot) void openMain(bot.id, bot.currentSessionId)
+      if (bot) openMain(bot.id)
     } else if (focusBot) S.current.select(focusBot) // a pane was focused: its Bot is the selected one
   }, [selectedId, focusBot])
-
-  // A thread tab in focus is its Bot's open thread; and a thread that becomes the open one with no tab (⌘T, a switch from elsewhere) gets one.
-  const asked = useRef('')
-  const curSeen = useRef(new Map<string, string>())
-  useEffect(() => {
-    const t = focusTab
-    const bot = t && agents.find((a) => a.id === t.botId)
-    const ref = threadRef(t)
-    if (!t || !ref || !bot) return
-    // The Bot's open thread just changed to one that has no tab yet (a new thread made by ⌘T): the tab for it is about to open and take focus, so the old focused tab must not pull the Bot back.
-    const prevCur = curSeen.current.get(bot.id)
-    const moved = prevCur !== undefined && prevCur !== bot.currentSessionId
-    curSeen.current.set(bot.id, bot.currentSessionId)
-    if (moved && !W.current.tabs.some((x) => x.id === threadTabId(bot.currentSessionId))) return
-    if (bot.currentSessionId === ref || !threadsOf(bot.id).some((x) => x.id === ref && !x.archived)) return
-    const key = `${bot.id}:${ref}:${bot.currentSessionId}`
-    if (asked.current === key) return
-    asked.current = key
-    api.openThread(bot.id, ref).catch(notifyError)
-  }, [focusTab, agents, tick])
-  const seen = useRef<Map<string, string> | null>(null)
-  useEffect(() => {
-    const was = seen.current
-    seen.current = new Map(agents.map((a) => [a.id, a.currentSessionId]))
-    if (!was) return
-    for (const a of agents) {
-      const before = was.get(a.id)
-      if (!before || before === a.currentSessionId || isQuiet(a.id)) continue
-      const mine = a.id === selectedId || W.current.tabs.some((t) => t.botId === a.id)
-      if (!mine || W.current.tabs.some((t) => t.id === threadTabId(a.currentSessionId)) || mainOf(threadsOf(a.id))?.id === a.currentSessionId) continue // the Main chat is a pane, never a tab
-      openTab({ kind: 'thread', ref: a.currentSessionId, botId: a.id, title: threadsOf(a.id).find((t) => t.id === a.currentSessionId)?.title ?? '' }, { focus: a.id === selectedId })
-    }
-  }, [agents, selectedId])
 
   // ---- keys (Mod = ⌘ on Mac, Ctrl elsewhere) ----
   const R = useRef({ rects, ids, tiled }); R.current = { rects, ids, tiled }
@@ -231,7 +164,6 @@ export function Workbench() {
       const bot = (e.target as Element | null)?.closest?.('[data-id]')?.getAttribute('data-id') ?? null
       railBot.current = bot
       document.documentElement.classList.add('dnd')
-      if (bot && !threadsLoaded(bot) && A.current.some((a) => a.id === bot)) api.threads(bot).then((l) => setThreads(bot, l)).catch(() => {}) // so the Main chat is known by the time it lands
     }
     const end = () => { railBot.current = null; setDrop(null); setNote(null); document.documentElement.classList.remove('dnd') }
     window.addEventListener('dragstart', start); window.addEventListener('dragend', end)
@@ -352,7 +284,7 @@ const Pane = memo(function Pane({ tab, solo, hidden, focused, target, rect, acti
     <div ref={root} className={hidden ? 'wb-kept' : solo ? 'wb-pane solo' : `tile bot-scope wb-pane${focused ? ' focused' : ''}${target ? ' drop-target' : ''}`} data-tab={tab.id} data-bot={tab.botId} data-kind={tab.kind}
       role="group" aria-label={solo ? `${name} ${tab.kind}` : `${name} tile`} aria-hidden={hidden || undefined} {...(hidden ? { inert: '' } : {})} style={solo ? undefined : { ...botStyleOf(bot), ...box }}
       onPointerDownCapture={() => { if (!solo && !focused) activate(tab.id) }} onFocusCapture={() => { if (!solo && !focused) activate(tab.id) }}>
-      {!solo && tab.kind !== 'thread' && tab.kind !== 'main' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
+      {!solo && tab.kind !== 'main' && tab.kind !== 'web' && ( // a Browser tab's toolbar is the top of its pane
         <header className="chat-head wb-pane-head" draggable onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, tab.id); e.dataTransfer.effectAllowed = 'move' }}>
           <div className="chat-title">
             {bot && <Avatar agent={bot} size="sm" />}

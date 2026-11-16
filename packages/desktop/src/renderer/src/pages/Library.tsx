@@ -151,7 +151,7 @@ export function Library() {
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: key(i), at: from }); else beside(i) }
   const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((q) => q && { ...q, key: key(list[n]!) }) }
-  const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId); void openMain(i.agentId, bots.find((b) => b.id === i.agentId)?.currentSessionId ?? '') } // select alone leaves no pane for the Bot (#828): open its Main chat like the rail does
+  const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId); openMain(i.agentId) } // select alone leaves no pane for the Bot (#828): open its Main chat like the rail does
   const target = uploadTarget(bot, bots)
   const [pending, setPending] = useState<{ files: File[] | null } | null>(null) // asking which Bot: with the dropped files, or null to open the chooser after
   const choose = (id: string) => { upTo.current = id; pick.current?.click() }
