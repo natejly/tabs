@@ -202,11 +202,11 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = (id: string, at: string) => {
     const next = botBrowserTab(id, at)
-    markHanded(next.id!, true)
+    markHanded(next.id!, true, undefined, siteOfUrl(at)) // Take back revokes this site's share, wherever the Bot goes
     replaceTab(tab.id, next)
   }
   const stopSharing = async (g: ChromeWebShare) => {
-    try { await api.chromeRevoke(g.id); toast(`${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
+    try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
     loadShared()
     setPop(false)
   }
@@ -215,7 +215,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => () => setCurrentPage(null, tab.id), [tab.id])
   useEffect(() => on('page-handed-off', (d) => { // "@ this page" or a drag onto a Bot rail: this page becomes that Bot's view
     const e = d as { botId: string; url: string }
-    if (e.url === url && (focused || e.url === currentPage()?.url)) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
+    if (e.url === url && tab.id === currentPage()?.key) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
   }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const label = sharedLabel(shared, bot?.id)
 

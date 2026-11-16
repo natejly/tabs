@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { botPartition, isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { cookiesForSite } from '../main/webGuard'
+import { handedSiteOf, isIdentitySite, markHanded } from '../renderer/src/lib/webTab'
 import { handOffWith, takeBackWith, taskOf, thisPageTask, type HandOffDeps } from '../renderer/src/lib/handOff'
 import { pageUpload } from '../renderer/src/lib/pageContext'
 import { firstRunDismissed, dismissFirstRun, doneLine, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
@@ -28,7 +29,7 @@ function deps(over: Partial<HandOffDeps> = {}) {
 test('hand-off: share the one site login, move the page, then post the task as the owner\'s message', async () => {
   const { d, log } = deps()
   const r = await handOffWith(d, page, 'kite', 'find a cheaper flight', true)
-  assert.deepEqual(log, ['share kite https://www.travelguide.example/lisbon', 'move kite', 'send kite find a cheaper flight'])
+  assert.deepEqual(log, ['share kite https://www.travelguide.example/lisbon', 'send kite find a cheaper flight', 'move kite'], 'the task is sent before the page moves')
   assert.deepEqual(r, { shared: true, task: 'find a cheaper flight' })
   assert.equal(taskOf('   '), 'Finish this for me')
 })
@@ -64,7 +65,7 @@ test('the page goes up as untrusted web context (address and title only), the ta
     const src = read(f)
     assert.ok(!/\.password\b|autofill\.fill|getPassword|password:/.test(src), f)
   }
-  assert.match(read('renderer/src/lib/handOff.ts'), /api\.sendPrompt\(botId, text, undefined, \[ref\.id\]\)/, 'plain owner prompt, no forged sender')
+  assert.match(read('renderer/src/lib/handOff.ts'), /api\.sendPrompt\(botId, text, undefined, \[ref\.id\], undefined, undefined, queue\)/, 'plain owner prompt, no forged sender')
 })
 
 test('login share: main copies only that site\'s cookies and posts nothing else', () => {
@@ -110,7 +111,7 @@ test('take back: the login returns first, then only this Bot\'s share is revoked
   const failed: string[] = []
   await takeBackWith({ take: async () => 0, shares: async () => [mk('g1', 'kite', 'Kite')], revoke: async () => { throw new Error('x') }, toast: (m) => failed.push(m) }, 'kite', page.url)
   assert.equal(failed.length, 0)
-  assert.match(read('renderer/src/components/tabKinds.tsx'), /takeBackLogin\(tab\.botId, at, toast\)/, 'the Take back button goes through it')
+  assert.match(read('renderer/src/components/tabKinds.tsx'), /takeBackLogin\(tab\.botId, at, toast, handedSiteOf\(tab\.id\)\)/, 'the Take back button goes through it')
 })
 
 test('"@this page" parses the task after the mention only', () => {
@@ -130,4 +131,69 @@ test('import copy: counts in words, first-run dismiss sticks', () => {
   assert.equal(firstRunDismissed(st), false)
   dismissFirstRun(st)
   assert.equal(firstRunDismissed(st), true)
+})
+
+test('Take back revokes the handed-off site even when the Bot has navigated to another one, and asks main for that site\'s cookies', async () => {
+  const mk = (id: string, site: string): ChromeWebShare => ({ id, agentId: 'kite', agentName: 'Kite', site, importedAt: 1 })
+  const log: string[] = []
+  const gone = await takeBackWith({
+    take: async (_b, u) => { log.push(`take ${u}`) },
+    shares: async (site) => { log.push(`shares ${site}`); return site === 'a.com' ? [mk('ga', 'a.com')] : [mk('gb', 'b.com')] },
+    revoke: async (id) => { log.push(`revoke ${id}`); return { status: 'removed' } },
+    toast: (m) => log.push(m),
+  }, 'kite', 'https://b.com/redirected', 'a.com')
+  assert.deepEqual(log, ['take https://a.com/', 'shares a.com', 'revoke ga', 'Kite no longer has your login for a.com'])
+  assert.deepEqual(gone.map((g) => g.id), ['ga'])
+  // an older hand-over with no recorded site falls back to the Bot's current address
+  const old: string[] = []
+  await takeBackWith({ take: async () => 0, shares: async (s) => { old.push(s); return [] }, revoke: async () => ({}) }, 'kite', 'https://b.com/x', null)
+  assert.deepEqual(old, ['b.com'])
+  // the site is recorded when the tab is handed over, and forgotten when it is taken back
+  const m = new Map<string, string>(); const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+  markHanded('browser:kite:https://a.com/', true, st, 'a.com')
+  assert.equal(handedSiteOf('browser:kite:https://a.com/', st), 'a.com')
+  markHanded('browser:kite:https://a.com/', false, st)
+  assert.equal(handedSiteOf('browser:kite:https://a.com/', st), null)
+  assert.match(read('renderer/src/components/WebTab.tsx'), /markHanded\(next\.id!, true, undefined, siteOfUrl\(at\)\)/)
+  assert.match(read('renderer/src/components/tabKinds.tsx'), /handedSiteOf\(tab\.id\)/)
+})
+
+test('a revoke that is still pending says so instead of claiming the login is gone', async () => {
+  const log: string[] = []
+  const share: ChromeWebShare = { id: 'g', agentId: 'kite', agentName: 'Kite', site: 'a.com', importedAt: 1 }
+  await takeBackWith({ take: async () => 0, shares: async () => [share], revoke: async () => ({ status: 'pending' }), toast: (m) => log.push(m) }, 'kite', 'https://a.com/', 'a.com')
+  assert.deepEqual(log, ['Your login for a.com will be removed when Kite\u2019s browser is back'])
+  for (const f of ['renderer/src/components/WebTab.tsx', 'renderer/src/plugins/chromeimport/BrowserSettings.tsx']) assert.match(read(f), /status === 'pending'/, f)
+})
+
+test('hand-off: if the task cannot be sent, the login just shared is revoked and the page does not move', async () => {
+  const revoked: string[] = []
+  const { d, log } = deps({ send: async () => { throw new Error('offline') }, unshare: async (b, u) => { revoked.push(`${b} ${u}`) } })
+  await assert.rejects(handOffWith(d, page, 'kite', 'x', true), /offline/)
+  assert.deepEqual(revoked, ['kite https://www.travelguide.example/lisbon'])
+  assert.ok(!log.some((l) => l.startsWith('move')))
+  // nothing was shared: nothing to revoke
+  const none = deps({ send: async () => { throw new Error('offline') }, unshare: async () => { revoked.push('again') } })
+  await assert.rejects(handOffWith(none.d, page, 'kite', 'x', false))
+  assert.equal(revoked.length, 1)
+})
+
+test('a busy Bot gets the hand-off task queued; "@this page" passes the Bot\'s busy state', async () => {
+  let q: boolean | undefined
+  await handOffWith({ share: async () => ({ ok: true }), send: async (_b, _t, _p, queue) => { q = queue } }, page, 'kite', 'x', false, 'Kite', true)
+  assert.equal(q, true)
+  assert.match(read('renderer/src/plugins/chromeimport/ThisPageChip.tsx'), /busy: !!bot && bot\.status !== 'idle'/)
+  assert.match(read('renderer/src/lib/handOff.ts'), /api\.sendPrompt\(botId, text, undefined, \[ref\.id\], undefined, undefined, queue\)/)
+})
+
+test('only the tab that shows the page moves when it is handed to a Bot', () => {
+  assert.match(read('renderer/src/components/WebTab.tsx'), /e\.url === url && tab\.id === currentPage\(\)\?\.key/)
+})
+
+test('identity-provider sites start with login sharing off; others stay on; sensitive ones are still refused', () => {
+  for (const s of ['google.com', 'apple.com', 'microsoft.com', 'live.com', 'github.com', 'amazon.com', 'facebook.com', 'x.com', 'okta.com']) assert.equal(isIdentitySite(s), true, s)
+  for (const s of ['travelguide.example', 'example.com', 'notgithub.com', null]) assert.equal(isIdentitySite(s), false, String(s))
+  const sheet = read('renderer/src/plugins/boathouse-browser/HandOffSheet.tsx')
+  assert.match(sheet, /useState\(\(\) => !isIdentitySite\(siteOfUrl\(page\.url\)\)\)/)
+  assert.match(sheet, /IDENTITY_HINT\(bot\.name, site!\)/)
 })

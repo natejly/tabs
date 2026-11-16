@@ -8,7 +8,7 @@ import { openTab, replaceTab, tabId, type OpenTab } from './workbench'
  * (restored after a reload) and the "came from a Browser tab" mark for Bot browser tabs live in this small local store.
  */
 type Store = Pick<Storage, 'getItem' | 'setItem'>
-const URLS = 'boathouse.web.urls', HANDED = 'boathouse.web.handed', BOT = 'boathouse.web.bot'
+const URLS = 'boathouse.web.urls', HANDED = 'boathouse.web.handed', HANDED_SITE = 'boathouse.web.handedSite', BOT = 'boathouse.web.bot'
 const read = <T,>(key: string, dflt: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(key) ?? 'null') ?? dflt } catch { return dflt } }
 const write = (key: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(key, JSON.stringify(v)) } catch { /* private mode */ } }
 
@@ -34,11 +34,25 @@ export const isHanded = (tabId: string, st?: Store): boolean => {
   const legacy = legacyHandedId(tabId)
   return read<string[]>(HANDED, [], st).some((id) => id === tabId || id === legacy)
 }
-export function markHanded(tabId: string, on: boolean, st?: Store): void {
+/** `site`: the site handed over (its login may have been shared). Take back revokes that site's share, wherever the Bot has navigated since. */
+export function markHanded(tabId: string, on: boolean, st?: Store, site?: string | null): void {
   const legacy = legacyHandedId(tabId)
   const l = read<string[]>(HANDED, [], st).filter((x) => x !== tabId && x !== legacy)
   write(HANDED, (on ? [...l, tabId] : l).slice(-100), st)
+  const m = read<Record<string, string>>(HANDED_SITE, {}, st)
+  delete m[tabId]; delete m[legacy]
+  if (on && site) m[tabId] = site
+  const keys = Object.keys(m)
+  for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete m[k]
+  write(HANDED_SITE, m, st)
 }
+/** The site handed over with this Bot tab, if it was recorded. */
+export const handedSiteOf = (tabId: string, st?: Store): string | null => { const m = read<Record<string, string>>(HANDED_SITE, {}, st); return m[tabId] ?? m[legacyHandedId(tabId)] ?? null }
+
+/** Identity providers: one login here signs a Bot in to the whole account (mail, code, shopping, social), so sharing it is off until the owner turns it on. */
+const IDENTITY_SITES = new Set(['google.com', 'apple.com', 'microsoft.com', 'live.com', 'github.com', 'amazon.com', 'facebook.com', 'x.com', 'okta.com'])
+export const isIdentitySite = (site: string | null): boolean => !!site && IDENTITY_SITES.has(site.toLowerCase())
+export const IDENTITY_HINT = (bot: string, site: string): string => `This signs ${bot} in to your whole ${site} account.`
 
 /** The Bot the toolbar offers first: the last one used, if it still exists, else the tab's own. */
 export const lastWebBot = (ids: string[], fallback: string, st?: Store): string => { const b = read<string>(BOT, '', st); return ids.includes(b) ? b : ids.includes(fallback) ? fallback : (ids[0] ?? fallback) }
