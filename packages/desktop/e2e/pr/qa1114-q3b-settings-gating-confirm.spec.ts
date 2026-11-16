@@ -20,17 +20,17 @@ test('Act on its own asks before Settings saves it', async ({ page }) => {
 test('Panels menu updates while Dev mode changes', async ({ page, env }) => {
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await openStagePanel(page, 'Details')
-  const panels = async () => { await page.locator('.sw-btn').first().click(); return page.getByRole('group', { name: 'Panels' }) }
+  const panels = async () => page.getByRole('group', { name: 'Panel' }) // the Stage's segments
   let p = await panels()
-  await expect(p.getByRole('menuitem', { name: 'Computer' })).toBeVisible()
-  await expect(p.getByRole('menuitem', { name: 'Context' })).toHaveCount(0)
+  await expect(p.getByRole('button', { name: 'Computer' })).toBeVisible()
+  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.keyboard.press('ControlOrMeta+Shift+T')
   p = await panels()
-  await expect(p.getByRole('menuitem', { name: 'Context' })).toBeVisible()
+  await expect(p.getByRole('button', { name: 'Context' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press('ControlOrMeta+Shift+T')
   p = await panels()
-  await expect(p.getByRole('menuitem', { name: 'Context' })).toHaveCount(0)
+  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 })

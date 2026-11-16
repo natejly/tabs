@@ -3,8 +3,12 @@
 .cs-chat { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .cs-chat[hidden] { display: none; }
 /* With the Stage hidden, Open and the switcher float at the chat's top-right; the Bot's hover actions step left of them. */
-.cs-float { position: absolute; z-index: 6; top: var(--s-1); right: var(--s-2); display: flex; align-items: center; gap: var(--s-2); -webkit-app-region: no-drag; }
-.cs-chat .chat-float { right: calc(var(--cs-float-w, -8px) + 16px); }
+.cs-float { position: absolute; z-index: 6; top: var(--s-1); right: 76px; /* left of the ⋯ menu and the ⌘I button, which stay in the corner */ display: flex; align-items: center; gap: var(--s-2); -webkit-app-region: no-drag; }
+/* With the Stage open, the ⌘I button is the last control of its bar. */
+.chat-stage[data-stage='on'] .chat-float [data-shortcut='details'] { display: none; }
+.stage-seg { flex: none; }
+.stage-seg-body { position: absolute; inset: 0; overflow: auto; background: var(--bg); }
+.stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); padding: var(--s-6); }
 .stage-divider { flex: none; width: var(--s-2); margin: 0 -4px; position: relative; z-index: 5; cursor: col-resize; touch-action: none; -webkit-app-region: no-drag; }
 .stage-divider::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--text-3); opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .stage-divider:hover::after, .stage-divider:focus-visible::after { opacity: .6; }
@@ -36,7 +40,7 @@
 .sw-face { position: relative; flex: none; display: inline-flex; }
 .sw-needs { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: #f4c64e; border: 2px solid var(--surface); box-sizing: content-box; } /* amber: needs you */
 .sw-menu { position: absolute; z-index: 30; top: calc(100% + var(--s-1)); left: 0; width: 320px; max-width: calc(100vw - 32px); max-height: min(520px, 70vh); overflow-y: auto; padding: var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); box-sizing: border-box; }
-.cs-float .sw-menu { left: auto; right: 0; }
+.cs-float .sw-menu, .stage-bar .sw-menu { left: auto; right: 0; }
 .sw-head { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); font-weight: 600; color: var(--text-2); }
 .sw-row { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--radius-sm); }
 .sw-row:hover, .sw-row.on { background: var(--surface-hover); }

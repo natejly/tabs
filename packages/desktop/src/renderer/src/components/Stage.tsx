@@ -1,9 +1,10 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
+import { Tip } from '../ui'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
 import { withMotion } from '../lib/motion'
-import { clampRatio, currentItem, shownIds, stageDispatch, useStage, type StageItem } from '../lib/stage'
+import { clampRatio, currentItem, setSegment, shownIds, stageDispatch, toggleStage, useSegment, useStage, SEGMENTS, type Segment, type StageItem } from '../lib/stage'
 import { KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
@@ -11,7 +12,9 @@ import { ErrorBoundary } from '../lib/reportError'
 import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
 import { Icon } from './icons'
+import { StagePanel } from './StagePanels'
 import { StageSwitcher } from './StageSwitcher'
+import { BrowserFirstRunCard } from '../plugins/chromeimport/BrowserFirstRunCard'
 import { TileClose } from './TileClose'
 import { useCloseItem } from './useCloseItem'
 import './tabKinds'
@@ -39,13 +42,23 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, selected, selectedCrew } = useApp()
+  const { agents, crews, selected, selectedCrew, devMode } = useApp()
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
   const close = useCloseItem()
   const narrow = w > 0 && w < NARROW
-  const ids = shownIds(st)
-  const on_ = ids.length > 0
+  const owner = selected?.id ?? selectedCrew?.id ?? null
+  // Segments: Computer only when the Bot has a computer (a Bot, not a crew, with the plugin on), Context in Dev mode, Details always.
+  const avail = SEGMENTS.filter((g) => g === 'Browser' || g === 'Details' || (g === 'Computer' && selected?.kind === 'bot' && (!selected.plugins || selected.plugins.includes('computer'))) || (g === 'Context' && devMode && !!selected))
+  const stored = useSegment(owner)
+  const seg: Segment = avail.includes(stored) ? stored : 'Browser'
+  const on_ = st.shown
+  const G = useRef<Segment>('Browser')
+  // Showing an item (switcher, a Bot's page revealed, a link) puts the panel on Browser.
+  const seen = useRef(st.current)
+  useEffect(() => { if (st.current !== seen.current && st.current && owner) setSegment(owner, 'Browser'); seen.current = st.current }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
+  G.current = seg
+  const ids = seg === 'Browser' ? shownIds(st) : [] // another segment: items stay open, web pages stay mounted behind it
   const cur = currentItem(st)
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
@@ -75,7 +88,7 @@ export function ChatStage() {
       e.preventDefault(); stageDispatch({ t: 'step', dir: e.code === 'BracketLeft' ? -1 : 1 })
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (s.shown && s.current) close(s.current) })
+    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; if (G.current !== 'Browser' || !s.current) stageDispatch({ t: 'hide' }); else close(s.current) }) // another segment: ⌘W hides the panel
     return () => { window.removeEventListener('keydown', onKey, true); offClose() }
   }, [close])
 
@@ -103,34 +116,31 @@ export function ChatStage() {
     ? <Suspense fallback={null}><CrewView key={selectedCrew.id} /></Suspense>
     : selected ? <Chat key={selected.id} /> : null
   const chatHidden = narrow && on_
-  // The Bot's hover actions step left of the floating Open and switcher.
-  const float = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = float.current, host = root.current
-    if (!el || !host) { host?.style.removeProperty('--cs-float-w'); return }
-    const set = () => host.style.setProperty('--cs-float-w', `${el.offsetWidth}px`)
-    set()
-    const ro = new ResizeObserver(set)
-    ro.observe(el)
-    return () => { ro.disconnect(); host.style.removeProperty('--cs-float-w') }
-  }, [on_, st.items.length])
   return (
     <div className="chat-stage" ref={root} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined}>
       <section className="cs-chat" hidden={chatHidden} aria-label="Chat">
         {chat}
-        {!on_ && <div className="cs-float" ref={float}>{st.items.length > 0 && <StageSwitcher />}<OpenButton /></div>}
+        {!on_ && <div className="cs-float">{st.items.length > 0 && <StageSwitcher />}<OpenButton /></div>}
       </section>
       {on_ && !narrow && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
       <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" aria-hidden={on_ ? undefined : true} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow ? undefined : { width: stageW }) : { width: stageW || 480 }}>
         <div className="stage-bar">
           {narrow && <button type="button" className="btn ghost icon" aria-label="Back to chat" onClick={() => stageDispatch({ t: 'hide' })}><span className="stage-back"><Icon name="chevron" size={16} /></span></button>}
-          <StageSwitcher />
+          <div className="seg stage-seg" role="group" aria-label="Panel">
+            {avail.map((g) => <button key={g} type="button" aria-pressed={g === seg} onClick={() => owner && setSegment(owner, g)}>{g}</button>)}
+          </div>
           <span className="spacer" />
-          {cur && <button type="button" className="btn ghost icon" aria-label={`Close ${tabTitle(cur)}`} onClick={() => close(cur.id)}><Icon name="x" size={14} /></button>}
+          {seg === 'Browser' && cur && <button type="button" className="btn ghost icon" aria-label={`Close ${tabTitle(cur)}`} onClick={() => close(cur.id)}><Icon name="x" size={14} /></button>}
+          {st.items.length > 0 && <StageSwitcher />}
           <OpenButton />
+          <Tip label={`Hide details · ${MAC ? '⌘' : 'Ctrl+'}I`} side="bottom"><button type="button" className="btn ghost icon on" data-shortcut="details" aria-label="Hide details" aria-pressed onClick={toggleStage}><Icon name="panel" /></button></Tip>
         </div>
         <div className="stage-body" data-panes={ids.length}>
           {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={st.current === i.id} />)}
+          {seg !== 'Browser' && owner && <div className="stage-seg-body"><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
+          {seg === 'Browser' && ids.length === 0 && (
+            <div className="stage-empty"><BrowserFirstRunCard onOpenFavorites={() => emit('open-box')} /><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
+          )}
         </div>
       </aside>
       <BotWebHost />

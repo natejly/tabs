@@ -7,10 +7,9 @@ test('the Panels menu offers Context in Dev mode, and no Activity panel', async 
   await page.locator('.rail').waitFor()
   await openBotChat(page, 'Bot 01')
   await openStagePanel(page, 'Details')
-  await page.locator('.sw-btn').first().click()
-  const panels = page.getByRole('group', { name: 'Panels' })
-  await expect(panels.getByRole('menuitem', { name: 'Context' })).toBeVisible()
-  for (const n of ['Activity', 'Subagents']) await expect(panels.getByRole('menuitem', { name: n })).toHaveCount(0)
+  const panels = page.getByRole('group', { name: 'Panel' }) // the Stage's segments
+  await expect(panels.getByRole('button', { name: 'Context' })).toBeVisible()
+  for (const n of ['Activity', 'Subagents']) await expect(panels.getByRole('button', { name: n })).toHaveCount(0)
   await page.keyboard.press('Escape')
   const pane = await openStagePanel(page, 'Context')
   await expect(pane.getByRole('heading', { name: 'Activity' })).toHaveCount(0)

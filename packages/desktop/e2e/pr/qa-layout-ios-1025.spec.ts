@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
 import { openSettingsPage } from '../settingsNav'
 import { viewerMenu } from '../viewerMenu'
-import { PANE } from '../stage'
+import { PANE, openStagePanel } from '../stage'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, method: string, path: string, body?: unknown) => {
@@ -22,7 +22,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
-  await page.keyboard.press('ControlOrMeta+i')
+  await openStagePanel(page, 'Details')
   const pane = page.locator(PANE)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Daily rowing log')

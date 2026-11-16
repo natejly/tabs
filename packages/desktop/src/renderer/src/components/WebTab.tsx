@@ -361,7 +361,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
       </div>
-      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); showMain(id, { beside: true }) }} />}
+      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); setTimeout(() => emit('focus-composer'), 60) }} />}
     </div>
   )
 }

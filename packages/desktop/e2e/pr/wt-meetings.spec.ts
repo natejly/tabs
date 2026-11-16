@@ -15,10 +15,9 @@ test('meetings page renders, and idle bot panel hides activity panels', async ({
 
   await page.locator('.rail-bot').first().click()
   await openStagePanel(page, 'Details')
-  await page.locator('.sw-btn').first().click()
-  const panels = page.getByRole('group', { name: 'Panels' })
-  await expect(panels.getByRole('menuitem', { name: 'Details' })).toBeVisible()
-  for (const n of ['Meetings', 'Subagents', 'Coding', 'Coding sessions']) await expect(panels.getByRole('menuitem', { name: n })).toHaveCount(0)
+  const panels = page.getByRole('group', { name: 'Panel' }) // the Stage's segments
+  await expect(panels.getByRole('button', { name: 'Details' })).toBeVisible()
+  for (const n of ['Meetings', 'Subagents', 'Coding', 'Coding sessions']) await expect(panels.getByRole('button', { name: n })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.locator(PANE).getByRole('heading', { name: 'Subagents', exact: true })).toHaveCount(0)
 })
