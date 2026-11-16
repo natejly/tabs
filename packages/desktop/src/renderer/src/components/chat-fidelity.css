@@ -5,7 +5,7 @@
 [data-theme='light'] .chat { --needs: var(--warn); }
 
 /* ---- pane identity: no header bar. A ~28px Crewmate + chat name (+ muted status word) top-left; pane actions top-right, shown on hover/focus. The transcript starts right below. ---- */
-.chat .chat-bar, .chat .chat-head:not(.crew-head) { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-app-region: no-drag; }
+.chat .chat-bar, .chat .chat-head { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-app-region: no-drag; }
 .chat .chat-bar .chat-id, .chat .chat-head .chat-id { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); /* centred on the pane, independent of the actions */ height: 28px; gap: 8px; padding: 0 10px 0 4px; max-width: calc(100% - 200px); /* symmetric room for the hover actions: never overlaps them */ box-sizing: border-box; min-width: 0; background: var(--bg); /* opaque: scrolled transcript text never runs under the name */ border-radius: var(--radius-md); }
 .chat .chat-id-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .chat .chat-bar .chat-float, .chat .chat-head .chat-float { position: absolute; top: 4px; right: 8px; gap: 2px; pointer-events: auto; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
@@ -14,7 +14,7 @@
 .chat .chat-float .btn.on { background: var(--surface-hover); }
 .chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover { background: var(--surface-hover); }
 /* the transcript starts under the identity: 36px + the column's own padding */
-.chat:has(.chat-bar, .chat-head:not(.crew-head)) .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
+.chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
 @media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }
 
 /* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */

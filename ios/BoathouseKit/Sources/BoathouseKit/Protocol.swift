@@ -497,7 +497,6 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var proactivity: Proactivity?
     public var plugins: [String]?
     public var skills: [String]?
-    public var homeCrewId: String?
     public var lastActiveAt: Double?
     public var archived: Bool?
     public var pauseBotMessages: Bool?
@@ -526,7 +525,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode, autonomy
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
-        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
+        case lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -543,7 +542,6 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         proactivity = try? c.decodeIfPresent(Proactivity.self, forKey: .proactivity)
         plugins = try c.decodeIfPresent([String].self, forKey: .plugins)
         skills = try c.decodeIfPresent([String].self, forKey: .skills)
-        homeCrewId = try c.decodeIfPresent(String.self, forKey: .homeCrewId)
         lastActiveAt = try c.decodeIfPresent(Double.self, forKey: .lastActiveAt)
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived)
         pauseBotMessages = try c.decodeIfPresent(Bool.self, forKey: .pauseBotMessages)
@@ -640,7 +638,6 @@ extension CrewLayout {
 }
 
 extension Crew {
-    /// Keep member-strip order stable when changing crew membership.
     public func orderedMembers(selected: Set<String>) -> [String] {
         memberIds.filter(selected.contains) + selected.subtracting(memberIds).sorted()
     }
@@ -649,17 +646,15 @@ extension Crew {
 public struct CrewLayout: Codable, Equatable, Hashable, Sendable {
     public var order: [String]
     public var pins: [String]
-    public var members: [String: [String]]
-    public init(order: [String] = [], pins: [String] = [], members: [String: [String]] = [:]) {
-        self.order = order; self.pins = pins; self.members = members
+    public init(order: [String] = [], pins: [String] = []) {
+        self.order = order; self.pins = pins
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
         pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
-        members = try c.decodeIfPresent([String: [String]].self, forKey: .members) ?? [:]
     }
-    private enum CodingKeys: String, CodingKey { case order, pins, members }
+    private enum CodingKeys: String, CodingKey { case order, pins }
 }
 
 public struct CrewsState: Codable, Equatable, Sendable {

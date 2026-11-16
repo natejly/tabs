@@ -3,7 +3,7 @@ import XCTest
 
 final class RowMenuTests: XCTestCase {
     func testPinning() {
-        let l = CrewLayout(order: ["c"], pins: ["a"], members: [:])
+        let l = CrewLayout(order: ["c"], pins: ["a"])
         XCTAssertEqual(l.pinning("b", true).pins, ["a", "b"])
         XCTAssertEqual(l.pinning("a", true).pins, ["a"])
         XCTAssertEqual(l.pinning("a", false).pins, [])

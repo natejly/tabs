@@ -22,3 +22,13 @@ export function mentionedIds(text: string, known: Named[], chips: MentionChip[] 
   for (const c of chips) if (!ids.includes(c.id) && known.some((k) => k.id === c.id)) ids.push(c.id)
   return { ids, everyone }
 }
+
+const FILLER = new Set(['ok', 'okay', 'please', 'pls', 'everyone', 'everybody', 'all', 'guys', 'team', 'now', 'thanks', 'thx', 'you'])
+const STOPS = new Set(['stop', 'stop it', 'stop talking', 'stop replying', 'stop responding', 'stop chatting', 'quiet', 'be quiet', 'quiet down', 'quiet please', 'halt', 'hush', 'shush', 'enough', 'enough already', 'thats enough', 'that is enough', 'stand down', 'shut up'])
+/** Is this owner message only a request to stop the room? Tight on purpose: a short message made of nothing but a stop phrase (after @tags, punctuation and filler words like "everyone" or "please"). */
+export function isStop(text: string): boolean {
+  const w = text.toLowerCase().replace(/@\S+/g, ' ').replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean)
+  if (!w.length || w.length > 8) return false
+  const core = w.filter((x) => !FILLER.has(x)).join(' ')
+  return STOPS.has(core)
+}

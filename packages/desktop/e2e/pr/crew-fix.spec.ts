@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-// The crew moves Bot 01 into a folder; left behind it hides Bot 01 from the rail for every later spec in the worker.
+// Leave no crew behind for later specs in the worker.
 test.afterEach(async ({ env }) => {
   const h = { authorization: `Bearer ${env.token}` }
   const { crews } = await (await fetch(`${env.url}/api/crews`, { headers: h })).json() as { crews: { id: string; name: string }[] }
@@ -18,7 +18,7 @@ test('New crew dialog creates a crew and ⌘I shows its members', async ({ page 
   await dlg.getByRole('checkbox', { name: /Bot 01/ }).click()
   await dlg.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dlg).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Crew Rowers' }).getByText('Crew · 1 Bot')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Crew Rowers' }).getByText('1 Bot')).toBeVisible()
 
   const pane = page.locator('.right-pane')
   await expect(pane).toHaveCount(0)
