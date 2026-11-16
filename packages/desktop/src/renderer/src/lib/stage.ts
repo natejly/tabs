@@ -1,0 +1,251 @@
+import { useSyncExternalStore } from 'react'
+import type { PanelItem } from './panel'
+
+/**
+ * The Stage: what sits beside the chat. One current item (or two, side by side), hidden when nothing is open. Pure model, reducer and a tiny
+ * store (the UI is components/Stage.tsx). The chat is never an item: it is always present.
+ *
+ * - An item is { kind, ref } owned by one Bot (or crew). A browser or pane item's id also includes its Bot, so two Bots can open one address.
+ * - `current` is the focused item; `split` is [left, right] when two show at once (it always contains `current`).
+ * - `shown` is false while the owner hides the Stage; the items stay open (the switcher still lists them).
+ * - `mru` is the items, most recently viewed first (Ctrl+Tab, and where a close lands).
+ */
+export interface StageItem {
+  id: string
+  kind: string
+  /** The owning Bot or crew (colour, face, who a hand-over starts from). */
+  botId: string
+  /** What the item shows, unique within its kind: a canvas/file id, a URL, a panel name. */
+  ref: string
+  title: string
+  /** Unsaved edits: the default `canClose` asks. An item component sets it with `setDirty`. */
+  dirty?: boolean
+  /** Viewer payload for canvas, file and viewer items. */
+  item?: PanelItem
+}
+/** What a caller passes to open an item. */
+export type OpenItem = Omit<StageItem, 'id' | 'dirty'> & { id?: string }
+
+export interface StageState {
+  items: StageItem[]
+  current: string | null
+  split: [string, string] | null
+  shown: boolean
+  /** The Stage's share of the window width while the chat shows beside it. */
+  ratio: number
+  mru: string[]
+}
+export const RATIO_MIN = 0.3
+export const RATIO_MAX = 0.75
+export const RATIO_DEFAULT = 0.58
+export const stageInit: StageState = { items: [], current: null, split: null, shown: false, ratio: RATIO_DEFAULT, mru: [] }
+
+const withBot = new Set(['browser', 'pane'])
+export const itemId = (kind: string, ref: string, botId?: string): string => (withBot.has(kind) && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`)
+
+export type StageAction =
+  | { t: 'open'; item: OpenItem; beside?: boolean; focus?: boolean }
+  | { t: 'replace'; id: string; item: OpenItem }
+  | { t: 'focus'; id: string }
+  | { t: 'close'; id: string }
+  | { t: 'hide' }
+  | { t: 'unsplit' }
+  | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'dirty' | 'item'>> }
+  | { t: 'step'; dir: 1 | -1 }
+  | { t: 'recent' }
+  | { t: 'ratio'; ratio: number }
+  | { t: 'keep'; keep: (i: StageItem) => boolean }
+
+export const clampRatio = (r: number): number => Math.min(RATIO_MAX, Math.max(RATIO_MIN, r))
+const touch = (mru: string[], id: string): string[] => [id, ...mru.filter((x) => x !== id)]
+const has = (s: StageState, id: string): boolean => s.items.some((i) => i.id === id)
+
+/** Focus `id`: shown, and most recent. In a split, the other slot keeps its item; an id outside the split takes the focused slot. */
+function show(s: StageState, id: string): StageState {
+  if (!has(s, id)) return s
+  let split = s.split
+  if (split && !split.includes(id)) split = split.map((x) => (x === s.current ? id : x)) as [string, string]
+  const mru = touch(s.mru, id)
+  if (s.current === id && s.shown && split === s.split && mru[0] === s.mru[0]) return s
+  return { ...s, current: id, split, shown: true, mru }
+}
+
+export function stageReducer(s: StageState, a: StageAction): StageState {
+  switch (a.t) {
+    case 'open': {
+      const id = a.item.id ?? itemId(a.item.kind, a.item.ref, a.item.botId)
+      const next: StageState = has(s, id)
+        ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}) } : i)) }
+        : { ...s, items: [...s.items, { ...a.item, id }] }
+      if (a.focus === false) return next
+      // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
+      if (a.beside && s.shown && s.current && s.current !== id && !s.split?.includes(id)) {
+        const cur = s.current
+        return { ...next, split: s.split ? (s.split.map((x) => (x === cur ? id : x)) as [string, string]) : [cur, id], current: id, shown: true, mru: touch(s.mru, id) }
+      }
+      return show(next, id)
+    }
+    case 'replace': { // a blank page becomes what was picked, in the same place
+      const at = s.items.findIndex((i) => i.id === a.id)
+      const id = a.item.id ?? itemId(a.item.kind, a.item.ref, a.item.botId)
+      if (at < 0) return stageReducer(s, { t: 'open', item: a.item })
+      if (id === a.id) return s
+      if (has(s, id)) return show(stageReducer(s, { t: 'close', id: a.id }), id)
+      const items = [...s.items]; items[at] = { ...a.item, id }
+      const swap = (x: string) => (x === a.id ? id : x)
+      return show({ ...s, items, current: s.current && swap(s.current), split: s.split && (s.split.map(swap) as [string, string]), mru: s.mru.map(swap) }, id)
+    }
+    case 'focus': return show(s, a.id)
+    case 'close': {
+      if (!has(s, a.id)) return s
+      const items = s.items.filter((i) => i.id !== a.id)
+      const mru = s.mru.filter((x) => x !== a.id)
+      let { current, split, shown } = s
+      if (split?.includes(a.id)) { const other = split.find((x) => x !== a.id)!; split = null; if (current === a.id) current = other }
+      else if (current === a.id) current = mru.find((x) => items.some((i) => i.id === x)) ?? items.at(-1)?.id ?? null
+      if (!current) shown = false
+      return { ...s, items, mru, current, split, shown }
+    }
+    case 'hide': return s.shown ? { ...s, shown: false } : s
+    case 'unsplit': return s.split ? { ...s, split: null } : s
+    case 'patch': {
+      const cur = s.items.find((i) => i.id === a.id)
+      if (!cur) return s
+      const next = { ...cur, ...a.patch }
+      if (next.title === cur.title && next.dirty === cur.dirty && next.item === cur.item) return s
+      return { ...s, items: s.items.map((i) => (i.id === a.id ? next : i)) }
+    }
+    case 'step': {
+      if (s.items.length < 2) return s
+      const i = s.items.findIndex((x) => x.id === s.current)
+      return show(s, s.items[i < 0 ? (a.dir > 0 ? 0 : s.items.length - 1) : (i + a.dir + s.items.length) % s.items.length]!.id)
+    }
+    case 'recent': { // Ctrl+Tab: the item viewed just before this one
+      const prev = s.mru.find((x) => x !== s.current && has(s, x))
+      return prev ? show(s, prev) : s
+    }
+    case 'ratio': { const ratio = clampRatio(a.ratio); return ratio === s.ratio ? s : { ...s, ratio } }
+    case 'keep': {
+      const gone = s.items.filter((i) => !a.keep(i)).map((i) => i.id)
+      return gone.reduce((acc, id) => stageReducer(acc, { t: 'close', id }), s)
+    }
+  }
+}
+
+/** The ids on show, left to right. */
+export const shownIds = (s: StageState): string[] => (!s.shown || !s.current ? [] : s.split ?? [s.current])
+export const itemOf = (s: StageState, id: string | null | undefined): StageItem | undefined => (id ? s.items.find((i) => i.id === id) : undefined)
+export const currentItem = (s: StageState): StageItem | undefined => itemOf(s, s.current)
+
+/** A viewer item as a Stage item: canvases and docs are 'canvas', files and attachments 'file', everything else the generic viewer (meeting, code log, UI card, preview). */
+export function itemFor(item: PanelItem, botId: string): OpenItem {
+  const kind = item.type === 'canvas' || item.type === 'doc' ? 'canvas' : item.type === 'file' || item.type === 'attachment' ? 'file' : 'viewer'
+  return { kind, ref: `${item.type}:${item.id}`, botId, title: item.title, item }
+}
+/** The file or canvas this Bot's owner has on screen: sent with each message as "viewing X". */
+export function viewingItem(s: StageState, botId: string): PanelItem | null {
+  for (const id of shownIds(s)) { const i = itemOf(s, id); if (i?.botId === botId && i.item) return i.item }
+  return null
+}
+
+// ---- persistence: per window, in the renderer's local store ----
+const KEY = 'boathouse.stage'
+const OLD_KEY = 'boathouse.workbench'
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+/** Kinds of the old tab strip that have no home on the Stage. */
+const GONE = new Set(['new', 'thread', 'main'])
+
+function readItems(list: unknown): StageItem[] {
+  const seen = new Set<string>()
+  const out: StageItem[] = []
+  for (const v of Array.isArray(list) ? list : []) {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    if (!str(o.kind) || !str(o.ref) || !str(o.botId) || GONE.has(o.kind)) continue
+    const id = itemId(o.kind, o.ref, o.botId)
+    if (seen.has(id)) continue
+    seen.add(id)
+    const t: StageItem = { id, kind: o.kind, ref: o.ref, botId: o.botId, title: typeof o.title === 'string' ? o.title : '' }
+    const it = o.item as Record<string, unknown> | undefined
+    if (it && typeof it === 'object' && str(it.id) && str(it.type)) t.item = { type: it.type as PanelItem['type'], id: it.id, title: typeof it.title === 'string' ? it.title : '', ...(typeof it.version === 'number' ? { version: it.version } : {}), ...(str(it.kind) ? { kind: it.kind } : {}) }
+    out.push(t)
+  }
+  return out
+}
+/** An old pane source: a tab id, or { kind: 'tab', tabId }. A Bot's main chat pane maps to nothing. */
+const paneId = (v: unknown): string | undefined => {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  return str(v) ? v : o.kind === 'tab' && str(o.tabId) ? o.tabId : undefined
+}
+/** Old tile tree leaves in reading order. */
+function leaves(n: unknown): unknown[] {
+  const o = (n && typeof n === 'object' ? n : {}) as Record<string, unknown>
+  return 'dir' in o ? [...leaves(o.a), ...leaves(o.b)] : [o.src ?? o.bot]
+}
+
+/** Reads the Stage state, or the old workbench state (v1 and v2: tabs, a focused pane, a tile tree). Anything that cannot map is dropped; unsaved text is the item's to restore. */
+export function sanitizeState(raw: unknown): StageState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const items = readItems(r.items ?? r.tabs)
+  const ids = new Set(items.map((i) => i.id))
+  const old = !('items' in r)
+  const idOf = (v: unknown): string | undefined => { const id = paneId(v); return id && ids.has(id) ? id : undefined }
+  let current = idOf(r.current ?? r.focus)
+  let split: [string, string] | null = null
+  const pair = old ? leaves(r.layout).map(idOf).filter((x): x is string => !!x) : Array.isArray(r.split) ? r.split.map(idOf).filter((x): x is string => !!x) : []
+  if (pair.length >= 2 && pair[0] !== pair[1]) {
+    split = [pair[0]!, pair[1]!]
+    if (!current || !split.includes(current)) current = split[0]
+  }
+  const mru = [...(Array.isArray(r.mru) ? r.mru.filter((x): x is string => str(x) && ids.has(x)) : []), ...items.map((i) => i.id)].filter((x, i, a) => a.indexOf(x) === i)
+  // The old workbench always showed something (a chat pane counted): the Stage is open only when the focused pane was an item.
+  const shown = !!current && (old ? true : r.shown !== false)
+  const ratio = typeof r.ratio === 'number' && Number.isFinite(r.ratio) ? clampRatio(r.ratio) : RATIO_DEFAULT
+  return { items, current: current ?? null, split, shown, ratio, mru }
+}
+
+export function loadState(st: Store = localStorage): StageState {
+  try {
+    const cur = st.getItem(KEY)
+    if (cur) return sanitizeState(JSON.parse(cur))
+    const old = st.getItem(OLD_KEY)
+    if (!old) return stageInit
+    const s = sanitizeState(JSON.parse(old))
+    st.removeItem(OLD_KEY)
+    return s
+  } catch { return stageInit }
+}
+export function saveState(s: StageState, st: Store = localStorage): void {
+  try {
+    if (!s.items.length) return st.removeItem(KEY)
+    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => i), current: s.current, split: s.split, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+  } catch { /* private mode */ }
+}
+
+// ---- the store: one per window ----
+let state: StageState | undefined
+const subs = new Set<() => void>()
+const get = (): StageState => (state ??= typeof localStorage === 'undefined' ? stageInit : loadState())
+export function stageDispatch(a: StageAction): void {
+  const next = stageReducer(get(), a)
+  if (next === state) return
+  state = next
+  saveState(next)
+  subs.forEach((f) => f())
+}
+export const stageGet = get
+const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
+/** Test hook: replaces the window's state. */
+export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }
+
+/** Open (or focus) an item from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
+export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => stageDispatch({ t: 'open', item, ...opts })
+/** A picked choice replaces the blank item `id` in place. */
+export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
+
+/** The Bot panels that used to live in the ⌘I pane. */
+export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Subagents', 'Computer', 'Context'] as const
+export type PanelName = (typeof PANEL_NAMES)[number]
+/** Open one of a Bot's panels on the Stage. */
+export const openPanel = (botId: string, name: PanelName, opts: { beside?: boolean } = {}): void => openItem({ kind: 'pane', ref: name, botId, title: name }, opts)

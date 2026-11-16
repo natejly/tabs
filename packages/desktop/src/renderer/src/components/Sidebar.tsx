@@ -16,7 +16,6 @@ import './rail-bots.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
-import { RailHover } from './RailHover'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -25,7 +24,6 @@ import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { savedSize, Splitter, usePane } from './Splitter'
 import { appKey } from '../lib/inEditor'
-import { openMain } from '../lib/mainChat'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
@@ -35,16 +33,16 @@ const FOOT: { view: View; label: string; icon: 'library' | 'settings' }[] = [
 ]
 
 type TileProps = {
-  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string; /** A Bot: its hover card offers Open beside. */ beside?(): void
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
-/** Marks a sidebar Bot/crew drag (rail tile or wide row); ChatArea's split-screen drop zone reads this MIME type. */
-const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData('application/x-boathouse-bot', id) }
-/** The main Bot cannot be reordered, but it can still be dragged into the workbench to open its Main chat as a tile: a drag source only (no reorder state, no drop target). */
+/** Marks a sidebar Bot/crew drag (rail tile or wide row). */
+const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id) }
+/** The main Bot cannot be reordered: a drag source only (no reorder state, no drop target). */
 const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over() {}, drop() {} }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, beside, onClick, onContextMenu, onHover, children, drag }: TileProps) {
+function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   const btn = (
       <button
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
@@ -56,7 +54,7 @@ function Tile({ label, description, tip = label, active, className = '', style, 
         {children}
       </button>
   )
-  return beside ? <RailHover label={tip} onBeside={beside}>{btn}</RailHover> : <Tip label={tip} side="right">{btn}</Tip>
+  return <Tip label={tip} side="right">{btn}</Tip>
 }
 
 type Menu =
@@ -180,7 +178,7 @@ export function Sidebar() {
 
   const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
   /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
-  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : (select(a.id), openMain(a.id))
+  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
 
   // ---- drag and drop ----
   const zoneOf = (e: DragEvent, el: HTMLElement, rows?: boolean): Zone => {
@@ -243,7 +241,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} beside={a.archived || a.hidden ? undefined : () => openMain(a.id, { beside: true })} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
@@ -257,7 +255,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const drag = dragFor(id, true)!
     return (
-      <RailHover key={a.id} label={state(a, st)} onBeside={() => openMain(a.id, { beside: true })}>
+      <Tip key={a.id} label={state(a, st)} side="right">
         <button data-nav-item="" data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable onDragStart={(e) => { startDrag(e, id); if (!a.isMain) drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
@@ -271,7 +269,7 @@ export function Sidebar() {
             <span className="rail-row-prev fade">{a.status === 'waiting' ? 'Needs you' : previewText(previews[a.id] ?? '')}</span>
           </span>
         </button>
-      </RailHover>
+      </Tip>
     )
   }
   // Expanded crew row: one grouped box with the members' avatars and the crew's latest message, like the collapsed folder.

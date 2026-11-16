@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { PANE, openStagePanel } from '../stage'
 
-test('meetings page renders, and idle bot panel hides activity tabs', async ({ page }) => {
+test('meetings page renders, and idle bot panel hides activity panels', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
@@ -13,20 +14,11 @@ test('meetings page renders, and idle bot panel hides activity tabs', async ({ p
   await expect(page.getByLabel('Ask across meetings')).toHaveCount(0)
 
   await page.locator('.rail-bot').first().click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const tabs = page.getByRole('tablist', { name: 'Bot panel' })
-  await expect(tabs).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Details' })).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Library' })).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Meetings' })).toHaveCount(0)
-  await expect(tabs.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(tabs.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
-  await expect(tabs.getByRole('tab', { name: 'Coding sessions' })).toHaveCount(0)
-  await expect(page.locator('.pane-body').getByRole('heading', { name: 'Subagents', exact: true })).toHaveCount(0)
-  await tabs.getByRole('tab', { name: 'Library' }).click()
-  const body = page.locator('.pane-body')
-  await expect(body.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await expect(body.getByRole('button', { name: 'Upload' })).toHaveCount(1) // Upload to the Bot's library was added to the panel (b41c3c58)
-  await expect(body.getByRole('button', { name: 'Reveal in Finder' })).toHaveCount(0)
-  await expect(body.getByRole('button', { name: /^Trash/ })).toHaveCount(0)
+  await openStagePanel(page, 'Details')
+  await page.locator('.sw-btn').first().click()
+  const panels = page.getByRole('group', { name: 'Panels' })
+  await expect(panels.getByRole('menuitem', { name: 'Details' })).toBeVisible()
+  for (const n of ['Meetings', 'Subagents', 'Coding', 'Coding sessions']) await expect(panels.getByRole('menuitem', { name: n })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator(PANE).getByRole('heading', { name: 'Subagents', exact: true })).toHaveCount(0)
 })

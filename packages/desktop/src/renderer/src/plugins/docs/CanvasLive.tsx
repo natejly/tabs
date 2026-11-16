@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { Icon } from '../../components/icons'
+import { itemFor, openItem } from '../../lib/stage'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
 import { ContextMenu, Modal, Tip, useNow, type MenuItem } from '../../ui'
@@ -77,7 +78,7 @@ const readOpen = () => { try { return localStorage.getItem(OPEN_KEY) !== '0' } c
 
 /** Floating card on the canvas surface (left): this Bot's pinned canvases; a click switches the viewer to that one. Hidden when nothing is pinned. */
 export function PinnedCard({ canvasId, agentId }: { canvasId: string; agentId: string }) {
-  const { subscribeCanvas, panelDispatch, selectedId, routines } = useApp()
+  const { subscribeCanvas, routines } = useApp()
   const [rows, setRows] = useState<Omit<Canvas, 'html'>[]>([])
   const [open, setOpen] = useState(readOpen)
   const dead = useRef(false)
@@ -93,7 +94,7 @@ export function PinnedCard({ canvasId, agentId }: { canvasId: string; agentId: s
         <ul className="canvas-pinned-list">
           {rows.map((c) => (
             <li key={c.id} className="canvas-pinned-row">
-              <button type="button" className="canvas-pinned-open truncate" aria-current={c.id === canvasId ? 'true' : undefined} onClick={() => { if (c.id !== canvasId) panelDispatch(selectedId ?? agentId, { t: 'open', item: { type: 'canvas', id: c.id, title: c.title, version: c.version } }) }}>
+              <button type="button" className="canvas-pinned-open truncate" aria-current={c.id === canvasId ? 'true' : undefined} onClick={() => { if (c.id !== canvasId) openItem(itemFor({ type: 'canvas', id: c.id, title: c.title, version: c.version }, agentId)) }}>
                 {live(c) && <span className="live-dot" role="img" aria-label="Updates automatically" />}
                 <span className="truncate">{c.title}</span>
               </button>

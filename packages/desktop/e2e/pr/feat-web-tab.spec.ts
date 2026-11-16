@@ -1,10 +1,9 @@
 import http from 'node:http'
-import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 
 // Browser tab (kind `web`). Local fixture page only: never the internet. Written for the PR; not run (QA paused by the owner).
 // Redesign markup: the address fills the row (bold site, full URL while editing), Ask is Bot-colored, Hand to is a split button, and the hand-over confirm is a sheet on the tab (no scrim).
-test('⌘T Browser row opens a web tab; links with target=_blank open beside; Ask and Hand to Bot', async ({ page }) => {
+test('⌘T opens a browser page; links with target=_blank open beside; Ask and Hand to Bot', async ({ page }) => {
   const srv = http.createServer((req, res) => {
     res.setHeader('content-type', 'text/html')
     res.end(req.url === '/two' ? '<title>Second</title><p>two</p>' : '<title>Fixture</title><a id="l" target="_blank" href="/two">open</a><p>hello selection</p>')
@@ -13,14 +12,13 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
   const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/`
   try {
     await page.locator('.rail').waitFor()
-    await devOn(page) // the owner's Browser tab is Dev mode only
-    await page.keyboard.press('Meta+t')
-    await page.getByRole('option', { name: /^Browser/ }).first().click()
+    await page.keyboard.press('ControlOrMeta+t')
+    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
     const addr = page.getByLabel('Address')
     await expect(addr).toBeFocused()
     await addr.fill(url)
     await addr.press('Enter')
-    await expect(page.locator('.wb-tab.on')).toContainText('Fixture')
+    await expect(page.locator('.sw-btn').first()).toContainText('Fixture')
     await expect(page.locator('.web-addr-show strong')).toHaveText('127.0.0.1:' + new URL(url).port) // site in bold; the full address shows when the pill is focused
     await page.locator('.web-addr-show').click()
     await expect(page.getByLabel('Address')).toHaveValue(url)
@@ -32,7 +30,7 @@ test('⌘T Browser row opens a web tab; links with target=_blank open beside; As
     await page.getByRole('button', { name: /^Ask / }).click()
     await expect(page.locator('.page-chip').first()).toContainText('Browser tab attached') // two chat panes can each show it
     // (the sent message shows the same `.page-chip`, never the address as prose)
-    await page.locator('.wb-tab[data-tab^="web:"]').click() // below 900px the chat replaced the page's pane: return to the Browser tab
+    if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: 'Fixture' }).click() } // below 1000px the chat replaced the page: return to the Browser page
     await page.getByRole('button', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
     await expect(sheet).toContainText('its own browser profile')
@@ -54,13 +52,12 @@ test('page gets clicks and keys; a later address Enter still navigates', async (
   const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`
   try {
     await page.locator('.rail').waitFor()
-    await devOn(page) // the owner's Browser tab is Dev mode only
-    await page.keyboard.press('Meta+t')
-    await page.getByRole('option', { name: /^Browser/ }).first().click()
+    await page.keyboard.press('ControlOrMeta+t')
+    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
     const addr = page.getByLabel('Address')
     await addr.fill(base + '/')
     await addr.press('Enter')
-    await expect(page.locator('.wb-tab.on')).toContainText('Form')
+    await expect(page.locator('.sw-btn').first()).toContainText('Form')
     const box = (await page.locator('.web-view').boundingBox())!
     await page.mouse.click(box.x + 40, box.y + 40) // lands on the page's field, not an overlay
     await page.keyboard.type('alice')

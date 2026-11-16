@@ -2,6 +2,8 @@ import type { UpcomingMeeting } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
+import { stageDispatch, stageGet } from '../../lib/stage'
+import { tabKey } from '../../lib/panel'
 import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from './lib/mock'
@@ -16,15 +18,15 @@ const dismissed = new Set<string>() // for this app session; dismissing starts n
 
 /** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
 export function MeetingHost() {
-  const { openBeside, panelDispatch, agents } = useApp()
+  const { openBeside, agents } = useApp()
   const r = useRecorder()
   const [pick, setPick] = useState<UpcomingMeeting | null>(null)
   const idle = r.phase === 'idle'
 
   useEffect(() => recorder.attach({
     openBeside,
-    closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
-  }), [openBeside, panelDispatch, agents])
+    closeTab: (key) => { for (const i of stageGet().items) if (i.item && tabKey(i.item) === key) stageDispatch({ t: 'close', id: i.id }) },
+  }), [openBeside])
 
   // The assist overlay's visibility drives the recorder's fast chunking.
   useEffect(() => {

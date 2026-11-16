@@ -1,17 +1,19 @@
 import { test, expect, openBotChat } from '../fixtures'
+import { openStagePanel } from '../stage'
 
-test('the side panel shows Context in Dev mode, and no Activity tab', async ({ page }) => {
+test('the Panels menu offers Context in Dev mode, and no Activity panel', async ({ page }) => {
   await page.evaluate(() => (window as unknown as { desktop: { setDevMode(v: boolean): void } }).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await openBotChat(page, 'Bot 01')
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
+  await openStagePanel(page, 'Details')
+  await page.locator('.sw-btn').first().click()
+  const panels = page.getByRole('group', { name: 'Panels' })
+  await expect(panels.getByRole('menuitem', { name: 'Context' })).toBeVisible()
+  for (const n of ['Activity', 'Subagents']) await expect(panels.getByRole('menuitem', { name: n })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  const pane = await openStagePanel(page, 'Context')
   await expect(pane.getByRole('heading', { name: 'Activity' })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
-  await pane.getByRole('tab', { name: 'Context' }).click()
-  await expect(pane.locator('.cm-bar')).toBeVisible({ timeout: 10_000 }) // the Context tab is a meter bar + TOC now (e0fabc8d), not a 'Context window' heading
+  await expect(pane.locator('.cm-bar')).toBeVisible({ timeout: 10_000 }) // the Context panel is a meter bar + TOC (e0fabc8d), not a 'Context window' heading
 })

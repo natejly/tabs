@@ -1,36 +1,30 @@
 import { test, expect, boxOf, deleteBotsItCreates, type Box } from '../fixtures'
 
 import type { Page } from '@playwright/test'
+import { openStagePanel } from '../stage'
 
 deleteBotsItCreates()
 const SHOTS = process.env.COMPOSER_NARROW_SHOTS
 
-/** The pane's open state outlives a test (an earlier spec leaves it open) and it mounts a beat after the Bot is picked, so a visibility check races: read the toggle instead, which always says what a click would do. */
+/** The Details panel on the Stage; below 1000 px chat and Stage never share the window, so there is no narrow chat column to measure. */
 async function showPanel(page: Page) {
-  const toggle = page.getByRole('button', { name: /^(Show|Hide) side panel$/ })
+  test.skip((await page.evaluate(() => innerWidth)) < 1000, 'chat and Stage show one at a time at 900px')
+  const toggle = page.getByRole('button', { name: /^(Show|Hide) details$/ })
   await expect(toggle).toBeVisible()
-  if ((await toggle.getAttribute('aria-label')) === 'Show side panel') await toggle.click()
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await expect(pane).toBeVisible()
-  return pane
+  return openStagePanel(page, 'Details')
 }
 
 async function openPanel(page: Page) {
   await page.keyboard.press('ControlOrMeta+n') // Bot 01 owns notes.md
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const pane = await showPanel(page)
-  const back = pane.getByRole('button', { name: 'Close', exact: true })
-  if (await back.isVisible()) await back.click() // the Library remembers the file an earlier spec left open, and that view has no tab strip
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByText('notes.md', { exact: true }).first().click()
-  await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await showPanel(page)
 }
 
-/** Widest side pane the splitter allows (End key); below 1000 px the pane is a fixed 300 px with no handle. */
+/** Widest Stage the divider allows (ArrowLeft grows it, clamped). */
 async function narrowest(page: Page) {
-  const sep = page.getByRole('separator', { name: 'Resize Bot panel' })
-  if (await sep.isVisible()) { await sep.focus(); await page.keyboard.press('End') }
+  const sep = page.getByRole('separator', { name: 'Resize Stage' })
+  if (await sep.isVisible()) { await sep.focus(); for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowLeft') }
   // Measure only once the layout has settled: the pane resize and the web fonts both move the composer's boxes, and a loaded machine finishes them late.
   await page.evaluate(() => document.fonts.ready)
   let last = -1

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, test } from './fixtures'
 import { openSettingsPage } from './settingsNav'
+import { openStagePanel, panelNames } from './stage'
 
 deleteBotsItCreates()
 
@@ -80,8 +81,8 @@ test('a Claude Code task is one card in the chat, with no Coding tab', async ({ 
     const card = page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card.getByText('Add greeting').first()).toBeVisible()
-    await page.getByRole('button', { name: 'Show side panel' }).click()
-    await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('tab', { name: 'Coding' })).toHaveCount(0) // scoped: the chat's own thread tab is named after the prompt
+    await openStagePanel(page, 'Details')
+    expect(await panelNames(page)).not.toContain('Coding')
     expect(a.id).toBeTruthy()
   } finally { restore() }
 })
@@ -193,23 +194,13 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await bar.getByRole('button', { name: 'More actions' }).click()
   await bar.getByRole('menuitem', { name: 'Save to Files' }).click()
   await expect(page.getByRole('menuitem', { name: 'Saved' })).toBeVisible()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // Coding appears only while a session is active
-  await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Context' })).toHaveCount(0) // Dev mode only
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.getByRole('heading', { name: 'Files' })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Computer' }).click()
-  await expect(pane.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Details' }).click()
+  const pane = await openStagePanel(page, 'Details')
+  const names = await panelNames(page)
+  expect(names).toContain('Details')
+  expect(names).toContain('Computer')
+  for (const n of ['Subagents', 'Coding', 'Context']) expect(names).not.toContain(n) // Coding appears only while a session is active; Context is Dev mode only
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('form', { name: 'Add routine' })).toHaveCount(0) // the Details routines list (#216) only links to the Routines page; no inline form
-  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Upload' })).toHaveCount(1) // Upload to the Bot's library was added to the panel (b41c3c58)
+  const computer = await openStagePanel(page, 'Computer')
+  await expect(computer.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
 })

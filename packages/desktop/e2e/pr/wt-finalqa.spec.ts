@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 const shots = join(homedir(), 'Desktop/personal-agent/qa-shots/final')
 
@@ -88,28 +89,18 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.keyboard.press('Escape')
 
   await page.locator('.rail-bot[aria-label="Bot 01"]').click()
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+i' : 'Control+i')
-  const pane = page.locator('.right-pane')
-  await expect(pane).toBeVisible()
-  const close = pane.getByRole('button', { name: 'Hide details' })
-  const before = await close.boundingBox()
-  await pane.locator('.right-pane-in').evaluate((e) => { e.scrollTop = e.scrollHeight })
-  const after = await close.boundingBox()
-  const pb = await pane.boundingBox()
-  expect(Math.abs(after!.y - before!.y)).toBeLessThan(2)
-  expect(pb!.x + pb!.width - (after!.x + after!.width)).toBeLessThan(32)
+  await openStagePanel(page, 'Details')
   await shot(page, 'cmd-i')
 
   await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
-  await pane.getByRole('tab', { name: 'Computer' }).click()
+  const pane = await openStagePanel(page, 'Computer')
   await pane.getByRole('button', { name: 'Screen', exact: true }).click()
   // A shared React key used to leak another Screen card on each poll. Hold the count.
   await page.waitForTimeout(6000)
   await expect(page.locator('.screen-card')).toHaveCount(1)
   await expect(page.locator('.screen-slot')).toHaveCount(1)
   await shot(page, 'computer')
-  await close.click()
 
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '260'))
   await page.reload()

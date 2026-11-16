@@ -2,6 +2,7 @@ import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef
 import type { ChromeWebShare, OwnerLoginInfo, OwnerSite } from '@boathouse/protocol'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { emit } from '../lib/bus'
 import { botStyleOf } from '../lib/botColor'
 import { pageFromTab, registerWebView } from '../lib/pageAttach'
 import { setPageContext } from '../lib/pageContext'
@@ -11,9 +12,9 @@ import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, remem
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { on } from '../lib/bus'
-import { replaceTab, showMain, useWorkbench, wbDispatch } from '../lib/workbench'
+import { replaceItem, stageDispatch, useStage } from '../lib/stage'
 import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/addrSuggest'
-import { pagesOf } from '../lib/newTab'
+import { pagesOf } from '../lib/openBox'
 import { Avatar, Tip } from '../ui'
 import { siteOfUrl, webLabel, webTarget, WEB_PARTITION } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
@@ -50,20 +51,20 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, navigate, settings } = useApp()
+  const { agents, toast, navigate, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
   const addr = useRef<HTMLInputElement>(null)
   const addrShow = useRef<HTMLButtonElement>(null) // the resting pill: ⌘L clicks it to start editing
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
-  const setTitleRef = useRef(setTitle) // Workbench passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
+  const setTitleRef = useRef(setTitle) // The Stage passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
   setTitleRef.current = setTitle
   const pending = useRef<string | null>(null)
   const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [url, setUrl] = useState(start)
   const [text, setText] = useState<string | null>(null) // the address while it is being edited
   // Address-bar autocomplete (local history, bookmarks and open tabs; main matches, nothing goes to the network) and the inline completion.
-  const wb = useWorkbench()
+  const wb = useStage()
   const [typing, setTyping] = useState(false) // the owner has typed since opening the field
   const [comp, setComp] = useState('') // the selected inline completion after the typed text
   const [sug, setSug] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
@@ -196,14 +197,15 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     rememberWebBot(bot.id)
     const page = await pageFromTab(tab.id) // title, address, selection and (switchable on the chip) the page text
     setPageContext(bot.id, page ?? { title: title || webLabel(url), url })
-    showMain(bot.id, { beside: true }) // a question to the Bot goes to its Main chat, in a pane beside the page
+    select(bot.id) // a question to the Bot goes to its chat, beside the page
+    setTimeout(() => emit('focus-composer'), 60)
   }
   const openHand = () => { setPop(false); setSheet(true) }
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = (id: string, at: string) => {
     const next = botBrowserTab(id, at)
     markHanded(next.id!, true, undefined, siteOfUrl(at)) // Take back revokes this site's share, wherever the Bot goes
-    replaceTab(tab.id, next)
+    replaceItem(tab.id, next)
   }
   const stopSharing = async (g: ChromeWebShare) => {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
@@ -223,7 +225,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   const editing = text !== null || !url
   const beginEdit = () => { setText(url); setTimeout(() => { addr.current?.focus(); addr.current?.select() }, 0) }
-  const rows: AddrRow[] = typing && drop && text !== null ? addrRows(text, sug.q === text ? sug.rows : [], pagesOf(wb.tabs, webUrlOf), tab.id, settings.searchEngine) : []
+  const rows: AddrRow[] = typing && drop && text !== null ? addrRows(text, sug.q === text ? sug.rows : [], pagesOf(wb.items, webUrlOf), tab.id, settings.searchEngine) : []
   const shownText = (text ?? url) + comp
   useLayoutEffect(() => { if (comp && addr.current && text !== null) addr.current.setSelectionRange(text.length, text.length + comp.length) }, [comp, text])
   const suggestFor = (v: string, deleting: boolean) => {
@@ -242,7 +244,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const endEdit = () => { setText(null); setComp(''); setTyping(false); setSel(-1) }
   const pickRow = (r: AddrRow) => {
     endEdit(); addr.current?.blur()
-    if (r.k === 'tab') wbDispatch({ t: 'focus', id: r.p.tabId })
+    if (r.k === 'tab') stageDispatch({ t: 'focus', id: r.p.tabId })
     else go(r.k === 'site' ? r.s.url : r.url)
   }
   const addrKey = (e: ReactKey<HTMLInputElement>) => {

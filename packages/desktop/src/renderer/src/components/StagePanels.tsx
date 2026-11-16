@@ -1,29 +1,25 @@
 import { LIBRARY_ACCEPT, type Agent, type BoxResponse, type Crew, type BoxState, type Canvas, type PlanItem } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react'
-import { api, ApiError } from '../api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, EmptyState, Skeleton, Spinner, Tip, useNow, type MenuItem } from '../ui'
-import { isBinaryFile } from '../lib/uploads'
+import { Avatar, EmptyState, Skeleton, Spinner, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
 import { formatRelative } from '../lib/format'
-import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
 import { useFileDrop } from './useFileDrop'
 import { enqueueUploads } from '../lib/libraryUpload'
 import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
-import { ExpandableViewer } from './viewer/ExpandableViewer'
-import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } from '../lib/panel'
+import type { PanelItem } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
-import { PANE_TABS, boxExists, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
 import { useRecorder } from '../plugins/meetings/hooks'
-import { notePane, on } from '../lib/bus'
-import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
+import { on } from '../lib/bus'
+import { loadPaneState, savePaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
@@ -32,6 +28,9 @@ import { ThreadSection } from './ThreadSection'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from '../plugins/computer/ScreenCard'
+import { itemFor, openItem, openPanel, type PanelName, type StageItem } from '../lib/stage'
+import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
+import './stagepanels.css'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -40,158 +39,30 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
-export type Tab = PaneTab
-/** What "This thread" needs from the chat: the open thread, when its turn began, and a counter that moves with the transcript. */
-export interface ThreadInfoProps { sessionId: string; turnStart?: number; tick: number }
-const tabKey = (id: string) => `pane-tab:${id}`
-const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
-  try {
-    const raw = localStorage.getItem(tabKey(id))
-    return tabs.find((x) => x === raw) ?? 'Details'
-  } catch { return 'Details' }
-}
-
-const maxW = () => rightPaneMax(window.innerWidth)
-
-/** The viewer tabs (files, canvases, code) share this panel: `showing` = the viewer is the open view, `live` = body when there are no tabs, `onShow` = switch back to it. */
-export interface RightViewer { state: PanelState; dispatch: Dispatch<PanelAction>; live?: ReactNode; showing: boolean; onShow(): void; onPane(tab: Tab): void }
-
-export function RightPane({ agent, crew, request, plan, thread, onClose, viewer }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; thread?: ThreadInfoProps; onClose?: () => void; viewer?: RightViewer }) {
-  const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
-  const { devMode, tasks } = useApp()
-  const rec = useRecorder()
-  const [tabFull, setTabFull] = useState(false) // the active viewer tab expanded over the main panel
-  const id = (agent ?? crew)!.id
-  const tabRef = useRef<Tab>('Details')
-  const [boxState, setBoxState] = useState<{ id: string; state?: string }>({ id })
-  const shells = tasks.filter((t) => t.agentId === id && (t.kind === 'shell' || t.kind === 'cli')).length
-  const isBot = !!agent
-  // The tab appears once the Bot's computer exists. One fetch per Bot, again on a handoff click or when the Bot starts shell work (no polling here).
-  const [recheck, setRecheck] = useState(0)
-  useEffect(() => { const a = on('open-pane', () => setRecheck((n) => n + 1)); return a }, [])
-  useEffect(() => {
-    if (!isBot) return
-    let live = true
-    const load = () => api.box(id).then((b) => { if (live) setBoxState({ id, state: b.state }) }).catch(() => { if (live) setBoxState({ id, state: 'unavailable' }) })
-    void load()
-    const poll = setInterval(load, 1000)
-    return () => { live = false; clearInterval(poll) }
-  }, [id, isBot, recheck, shells])
-  const loading = boxState.id !== id
-  const TABS = useMemo(() => paneTabs({
-    dev: devMode,
-    crew: !!crew,
-    meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
-    subagents: subagentsRunning(tasks, id),
-    computer: (!agent?.plugins || agent.plugins.includes('computer')) // pre-v3 Bots have no list: keep the tab
-      && (boxExists(boxState.state) && !loading || (loading && loadTab(id, PANE_TABS) === 'Computer')),
-  }), [devMode, crew, agent?.plugins, boxState, loading, rec.meeting, rec.phase, id, tasks])
-  const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
-  // A file opened from Files fills the whole pane, with a back arrow to the list.
-  const ps = useRef<PaneState>(loadPaneState(id)) // remembered per Bot/crew: doc, fullscreen, scroll, open folders
-  const idRef = useRef(id)
-  idRef.current = id
-  const [doc, setDoc] = useState<PanelItem | null>(() => ps.current.doc ?? null)
-  const [docFull, setDocFull] = useState(() => !!ps.current.full && !!ps.current.doc)
-  const patch = (p: Partial<PaneState>) => { ps.current = { ...ps.current, ...p }; savePaneState(idRef.current, ps.current) }
-  const pane = { ...gpane, set: (n: number) => { gpane.set(n); patch({ w: n }) } } // a drag also remembers the width for this Bot/crew
-  const showDoc = (d: PanelItem | null) => { setDoc(d); setDocFull(false); patch({ doc: d ?? undefined, full: false }) }
-  const showFull = (f: boolean) => { setDocFull(f); patch({ full: f }) }
-  const bodyRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    ps.current = loadPaneState(id)
-    const d = ps.current.doc ?? null
-    setDoc(d); setDocFull(!!ps.current.full && !!d)
-    if (ps.current.w) gpane.set(ps.current.w)
-    if (d?.type === 'file') api.file(d.id).catch((e) => { if (e instanceof ApiError && e.status === 404) { setDoc(null); setDocFull(false); patch({ doc: undefined, full: false }) } }) // deleted meanwhile: back to the list
-  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const f = () => savePaneState(idRef.current, ps.current); window.addEventListener('pagehide', f); return () => { f(); window.removeEventListener('pagehide', f) } }, [])
-  useEffect(() => { if (doc) return; const t = setTimeout(() => { if (bodyRef.current && ps.current.scroll) bodyRef.current.scrollTop = ps.current.scroll }, 150); return () => clearTimeout(t) }, [doc])
-  const seenReq = useRef<number | null>(null)
-  useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = useCallback((t: Tab) => {
-    if (t !== tabRef.current) ps.current.scroll = 0
-    setTab(t)
-    try { localStorage.setItem(tabKey(id), t) } catch { /* private mode */ }
-    notePane(t)
-  }, [id])
-  tabRef.current = tab
-  useEffect(() => { document.getElementById(`pane-tab-${tab}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }) }, [tab]) // narrow window: the strip scrolls
-  useEffect(() => { notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
-  useEffect(() => {
-    if (!request || seenReq.current === request.n) return
-    if (!TABS.includes(request.tab)) return
-    seenReq.current = request.n
-    pick(request.tab)
-    if (request.doc) showDoc(request.doc)
-  }, [request, TABS, pick]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const next = shownPaneTab(tab, TABS)
-    if (next !== tab) pick(next)
-  }, [tab, TABS, pick])
-  const fo = { initialOpen: ps.current.open, onOpenChange: (open: string[]) => patch({ open }) }
-  const onKey = (e: React.KeyboardEvent) => {
-    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-    if (!d && e.key !== 'Home' && e.key !== 'End') return
-    e.preventDefault()
-    const i = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (TABS.indexOf(tab) + d + TABS.length) % TABS.length
-    pick(TABS[i]!)
-    viewer?.onPane(TABS[i]!)
-    document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
+/** A Bot's (or crew's) panel on the Stage: `tab.ref` is the panel name, `tab.botId` the owner. */
+export function StagePanel({ tab }: { tab: StageItem }) {
+  const { agents, crews } = useApp()
+  const id = tab.botId
+  const agent = agents.find((a) => a.id === id)
+  const crew = crews.crews.find((c) => c.id === id)
+  const info = useChatInfo(id)
+  const name = tab.ref as PanelName
+  const ps = loadPaneState(id) // open folders, remembered per Bot/crew
+  const fo: FolderState = { initialOpen: ps.open, onOpenChange: (open) => savePaneState(id, { ...loadPaneState(id), open }) }
+  const onView = (item: PanelItem) => openItem(itemFor(item, id))
+  const onTab = (t: PanelName) => openPanel(id, t)
+  let body
+  if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} /> : null
+  else if (agent) {
+    body = name === 'Details' ? <Details agent={agent} plan={info.plan} thread={info.thread} onTab={onTab} />
+      : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
+      : name === 'Meetings' ? <Meetings agent={agent} />
+      : name === 'Subagents' ? <Subagents agent={agent} />
+      : name === 'Computer' ? <Computer agent={agent} />
+      : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
+      : null
   }
-  const showing = !!viewer?.showing
-  const vTabs = viewer?.state.tabs ?? []
-  const vActive = vTabs.find((t) => itemKey(t) === viewer?.state.active) ?? vTabs.at(-1)
-  const vKey = vActive ? itemKey(vActive) : ''
-  useEffect(() => setTabFull(false), [vKey])
-  return (
-    <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
-      <Splitter pane={pane} edge="left" label="Resize Bot panel" />
-      {!showing && doc ? (
-        <div className={`right-pane-in pane-doc${doc.type === 'canvas' ? ' pane-bleed' : ''}`}>
-          <ExpandableViewer item={doc} expanded={docFull} onExpand={showFull} onClose={() => showDoc(null)} />
-        </div>
-      ) : (
-      <div className={`right-pane-in${showing ? ' pane-viewer' : ''}`}>
-      <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
-        {viewer && vTabs.map((t) => {
-          const k = itemKey(t)
-          const on = showing && t === vActive
-          return (
-            <div key={k} className={`panel-tab${on ? ' on' : ''}`}>
-              <button role="tab" aria-selected={on} title={t.title} onClick={() => { viewer.dispatch({ t: 'open', item: t }); viewer.onShow() }}>
-                <Icon name={t.type === 'canvas' || t.type === 'ui' ? 'panel' : 'file'} size={12} /> <span className="truncate">{t.title}</span>
-              </button>
-              <Tip label="Close tab"><button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => viewer.dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button></Tip>
-            </div>
-          )
-        })}
-        {viewer && showing && !vActive && <button role="tab" aria-selected>Working</button>}
-        {TABS.map((t) => (
-          <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={!showing && t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => { pick(t); viewer?.onPane(t) }}>{t}</button>
-        ))}
-        <span className="spacer" />
-        {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
-      </div>
-      {showing ? (
-        <div className="side-panel" aria-label="Viewer">
-          {vActive ? <ExpandableViewer item={vActive} expanded={tabFull} onExpand={setTabFull} onClose={() => { setTabFull(false); viewer!.dispatch({ t: 'close', id: itemKey(vActive) }) }} /> : viewer!.live}
-        </div>
-      ) : (
-      <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} thread={thread} onTab={pick} />)}
-        {crew && tab === 'Library' && <CrewLibrary crew={crew} />}
-        {agent && tab === 'Meetings' && <Meetings agent={agent} />}
-        {agent && tab === 'Subagents' && <Subagents agent={agent} />}
-        {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
-        {agent && tab === 'Computer' && <Computer agent={agent} />}
-        {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
-      </div>
-      )}
-      </div>
-      )}
-    </aside>
-  )
+  return <div className="stage-panel" role="region" aria-label={name}>{body ?? <EmptyState title="Nothing here" desc="This panel is only for a Bot." />}</div>
 }
 
 type FolderState = { initialOpen?: string[]; onOpenChange(o: string[]): void }
@@ -234,7 +105,7 @@ function CrewLibrary({ crew }: { crew: Crew }) {
   return <section className="pane-section"><h3 className="pane-title">Shared files</h3><BotFiles section={crew} /></section>
 }
 
-function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ThreadInfoProps; onTab?: (t: Tab) => void }) {
+function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem[]; thread?: ChatInfo['thread']; onTab?: (t: PanelName) => void }) {
   const { tasks, routines, devMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
   const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && t.kind !== 'cli') // coding tasks are cards in the chat

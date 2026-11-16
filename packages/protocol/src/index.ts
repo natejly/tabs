@@ -1791,6 +1791,8 @@ export interface DesktopApi {
     sites(query: string): Promise<OwnerSite[]>
     /** The bookmarks-bar items only, in Chrome's order (the Open box's favorites). Empty until a Bookmarks import that carries the bar flag. */
     favorites(): Promise<OwnerSite[]>
+    /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
+    home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
     /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
     suggest(text: string): Promise<OwnerSuggest>
     /** "Clear browsing history": every visited page, recorded here or imported. Bookmarks stay. */

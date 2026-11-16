@@ -20,7 +20,7 @@ async function openBot(page: Page, name: string) {
   await openBotChat(page, name)
 }
 const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
-const SURFACES = ['.right-pane', '.side-panel', '.fullview']
+const SURFACES = ['.chat-stage[data-stage="on"]', '.fullview']
 const none = async (page: Page) => { for (const s of SURFACES) await expect(page.locator(s), `${s} must not auto-open`).toHaveCount(0) }
 const approveIfAsked = async (page: Page) => {
   const ok = page.locator('button[title^="Approve"]').first()
@@ -61,13 +61,9 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   await expect(page.locator('.files-page')).toBeVisible()
 })
 
-test('empty states: a Bot with no files says No files yet in its panel and on the Files page', async ({ page, env, boot }) => {
+test('empty states: a Bot with no files says No files yet on the Files page', async ({ page, env, boot }) => {
   const bot = await newBot(env, 'empty')
   await boot(); await openBot(page, bot.name)
-  await page.keyboard.press('ControlOrMeta+i') // toggles the Bot panel
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.locator('section', { has: page.getByRole('heading', { name: 'Files' }) }).getByText('No files yet')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill('files')
   await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
@@ -102,15 +98,13 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
 test('path back: card opens a viewer; Expand, Restore, Close shows the list', async ({ page, env, boot }) => {
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
-  const tabs = page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab')
-  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true })).toBeVisible() // the card opens the file as a workbench tab (the Bot panel hosts no viewer)
-  const opened = await tabs.count()
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the card opens the file on the Stage
   await page.getByRole('button', { name: 'Expand', exact: true }).click()
   await expect(page.locator('.fullview')).toBeVisible()
   await page.locator('.fullview').getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(tabs).toHaveCount(opened - 1) // Close drops the file's tab and the chat is back
+  await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off') // Close drops the file and the Stage hides, the chat is back
   await expect(page.locator('.composer textarea')).toBeVisible()
 })
 
@@ -151,7 +145,7 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   await card.hover()
   const sp = (await bar.locator('.spacer').boundingBox())!
   await page.mouse.click(sp.x + sp.width / 2, sp.y + sp.height / 2)
-  await expect(page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true })).toBeVisible()
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
 })
 
 test('overlay bar on a v3 card: controls stay inside, Changes, History and the file menu open unclipped', async ({ page, env, boot }) => {

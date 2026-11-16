@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppOptional } from '../../context'
 import { emit } from '../../lib/bus'
-import { openMain } from '../../lib/mainChat'
 import type { Shortcut } from '../../lib/mdShortcuts'
 import { Icon } from '../icons'
 
@@ -17,8 +16,7 @@ export function useAskTarget(agentId?: string) {
     bot, color,
     ask(text: string) {
       // The composer of that Bot's chat takes the quote; if another chat (or page) is showing, go there first and let it mount.
-      // Selecting a Bot opens no pane since the workbench (#828): open its Main chat beside the viewer, or the quote has no composer to land in.
-      if (app.view !== 'chat' || app.selectedId !== bot.id || ![...document.querySelectorAll('[role="region"]')].some((r) => r.getAttribute('aria-label') === `Chat with ${bot.name}`)) { app.navigate(`chat:${bot.id}`); openMain(bot.id, { beside: true }); setTimeout(() => emit('quote-text', { agentId: bot.id, text }), 300) }
+      if (app.view !== 'chat' || app.selectedId !== bot.id || ![...document.querySelectorAll('[role="region"]')].some((r) => r.getAttribute('aria-label') === `Chat with ${bot.name}`)) { app.navigate(`chat:${bot.id}`); setTimeout(() => emit('quote-text', { agentId: bot.id, text }), 300) }
       else emit('quote-text', { agentId: bot.id, text })
     },
   }

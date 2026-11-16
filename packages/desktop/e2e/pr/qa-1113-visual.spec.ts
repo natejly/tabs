@@ -1,9 +1,8 @@
 import http from 'node:http'
-import { devOn } from '../devMode'
 import { mkdirSync } from 'node:fs'
 import { test, expect, setMainSize } from '../fixtures'
 
-// Visual review capture (QA 1113): rail + chat, New tab page, ⌘N box, Browser toolbar + autocomplete, at 1280 and 1600. Local fixture only.
+// Visual review capture (QA 1113): rail + chat, Open box (⌘T), ⌘N box, Browser toolbar + autocomplete, at 1280 and 1600. Local fixture only.
 const OUT = process.env.QA_SHOTS ?? '/Users/natejly/Desktop/personal-agent/qa-shots/qa-1113'
 test('visual capture', async ({ page, env, theme, size }) => {
   test.skip(size.width < 1000, 'needs 1280/1600 windows')
@@ -32,12 +31,11 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await page.locator('.palette input').fill('>')
       await page.screenshot({ path: `${OUT}/cmdn-commands-${tag}.png` })
       await page.keyboard.press('Escape')
-      await devOn(page) // the owner's Browser tab is Dev mode only
-      await page.keyboard.press('ControlOrMeta+t')
-      await page.screenshot({ path: `${OUT}/newtab-${tag}.png` })
-      await page.getByRole('option', { name: /^Browser/ }).first().click()
+            await page.keyboard.press('ControlOrMeta+t')
+      await page.screenshot({ path: `${OUT}/openbox-${tag}.png` })
+      await page.getByRole('option', { name: /^New browser page/ }).click()
       const addr = page.getByRole('combobox', { name: 'Address' }); await addr.fill(url); await addr.press('Enter')
-      await expect(page.locator('.wb-tab.on')).toContainText('Fixture')
+      await expect(page.locator('.sw-btn').first()).toContainText('Fixture')
       await page.screenshot({ path: `${OUT}/browser-${tag}.png` })
       await page.locator('.web-addr-show').last().click(); await page.getByRole('combobox', { name: 'Address' }).last().fill('127')
       await page.waitForTimeout(500)

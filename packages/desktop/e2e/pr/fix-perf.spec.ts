@@ -20,16 +20,3 @@ test('revisiting a chat shows its messages before the transcript refetch lands',
   await expect(page.locator('.skeleton, [class*="skeleton"]')).toHaveCount(0)
 })
 
-test('reopening the Bot panel Library after leaving the chat shows files before the refetch lands', async ({ page }) => {
-  const open = async () => {
-    await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-    const pane = page.locator('.right-pane')
-    if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
-    await pane.getByRole('tab', { name: 'Library' }).click()
-    return pane
-  }
-  await expect((await open()).getByRole('button', { name: 'notes.md', exact: true })).toBeVisible()
-  await page.locator('.rail').getByRole('button', { name: 'Bot 05' }).click()
-  await stall(page, '**/api/files/tree**')
-  await expect((await open()).getByRole('button', { name: 'notes.md', exact: true })).toBeVisible({ timeout: 1500 })
-})
