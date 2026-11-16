@@ -4,7 +4,7 @@ import type { Target } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
 import { refusal } from '../agents/exchange.js'
 import { capabilities } from './concierge.js'
-import { roleOf } from './floor.js'
+import { roleOf } from './room.js'
 import { mentionedIds } from './mentions.js'
 
 

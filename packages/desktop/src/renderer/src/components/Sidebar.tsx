@@ -9,7 +9,7 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { rowState, rowWords, type RowState } from '../lib/rowStatus'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
-import { dropOn, moveToCrew, nudge, pin, railBubble, railModel, railMood, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { dropOn, nudge, pin, railBubble, railModel, railMood, rowZone, unlistedBots, unpin, type DropTarget, type Zone } from '../lib/rail'
 import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
 import { CALLS } from '../lib/bean'
 import './rail-bots.css'
@@ -153,6 +153,12 @@ export function Sidebar() {
     setCrews({ ...st, layout: next })
     api.saveLayout(next).then(setCrews).catch(() => api.crews().then(setCrews).catch(() => {}))
   }
+  /** A Bot joins a crew room (copy, not move): it keeps its own rail row, chats and settings. */
+  const addToCrew = (crewId: string, botId: string) => {
+    const c = st.crews.find((x) => x.id === crewId)
+    if (!c || c.memberIds.includes(botId)) return
+    api.updateCrew(crewId, { memberIds: [...c.memberIds, botId] }).then(() => api.crews().then(setCrews)).catch(notifyError)
+  }
   const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents(); void refreshRoutines() }
   // Warm the transcript cache while the pointer rests on a Bot, so the click renders instantly.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -180,7 +186,7 @@ export function Sidebar() {
   const zoneOf = (e: DragEvent, el: HTMLElement, rows?: boolean): Zone => {
     const r = el.getBoundingClientRect()
     const y = (e.clientY - r.top) / r.height
-    if (rows) return rowZone(layout, dragId ?? '', el.dataset.id ?? '', y)
+    if (rows) return rowZone(crewIds, dragId ?? '', el.dataset.id ?? '', y)
     return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'
   }
   /** `rows`: an expanded-sidebar row (halves, not thirds). */
@@ -191,7 +197,7 @@ export function Sidebar() {
     over: (e, el) => {
       if (!dragId) return
       const zone = zoneOf(e, el, rows)
-      if (!dropOn(layout, dragId, { id, zone })) return setOver((o) => (o ? null : o))
+      if (!dropOn(layout, dragId, { id, zone }, crewIds)) return setOver((o) => (o ? null : o))
       e.preventDefault()
       e.stopPropagation()
       setOver((o) => (o?.id === id && o.zone === zone ? o : { id, zone }))
@@ -206,13 +212,14 @@ export function Sidebar() {
   const finish = (t: DropTarget) => {
     const d = dragId
     setDragId(null); setOver(null)
-    const r = d ? dropOn(layout, d, t) : null
+    const r = d ? dropOn(layout, d, t, crewIds) : null
     if (!r) return
     if ('createWith' in r) setNaming(r.createWith)
+    else if ('addToCrew' in r) addToCrew(r.addToCrew[0], r.addToCrew[1])
     else apply(r.layout)
   }
   const pinZone = {
-    onDragOver: (e: DragEvent) => { if (dragId && dropOn(layout, dragId, { pin: true })) { e.preventDefault(); setOver({ id: 'pin', zone: 'pin' }) } },
+    onDragOver: (e: DragEvent) => { if (dragId && dropOn(layout, dragId, { pin: true }, crewIds)) { e.preventDefault(); setOver({ id: 'pin', zone: 'pin' }) } },
     onDragLeave: () => setOver((o) => (o?.id === 'pin' ? null : o)),
     onDrop: (e: DragEvent) => { e.preventDefault(); finish({ pin: true }) },
   }
@@ -344,7 +351,6 @@ export function Sidebar() {
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...copyId]
     const pinned = layout.pins.includes(a.id)
-    const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
     const remove: MenuItem = m.del
       ? { label: `Delete ${a.name}? Click to confirm`, icon: 'check', danger: true, onSelect: () => { api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) } }
       : { label: 'Delete', icon: 'trash', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
@@ -354,10 +360,12 @@ export function Sidebar() {
       unread,
       { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
       {
-        label: 'Move to crew', icon: 'folder' as const, sub: [
-          ...st.crews.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToCrew(layout, a.id, s.id)) })),
+        label: 'Crews', icon: 'folder' as const, sub: [
+          ...st.crews.map((c) => {
+            const on = c.memberIds.includes(a.id)
+            return { label: c.name, checked: on, onSelect: () => { api.updateCrew(c.id, { memberIds: on ? c.memberIds.filter((m) => m !== a.id) : [...c.memberIds, a.id] }).then(() => api.crews().then(setCrews)).catch(notifyError) } }
+          }),
           { label: 'New crew…', onSelect: () => setNaming([a.id]) },
-          ...(mine ? [{ label: 'Remove from crew', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
         ],
       },
       newChat,
@@ -393,8 +401,6 @@ export function Sidebar() {
       { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(notifyError) } })) },
       { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(c.id) },
       'sep',
-      { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ homeCrewId: c.id }) },
-      'sep',
       ungroup,
       remove,
     ]
@@ -417,15 +423,8 @@ export function Sidebar() {
   const kbd = /Mac/.test(navigator.platform) ? '⌘N' : 'Ctrl+N'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
-  const pinSet = new Set(model.pinned)
-  const sections: RailSection[] = (() => {
-    const base = railSections(model, railAgents, view === 'chat' ? selectedId : null)
-    const i = base.findIndex((s) => !s.crew)
-    const withHome = !home ? base : i < 0 ? [...base, { crew: null, ids: [home.id] }] : base.map((s, n) => n === i ? { ...s, ids: [home.id, ...s.ids] } : s)
-    return withHome.map((s) => ({ ...s, ids: s.ids.filter((id) => !pinSet.has(id)) })).filter((s) => s.ids.length > 0 || !!s.crew)
-  })()
   // ⌘1-9 open Bots in the order the rail renders them; badges come from data-shortcut={slot(id)}.
-  const order = [...model.pinned, ...(wide ? wideRail(sections).chats : recentIds)]
+  const order = [...model.pinned, ...recentIds]
   const slot = (id: string) => { const n = order.indexOf(id); return n >= 0 && n < 9 ? `agent:${n + 1}` : undefined }
   const orderRef = useRef(order)
   orderRef.current = order
@@ -461,16 +460,16 @@ export function Sidebar() {
               {model.pinned.map(row)}
             </section>
           )}
-          {wideRail(sections).crews.length > 0 && (
+          {model.crews.length > 0 && (
             <section className="rail-sec">
               <Tip label="Crews" side="right"><span className="rail-sec-head">Crews</span></Tip>
-              {wideRail(sections).crews.map(crewRow)}
+              {model.crews.map((t) => crewRow(t.crew))}
             </section>
           )}
-          {wideRail(sections).chats.length > 0 && (
+          {recentIds.length > 0 && (
             <section className="rail-sec">
-              <Tip label={devMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{devMode ? 'Unassigned' : 'Chats'}</span></Tip>
-              {wideRail(sections).chats.map(row)}
+              <Tip label="Chats" side="right"><span className="rail-sec-head">Chats</span></Tip>
+              {recentIds.map(row)}
             </section>
           )}
           {unlisted.length > 0 && (

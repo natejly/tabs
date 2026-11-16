@@ -24,7 +24,6 @@ extension AppState {
         look(1, "envelope", "cap", "round", "scarf", "blue"); look(2, "terminal", "headphones", "goggles", "none", "green"); look(3, "cursor", "beanie", "shades", "mug", "purple")
         look(4, "star", "crown", "monocle", "bowtie", "gold"); look(5, "calendar", "tophat", "square", "tie", "red")
         agents[3].markedUnread = true
-        agents[2].homeCrewId = "c1"; agents[3].homeCrewId = "c1"
         crews = decode(#"{"crews":[{"id":"c1","name":"coding","memberIds":["cc","cursor"]}],"layout":{"order":["c1"],"pins":["inbox"],"members":{"c1":["cc","cursor"]}}}"#)
         previews = [
             "main": "Morning. Two things need you today.",

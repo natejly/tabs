@@ -219,7 +219,7 @@ export function Workbench() {
     const offNew = on('new-conversation', () => {
       const st = W.current
       const bot = paneTab(st, st.focus)?.botId ?? SEL.current ?? A.current[0]?.id
-      if (bot) openNewTab(bot)
+      if (bot && A.current.some((a) => a.id === bot)) openNewTab(bot) // a crew room is one continuous chat: no new tab
     })
     return () => { window.removeEventListener('keydown', onKey, true); offClose(); offNew() }
   }, [activate, closeTab])
