@@ -281,6 +281,8 @@ export class Approvals {
   chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
   revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
+  /** Start fresh: the chat's Mac grant and the record of which outside sources the owner saw with it go together. */
+  forgetMac = (sid: string): void => void this.macChats.delete(sid)
   allowMac = (sid: string, seen: Iterable<string> = []): void => void this.macChats.set(sid, new Set(seen))
   macSeen = (sid: string): ReadonlySet<string> => this.macChats.get(sid) ?? new Set()
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)

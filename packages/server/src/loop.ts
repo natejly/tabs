@@ -20,7 +20,7 @@ import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
-import { pruneImages, stubImages } from './transcript.js'
+import { afterFresh, pruneImages, stubImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
@@ -40,7 +40,7 @@ import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { turnOutcome, wroteBy, type CallRec, type Outcome } from './outcome.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
-import { dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { forgetMemo, dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
@@ -435,6 +435,8 @@ export class Loop {
   constructor(private ctx: Ctx) {}
 
   hasActiveRun = (agentId: string): boolean => this.runsOf(agentId).length > 0
+  /** A run or a parallel side turn is going. */
+  isBusy = (agentId: string): boolean => this.hasActiveRun(agentId) || this.sides.has(agentId)
   /** One run per chat (thread), keyed by its session id. */
   private runs = new Map<string, Run>()
   private runsOf = (agentId: string): Run[] => [...this.runs.values()].filter((r) => r.agentId === agentId)
@@ -450,6 +452,8 @@ export class Loop {
   /** Start fresh: the chat's outside-content latch goes with the context it described (memory and kv both, so a restart does not bring it back), and so do its "allow in this chat" rules. Callers guarantee nothing before the cut can reach the model again. */
   forgetChat(agentId: string, sessionId: string): void {
     this.chatTaint.delete(sessionId)
+    forgetMemo(this.ctx.db, sessionId)
+    this.ctx.approvals.forgetMac(sessionId)
     this.ctx.db.prepare('DELETE FROM settings WHERE key=?').run(`chattaint:${sessionId}`)
     for (const r of this.ctx.approvals.chatRulesFor(agentId)) this.ctx.approvals.revokeChatRule(agentId, r.id)
   }
@@ -465,7 +469,7 @@ export class Loop {
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
-    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'That is an old thread and it is read only. Message the Bot in its Main chat.')
+    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
@@ -578,7 +582,7 @@ export class Loop {
     if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted && (!run.turn || run.turn.sid === cur)) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
     for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted && s.sid.startsWith(`${cur}~`)) out.push({ messageId: s.messageId, text: s.text })
     if (replyTo) {
-      const entries = this.ctx.tx.page(agentId, undefined, 200, cur)
+      const entries = afterFresh(this.ctx.tx.page(agentId, undefined, 200, cur))
       for (const l of out) l.replyEntryIds = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.replyTo === l.messageId).map((e) => e.entryId)
     }
     return out
@@ -965,7 +969,7 @@ export class Loop {
     const { ctx } = this
     for (const agent of ctx.agents.list()) {
       if (this.hasActiveRun(agent.id)) continue
-      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
+      const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat' && (!q.sid || q.sid === agent.currentSessionId)) // a message queued in another chat is not run again from here
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
       const left = this.interruptedOf(agent)
       // A turn parked on a restored approval card waits for the owner's answer (which resumes it). An answered card is the owner's Resume: holdResume does not hold it.

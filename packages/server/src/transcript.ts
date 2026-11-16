@@ -7,6 +7,12 @@ import { log } from './log.js'
 
 const row = (r: unknown): Entry => JSON.parse((r as { data: string }).data) as Entry
 
+/** The entries after the latest Start fresh divider (all of them when there is none). For any page of a chat that feeds a model. */
+export function afterFresh(entries: Entry[]): Entry[] {
+  const at = entries.map((e) => e.body.kind === 'notice' && e.body.fresh === true).lastIndexOf(true)
+  return at < 0 ? entries : entries.slice(at + 1)
+}
+
 /**
  * The only output channel. `seq` is per-agent monotonic and fixed at creation;
  * every add/update stamps a fresh global `updatedSeq` so SSE replay can resume.
@@ -127,7 +133,9 @@ export class Transcript {
   }
 
   /** P7: past user/assistant text containing any query word, best match then newest first. ponytail: LIKE scan of the newest 3000 rows, FTS5 if this gets slow. */
-  search(agentId: string, query: string, sinceMs: number, limit = 20): Entry[] {
+  search(agentId: string, query: string, sinceMs: number, limit = 20, modelFacing = false): Entry[] {
+    // modelFacing: text above a chat's latest Start fresh divider must not reach a model through search
+    const cut = new Map(modelFacing ? (this.db.prepare("SELECT session_id AS s, MAX(seq) AS q FROM entries WHERE agent_id=? AND kind='notice' AND json_extract(data,'$.body.fresh')=1 GROUP BY session_id").all(agentId) as { s: string; q: number }[]).map((r) => [r.s, r.q] as const) : [])
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     const rows = this.db
       .prepare("SELECT data FROM entries WHERE agent_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq DESC LIMIT 3000")
@@ -135,7 +143,7 @@ export class Transcript {
       .map(row)
     const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
     return rows
-      .filter((e) => e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))))
+      .filter((e) => e.seq > (cut.get(e.sessionId) ?? 0) && e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))))
       .map((e) => ({ e, n: words.filter((w) => textOf(e).includes(w)).length }))
       .filter((x) => x.n > 0)
       .sort((a, b) => b.n - a.n) // stable: newest first within equal scores
