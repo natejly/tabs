@@ -1,7 +1,8 @@
 import type { PanelItem } from './panel'
 /** App-wide event bus. Events: 'new-conversation' (⌘T), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'open-doc' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert' | 'dictate-toggle' | 'dictate-cancel' | 'focus-composer' | 'toggle-sidebar' | 'cheatsheet' | 'attach-library' | 'close-focus' | 'omnibox'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'open-doc' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert' | 'dictate-toggle' | 'dictate-cancel' | 'focus-composer' | 'toggle-sidebar' | 'cheatsheet' | 'attach-library' | 'close-focus' | 'omnibox' | 'page-handed-off'
+/** 'page-handed-off' carries { botId, url }: a page was handed to a Bot (toolbar, drag, "@ this page"); whatever shows that page swaps it for the Bot's view. */
 /** 'close-focus' (⌘W with no popover, menu or modal open): the focused split tile closes, else the open thread (Chat). See lib/closeKey.ts. */
 /** 'focus-composer' carries { agentId } (a widget's Revise button). */
 /** 'dictate-toggle' / 'dictate-cancel' (⌘D / Esc in the composer) carry the agentId string. */

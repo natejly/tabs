@@ -64,7 +64,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone', 'ntfy', 'push', 'alerts'] }),
   e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.logins', 'Logins', 'privacy', { ios: true, cond: true, kw: ['chrome', 'cookies', 'sites'], was: ['Chrome logins'] }),
-  e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['import from chrome', 'cookies', 'passwords', 'bookmarks', 'history', 'saved passwords', 'autofill', 'address bar'] }),
+  e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'] }),
+  e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
+  e('general.browser-history', 'Browsing history', 'general', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
+  e('general.browser-shared', 'Shared with Bots', 'general', { scope: 'mac', kw: ['login', 'revoke', 'hand to', 'stop sharing'] }),
+  e('general.browser-default', 'Make Boathouse your default browser', 'general', { scope: 'mac', kw: ['links', 'open links'] }),
   e('general.dev-mode', 'Dev mode', 'general', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
   e('general.setup', 'Setup', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'welcome'] }),
 

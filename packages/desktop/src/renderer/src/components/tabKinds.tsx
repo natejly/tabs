@@ -4,6 +4,7 @@ import { TileCtx } from '../lib/tileContext'
 import { registerTabKind, type TabViewProps } from '../lib/tabKinds'
 import { replaceTab, wbDispatch } from '../lib/workbench'
 import { forgetWeb, isHanded, markHanded, newWebTab } from '../lib/webTab'
+import { takeBack as takeBackLogin } from '../lib/handOff'
 import { BotBrowserPeek } from '../plugins/boathouse-browser/Peek'
 import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
@@ -58,10 +59,11 @@ function Preview(p: TabViewProps) {
 
 /** `browser` tab: `tab.botId` is the Bot whose own browser it shows; `tab.ref` is that Bot's id, or an http(s) address to open there (the omnibox).  Closing the tab drops its socket, which hands back any take-over it started (server side). */
 function BrowserKind({ tab, setTitle }: TabViewProps) {
+  const { toast } = useApp()
   // A tab handed over from a Browser tab can go back: the Bot's browser address (and, if shared, its login for that site) returns to a Browser tab in this place.
   const takeBack = isHanded(tab.id) ? async (url: string) => {
     const at = url || tab.ref
-    await window.desktop.web?.take(tab.botId, at).catch(() => 0) // the login first, so the page opens signed in
+    await takeBackLogin(tab.botId, at, toast) // the login comes back first, so the page opens signed in; then this Bot's share is revoked
     markHanded(tab.id, false)
     replaceTab(tab.id, newWebTab(tab.botId, /^https?:\/\//i.test(at) ? at : undefined))
   } : undefined

@@ -76,17 +76,23 @@ export function loginsFromRows(rows: Row[], key: Buffer): OwnerLogin[] {
   return [...out.values()]
 }
 
-/** Chrome's Bookmarks file (bar, other, mobile) flattened to rows, folders skipped, web addresses only. */
+/** Chrome's Bookmarks file (bar, other, mobile) flattened to rows, folders skipped, web addresses only. A direct child of the bookmarks bar is flagged `bar` (Chrome's favorites). */
 export function bookmarksOf(json: string): OwnerSite[] {
   const out: OwnerSite[] = []
-  const walk = (n: any): void => {
+  const walk = (n: any, bar: boolean): void => {
     if (!n || out.length >= CAPS.bookmarks) return
-    if (n.type === 'url' && isWebUrl(String(n.url ?? ''))) out.push({ kind: 'bookmark', title: str(n.name || n.url, 200), url: str(n.url, 2000), at: Math.max(0, Math.round(num(n.date_added) / 1000 - WIN_EPOCH_S * 1000)) })
-    for (const c of Array.isArray(n.children) ? n.children : []) walk(c)
+    if (n.type === 'url' && isWebUrl(String(n.url ?? ''))) out.push({ kind: 'bookmark', title: str(n.name || n.url, 200), url: str(n.url, 2000), at: Math.max(0, Math.round(num(n.date_added) / 1000 - WIN_EPOCH_S * 1000)), ...(bar ? { bar: true } : {}) })
+    for (const c of Array.isArray(n.children) ? n.children : []) walk(c, false)
   }
-  try { for (const r of Object.values((JSON.parse(json) as { roots?: Record<string, unknown> }).roots ?? {})) walk(r) } catch { /* unreadable: none */ }
+  try {
+    const roots = (JSON.parse(json) as { roots?: Record<string, any> }).roots ?? {}
+    for (const [k, r] of Object.entries(roots)) for (const c of k === 'bookmark_bar' && Array.isArray(r?.children) ? r.children : [r]) walk(c, k === 'bookmark_bar')
+  } catch { /* unreadable: none */ }
   return out
 }
+
+/** The favorites: the bookmarks-bar items only, in Chrome's order (what the Open box lists). */
+export const favoritesOf = (store: Pick<OwnerStore, 'bookmarks'>, limit = 12): OwnerSite[] => store.bookmarks.filter((b) => b.bar).slice(0, limit).map((b) => ({ kind: b.kind, title: b.title, url: b.url, at: b.at, bar: true }))
 
 /** `urls` rows (newest first) to history rows: the last 90 days, web addresses only. */
 export function historyOf(rows: Row[], nowMs: number): HistoryRow[] {

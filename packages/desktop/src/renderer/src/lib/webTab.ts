@@ -67,16 +67,18 @@ export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): stri
 export const browserTabLabel = (who: 'bot' | 'you' | 'chrome', bot?: string, page?: string): string =>
   [browserWho(who, bot), page].filter(Boolean).join(' \u2014 ')
 
-export const HAND_TITLE = (bot: string): string => `Hand this tab to ${bot}?`
-export const HAND_LIMIT = (bot: string): string => `${bot} opens this address in its own browser, not in this tab. Sends, payments and sign-ins there still ask you first.`
-export const LOGIN_LABEL = (bot: string, site: string): string => `Let ${bot} use your login for ${site}`
+export const HAND_TITLE = (bot: string): string => `Hand this page to ${bot}?`
+export const HAND_TASK_LABEL = (bot: string): string => `What should ${bot} do?`
+export const HAND_TASK_DEFAULT = 'Finish this for me'
+export const HAND_LIMIT = (bot: string): string => `${bot} browses in its own browser profile and never touches yours, except the one site\u2019s login you choose to share. Bots never see your passwords.`
+export const HAND_LINES = (bot: string): string[] => [`The page becomes ${bot}\u2019s view, with the steps in its chat. Sends, payments and sign-ins still ask you first. Take it back at any time; nothing is closed.`]
+export const LOGIN_LABEL = (site: string): string => `Share my login for ${site}`
 
-/** Why a bank or identity site cannot share its login from a tab (the server refuses it with the same words). */
-export const SENSITIVE_REASON = (site: string): string => `${site} can move money or reset other accounts, so a login is not shared from a browser tab. Use Import from Chrome and type the site's name.`
+/** Why a bank or identity site cannot share its login (the server refuses it too). */
+export const SENSITIVE_REASON = (site: string, bot = 'The Bot'): string => `${site} can move money or reset other accounts, so its login is never shared. ${bot} can still open the page in its own browser, signed out.`
 /** Whether the hand-over sheet may offer to share this site's login. */
 export const canShareLogin = (site: string | null): site is string => !!site && !isSensitiveSite(site)
-export const HAND_LINES = (bot: string): string[] => [`The tab becomes ${bot}\u2019s browser view, with the steps beside it.`, 'You can take it back at any time. Nothing is closed.']
-export const LOGIN_HINT = (bot: string, site: string): string => `Only cookies for ${site} are copied, kept sealed on this Mac, and never shown to ${bot}. Remove them any time in Settings, Logins.`
+export const LOGIN_HINT = (bot: string, site: string): string => `Only cookies for ${site} are copied, kept sealed on this Mac, and never shown to ${bot}. Remove them any time in Settings, Browser.`
 export const SHARE_NOTE = (bot: string): string => `Cookies for this site are sealed on this Mac. ${bot} never sees them, and sends still ask you first.`
 
 /** The badge text: the picked Bot first when it is one of the sharers, then "+N" for the rest. Null when nobody has the login. */

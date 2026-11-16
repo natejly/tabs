@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { bookmarksOf, cookieToDetails, fillScript, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
+import { bookmarksOf, cookieToDetails, favoritesOf, fillScript, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
 const PASSWORD = 'fake-keychain-password'
@@ -172,4 +172,19 @@ test('inline completion: typed text kept, completed from the best address, never
   assert.equal(inlineComplete('', rows), undefined)
   const s = suggest({ bookmarks: [], history: [H('https://github.com/', 'GitHub', 5, 1)] }, 'gi', NOW)
   assert.equal(s.inline, 'github.com'); assert.equal(s.rows.length, 1)
+})
+
+test('favorites: only direct children of the bookmarks bar, in Chrome order; folders, other and mobile bookmarks stay out', async () => {
+  const root = fixture()
+  const u = (name: string, url: string) => ({ type: 'url', name, url })
+  writeFileSync(join(root, 'Default', 'Bookmarks'), JSON.stringify({ roots: {
+    bookmark_bar: { type: 'folder', children: [u('Mail', 'https://mail.example.com/'), { type: 'folder', name: 'Work', children: [u('Wiki', 'https://wiki.example.com/')] }, u('Evil', 'javascript:alert(1)'), u('Calendar', 'https://cal.example.com/')] },
+    other: { type: 'folder', children: [u('Recipes', 'https://recipes.example.com/')] },
+    synced: { type: 'folder', children: [u('Phone', 'https://phone.example.com/')] },
+  } }))
+  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: false }, { root, now: () => NOW })
+  assert.deepEqual(r.bookmarks.map((b) => b.title), ['Mail', 'Wiki', 'Calendar', 'Recipes', 'Phone'], 'every bookmark is still searchable')
+  assert.deepEqual(favoritesOf({ bookmarks: r.bookmarks }).map((b) => [b.title, b.url]), [['Mail', 'https://mail.example.com/'], ['Calendar', 'https://cal.example.com/']])
+  assert.equal(favoritesOf({ bookmarks: r.bookmarks }, 1).length, 1)
+  assert.deepEqual(favoritesOf({ bookmarks: [{ kind: 'bookmark', title: 'Old', url: 'https://old.example.com/', at: 0 }] }), [], 'an import from before the bar flag has no favorites until imported again')
 })
