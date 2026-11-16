@@ -158,7 +158,11 @@ export const ledgerEffects = (db: DB, agentId: string, sessionId: string): Check
 
 export function clearCheckpoint(db: DB, agentId: string): void {
   kvSet(db, keyOf(agentId), '')
-  db.prepare('DELETE FROM settings WHERE key=?').run(ledgerKey(agentId)) // the ledger of what the plan already sent goes with it
+}
+
+/** Start fresh: what the last plan already sent must not follow the owner into a new topic. (A finished run keeps it: clearCheckpoint leaves the ledger.) */
+export function clearLedger(db: DB, agentId: string): void {
+  db.prepare('DELETE FROM settings WHERE key=?').run(ledgerKey(agentId))
 }
 
 export function toPlanItems(todos: DagStep[]): PlanItem[] {
