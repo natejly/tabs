@@ -48,6 +48,7 @@ export type StageAction =
   | { t: 'replace'; id: string; item: OpenItem }
   | { t: 'focus'; id: string }
   | { t: 'close'; id: string }
+  | { t: 'show' }
   | { t: 'hide' }
   | { t: 'unsplit' }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'dirty' | 'item'>> }
@@ -106,6 +107,7 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (!current) shown = false
       return { ...s, items, mru, current, split, shown }
     }
+    case 'show': return s.shown ? s : { ...s, shown: true }
     case 'hide': return s.shown ? { ...s, shown: false } : s
     case 'unsplit': return s.split ? { ...s, split: null } : s
     case 'patch': {
@@ -240,12 +242,45 @@ export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
 export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }
 
 /** Open (or focus) an item from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
-export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => stageDispatch({ t: 'open', item, ...opts })
+export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => { if (opts.focus !== false) setSegment(item.botId, 'Browser'); stageDispatch({ t: 'open', item, ...opts }) }
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
-/** The Bot panels that used to live in the ⌘I pane. */
+/** The Stage is the ⌘I right panel: Browser (the page view) plus these three Bot panels as segments. */
+export const SEGMENTS = ['Browser', 'Computer', 'Details', 'Context'] as const
+export type Segment = (typeof SEGMENTS)[number]
+/** Panels that are not segments (Library, Meetings, Subagents) open as items in the Browser segment's list. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Subagents', 'Computer', 'Context'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
-/** Open one of a Bot's panels on the Stage. */
-export const openPanel = (botId: string, name: PanelName, opts: { beside?: boolean } = {}): void => openItem({ kind: 'pane', ref: name, botId, title: name }, opts)
+
+// ---- the segment each Bot's panel was last on (boathouse.pane:<id> tab, as the old right pane kept it) ----
+const segs = new Map<string, Segment>()
+const segSubs = new Set<() => void>()
+const segKey = (id: string): string => `boathouse.pane:${id}`
+const isSeg = (v: unknown): v is Segment => (SEGMENTS as readonly string[]).includes(v as string)
+export function segmentOf(botId: string | null | undefined): Segment {
+  if (!botId) return 'Browser'
+  let v = segs.get(botId)
+  if (!v) {
+    try { const raw = JSON.parse(localStorage.getItem(segKey(botId)) ?? 'null') as { tab?: string } | null; v = isSeg(raw?.tab) ? raw!.tab as Segment : undefined } catch { /* private mode */ }
+    segs.set(botId, v ?? 'Browser')
+    v = segs.get(botId)
+  }
+  return v!
+}
+export function setSegment(botId: string, seg: Segment): void {
+  if (segmentOf(botId) === seg) return
+  segs.set(botId, seg)
+  try { const raw = JSON.parse(localStorage.getItem(segKey(botId)) ?? 'null') ?? {}; localStorage.setItem(segKey(botId), JSON.stringify({ ...raw, tab: seg })) } catch { /* private mode */ }
+  segSubs.forEach((f) => f())
+}
+export const useSegment = (botId: string | null | undefined): Segment => useSyncExternalStore((f) => (segSubs.add(f), () => void segSubs.delete(f)), () => segmentOf(botId))
+/** ⌘I and the panel button: show or hide the Stage. */
+export const toggleStage = (): void => stageDispatch({ t: get().shown ? 'hide' : 'show' })
+
+/** Open one of a Bot's panels: a segment on the Stage, or (Library, Meetings, Subagents) an item in the Browser segment. */
+export function openPanel(botId: string, name: PanelName, opts: { beside?: boolean } = {}): void {
+  if ((SEGMENTS as readonly string[]).includes(name)) { setSegment(botId, name as Segment); stageDispatch({ t: 'show' }); return }
+  setSegment(botId, 'Browser')
+  openItem({ kind: 'pane', ref: name, botId, title: name }, opts)
+}

@@ -67,7 +67,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')
-  await expect(botItem).toHaveCount(1, { timeout: 20_000 })
+  await expect(page.locator('.sw-btn').first()).toContainText('1 open', { timeout: 20_000 }) // listed under "Bots are using"; a background page is not mounted until shown
   expect(await active(), 'a Bot page never steals focus').toBe(focusedBefore)
   expect(loads['/']).toBe(1)
   const outs = await outputs()

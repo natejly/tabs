@@ -16,7 +16,7 @@ import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
-import { openPanel, stageDispatch, stageGet, useStage, currentItem } from '../lib/stage'
+import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { setChatInfo } from '../lib/chatInfo'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
@@ -80,14 +80,8 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
   const stage = useStage()
-  const detailsOpen = (() => { const c = currentItem(stage); return stage.shown && c?.kind === 'pane' && c.ref === 'Details' && c.botId === agentId })()
-  const detailsRef = useRef(false)
-  detailsRef.current = detailsOpen
-  // Details on the Stage: open it, or close it when it is already what shows.
-  const toggleDetails = useCallback(() => {
-    if (detailsRef.current) stageDispatch({ t: 'close', id: currentItem(stageGet())!.id })
-    else openPanel(agentId, 'Details')
-  }, [agentId])
+  const detailsOpen = stage.shown
+  const toggleDetails = toggleStage // ⌘I and its button show or hide the Stage (the ⌘I right panel)
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
   useEffect(() => setLive([]), [agentId, sessionId])
