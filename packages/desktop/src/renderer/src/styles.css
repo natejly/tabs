@@ -94,6 +94,9 @@
 
   /* 15px-base scale: 11.25 13.125 15 16.875 18.75 22.5 28.125 (18.75 and 28.125 are used literally by headings) */
   --fs-0: 11.25px; --fs-00: 11.25px; --fs-1: 13.125px; --fs-2: 13.125px; --fs-3: 15px; --fs-4: 16.875px; --fs-5: 22.5px;
+  /* the design-review scale in whole px (decisions.md): 11/12/13/15/17/22/28; --fs-* above are the old fractional steps, still used by unmigrated surfaces */
+  --t-11: 11px; --t-12: 12px; --t-13: 13px; --t-15: 15px; --t-17: 17px; --t-22: 22px; --t-28: 28px;
+  --lh-0: 16px;
   --lh-1: 18px; --lh-2: 20px; --lh-3: 22px; --lh-4: 24px; --lh-5: 28px;
 
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
@@ -1407,52 +1410,71 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .ctx-note { margin: 0; color: var(--text-3); font-size: var(--fs-0); line-height: 1.4; border-top: 1px solid var(--border); padding-top: var(--s-2); }
 
 /* ===== settings: sidebar + page ===== */
-.settings { flex: 1; min-height: 0; display: flex; }
-.set-nav-wrap { position: relative; flex: none; display: flex; min-width: 0; }
-.set-nav { width: 100%; flex: none; padding: var(--s-10) var(--s-3) var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 30px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font-size: var(--fs-1); font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
+/* One column: nav 232 + gap 48 + page 720, centered as a unit, 32 outside padding. Spacing 2/4/8/12/16/24/32/48, type --t-*, controls 32 tall r8, cards r12 pad 16 (spec: design-review-1115 decisions.md). */
+.settings { flex: 1; min-height: 0; display: flex; gap: var(--s-12); width: 100%; max-width: 1064px; margin-inline: auto; padding-inline: var(--s-8); box-sizing: border-box; }
+.settings { --fs-0: var(--t-11); --fs-00: var(--t-11); --fs-1: var(--t-13); --fs-2: var(--t-13); --fs-3: var(--t-15); --fs-4: var(--t-17); --fs-5: var(--t-22); } /* whole-px type for everything inside Settings, so shared classes (.btn, .hint, .badge) drop their fractional steps here only */
+.settings .mono { font-size: var(--t-12); }
+.settings-page .hint { font-size: var(--t-12); line-height: var(--lh-0); }
+.set-nav-wrap { position: relative; flex: none; display: flex; min-width: 232px; max-width: 232px; } /* min/max beat the inline width the splitter wrote */
+.set-nav-wrap > .splitter { display: none; }
+.set-nav { width: 100%; flex: none; padding: var(--s-8) 0 var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font-size: var(--t-13); line-height: var(--lh-2); font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
-.set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: var(--fs-0); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
-.settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
-.settings-page { max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
+.set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: var(--t-11); line-height: var(--lh-0); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-8) 0 var(--s-12); }
+.settings-page { max-width: 720px; display: flex; flex-direction: column; gap: var(--s-8); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
 .more-toggle { display: inline-flex; align-items: center; gap: var(--s-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-/* macOS System Settings feel: title > section header > grouped rows (label left, control right). */
-.settings-page { gap: var(--s-8); }
+/* title > section title (17/24, 32 above via the page gap, 12 below) > one card of rows (label left, control right), hairlines full-bleed. */
 .settings-page > .sec { gap: 0; }
-.settings-page > .sec > .sec-title { font-size: var(--fs-1); line-height: var(--lh-1); font-weight: 600; color: var(--text-2); margin: 0 var(--s-1) var(--s-2); }
-.settings-page > .sec > :not(.sec-title) { margin: 0; padding: var(--s-3) var(--s-4); background: var(--surface); border: 1px solid var(--border); border-top-width: 0; min-height: 48px; box-sizing: border-box; }
-.settings-page > .sec > .sec-title + * { border-top-width: 1px; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.settings-page > .sec > :last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
-.settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-lg); }
-.settings-page > .sec > .field:not(:has(textarea)) { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(10rem, 16rem); column-gap: var(--s-4); align-items: center; }
-.settings-page > .sec > .field > label { grid-column: 1; font-size: var(--fs-2); font-weight: 500; color: var(--text); white-space: nowrap; }
+.settings-page > .sec > .sec-title { font-size: var(--t-17); line-height: var(--lh-4); font-weight: 600; letter-spacing: 0; color: var(--text); margin: 0 0 var(--s-3); }
+.settings-page > .sec > :not(.sec-title) { margin: 0; padding: var(--s-4); background: var(--surface); border: 1px solid var(--border); border-top-width: 0; min-height: 0; box-sizing: border-box; }
+.settings-page > .sec > .sec-title + * { border-top-width: 1px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.settings-page > .sec > :last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-md); }
+.settings-page > .sec > .field:not(:has(textarea)) { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(10rem, 16rem); column-gap: var(--s-3); align-items: center; }
+.settings-page > .sec > .field > label { grid-column: 1; font-size: var(--t-13); line-height: var(--lh-2); font-weight: 500; color: var(--text); white-space: nowrap; }
 .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 2; justify-self: end; width: 100%; }
 .settings-page > .sec > .field > :is(.hint, .error-text, .row) { grid-column: 1 / -1; }
 .settings-page > .sec > .field > label + :is(.hint, .error-text) { grid-column: 1; grid-row: 2; }
-.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-6); row-gap: var(--s-2); }
+.settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { min-height: 32px; border-radius: var(--radius-sm); } /* .settings prefix: glass.css makes inputs and selects pills with the same specificity and loads later */
+.settings .settings-page :is(input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select) { padding-inline: var(--s-3); }
+.settings .settings-page select { padding-right: var(--s-8); background-position: calc(100% - 17px) 14px, calc(100% - 12px) 14px; }
+.settings .settings-page :is(.btn, input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']), select):not(.icon) { height: 32px; }
+.settings-page .btn.sm { padding: 0 var(--s-3); font-size: var(--t-13); }
+.set-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, auto); align-items: center; column-gap: var(--s-3); row-gap: var(--s-3); }
 .set-row.block { grid-template-columns: 1fr; }
 .set-row-copy { min-width: 12rem; }
-.set-row-label { display: block; font-size: var(--fs-2); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }
-.set-row-desc { display: block; margin-top: 2px; color: var(--text-2); font-size: var(--fs-1); font-weight: 400; line-height: var(--lh-1); white-space: normal; }
+.set-row-label { display: block; font-size: var(--t-13); font-weight: 500; color: var(--text); line-height: var(--lh-2); white-space: nowrap; }
+.set-row-desc { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--t-12); font-weight: 400; line-height: var(--lh-0); white-space: normal; }
 .set-row-control { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); width: min(16rem, 100%); }
 .set-row-control > select, .set-row-control > .combo { flex: 1; min-width: 0; width: auto; }
-.set-row-control > select { max-width: 16rem; } /* else a long option name sets the auto column's max-content and the control spills past the card */
+.set-row-control > select { min-width: 160px; max-width: 16rem; } /* equal select widths down a column; max: else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .switch { flex: none; }
 .set-row-control:not(:has(select, input, .combo, .seg, .model-select)) { width: auto; }
 .set-row.block .set-row-control { justify-self: stretch; width: 100%; justify-content: flex-start; }
-@container settings (max-width: 32rem) {
+.settings-page .routine-item { border: 0; border-radius: 0; background: none; padding: var(--s-3) 0; }
+.settings-page .routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 1; } /* paused: said by the switch and the label, never by dimming text below 4.5:1 */
+/* Narrow page column (900px window and below): stack every row on purpose. Label and helper on top, control left-aligned below with 8 between, up to 320 wide. */
+@container settings (max-width: 560px) {
   .settings-page > .sec > .set-row:not(.block),
-  .settings-page > .sec > .field:not(:has(textarea)) { grid-template-columns: 1fr; }
+  .settings-page > .sec > .field:not(:has(textarea)) { grid-template-columns: 1fr; row-gap: var(--s-2); }
   .set-row-label, .settings-page > .sec > .field > label { white-space: normal; }
-  .set-row-control, .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { justify-self: stretch; width: 100%; }
+  .set-row-copy { min-width: 0; }
+  .set-row-control, .settings-page > .sec > .field > :not(label):not(.hint):not(.error-text):not(.row) { grid-column: 1; justify-self: start; justify-content: flex-start; width: 100%; max-width: 320px; }
+  .set-row-control > select { max-width: none; }
+}
+@media (max-width: 1100px) { /* about 1000px of settings area once the rail and margins are out */
+  .settings { gap: var(--s-6); }
+  .set-nav-wrap { min-width: 180px; max-width: 180px; }
 }
 @media (max-width: 760px) {
   .settings { flex-direction: column; }
   .set-nav-wrap { display: none; }
   .set-select { display: block; }
-  .settings-body { padding: var(--s-6) var(--s-4) var(--s-10); }
+  .settings { padding-inline: var(--s-4); }
+  .settings-body { padding: var(--s-6) 0 var(--s-12); }
 }
 
 .ctx-menu { outline: none; position: fixed; z-index: 110; min-width: 190px; width: max-content; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 8px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); }
@@ -2261,7 +2283,6 @@ button.reaction-pill { cursor: pointer; }
 .routine-item { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-align: left; min-width: 0; }
 .routine-item.clickable { cursor: pointer; }
 .routine-item.clickable:hover { border-color: var(--border-strong, var(--border)); }
-.routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 0.6; }
 .routine-top { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .routine-title { flex: 1; min-width: 0; }
 .routine-item .hint { color: var(--text-3); }
@@ -2296,11 +2317,11 @@ button.reaction-pill { cursor: pointer; }
 .new-crew-check { width: 14px; flex: none; color: var(--accent); display: flex; }
 
 /* ===== appearance picker ===== */
-.theme-row { display: flex; flex-wrap: wrap; gap: var(--s-4); }
-.theme-opt { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--fs-1); cursor: pointer; }
+.theme-row { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s-4) var(--s-3); justify-items: center; }
+.theme-opt { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--t-12); line-height: var(--lh-0); text-align: center; cursor: pointer; }
 .theme-opt[aria-checked='true'] { color: var(--text); font-weight: 600; }
 .theme-opt:focus-visible { outline: 2px solid var(--text-2); outline-offset: 3px; border-radius: var(--radius-md); }
-.theme-thumb { position: relative; width: 88px; height: 58px; border-radius: var(--radius-md); overflow: hidden; box-shadow: 0 0 0 1px var(--border-strong); }
+.theme-thumb { position: relative; width: 90px; height: 60px; border-radius: var(--radius-sm); overflow: hidden; box-shadow: 0 0 0 1px var(--border-strong); }
 .theme-opt[aria-checked='true'] .theme-thumb { box-shadow: 0 0 0 2px var(--accent); }
 .theme-win { position: absolute; inset: 0; background: var(--bg); }
 .theme-win.half { clip-path: inset(0 0 0 50%); }
