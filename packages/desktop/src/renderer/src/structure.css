@@ -50,18 +50,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .section-title { font-size: var(--fs-1); font-weight: 600; color: var(--text); }
 
 /* ---------- row grammar: settings and lists ---------- */
-.settings-body { padding-top: var(--s-10); }
-.settings-page { max-width: 768px; }
-.settings-page > .sec > :not(.sec-title) { position: relative; padding: calc(var(--s-3) + 2px) var(--s-4); min-height: 56px; border-bottom-width: 0; background: var(--surface); border-radius: 0; }
+.settings-page > .sec > :not(.sec-title) { position: relative; border-bottom-width: 0; border-radius: 0; }
 .settings-page > .sec > .sec-title + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .settings-page > .sec > .sec-title + :last-child { border-radius: var(--radius-md); }
-.settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { content: ''; position: absolute; top: 0; left: var(--s-4); right: var(--s-4); height: 1px; background: var(--border); } /* hairline inset 16px from each edge */
+.settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
 :root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-title + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.settings-page > .sec > .sec-title { font-size: var(--fs-3); font-weight: 600; color: var(--text); margin: 0 0 var(--s-3); }
-.set-row-label { font-size: 14px; font-weight: 500; }
-.set-row-desc { color: var(--text-3); font-size: var(--fs-1); }
-.set-row-control > .btn { border-radius: var(--radius-sm); }
+
 .list > li, .list-item { min-height: 56px; padding: calc(var(--s-3) + 2px) var(--s-4); position: relative; }
 .list > li + li, .list-item + .list-item { border-top: 0; }
 .list > li + li::before, .list-item + .list-item::before { content: ''; position: absolute; top: 0; left: var(--s-4); right: var(--s-4); height: 1px; background: var(--border); }
