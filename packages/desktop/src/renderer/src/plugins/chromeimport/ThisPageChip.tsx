@@ -21,8 +21,9 @@ export function ThisPageChip({ agentId }: { agentId?: string }) {
       const task = id === agentId ? thisPageTask(text) : null
       const p = currentPage()
       if (task === null || !p) return null // not a hand-off, or no page to hand off: it goes as a normal message
-      const name = agents.find((a) => a.id === id)?.name
-      return handOff(p, id, task || HAND_TASK_DEFAULT, false, { botName: name, toast, move: (botId, url) => emit('page-handed-off', { botId, url }) }).catch((e) => { notifyError(e) })
+      const bot = agents.find((a) => a.id === id)
+      const name = bot?.name
+      return handOff(p, id, task || HAND_TASK_DEFAULT, false, { botName: name, busy: !!bot && bot.status !== 'idle', toast, move: (botId, url) => emit('page-handed-off', { botId, url }) }).catch((e) => { notifyError(e) })
     })
   }, [agentId, agents, toast])
   if (!agentId || !page) return null
