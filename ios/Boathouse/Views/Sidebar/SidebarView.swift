@@ -57,7 +57,7 @@ struct SidebarView: View {
                     group("pinned", "PINNED", ids: r.pinned)
                 }
                 ForEach(r.crews, id: \.crew.id) { t in
-                    group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: t.homeMembers, crew: t.crew.id)
+                    group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: [], crew: t.crew.id)
                 }.onMove(perform: moveCrews)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     group("recent", "RECENT", ids: r.recent) // the Bench is Dev-only

@@ -10,7 +10,6 @@ import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import './chat-fidelity.css'
-import { thinkingLine } from '../lib/crew'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
@@ -60,10 +59,9 @@ const PAGE = 100
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
 
 /**
- * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
- * and may swap the transcript + composer for `view`.
+ * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle).
  */
-export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode; /** Crew view: rendered above the composer. */ floorBar?: React.ReactNode }) {
+export function Chat({ header: crewHeader }: { header?: (toggle: React.ReactNode) => React.ReactNode }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
@@ -82,7 +80,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const [loaded, setLoaded] = useState(!!cached)
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
-  const [hasPrev, setHasPrev] = useState(cached?.hasPrev ?? false)
   const [{ open, view: rview, req: paneReq }, right] = useReducer(rightReducer, rightInit)
   const sideOpen = open && rview === 'side'
   const paneOpen = open && rview === 'pane'
@@ -109,12 +106,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   // Scroll anchor for prepends: keep the same content under the viewport.
   const anchor = useRef<{ h: number; top: number } | null>(null)
   const keepScroll = () => { const el = scroller.current; if (el) anchor.current = { h: el.scrollHeight, top: el.scrollTop } }
-  /** Is there anything older than `seq` (a previous session)? */
-  const probe = useCallback((seq: number | undefined) => {
-    if (seq === undefined || !crew) return setHasPrev(false) // a Bot's threads are separate chats: never stitched above this one
-    api.transcript(agentId, seq, 1).then((r) => setHasPrev(r.entries.length > 0)).catch(() => {})
-  }, [agentId, crew])
-
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
@@ -126,13 +117,9 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   }, [])
   const [loadGen, setLoadGen] = useState(0)
   const [tail, setTail] = useState(true)
-  const [confirming, setConfirming] = useState(false)
-  useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
-  useEffect(() => setConfirming(false), [agentId])
+  // A Bot's old chats stay as threads, so no confirm. The new thread is listed at once so its tab can be the one the composer sends to (same as WorkTabs.newThread; its tab takes focus even while a recent close has the auto-open quiet). A crew room is one continuous chat: no threads.
   const startFresh = () => {
-    setConfirming(false)
-    // a Bot's old chats stay as threads, so no confirm. The new thread is listed at once so its tab can be the one the composer sends to (same as WorkTabs.newThread; its tab takes focus even while a recent close has the auto-open quiet)
-    ;(crew ? api.freshCrew(crew.id) : api.newThread(agentId).then((t) => { setThreads(agentId, [t, ...threadsOf(agentId).filter((x) => x.id !== t.id)]); openTab({ kind: 'thread', ref: t.id, botId: agentId, title: t.title }) })).catch((e) => setError(errText(e)))
+    api.newThread(agentId).then((t) => { setThreads(agentId, [t, ...threadsOf(agentId).filter((x) => x.id !== t.id)]); openTab({ kind: 'thread', ref: t.id, botId: agentId, title: t.title }) }).catch((e) => setError(errText(e)))
   }
 
   const load = useCallback((force = false) => {
@@ -141,30 +128,28 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     shown.current = new Set([sessionId])
     const c = force ? undefined : getChat(chatKey(agentId, sessionId))
     setEntries(c?.entries ?? [])
-    setHasPrev(c?.hasPrev ?? false)
     if (c) { setHasMore(c.hasMore); setLoaded(true) }
     api.transcript(agentId, undefined, PAGE, sessionId)
       .then((r) => {
         if (cancelled) return
         const { gap } = dropGap(c?.entries, [], r.entries, PAGE)
-        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)); setHasPrev(false) } // stale cache, hole before the page: start over from the page
+        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
         const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
         setHasMore(older ? c!.hasMore : r.entries.length >= PAGE)
         setLoadGen((n) => n + 1)
         setLoaded(true)
-        if (!older) probe(r.entries[0]?.seq)
         fetched.current = true
       })
       .catch((e) => { if (!cancelled) { setError(errText(e)); setLoaded(true) } })
     return () => { cancelled = true }
-  }, [agentId, sessionId, add, probe])
+  }, [agentId, sessionId, add])
   useEffect(() => load(), [load])
   useEffect(() => on('refresh-chat', () => load(true)), [load])
   const fetched = useRef(false)
   useEffect(() => { fetched.current = false }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev }, fetched.current) }, [loaded, entries, hasMore, hasPrev, agentId, sessionId])
+  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev: false }, fetched.current) }, [loaded, entries, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
@@ -226,7 +211,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     snapSide()
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const offNew = on('new-conversation', () => { if (active.current && crew) startFresh() }) // a Bot's ⌘T is the workbench's blank tab (Workbench.tsx)
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
     const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {
@@ -239,27 +223,19 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
     const offDoc = on('open-doc', (d) => { if (active.current && (d as { agentId: string }).agentId === agentId) applyDoc() })
-    return () => { offNew(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
+    return () => { offStop(); offComputer(); offSide(); offPane(); offDoc() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
-  /** More of the oldest shown session, or (older=true) the whole previous session above it. */
-  const loadEarlier = async (older = false) => {
+  /** More of the shown session's older rows. */
+  const loadEarlier = async () => {
     const first = entries[0]
     if (!first) return
     try {
-      let sid = first.sessionId
-      if (older) {
-        const p = await api.transcript(agentId, first.seq, 1)
-        if (!p.entries[0]) return setHasPrev(false)
-        sid = p.entries[0].sessionId
-        shown.current.add(sid)
-      }
-      const r = await api.transcript(agentId, older ? undefined : first.seq, PAGE, sid) // the previous chat is read from its newest entry: a reply that landed after New chat has a higher seq than the first entry shown
+      const r = await api.transcript(agentId, first.seq, PAGE, first.sessionId)
       keepScroll()
       add(r.entries)
       setHasMore(r.entries.length >= PAGE)
-      if (r.entries.length < PAGE) probe(r.entries[0]?.seq ?? first.seq)
     } catch (e) {
       setError(errText(e))
     }
@@ -406,7 +382,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
   const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
-  const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
@@ -458,7 +433,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
-          {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {empty && (
@@ -492,7 +466,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
                 <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}{it.entry.body.kind === 'assistant_text' && it.entry.body.focus && <span className="focus-cap"> · {it.entry.body.focus}</span>}</div>}
+                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}</div>}
                   {out}
                 </div>
               </div>
@@ -510,7 +484,6 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}
           {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, false, activity[a.id])} />} />)}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
-          {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
@@ -525,16 +498,9 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
           <span>{costLabel(totals.usd, totals.pricedTurns, totals.unpricedTurns)}</span>
         </div>
       )}
-      {confirming && (
-        <div className="new-chat-confirm" role="group" aria-label="Confirm new chat">
-          Start new chat?
-          <button className="btn sm primary" autoFocus onClick={startFresh}>Confirm</button>
-          <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
-        </div>
-      )}
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
-        above={<>{floorBar}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
-        onNewChat={() => (crew && hasMessages ? setConfirming(true) : startFresh())}
+        above={<><ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
+        onNewChat={startFresh}
         onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
     </>
   )
@@ -543,7 +509,7 @@ export function Chat({ header: crewHeader, view, floorBar }: { header?: (toggle:
     <div className="chat-layout">
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
-        {view ?? body}
+        {body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
       {((sideOpen && shownSide) || paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} thread={agent && !crew ? { sessionId, turnStart, tick: entries.length } : undefined} onClose={() => right({ t: 'closePane' })}

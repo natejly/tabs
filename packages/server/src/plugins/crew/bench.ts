@@ -61,7 +61,6 @@ export function mergeBot(ctx: Ctx, from: string, into: string): { files: number;
     if (!c.memberIds.includes(from)) continue
     crews(ctx).put({ ...c, memberIds: [...new Set(c.memberIds.map((m) => (m === from ? into : m)))] })
   }
-  ctx.agents.update(from, { homeCrewId: null })
   ctx.audit.log('bot_merged', from, { into, files: nf, routines: nr, memories: nm })
   setArchived(ctx, from, true)
   announce(ctx)

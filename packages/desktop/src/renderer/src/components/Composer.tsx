@@ -172,7 +172,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setText('')
     try {
       await c.run(args, {
-        agentId, newChat: onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
+        agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
@@ -414,7 +414,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           </button></Tip>
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}…`}
+            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}…`}
             onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onFocus={warm}

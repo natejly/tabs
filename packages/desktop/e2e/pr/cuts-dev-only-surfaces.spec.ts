@@ -18,22 +18,23 @@ const computerTab = async (page: Page, id: string) => {
   await page.getByRole('tab', { name: 'Computer' }).click()
 }
 
-test('crews: visible in plain mode and New crew does not need Dev mode', async ({ page, env }) => {
-  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; homeCrewId?: string; isMain?: boolean; hidden?: boolean; archived?: boolean }[]
-  const member = agents.find((a) => a.homeCrewId)!.id
-  const ungrouped = agents.find((a) => !a.homeCrewId && !a.isMain && !a.hidden && !a.archived)!.id
+test('crews: visible in plain mode, New crew does not need Dev mode, and a crew member keeps its own rail row', async ({ page, env }) => {
+  const h = { authorization: `Bearer ${env.token}` }
+  const { crews } = (await (await fetch(`${env.url}/api/crews`, { headers: h })).json()) as { crews: { memberIds: string[] }[] }
+  const agents = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; isMain?: boolean; hidden?: boolean; archived?: boolean }[]
+  const member = crews.flatMap((c) => c.memberIds).find((id) => agents.some((a) => a.id === id && !a.hidden && !a.archived && !a.isMain))!
   const rail = page.locator('.rail')
   await expect(rail.locator('.rail-folder, .rail-row-crew').first()).toBeVisible()
-  await expect(rail.locator(`[data-id="${member}"]`).first()).toHaveCount(0)
+  await expect(rail.locator(`[data-id="${member}"]`).first()).toBeVisible() // a crew is just a room: its members stay on the rail
   await rail.locator('.rail-folder, .rail-row-crew').first().click()
-  await expect(page.getByRole('tab', { name: 'Thread' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Thread' })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette-list').waitFor()
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await rail.locator(`[data-id="${ungrouped}"]`).first().click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: 'Move to crew' })).toBeVisible()
+  await rail.locator(`[data-id="${member}"]`).first().click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Crews' })).toBeVisible()
   await page.keyboard.press('Escape')
 })
 

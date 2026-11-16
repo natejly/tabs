@@ -36,7 +36,6 @@ test('migration: sections become crews with the same id, members, instructions a
     assert.ok(t.threadSessionId)
     assert.deepEqual(ctx.store<Crew>('crews').get('sec2')!.memberIds, [])
     assert.equal(ctx.store('sections').list().length, 0) // legacy rows consumed
-    assert.equal(ctx.agents.get(a.id)!.homeCrewId, 'sec1')
     assert.equal((ctx.agents.get(a.id) as unknown as Record<string, unknown>).sectionId, undefined)
     assert.equal(ctx.store<BotFile>('files').get('f1')!.agentId, 'sec1') // crew files keep working (compat read of 'section')
   } finally { cleanup() }
@@ -69,7 +68,7 @@ test('migration is idempotent, and a run that died half-way is finished by the n
     // crash between "crew written" and "old row removed"
     const s = seed()
     try {
-      s.ctx.store<Crew>('crews').put({ id: s.room.id, name: 'Standup', color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: s.room.currentSessionId, createdAt: 1, leadId: '', style: 'one-voice', discussRounds: 2, participation: {} })
+      s.ctx.store<Crew>('crews').put({ id: s.room.id, name: 'Standup', color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: s.room.currentSessionId, createdAt: 1 })
       migrateCrews(s.ctx)
       assert.equal(s.ctx.agents.get(s.room.id), undefined)
       assert.deepEqual(s.ctx.store<Crew>('crews').get(s.room.id)!.memberIds, []) // the crew written before the crash is kept as is
