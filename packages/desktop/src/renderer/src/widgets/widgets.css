@@ -154,7 +154,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-q-head { align-self: flex-start; font-size: var(--fs-2); color: var(--text-2); background: var(--surface-3, var(--accent-soft)); border-radius: var(--radius-full); padding: 0 var(--s-2); }
 
 /* ===== Claude Code task card (tokens only) ===== */
-.cc-label { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: var(--s-1); }
+.cc-label { color: var(--text-3); font-size: 12px; margin-right: var(--s-1);  font-weight: 500;}
 .cc-facts { color: var(--text); overflow-wrap: anywhere; }
 .cc-summary { display: flex; flex-direction: column; gap: 2px; padding-top: var(--s-1); border-top: 1px solid var(--border); }
 .cc-text { margin: 0; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }

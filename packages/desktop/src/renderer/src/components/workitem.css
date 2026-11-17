@@ -2,7 +2,7 @@
 .chat, .wi-sec { --wi-new: var(--info); --wi-ok: var(--ok); --wi-rev: #ff8a6b; }
 :root[data-theme='light'] .chat, :root[data-theme='light'] .wi-sec { --wi-rev: #c2492a; }
 /* the pane is narrow: status and cost share a row */
-.wi-cap { font-size: 11.25px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-3); line-height: 1; }
+.wi-cap { font-size: 12px; font-weight: 500; color: var(--text-3); line-height: 16px; }
 .wi-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 2px 0 10px; }
 .wi-pill { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 13.125px; font-weight: 600; color: var(--text); white-space: nowrap; background: var(--surface); border: 1px solid var(--border); }
 .wi-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--text-3); }
@@ -20,7 +20,7 @@
 .wi-cost-amt { flex: none; }
 .wi-flip { display: inline-flex; transform: rotate(180deg); }
 .wi-pop { position: absolute; left: 0; right: 0; top: 36px; z-index: 30; border-radius: 14px; background: var(--overlay-bg); border: 1px solid var(--overlay-border); box-shadow: var(--overlay-shadow); padding: 14px 16px; box-sizing: border-box; }
-.wi-pop-cap { font-size: 11.25px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); margin-bottom: 10px; }
+.wi-pop-cap { font-size: 12px; font-weight: 500; color: var(--text-3); margin-bottom: 10px; }
 .wi-pop dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; font-size: 13.125px; }
 .wi-pop dt { color: var(--text-3); }
 .wi-pop dd { margin: 0; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }

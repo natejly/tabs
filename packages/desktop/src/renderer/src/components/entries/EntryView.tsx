@@ -166,7 +166,7 @@ function TurnFooter({ t }: { t: TurnStats }) {
       <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
       {t.billing === 'subscription' && <span>ChatGPT plan</span>}
-      {t.billing === 'api_key' && <span>API key</span>}
+      {t.billing === 'api_key' && <span>Your key</span>}
       {t.billing === 'local' && <span>On this Mac</span>}
       {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
     </div>
