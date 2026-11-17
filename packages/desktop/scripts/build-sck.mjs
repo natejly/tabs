@@ -41,6 +41,8 @@ mkdirSync(cuaMac, { recursive: true })
 mkdirSync(cuaAd, { recursive: true })
 execFileSync('swiftc', ['-O', '-swift-version', '5', join(root, 'native/act/common.swift'), join(root, 'native/computeruse/main.swift'), '-o', join(cuaMac, 'boathouse-computeruse')], { stdio: 'inherit' })
 cpSync(join(root, 'native/computeruse/Info.plist'), join(cuaApp, 'Contents/Info.plist'))
+// Dev build only: an ad-hoc helper otherwise refuses run/prompt. scripts/package.mjs strips this key from the staged release copy.
+execFileSync('/usr/bin/plutil', ['-insert', 'BHDevAllowSameUser', '-bool', 'YES', join(cuaApp, 'Contents/Info.plist')])
 const adBin = join(root, '../server/node_modules/agent-desktop/bin')
 for (const f of ['agent-desktop-darwin-arm64', 'agent-desktop-macos-helper-darwin-arm64']) {
   try { cpSync(join(adBin, f), join(cuaAd, f)); chmodSync(join(cuaAd, f), 0o755) } catch { console.warn(`[build-sck] ${f} not found; Computer Use helper will lack agent-desktop`) }
