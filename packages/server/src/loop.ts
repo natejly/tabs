@@ -31,6 +31,7 @@ import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, setStopped, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
+import type { RunEvent } from './plugins/types.js'
 import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
@@ -1325,6 +1326,7 @@ export class Loop {
       if (seen.end && o.outcome) o.outcome.reason = seen.end.reason
       oc = seen.end && seen.turn ? this.outcomeOf(o, seen.turn, seen.end, finalText) : undefined
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child, ...(oc?.outcome ? { outcome: oc.outcome, outcomeReasons: oc.reasons } : {}) })
+      if (seen.end) this.runEvent(o, o.child ? 'SubagentStop' : o.signal.aborted ? 'Interrupt' : 'Stop', seen.end.guard.turnId)
       if (oc?.outcome) this.outcomes.set(o.t.mSessionId, { outcome: oc.outcome, reasons: oc.reasons }); else this.outcomes.delete(o.t.mSessionId)
       if (seen.turn?.chat?.size) kvSet(this.ctx.db, `chattaint:${o.t.mSessionId}`, JSON.stringify([...seen.turn.chat]))
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
@@ -1333,6 +1335,15 @@ export class Loop {
     // L5: after the reply, off the critical path: a slow hook (a model call) must not hold the Bot "thinking" or make the next message wait.
     if (seen.turn && !seen.turn.quiet && !o.child && !o.signal.aborted) void this.turnEnd(o, seen.turn, finalText, startedAt, oc)
     return finalText
+  }
+
+  /** Plugin `runEvent` hooks: fire-and-forget, so a slow or failing one never touches the run. */
+  private runEvent(o: ConversationOpts, event: RunEvent['event'], turnId: string): void {
+    const e: RunEvent = { event, agentId: o.t.agent.id, sessionId: o.t.mSessionId, turnId }
+    for (const m of this.ctx.plugins.activeFor(o.t.agent)) {
+      if (!m.runEvent) continue
+      try { void Promise.resolve().then(() => m.runEvent!(this.ctx, e)).catch((err) => log.error('plugin', `[plugin ${m.id}] runEvent failed: ${errMsg(err)}`)) } catch (err) { log.error('plugin', `[plugin ${m.id}] runEvent failed: ${errMsg(err)}`) }
+    }
   }
 
   /** The untrusted sources the last turn over model session `mSessionId` had read (empty = clean). A reply or hand-off made from that turn must carry them on. */
