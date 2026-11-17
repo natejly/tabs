@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { PANE, openStagePanel } from '../stage'
 
 const api = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
   const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -11,15 +12,14 @@ const bot = async (env: { url: string; token: string }, name: string) => ((await
 test('empty routines: one empty state, no routines text, no orphan heading, no Add routine', async ({ page, env }) => {
   await page.locator('.rail-tile[aria-label="Bot 03"]').or(page.locator('.rail-tile[aria-label="Bot 01"]')).first().click()
   await expect(page.getByRole('region', { name: /^Chat with Bot 0[13]$/ })).toBeVisible() // see below: wait for the swap before ⌘I
-  await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
   await expect(pane).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
   await expect(pane.getByText('No routines')).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
   await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
-  await expect(pane.locator('#pane-body')).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.$/) // only the one empty state (34e49dcf), no routine chrome; the "This thread" section above it (98febe61) is not part of the Routines area
+  await expect(pane).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.$/) // only the one empty state (34e49dcf), no routine chrome; the "This thread" section above it (98febe61) is not part of the Routines area
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
@@ -28,8 +28,8 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 02"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 02' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
-  await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Declutter log')
   // the always-visible Run/Delete icon pair is gone
@@ -55,7 +55,7 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
-  await expect(pane.locator('#pane-body')).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)
+  await expect(pane).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)
 })
 
 test('the Routines page keeps its own Run and Delete buttons', async ({ page, env }) => {
@@ -72,9 +72,9 @@ test('the Routines page keeps its own Run and Delete buttons', async ({ page, en
 test('the Computer tab no longer has a Refresh button; Stop and Reset remain', async ({ page }) => {
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // see above
-  await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Computer' }).click()
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
+  await openStagePanel(page, 'Computer')
   await expect(pane.getByRole('button', { name: 'Stop' })).toBeVisible()
   await expect(pane.getByRole('button', { name: 'Refresh' })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Reset' })).toBeVisible()

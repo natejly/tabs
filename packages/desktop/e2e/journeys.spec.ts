@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
 import { boxOf, deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
+import { PANE, openStagePanel } from './stage'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
@@ -251,8 +252,8 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await send(page, GOLDEN.find((c) => c.id === 'sales-bar-chart')!.prompt)
   const card = page.locator('.transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  const panel = page.locator('aside.right-pane')
-  await expect(panel).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
+  const panel = page.locator('aside.stage')
+  await expect(page.locator('.chat-stage[data-stage="on"]')).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
   await shot('card-in-chat')
   await page.getByRole('button', { name: 'Open in panel' }).click()
   await expect(panel.locator('.genui')).toBeVisible()
@@ -375,34 +376,14 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await page.reload()
   await page.locator('.rail').waitFor()
   await openBot(page, 'Detail Bot')
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.pane-body')
-  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // coding work is a card in the chat
-  await page.getByRole('tab', { name: 'Subagents' }).click()
-  await expect(pane).toBeVisible() // an empty Details tab renders nothing (077eb382), so the body only has a box on a tab with content
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
+  await expect(pane).toBeVisible()
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
-  await shot('subagents')
-
-  const rowsL = page.locator('.task-list > li')
-  await expect(rowsL).toHaveCount(2)
-  const head = rowsL.nth(0).locator('button.task-head')
-  await expect(head).toContainText('Long report')
-  await expect(head).not.toHaveAttribute('aria-expanded', /.*/)
-  await shot('tasks-folded')
-  await head.click()
-  const log = pane.getByRole('log', { name: 'Helper conversation' })
-  await expect(log).toBeVisible()
-  await expect(log.locator('h1, h2').first()).toBeVisible()
-  await expect(log.locator('pre').first()).toBeVisible()
-  await expect(log.getByRole('button', { name: /Approve|Deny|Not now|Allow|Run/ })).toHaveCount(0)
-  await shot('task-expanded')
   const noHScroll = (sel: string) => page.locator(sel).first().evaluate((el) => el.scrollWidth <= el.clientWidth)
-  expect(await noHScroll('.pane-body'), 'pane-body does not scroll sideways').toBe(true)
-  expect(await noHScroll('.subagent-log'), 'the conversation does not scroll sideways').toBe(true)
-  await pane.getByRole('button', { name: 'Back' }).click()
-  await expect(page.locator('.task-list > li')).toHaveCount(2)
+  expect(await noHScroll(PANE), 'the panel does not scroll sideways').toBe(true) // (the Subagents thread is only reachable from an event line)
   await shot('routines-memory-reachable')
 
   // A real repo for Claude Code, then the Bot starts a session the way it does in chat.

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
-import { Workbench } from './components/Workbench'
+import { ChatStage } from './components/Stage'
+import { OpenBox } from './components/OpenBox'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { RecoveryBanner } from './components/Recovery'
@@ -29,7 +30,6 @@ function HelpNote() {
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ default: m.BotEditor })))
-const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
 initRail()
@@ -73,10 +73,8 @@ function Shell() {
         <RecoveryBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
-        {view === 'chat' && (selectedCrew
-          ? <Suspense fallback={<PageFallback />}><CrewView key={selectedCrew.id} /></Suspense>
-          : selected
-          ? <Workbench />
+        {view === 'chat' && (selectedCrew || selected
+          ? <ChatStage />
           : (
             <EmptyState
               icon={<MarkOnWater size={72} />}
@@ -90,6 +88,7 @@ function Shell() {
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
+      <OpenBox />
       <PluginPanels slot="overlay" />
       <ShortcutHints />
       <KeyNav />

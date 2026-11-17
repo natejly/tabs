@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
 import { addrRows, stepRow, suffixOf } from '../renderer/src/lib/addrSuggest'
-import type { OPage } from '../renderer/src/lib/newTab'
+import type { OPage } from '../renderer/src/lib/openBox'
 
 const site = (url: string, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title: url, at: 1 })
 const page = (tabId: string, title: string, url: string, kind: 'web' | 'browser' = 'web'): OPage => ({ tabId, kind, ref: tabId, botId: 'b', title, host: '', url, driven: kind === 'browser' })

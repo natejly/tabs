@@ -30,19 +30,19 @@ test('⌘N: open anything', async ({ page, env }, info) => {
 
   await page.reload()
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
-  const strip = page.locator('.wb-strip')
-  await expect(strip).toBeVisible()
+  const nOpen = async () => Number(/(\d+) open/.exec((await page.locator('.sw-btn').first().getAttribute('aria-label').catch(() => null)) ?? '')?.[1] ?? 0) // the switcher's count (only the shown items are in the DOM)
+  const cur = (re: RegExp) => expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', re) // the Stage's current item
+  const showItem = async (title: string | RegExp) => { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: title }).click() }
   const box = page.getByRole('dialog', { name: 'Open anything' })
   const input = box.getByRole('combobox')
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`ControlOrMeta+${k}`) }
   const openBox = async () => { await press('n'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
-  const tab = (name: RegExp | string) => strip.getByRole('tab', { name })
 
   // opens with recents and no new-thread row; the footer points at > for commands
   await openBox()
   await expect(box.getByText(/new thread/i)).toHaveCount(0)
   await expect(box.locator('.omni-foot')).toContainText('for commands')
-  await expect(box.getByText('split right')).toBeVisible()
+  await expect(box.getByText('beside')).toBeVisible()
   await shot('01-empty')
 
   // Esc closes, typed text is dropped on the next open
@@ -61,16 +61,16 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await page.keyboard.press('Enter')
   await expect(box).toHaveCount(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'Hexagon', exact: true })).toHaveAttribute('aria-current', 'page')
-  const count = await strip.getByRole('tab').count()
+  const count = await nOpen()
 
-  // a path opens the file as a tab
+  // a path opens the file on the Stage
   await page.locator('.rail').getByRole('button', { name: 'Kite', exact: true }).click()
   await openBox()
   await input.fill('/plan')
   await expect(box.getByRole('option').first()).toContainText('plan.md')
   await page.keyboard.press('Enter')
-  await expect(tab('plan.md')).toHaveAttribute('aria-selected', 'true')
-  const withFile = await strip.getByRole('tab').count()
+  await cur(/^plan\.md,/)
+  const withFile = await nOpen()
   expect(withFile).toBe(count + 1)
 
   // localhost:PORT is a Preview tab
@@ -78,43 +78,43 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   await input.fill(`localhost:${port}`)
   await expect(box.getByRole('option').first()).toContainText(`localhost:${port}`)
   await page.keyboard.press('Enter')
-  await expect(tab(new RegExp(`localhost:${port}`))).toHaveAttribute('aria-selected', 'true')
+  await cur(new RegExp(`localhost:${port}`))
+  const withPreview = await nOpen() // (a preview may replace the page it was opened from)
 
-  // an external URL offers the owner's browser and nothing else opens in the app
+  // an external URL offers a browser page
   await openBox()
   await input.fill('https://example.com/docs')
-  await expect(box.getByRole('option').first()).toHaveText(/Open in (your|.+'s) browser/)
-  await expect(box.getByRole('option', { name: /Open in your browser/ })).toBeVisible()
+  await expect(box.getByRole('option').first()).toHaveText(/Open in Browser tab/) // an external address opens as a page on the Stage; not opened here, so Esc leaves the item count alone
   await shot('03-external')
   await page.keyboard.press('Escape')
   await expect(box).toHaveCount(0)
-  await expect(strip.getByRole('tab')).toHaveCount(withFile + 1)
+  await expect.poll(nOpen).toBe(withPreview)
 
   // already open: focused, not duplicated
-  await tab('plan.md').click() // any other tab first
-  await tab(new RegExp(`localhost:${port}`)).click()
+  await showItem('plan.md') // any other item first
+  await showItem(new RegExp(`localhost:${port}`))
   await openBox()
   await input.fill('/plan')
   await page.keyboard.press('Enter')
-  await expect(tab('plan.md')).toHaveAttribute('aria-selected', 'true')
-  await expect(strip.getByRole('tab')).toHaveCount(withFile + 1)
+  await cur(/^plan\.md,/)
+  await expect.poll(nOpen).toBe(withPreview)
 
   // ⌥↵ opens in the background: the focused tab stays
   await openBox()
   await input.fill('/draft')
   await page.keyboard.press('Alt+Enter')
-  await expect(tab('draft.txt')).toHaveAttribute('aria-selected', 'false')
-  await expect(tab('plan.md')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(nOpen).toBe(withPreview + 1)
+  await cur(/^plan\.md,/)
 
-  // ⇧↵ opens split right
+  // ⇧↵ opens beside
   await openBox()
   await input.fill('/draft')
   await expect(box.getByRole('option').first()).toContainText('draft.txt')
   await shot('04-before-split')
   await page.keyboard.press('Shift+Enter')
-  if (info.project.name.startsWith('small')) await expect(page.locator('.tile')).toHaveCount(0) // 900px is under the split threshold: one pane, the new tab takes focus
-  else { await expect(page.locator('.tile')).toHaveCount(2); await expect(page.locator('.tile[data-tab^="file:"]')).toHaveCount(2) }
-  await expect(tab('draft.txt')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.stage-item.split')).toHaveCount(2) // beside: two items share the Stage, at 900px too (the chat is what steps aside)
+  await expect(page.locator('.stage-item.split[data-kind="file"]')).toHaveCount(2)
+  await cur(/^draft\.txt,/)
   await shot('05-split')
 
   // Tab changes the target: Canvases has nothing for "plan"

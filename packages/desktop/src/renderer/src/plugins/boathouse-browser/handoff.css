@@ -1,5 +1,5 @@
 /* Hand-off sheet: radius 8/12/16, spacing 4/8/12/16, type 12/13/15. Focus is a 2px outline, no glow. */
-.hos { position: absolute; z-index: 20; top: 52px; right: 12px; width: 400px; max-width: calc(100% - 24px); padding: 16px; display: flex; flex-direction: column; gap: 8px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 24px 64px rgba(0, 0, 0, .35); box-sizing: border-box; max-height: calc(100% - 64px); overflow-y: auto; }
+.hos { position: absolute; z-index: 20; top: 52px; right: 12px; width: 400px; max-width: calc(100% - 24px); max-height: calc(100% - 64px); overflow-y: auto; /* a short window (900x600 under the Stage bar) keeps the buttons reachable */ padding: 16px; display: flex; flex-direction: column; gap: 8px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 24px 64px rgba(0, 0, 0, .35); box-sizing: border-box; max-height: calc(100% - 64px); overflow-y: auto; }
 .hos-head { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 4px; }
 .hos-head > div { min-width: 0; }
 .hos-title { font-size: 15px; font-weight: 600; }

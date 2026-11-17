@@ -4,12 +4,12 @@ import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
-import { attachPage, openPages, pageLabel } from '../lib/pageAttach'
+import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
 import { interceptSend } from '../lib/composerHooks'
 import { PluginPanels } from './PluginSurfaces'
 import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
-import { useWorkbench } from '../lib/workbench'
+import { useStage } from '../lib/stage'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
@@ -24,7 +24,6 @@ import { modelOptions, useProviders } from './ModelSelect'
 /** /model choices: the shared usable-model list, tagged with who pays. */
 const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.id, label: `${m.label} · ${m.tag}` }))
 import { Icon } from './icons'
-import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from '../plugins/meetings/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
@@ -69,7 +68,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
   const viewing = useActivePanelItem(agentId)
   const pageCtx = usePageContext(agentId)
-  const wb = useWorkbench()
+  const wb = useStage()
   const pages = openPages(wb)
   const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
   const [text, setText] = useState('')
@@ -112,10 +111,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }), [agentId])
   useEffect(() => setReply(null), [agentId])
 
-  // Split-screen: only the focused tile grabs focus on mount and takes window-level file drops.
-  const tile = useTile()
   const active = useRef(true)
-  active.current = !tile || tile.focused
   useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
@@ -249,15 +245,18 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
   }, [agentId])
   useEffect(() => {
-    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
+    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
     const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(PAGE_MIME) && inChat(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
       if (has(e)) { e.preventDefault(); setDragging(true) }
     }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
     const drop = (e: DragEvent) => {
       setDragging(false)
+      const page = e.dataTransfer?.getData(PAGE_MIME)
+      if (page && inChat(e)) { e.preventDefault(); pickRef.current(page); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) {
         const drag = unpackDrag(e.dataTransfer?.getData(FILE_MIME) ?? '')
         if (drag) { e.preventDefault(); void attachRef.current(drag.id).catch((err) => setAttachErr(errText(err))) }
@@ -301,7 +300,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     } finally { onPending?.(false); setSending(false) }
   }
 
-  const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That tab has no page to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
+  const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
+  const pickRef = useRef(pickPage)
+  pickRef.current = pickPage
   const attachItems: MenuItem[] = [
     { label: 'Attach files…', icon: 'file', onSelect: () => fileInput.current?.click() },
     { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },

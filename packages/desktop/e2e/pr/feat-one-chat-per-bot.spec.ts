@@ -22,14 +22,14 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await call('GET', `/api/agents/${bot.id}/threads`) // the Bot's Main chat is flagged now: a thread added below is an old one
   await page.reload()
 
-  // opening a Bot shows its Main chat, as a pane, never a thread tab
+  // opening a Bot shows its Main chat, as the chat, never a thread item
   await page.locator('.rail').getByRole('button', { name: 'Solo', exact: true }).click()
-  const main = page.locator(`.wb-pane[data-kind="main"][data-bot="${bot.id}"]`)
+  const main = page.locator('.cs-chat')
   await expect(main).toBeVisible()
   await expect(page.locator('[data-kind="thread"]')).toHaveCount(0)
-  await expect(page.locator('.wb-strip [data-tab^="thread:"]')).toHaveCount(0)
+  await expect(page.locator('.stage-item[data-kind="thread"]')).toHaveCount(0)
 
-  // nothing offers a new thread: not the strip, not the chat menu, not the ⌘N box
+  // nothing offers a new thread: not the Stage, not the chat menu, not the ⌘N box
   await expect(page.getByRole('button', { name: /new thread/i })).toHaveCount(0)
   await page.mouse.move(1, 1)
   await page.keyboard.press('ControlOrMeta+n')
@@ -48,7 +48,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await composer.press('Enter')
   await expect(main.getByText('first topic: zebras', { exact: true })).toBeVisible()
   await expect(main.locator('[data-testid="fresh-divider"]')).toHaveCount(0)
-  await expect(page.locator('.wb-pane[data-kind="main"] .composer textarea').first()).toBeEnabled()
+  await expect(main.locator('.composer textarea').first()).toBeEnabled()
   await expect.poll(async () => (await agentOf(bot.id)).status, { timeout: 20_000 }).toBe('idle')
   await main.getByRole('button', { name: 'Chat menu' }).click()
   await page.getByRole('menuitem', { name: 'Start fresh' }).click()
@@ -73,7 +73,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await main.getByRole('button', { name: 'Chat menu' }).click()
   await page.getByRole('menuitem', { name: /Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
-  const old = page.locator('.wb-pane[data-kind="history"]')
+  const old = page.locator('.stage-item[data-kind="history"]:not(.kept)')
   await expect(old).toBeVisible()
   await expect(old.getByTestId('old-thread-banner')).toHaveText('Old thread · read only')
   await expect(old.getByText('Sure. First step: book the venue.')).toBeVisible()
