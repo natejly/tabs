@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -120,4 +120,14 @@ test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays
   assert.equal(chromeUA(`${base} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
   assert.equal(chromeUA(want, 'Boathouse'), want) // idempotent
   assert.equal(chromeUA(want, ''), want)
+})
+
+test('zoom keys: = + - 0 step by half a level inside 25%..500%, anything else is not a zoom key', () => {
+  assert.equal(zoomedLevel('=', 0), 0.5); assert.equal(zoomedLevel('+', 0.5), 1)
+  assert.equal(zoomedLevel('-', 0), -0.5); assert.equal(zoomedLevel('_', -0.5), -1)
+  assert.equal(zoomedLevel('0', 3), 0)
+  assert.equal(zoomedLevel('=', 8.5), 8.5); assert.equal(zoomedLevel('-', -7.5), -7.5) // clamped
+  assert.equal(zoomedLevel('=', 0.3), 1) // a level set elsewhere snaps to the half step
+  assert.ok(1.2 ** -7.5 >= 0.25 && 1.2 ** 8.5 <= 5)
+  for (const k of ['a', '1', 'Enter', 'ArrowUp', '[', '']) assert.equal(zoomedLevel(k, 0), null, k)
 })

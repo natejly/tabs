@@ -4,7 +4,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, guardWebAttach, isWebPartition, jarDetails, webPermission, webPopup, zoomedLevel } from './webGuard'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
@@ -75,6 +75,10 @@ export function installWebGuard(appUrls: () => string[]): void {
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     wc.on('before-input-event', (e, input) => {
+      if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
+        const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
+        if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
+      }
       if (!forwardsKey(input, process.platform === 'darwin')) return
       const host: WebContents | null = wc.hostWebContents
       if (!host || host.isDestroyed()) return
