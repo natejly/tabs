@@ -4,7 +4,6 @@ import { useApp } from '../../context'
 import { ErrorBanner, Sec, type Save } from '../../pages/common'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { Switch } from '../../ui'
-import { SchemaSettings } from '../SchemaSettings'
 
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
@@ -37,7 +36,6 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
           </select>
         )}
       </SettingRow>
-      {cfg.enabled && <SchemaSettings id="proactive" save={saveSettings} setting="routines.proactive-schema" />}
       {rowShown('routines.run-now', devMode) && (
         <SettingRow setting="routines.run-now" label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
           <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>

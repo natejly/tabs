@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SETTINGS_REGISTRY, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
+import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
 const PAGES = ['general', 'models', 'safety', 'connections', 'voice', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server']
 const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
@@ -32,11 +32,11 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.deepEqual(searchSettings('zzzzqq'), [])
 })
 
-test('everyday model rows are Default, the Bot\'s own model and Background; backup and spoken-reply models wait for Dev mode', () => {
+test('everyday model rows are Default, the Bot\'s own model and Background; backup and spoken-reply models are gone', () => {
   const tier = (id: string) => settingsEntry(id)?.tier
   assert.deepEqual(['models.default', 'models.reviewer', 'models.per-bot'].map(tier), ['everyday', 'everyday', 'everyday'])
   assert.equal(settingsEntry('models.per-bot')?.section, 'bot/model')
-  assert.deepEqual(['models.fallback', 'voice.model'].map(tier), ['dev', 'dev'])
+  assert.deepEqual(['models.fallback', 'voice.model'].map(tier), [undefined, undefined]) // removed rows
   assert.equal(settingsEntry('models.reviewer')?.key, 'reviewerModel') // saved values keep working
 })
 
@@ -50,4 +50,15 @@ test('the five pages: moved rows point at the Bot, merged rows are found under t
     assert.ok(searchSettings(q).some((x) => x.id === into), `${q} -> ${into}`)
   }
   for (const id of ['general.logins', 'usage.range', 'apps.notify', 'voice.dictate-ax', 'activity.bot-messages', 'memory.bot']) assert.equal(settingsEntry(id), undefined, id)
+})
+
+test('removed settings are not rows, but search says where they went', () => {
+  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema']) assert.equal(settingsEntry(id), undefined, id)
+  assert.equal(searchRemoved('radius')[0]?.where, 'Removed: one fixed look')
+  assert.ok(searchRemoved('backup model').length > 0)
+  assert.deepEqual(searchRemoved('zzzzqq'), [])
+  assert.ok(REMOVED_SETTINGS.length >= 10)
+  // 145 rows survive: 185 before, minus 20 removed and 21 merged
+  assert.equal(SETTINGS_REGISTRY.length, 145)
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 60)
 })
