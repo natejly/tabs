@@ -22,14 +22,14 @@ async function openNewBot(page: Page) {
   return dlg
 }
 
-test('rail Bots are Crewmates with a variant that follows the app theme', async ({ page, env, theme: project }) => {
+test('rail Bots are solid Crewmates in both themes', async ({ page, env, theme: project }) => {
   const svgs = page.locator('.rail .crewmate')
   await expect.poll(() => svgs.count()).toBeGreaterThan(10)
   expect(await svgs.nth(2).getAttribute('aria-label')).toMatch(/\w/)
   for (const theme of THEMES) {
     await setTheme(page, env, theme)
-    // dark = outline (body path draws a ring: two subpaths), light = solid (one)
-    await expect.poll(() => page.locator('.rail .crewmate [data-c="body"]').first().evaluate((el) => (el.getAttribute('d')!.match(/M/g) ?? []).length)).toBe(theme === 'dark' ? 2 : 1)
+    // solid in both themes (one subpath; an outline would draw a ring: two)
+    await expect.poll(() => page.locator('.rail .crewmate [data-c="body"]').first().evaluate((el) => (el.getAttribute('d')!.match(/M/g) ?? []).length)).toBe(1)
     if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.locator('.rail').screenshot({ path: `${SHOTS}/rail-${theme}.png` })  }
   }
   await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
