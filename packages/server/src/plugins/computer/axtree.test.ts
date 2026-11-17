@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { flatten, forget, ingest, lookup, seedWith } from './axtree.js'
+import { dropBase, flatten, forget, ingest, lookup, seedWith } from './axtree.js'
 
 seedWith(() => 0) // refs count from e1 so expectations stay readable
 
@@ -61,7 +61,7 @@ test('inserting into a list keeps the other refs and shows one added subtree und
   assert.equal(lookup(b, 'e3')!.name, 'Two')
   assert.equal(refOf(out, 'New'), 'e4') // a new ref, past every earlier one
   assert.equal(out, [
-    'Finder: changes since your last snapshot: 2 added, 0 removed, 0 changed, 4 unchanged. Pass full: true for the whole tree.',
+    'Finder: changes since your last snapshot: 2 added, 0 removed, 0 changed, 4 unchanged. Pass full: true for the whole tree. If you no longer have the earlier tree, pass full: true.',
     '+ under e1',
     '+ e4 row "New"',
     '+  statictext "inner" = "hi"',
@@ -73,7 +73,7 @@ test('a removed element is unknown afterwards and its ref is never given to anot
   const first = ingest(b, 'Finder', data(win('A', [row('One', 2), row('Two', 3), ...pad])))
   const two = refOf(first, 'Two')!
   const out = ingest(b, 'Finder', data(win('A', [row('One', 2), row('Three', 4), ...pad])))
-  assert.match(out, new RegExp(`^- ${two} row "Two"$`, 'm'))
+  assert.match(out, new RegExp(`^- ${two} row "Two" \\(under e1\\)$`, 'm'))
   assert.equal(lookup(b, two), undefined)
   const three = refOf(out, 'Three')!
   assert.notEqual(three, two)
@@ -92,7 +92,7 @@ test('only the topmost removed node of a removed subtree is listed', () => {
   const out = ingest(b, 'Finder', data(win('A', [kids[0]!])))
   assert.match(out, /3 removed|^- /m)
   assert.equal(out.split('\n').filter((l) => l.startsWith('- ')).length, 1)
-  assert.match(out, /^- e3 row "Folder"$/m)
+  assert.match(out, /^- e3 row "Folder" \(under e1\)$/m)
   assert.match(out, /3 removed, 0 changed/)
 })
 
@@ -129,7 +129,7 @@ test('headers: full, diff, no change; the ratio fallback returns the full tree',
   assert.match(first, /^Finder: full tree, 32 elements\. Refs \(eN\) stay the same across snapshots while the element exists\.\n/)
   assert.equal(ingest(b, 'Finder', data(win('A', many))), 'Finder: no changes since your last snapshot.')
   const small = ingest(b, 'Finder', data(win('A', [...many.slice(0, 29), row('Changed', 31)])))
-  assert.match(small, /^Finder: changes since your last snapshot: 1 added, 1 removed, 0 changed, 31 unchanged\. Pass full: true for the whole tree\.\n/)
+  assert.match(small, /^Finder: changes since your last snapshot: 1 added, 1 removed, 0 changed, 31 unchanged\. Pass full: true for the whole tree\. If you no longer have the earlier tree, pass full: true\.\n/)
   // everything replaced: the diff is as long as the tree, so the Bot gets the tree
   const swapped = ingest(b, 'Finder', data(win('A', many.map((r, i) => ({ ...r, name: `Other ${i}` })))))
   assert.match(swapped, /^Finder: full tree, 32 elements/)
@@ -188,4 +188,84 @@ test('the ref counter starts at a random base, so refs from before a restart are
     assert.ok(a >= 100_001 && a <= 1_000_001 && b >= 100_001)
     assert.ok(a < 1_000_000 + 3)
   } finally { seedWith(() => 0) }
+})
+
+// ---- red team: refs must never slide to a lookalike ----
+const person = (who: string, n: number, d: number): T => ({ role: 'row', ref_id: `e${n}`, children: [{ role: 'cell', name: who }, { role: 'button', name: 'Delete', ref_id: `e${d}` }] })
+const side = Array.from({ length: 40 }, (_, i) => ({ role: 'button', name: `Mailbox ${i}`, ref_id: `e${100 + i}` }))
+const inbox = (rows: T[]): T => ({ role: 'window', name: 'Inbox', children: [{ role: 'group', children: side }, { role: 'table', children: rows }] })
+
+test('deleting a list row never moves a remembered Delete ref onto the next row', () => {
+  const b = bot()
+  // refs in tree order: 40 mailboxes e1-e40, then Alice's row e41 and Delete e42, Bob e43/e44, Carol e45/e46
+  ingest(b, 'Mail', data(inbox([person('Alice', 1, 2), person('Bob', 3, 4), person('Carol', 5, 6)])))
+  assert.equal(lookup(b, 'e42')?.name, 'Delete')
+  const out = ingest(b, 'Mail', data(inbox([person('Bob', 3, 4), person('Carol', 5, 6)])))
+  assert.equal(lookup(b, 'e42'), undefined, "Alice's Delete is unknown, not Bob's")
+  assert.equal(lookup(b, 'e44')?.name, 'Delete') // Bob and Carol keep theirs
+  assert.equal(lookup(b, 'e46')?.name, 'Delete')
+  assert.match(out, /^- e41 row \(under table\)$/m)
+})
+
+test('lookalike siblings (two identical rows) get a fresh ref every snapshot; the old ref is unknown and the diff says so', () => {
+  const b = bot()
+  const dup = () => inbox([{ role: 'row', ref_id: 'e1', children: [{ role: 'cell', name: 'Same' }] }, { role: 'row', ref_id: 'e2', children: [{ role: 'cell', name: 'Same' }] }])
+  ingest(b, 'Mail', data(dup()))
+  const old = [lookup(b, 'e41'), lookup(b, 'e42')]
+  assert.deepEqual(old.map((x) => x?.role), ['row', 'row'])
+  const out = ingest(b, 'Mail', data(dup()))
+  assert.equal(lookup(b, 'e41'), undefined)
+  assert.equal(lookup(b, 'e42'), undefined)
+  assert.match(out, /~ e\d+ row: ref was e41/)
+  assert.match(out, /~ e\d+ row: ref was e42/)
+})
+
+test('two compose windows with the same role are ambiguous: their refs do not carry over to a different window', () => {
+  const b = bot()
+  const comp = (to: string, n: number): T => ({ role: 'window', name: `Re: ${to}`, children: [...side, { role: 'textfield', name: 'To:', value: to, ref_id: `e${n}` }, { role: 'button', name: 'Send', ref_id: `e${n + 1}` }] })
+  const both = (a: string, c: string): T => ({ role: 'app', children: [comp(a, 1), comp(c, 3)] })
+  ingest(b, 'Mail', data(both('alice', 'bob')))
+  const sendA = lookup(b, 'e42')!
+  assert.equal(sendA.name, 'Send')
+  ingest(b, 'Mail', data(both('bob', 'alice')))
+  assert.equal(lookup(b, 'e42'), undefined, 'a Send ref from before the windows changed is not reused')
+  assert.equal(lookup(b, 'e84'), undefined)
+})
+
+test('a single window keeps its refs when its title changes (no sibling window to confuse it with)', () => {
+  const b = bot()
+  const w = (t: string): T => ({ role: 'app', children: [{ role: 'window', name: t, children: [{ role: 'button', name: 'Send', ref_id: 'e1' }, ...side] }] })
+  ingest(b, 'Mail', data(w('Re: a')))
+  ingest(b, 'Mail', data(w('Re: b')))
+  assert.equal(lookup(b, 'e1')?.name, 'Send')
+})
+
+test('unlabelled nodes are labelled by their first descendant text', () => {
+  const [n] = flatten({ role: 'window', children: [{ role: 'row', children: [{ role: 'group' }, { role: 'cell', value: 'Alice' }] }, { role: 'row', children: [{ role: 'cell', name: 'Bob' }] }] }).slice(1)
+  assert.match(n!.key, /row\|Alice#0$/)
+  assert.match(flatten({ role: 'window', children: [{ role: 'row', children: [{ role: 'cell', name: 'Solo' }] }] })[1]!.key, /row\|#0$/) // a lone container is not re-keyed by its first child
+})
+
+test('a snapshot whose text was cut is dropped as the diff base, so the next one is full', () => {
+  const b = bot()
+  ingest(b, 'Mail', data(inbox([person('Bob', 3, 4)])))
+  dropBase(b, 'Mail')
+  assert.match(ingest(b, 'Mail', data(inbox([person('Bob', 3, 4)]))), /full tree/)
+})
+
+test('removed lines say where they were; with no ref above, the nearest ancestor by role and name', () => {
+  const b = bot()
+  const t = (rows: T[]): T => ({ role: 'window', name: 'W', children: [{ role: 'table', name: 'Mail', children: [...rows, ...Array.from({ length: 20 }, (_, i) => ({ role: 'cell', name: `c${i}` }))] }] })
+  ingest(b, 'Mail', data(t([{ role: 'cell', name: 'gone' }, { role: 'cell', name: 'stays' }])))
+  const out = ingest(b, 'Mail', data(t([{ role: 'cell', name: 'stays' }])))
+  assert.match(out, /^- cell "gone" \(under table "Mail"\)$/m)
+  const out2 = ingest(b, 'Mail', data(t([{ role: 'cell', name: 'stays' }, { role: 'cell', name: 'new' }])))
+  assert.match(out2, /^\+ under table "Mail"$/m)
+})
+
+test('only the 64 most recent chats are remembered', () => {
+  const ids = Array.from({ length: 65 }, () => bot())
+  for (const id of ids) ingest(id, 'A', data(win('w', [row('x', 2)])))
+  assert.equal(lookup(ids[0]!, 'e2'), undefined)
+  assert.equal(lookup(ids[64]!, 'e2')?.name, 'x')
 })

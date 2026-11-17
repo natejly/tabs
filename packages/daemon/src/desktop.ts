@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -21,7 +21,7 @@ export function plan(f: DesktopFrame): { error: string } | { argv: string[]; bin
   if (f.op === 'screenshot' && f.app === undefined) return { error: 'screenshot needs an app' }
   let bin: string, helper: string
   try { bin = realpathSync(f.bin); helper = realpathSync(f.helper) } catch { return { error: 'agent-desktop is not installed' } }
-  // Only the pinned package's binaries: any other path would let a frame run an arbitrary program.
+  // Pins the path shape of the agent-desktop package (.../agent-desktop/bin, exact basenames), not the exact file. Frames only come from the authenticated server, which is trusted for approvals anyway; this keeps a malformed frame from running some other program.
   if (dirname(bin) !== dirname(helper) || !dirname(bin).endsWith('/agent-desktop/bin') || !BIN.test(basename(bin)) || !HELPER.test(basename(helper))) return { error: 'Not the agent-desktop binaries' }
   const app = f.app === undefined ? [] : ['--app', f.app]
   const session = f.session === undefined ? [] : ['--session', f.session]
@@ -29,9 +29,14 @@ export function plan(f: DesktopFrame): { error: string } | { argv: string[]; bin
   return { argv, bin, helper }
 }
 
-/** Same state dir the server's act commands use, so refs from a read resolve in a later click. Private to this user. */
+/** Same state dir the server's act commands use (stateRoot() in packages/server/src/plugins/computer/desktop.ts: keep the two in step), so refs from a read resolve in a later click. Not os.tmpdir(): a daemon started without TMPDIR would differ. Private to this user. */
+let userTemp: string | undefined
+const userTempDir = (): string => (userTemp ??= (() => {
+  if (process.platform === 'darwin') try { const t = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', timeout: 3000 }).trim(); if (t) return t } catch { /* fall back */ }
+  return tmpdir()
+})())
 export function stateDir(): string {
-  const dir = join(tmpdir(), 'boathouse-agent-desktop')
+  const dir = join(userTempDir(), 'boathouse-agent-desktop')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const st = lstatSync(dir)
   if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) throw new Error('agent-desktop state dir is not ours')

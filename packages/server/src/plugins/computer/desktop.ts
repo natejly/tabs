@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { cap, errMsg, uid } from '../../util.js'
+import { MAX_OUTPUT, cap, errMsg, uid } from '../../util.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
-import { forget, ingest, lookup } from './axtree.js'
+import { dropBase, forget, ingest, lookup } from './axtree.js'
 import { MAX_ACTIONS_PER_TURN } from './tool.js'
 
 // Drives the OWNER's real Mac through the pinned `agent-desktop` CLI. Acting goes through the local-exec slot (the daemon's own gate and cancel apply) and asks like host_shell, not like the Bot-box `computer` tool. Reads (status, snapshot) are ungated and go out as a typed `desktop` frame the daemon builds the argv for itself.
@@ -13,6 +14,8 @@ const ACTS = new Set(['click', 'type', 'key', 'send', 'launch', 'close_app'])
 const REF = /^@[A-Za-z0-9]+:e\d+$/ // agent-desktop's own ref: only ever resolved from a stable ref, never taken from the model
 const STABLE = /^e\d{1,9}$/ // the ref the Bot sees (axtree.ts)
 const SESSION = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/
+const PWM = /^(1Password.*|Bitwarden|Keychain Access|Passwords|LastPass|Dashlane|KeePassXC|Enpass|Proton Pass)$/i // ungated reads never see these
+const PWM_MSG = 'agent_desktop does not read password managers.'
 const MAX_PNG = 5_000_000
 const APP = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/
 const NAV = /^(shift\+)?(tab|esc|escape|up|down|left|right|pageup|pagedown|home|end)$/i // plain navigation; any other key combo may send (cmd+shift+d in Mail)
@@ -127,7 +130,13 @@ export function binaries(): { bin: string; helper: string } {
 }
 
 /** Outside the data root, which the daemon's deny check protects (it would refuse every command naming it); per-user tmp so cached UI text does not outlive a reboot. */
-export const stateRoot = (): string => path.join(os.tmpdir(), 'boathouse-agent-desktop')
+/** Not os.tmpdir(): a daemon started without TMPDIR would keep refmaps elsewhere and every act after a read would fail. The daemon's stateDir() (packages/daemon/src/desktop.ts) must compute the same path. */
+let userTemp: string | undefined
+const userTempDir = (): string => (userTemp ??= (() => {
+  if (process.platform === 'darwin') try { const t = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', timeout: 3000 }).trim(); if (t) return t } catch { /* fall back */ }
+  return os.tmpdir()
+})())
+export const stateRoot = (): string => path.join(userTempDir(), 'boathouse-agent-desktop')
 
 export const commandFor = (argv: string[], bin: string, helper: string, home: string): string =>
   `AGENT_DESKTOP_MACOS_HELPER_PATH=${q(helper)} AGENT_DESKTOP_HOME=${q(home)} ${q(bin)} ${argv.map(q).join(' ')}`
@@ -175,16 +184,19 @@ export const desktopTool: ToolDef = {
     const box = c.ctx.bridge.resolveBox(c.t.agent, c.ctx.settings.get())
     if (!box) throw new Error("The owner's Mac is offline right now.")
     if (box.machine.home !== true || box.fallbackFrom) throw new Error("Native Mac control works only on the home Mac, and it is not the one your tools are set to.")
-    const { _sensitive: _s, _element: _e, device: _d, deviceId: _id, ...rest } = input // never trust model-supplied truth
-    argvFor(rest, resolverFor(scopeOf(c.t)), sessionId(c.t.agent.id)) // refuse a malformed call before the owner is asked
-    return { ...rest, ...classify(scopeOf(c.t), rest), device: box.machine.label, deviceId: box.machine.machineId }
+    const { _sensitive: _s, _element: _e, _ad: _a, device: _d, deviceId: _id, ...rest } = input // never trust model-supplied truth
+    // Resolve the ref once: the card, the classification and the click all use this one element, even if a snapshot renumbers things before the owner answers.
+    let _ad: string | undefined
+    argvFor(rest, (r) => (_ad = resolverFor(scopeOf(c.t))(r)), sessionId(c.t.agent.id)) // refuse a malformed call before the owner is asked
+    return { ...rest, ...classify(scopeOf(c.t), rest), ...(_ad && { _ad }), device: box.machine.label, deviceId: box.machine.machineId }
   },
   async run(i, c) {
     allowed(c)
     const id = c.t.agent.id
     const sid = sessionId(id)
     if (READS.has(String(i.action)) && c.source !== 'user') throw new Error("Reading the owner's Mac without asking only works in a chat with the owner.")
-    const argv = argvFor(i, resolverFor(scopeOf(c.t)), sid)
+    const argv = argvFor(i, () => { if (typeof i._ad !== 'string') throw new Error('The element was not pinned when you asked; take a new snapshot and try again.'); return i._ad }, sid) // act on what prepare resolved, never on a re-lookup
+    if (i.action === 'snapshot' && typeof i.app === 'string' && PWM.test(i.app)) throw new Error(PWM_MSG)
     const machineId = typeof i.deviceId === 'string' ? i.deviceId : undefined
     if (!machineId) throw new Error('No Mac was chosen for this call.')
     if (ACTS.has(String(i.action))) {
@@ -202,7 +214,10 @@ export const desktopTool: ToolDef = {
         const env = await readEnvelope(c, { op: i.action, app: appName, session: sid, bin, helper, machineId, signal })
         if (i.action === 'status') return cap(JSON.stringify(env.data ?? {}))
         const data = (env.data ?? {}) as { app?: unknown; tree?: unknown; complete?: unknown }
-        let out = ingest(scopeOf(c.t), typeof data.app === 'string' && data.app ? data.app : appName ?? 'Mac', data, { full: i.full === true })
+        if (typeof data.app === 'string' && PWM.test(data.app)) throw new Error(PWM_MSG) // the frontmost app can be one when none was named
+        const appKey = typeof data.app === 'string' && data.app ? data.app : appName ?? 'Mac'
+        let out = ingest(scopeOf(c.t), appKey, data, { full: i.full === true })
+        if (out.length > MAX_OUTPUT) dropBase(scopeOf(c.t), appKey) // cut by cap(): the Bot never saw the whole tree, so it is no diff baseline
         if (i.screenshot === true) out += await shot(c, { app: appName!, session: sid, bin, helper, machineId, signal })
         return cap(out)
       }
