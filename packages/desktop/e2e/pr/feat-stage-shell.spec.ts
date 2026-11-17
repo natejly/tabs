@@ -43,7 +43,8 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   const box = page.getByRole('dialog', { name: 'Open' })
   await expect(box.getByRole('combobox')).toBeFocused()
   await expect(box.getByRole('combobox')).toHaveAttribute('placeholder', 'Type a web address, search, or a file name')
-  await expect(box.getByRole('option')).toHaveText([/New browser page/, /Open a file/, /From Library/])
+  const rows = box.getByRole('option') // recent pages from earlier specs in the same worker may follow these three
+  await expect(rows.nth(0)).toContainText('New browser page'); await expect(rows.nth(1)).toContainText('Open a file'); await expect(rows.nth(2)).toContainText('From Library')
   await shot('open-box')
 
   // New browser page: always works, not Dev-mode only.

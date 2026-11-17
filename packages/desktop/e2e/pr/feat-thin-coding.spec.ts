@@ -285,6 +285,7 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   await snap(page.locator('.stage-item[data-kind="viewer"]:not(.kept)'), 'viewer-log', theme, size)
 
   // A terminal prompt's Answer goes to the Log; a PR card's overflow Diff opens that task's diff.
+  await showChat(page)
   await wg(page, 'Trust the folder').getByRole('button', { name: 'Answer', exact: true }).click()
   await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /Log · Trust the folder/)
   const pr = wg(page, 'Ship the theme tokens')
@@ -304,7 +305,7 @@ for (const dev of [false, true]) {
     await page.waitForTimeout(1500) // past the old sessions poll
     const names = await panelNames(page)
     expect(names).not.toContain('Coding')
-    expect(names).toEqual(dev ? ['Computer', 'Details', 'Context'] : ['Computer', 'Details'])
+    expect(names).toEqual(dev ? ['Computer', 'Details', 'Library', 'Context'] : ['Computer', 'Details', 'Library'])
     await expect(pane.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
     await expect(pane.locator('.session-card').filter({ hasText: 'Add hello route' })).toHaveCount(0)
     await expect(pane.getByText('Add hello route')).toHaveCount(0)

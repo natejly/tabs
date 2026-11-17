@@ -83,6 +83,7 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
     await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
     await openStagePanel(page, 'Details')
     await expect.poll(() => page.evaluate(() => { const [a, b] = [document.querySelector('.wi-pill'), document.querySelector('.sp-chip')].map((e) => (e?.textContent ?? '').split(' · ')[0]); return a === b && ['Working', 'Thinking'].includes(a!) })).toBe(true)
+    await showChat(page) // 900px: back to the chat, where the plan card is
     // not-started steps can be changed; a running one cannot
     await row(page, 's3').hover()
     await expect(row(page, 's3').getByRole('button', { name: 'Edit step 3' })).toBeVisible()
