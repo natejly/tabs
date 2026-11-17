@@ -12,9 +12,9 @@ import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
-import { ErrorBanner, MoreSec, Sec, type Save, type SettingsBlock } from './common'
+import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
-import { FallbackModel, LimitsPage, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, ServerSection } from './SettingsAdvanced'
+import { LimitsPage, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, ServerSection } from './SettingsAdvanced'
 import { EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { NotifySetup } from '../components/apps/NotifySetup'
@@ -118,8 +118,6 @@ export function Settings() {
             <NeedsAttention />
             <Appearance save={save} />
             <Placed title="Menu bar pill" place="notch" />
-            <Placed title="Avatar" place="appearance" />
-            <MoreSec><AppearanceMore save={save} /></MoreSec>
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
             </>
@@ -150,7 +148,7 @@ export function Settings() {
             </>
           )}
           {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><ApprovalTuning save={save} /><DevCaps /><MemoryTuning /></>}
-          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><Sec title="Models"><FallbackModel save={save} /></Sec><ModelEngines save={save} /><Placed title="Voice engines" place="voice-advanced" /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
+          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Placed title="Voice engines" place="voice-advanced" /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
             <Sec title="Server"><ServerSection setting="health.server" /></Sec>
@@ -194,59 +192,7 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.text-size" label="Text size">
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
-      <SettingRow setting="appearance.doc-diffs" label="Show Bot edits in documents" desc="See what a Bot changed, step through and undo.">
-        <Switch checked={settings.docDiffs !== false} label="Show Bot edits in documents" onChange={(v) => void save({ docDiffs: v })} />
-      </SettingRow>
-      <SettingRow setting="models.activity" label="Show what the Bot is doing" desc="A short status line while a Bot works.">
-        <Switch checked={settings.activity.enabled} label="Show what the Bot is doing" onChange={(v) => void save({ activity: { ...settings.activity, enabled: v } })} />
-      </SettingRow>
     </Sec>
-  )
-}
-
-/** The Appearance rows that sit under the page's "More" group. */
-function AppearanceMore({ save }: { save: Save }) {
-  const { settings } = useApp()
-  return (
-    <>
-      <SettingRow setting="appearance.corner-radius" label="Corner radius">
-        {(id) => (
-          <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>
-            <option value="default">Default</option>
-            <option value="sharp">Sharp</option>
-            <option value="round">Round</option>
-          </select>
-        )}
-      </SettingRow>
-      <SettingRow setting="appearance.chat-width" label="Chat width">
-        {(id) => (
-          <select id={id} value={settings.chatWidth ?? 'default'} onChange={(e) => save({ chatWidth: e.target.value as SettingsT['chatWidth'] })}>
-            <option value="narrow">Narrow</option>
-            <option value="default">Default</option>
-            <option value="wide">Wide</option>
-          </select>
-        )}
-      </SettingRow>
-      <SettingRow setting="appearance.bubbles" label="Message bubbles">
-        {(id) => (
-          <select id={id} value={settings.messageBubbles ?? 'on'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
-            <option value="auto">Auto</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </select>
-        )}
-      </SettingRow>
-    </>
-  )
-}
-
-function StylePrompt({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const [draft, setDraft] = useState(settings.dashboardStylePrompt ?? '')
-  return (
-    <SettingRow setting="appearance.style-prompt" label="Describe your style" block>
-      {(id) => <textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} />}
-    </SettingRow>
   )
 }
 
@@ -338,11 +284,10 @@ function DashboardStyle({ save }: { save: Save }) {
             <option value="editorial">Editorial</option>
             <option value="terminal">Compact</option>
             <option value="boathouse">Match Boathouse</option>
-            <option value="custom">Custom</option>
+            {settings.dashboardStyle === 'custom' && <option value="custom">Custom (set earlier)</option>}
           </select>
         )}
       </SettingRow>
-      {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
     </>
   )
 }

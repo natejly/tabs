@@ -1,4 +1,4 @@
-import { searchSettings, type SettingsEntry } from '@boathouse/protocol'
+import { searchRemoved, searchSettings, type SettingsEntry } from '@boathouse/protocol'
 import { useId, useMemo, useState } from 'react'
 import { useApp } from '../context'
 import { Icon } from '../components/icons'
@@ -31,6 +31,7 @@ export function SettingsSearch() {
   const [open, setOpen] = useState(false)
   const list = useId()
   const hits = useMemo(() => searchSettings(q).filter((x) => x.tier !== 'dev' || devMode).slice(0, 8), [q, devMode])
+  const gone = useMemo(() => searchRemoved(q), [q])
   const go = (x: SettingsEntry) => {
     setOpen(false); setQ('')
     if (x.section.startsWith('bot/')) {
@@ -49,11 +50,14 @@ export function SettingsSearch() {
         onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) go(hits[0]); else if (e.key === 'Escape') { setQ(''); setOpen(false) } }} />
       {open && q.trim() && (
         <div id={list} className="set-search-list" role="listbox" aria-label="Settings results">
-          {hits.length === 0 && <span className="hint set-search-none">No setting matches</span>}
+          {hits.length === 0 && gone.length === 0 && <span className="hint set-search-none">No setting matches</span>}
           {hits.map((x) => (
             <button key={x.id} type="button" role="option" aria-selected="false" data-hit={x.id} onMouseDown={(e) => e.preventDefault()} onClick={() => go(x)}>
               <span className="grow truncate">{x.label}</span><span className="hint">{whereOf(x)}</span>
             </button>
+          ))}
+          {gone.map((r) => (
+            <div key={r.label} className="set-search-gone" role="note"><span className="grow truncate">{r.label}</span><span className="hint">{r.where}</span></div>
           ))}
         </div>
       )}
