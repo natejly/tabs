@@ -13,7 +13,7 @@
 .hos-act { position: sticky; bottom: -16px; padding: 8px 0 0; background: var(--surface); }
 .hos-share.off { color: var(--text-3); }
 .hos-hint, .hos-note, .hos-err { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-.hos-err { color: var(--danger, #e5484d); }
+.hos-err { color: var(--bad); }
 .hos-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .hos-act .btn { height: 32px; border-radius: 8px; padding: 0 16px; font-weight: 600; }
 .hos-go { background: var(--bot); color: var(--bot-contrast); border-color: transparent; }
