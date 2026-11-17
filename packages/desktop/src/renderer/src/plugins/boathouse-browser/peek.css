@@ -1,6 +1,0 @@
-.bp-thumb { display: block; width: 240px; max-width: 100%; margin-top: var(--s-2); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-2); cursor: pointer; }
-.bp-thumb img, .bp-card img { display: block; width: 100%; height: auto; }
-.bp-card { position: fixed; z-index: 60; width: 280px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); pointer-events: none; }
-.bp-who { display: block; padding: 6px var(--s-3); font-size: var(--fs-0); font-weight: 600; color: var(--text-2); text-align: left; }
-.bp-wait { display: grid; place-items: center; height: 120px; font-size: var(--fs-0); color: var(--text-3); }
-.bp-url { padding: 6px var(--s-3); font-size: var(--fs-0); color: var(--text-2); }
