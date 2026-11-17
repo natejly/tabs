@@ -64,6 +64,8 @@ test('crew pill: Members and Crew settings; collapsing Crews keeps the open crew
   await expect(head.locator('.rail-head-n')).toHaveText('2')
   await expect(page.locator('.rail').locator(`[data-id="${crew.id}"]`).first()).toBeVisible()
   await page.locator('.rail-bot').first().click() // leave the crew before afterEach deletes it (a selected, deleted crew 404s)
+  await expect(page.locator('.rail-tile.active').first()).toBeVisible()
+  await page.waitForTimeout(500)
 })
 
 test('tooltips: one at a time, gone when a menu opens', async ({ page }) => {
