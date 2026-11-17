@@ -1,6 +1,9 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api'
 import { useApp } from '../context'
-import { Tip } from '../ui'
+import { Avatar, Tip } from '../ui'
+import type { PendingApproval } from '@boathouse/protocol'
+import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
 import { withMotion } from '../lib/motion'
@@ -52,6 +55,13 @@ export function ChatStage() {
   const close = useCloseItem()
   const narrow = w > 0 && w < NARROW
   const N = useRef(narrow); N.current = narrow
+  // Focus page (browse mode): the Stage fills the window, the chat is a 48px strip, and a drawer slides it back over the page. (At 900px the Stage already has the whole window.)
+  const strip = st.shown && st.full && !narrow
+  const [drawer, setDrawer] = useState(false)
+  const D = useRef({ strip, drawer }); D.current = { strip, drawer }
+  useEffect(() => { if (!strip) setDrawer(false) }, [strip])
+  const shownAt = useRef(0)
+  useEffect(() => { if (st.shown) shownAt.current = Date.now() }, [st.shown, st.current])
   const owner = selected?.id ?? selectedCrew?.id ?? null
   // Segments: Computer only when the Bot has a computer (a Bot, not a crew, with the plugin on), Context in Dev mode, Details always.
   const stored = useSegment(owner)
@@ -81,6 +91,11 @@ export function ChatStage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
+      if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
+        e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d)
+        return
+      }
+      if (e.key === 'Escape' && D.current.drawer && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"], .palette')) { e.preventDefault(); setDrawer(false); return }
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown) return
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, .page-chip-pop')) return // an open popover owns Escape even when focus has left it
@@ -98,9 +113,40 @@ export function ChatStage() {
     window.addEventListener('keydown', onKey, true)
     const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; if (G.current !== 'Browser' || !s.current) stageDispatch({ t: 'hide' }); else close(s.current) }) // another segment: ⌘W hides the panel
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
-    const offFocus = on('focus-composer', () => { if (N.current && S.current.shown) { stageDispatch({ t: 'hide' }); setTimeout(() => emit('focus-composer'), 80) } })
+    // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
+    const offFocus = on('focus-composer', (d) => {
+      const at = (d as { at?: number } | undefined)?.at ?? Date.now()
+      if (D.current.strip) { setDrawer(true); return } // browse mode: the chat slides over the page
+      if (!N.current || !S.current.shown || shownAt.current > at) return
+      stageDispatch({ t: 'hide' })
+      setTimeout(() => document.querySelector<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')?.focus(), 80) // the chat has just come back (and may be a different Bot's)
+    })
     return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
   }, [close])
+
+  // A page's icon dragged onto a Bot in the rail: that page's hand-off sheet opens with the Bot preselected (never a silent hand-off).
+  useEffect(() => {
+    const clear = () => document.querySelectorAll('[data-hand-over]').forEach((x) => x.removeAttribute('data-hand-over'))
+    const bot = (e: DragEvent): { el: HTMLElement; id: string } | null => {
+      const el = (e.target as Element | null)?.closest?.('.rail [data-id]') as HTMLElement | null
+      const id = el?.dataset.id
+      return el && id && agents.some((a) => a.id === id && a.kind === 'bot') ? { el, id } : null
+    }
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes(HAND_MIME)) return
+      clear(); const b = bot(e)
+      if (b) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; b.el.setAttribute('data-hand-over', '') }
+    }
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes(HAND_MIME)) return
+      const b = bot(e); clear()
+      if (!b) return
+      e.preventDefault(); e.stopPropagation() // the rail's own reorder drop must not see it
+      emit('hand-page', { botId: b.id, itemId: e.dataTransfer.getData(HAND_MIME) })
+    }
+    window.addEventListener('dragover', over, true); window.addEventListener('drop', drop, true); window.addEventListener('dragend', clear) // capture: the rail's tiles handle (and stop) their own drag events
+    return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true); window.removeEventListener('dragend', clear); clear() }
+  }, [agents])
 
   // Pages that are not shown stay mounted (never display:none), so a page keeps its state; the least recently viewed past the cap are discarded.
   const mru = useRef<string[]>([])
@@ -129,13 +175,21 @@ export function ChatStage() {
     : selected ? <Chat key={selected.id} /> : null
   const chatHidden = narrow && on_
   return (
-    <div className="chat-stage" ref={root} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined}>
-      <section className="cs-chat" hidden={chatHidden} aria-label="Chat">
-        {chat}
-        {!on_ && <div className="cs-float">{st.items.length > 0 && <StageSwitcher />}<OpenButton /></div>}
+    <div className="chat-stage" ref={root} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
+      <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}`} hidden={chatHidden} aria-label="Chat">
+        {strip && (
+          <button type="button" className="cs-strip bot-scope" style={botStyleOf(selected ?? undefined)} aria-label={`Open chat${selected ? ` with ${selected.name}` : ''} (${MAC ? '⌘' : 'Ctrl+'}J)`} title={`Chat · ${MAC ? '⌘' : 'Ctrl+'}J`} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>
+            {selected ? <Avatar agent={selected} size={32} /> : <Icon name="chat" size={20} />}
+          </button>
+        )}
+        <div className="cs-chat-in" {...(strip && !drawer ? { inert: '' } : {})}>
+          {chat}
+          {!on_ && <div className="cs-float">{st.items.length > 0 && <StageSwitcher />}<OpenButton /></div>}
+        </div>
       </section>
-      {on_ && !narrow && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
-      <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" aria-hidden={on_ ? undefined : true} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow ? undefined : { width: stageW }) : { width: stageW || 480 }}>
+      {strip && drawer && <div className="cs-scrim" onPointerDown={() => setDrawer(false)} aria-hidden="true" />}
+      {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
+      <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" aria-hidden={on_ ? undefined : true} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
         <div className="stage-bar">
           {narrow && <button type="button" className="btn ghost icon" aria-label="Back to chat" onClick={() => stageDispatch({ t: 'hide' })}><span className="stage-back"><Icon name="chevron" size={16} /></span></button>}
           <div className="seg stage-seg" role="group" aria-label="Panel">
@@ -153,6 +207,7 @@ export function ChatStage() {
             <div className="stage-empty"><BrowserFirstRunCard onOpenFavorites={() => emit('open-box')} /><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
           )}
         </div>
+        {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
       </aside>
       <BotWebHost />
     </div>
@@ -197,3 +252,37 @@ const Item = memo(function Item({ item, slot, count, focused }: { item: StageIte
     </div>
   )
 })
+
+/** "<Bot> needs you: <one line> · Open", at the Stage's bottom-left, while a Bot waits on an approval you cannot see (its chat is behind the page). */
+function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void }) {
+  const { agents, selectedId, select } = useApp()
+  const st = useStage()
+  const key = agents.filter((a) => a.status === 'waiting').map((a) => a.id).join()
+  const [pending, setPending] = useState<PendingApproval[]>([])
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    if (!key) { setPending([]); return }
+    let live = true
+    const load = () => { api.pendingApprovals().then((l) => { if (live) setPending(l) }).catch(() => {}) }
+    load()
+    const t = setInterval(load, 4000)
+    return () => { live = false; clearInterval(t) }
+  }, [key])
+  const hit = pending.find((p) => !gone.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
+  const bot = hit && agents.find((a) => a.id === hit.botId)
+  if (!hit || !bot) return null
+  const line = (hit.intent || hit.title || hit.summary || 'an approval').split('\n')[0]!.slice(0, 90)
+  const open = () => {
+    select(bot.id)
+    const page = st.items.find((i) => i.botId === bot.id && (i.kind === 'botweb' || i.kind === 'browser')) // the Bot's page, else its chat card
+    if (page) stageDispatch({ t: 'focus', id: page.id }); else onChat()
+  }
+  return (
+    <div className="stage-toast bot-scope" style={botStyleOf(bot)} role="status" data-testid="needs-toast">
+      <span className="stage-toast-face"><Avatar agent={bot} size={20} /><span className="stage-toast-dot" aria-hidden="true" /></span>
+      <span className="stage-toast-text truncate">{bot.name} needs you: {line}</span>
+      <button type="button" className="btn sm stage-toast-open" onClick={open}>Open</button>
+      <button type="button" className="btn ghost icon sm" aria-label="Dismiss" onClick={() => setGone((g) => new Set([...g, hit.approvalId]))}><Icon name="x" size={12} /></button>
+    </div>
+  )
+}

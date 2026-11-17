@@ -28,3 +28,30 @@ export async function showChat(page: Page): Promise<void> {
   const back = page.getByRole('button', { name: 'Back to chat' })
   if (await back.isVisible().catch(() => false)) await back.click()
 }
+
+/** The address is the Open box: open it from the page's toolbar (unless it is already up), type an address or a search, Enter. */
+export async function gotoUrl(page: Page, url: string): Promise<void> {
+  const box = page.getByRole('dialog', { name: 'Open' })
+  await box.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}) // a blank page opens the box a beat after it mounts
+  if (!(await box.isVisible().catch(() => false))) await page.locator('.web-addr-show').last().click()
+  const field = box.getByRole('combobox')
+  await field.fill(url)
+  await field.press('Delete') // drop the inline completion history offers (an earlier page of the same site)
+  await field.press('Enter')
+}
+
+/** Attach an open page to the chat from the composer's Attach menu (what "Ask" on the toolbar used to do). Brings the chat back at 900px. */
+export async function attachOpenPage(page: Page, title: RegExp | string): Promise<void> {
+  await showChat(page)
+  await page.getByRole('button', { name: 'Attach', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Open pages' }).click()
+  await page.locator('[role^="menuitem"]', { hasText: title }).first().click()
+}
+
+/** A new blank page opens the Open box on its address a beat after it mounts: wait for it, then close it. */
+export async function dismissAddress(page: Page): Promise<void> {
+  const box = page.getByRole('dialog', { name: 'Open' })
+  await box.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {})
+}
