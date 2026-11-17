@@ -35,7 +35,7 @@
     "@types/react-dom": "^18",
     "@types/three": "0.170.0",
     "@vitejs/plugin-react": "^4",
-    "electron": "^33",
+    "electron": "34.5.8",
     "electron-builder": "^25",
     "electron-updater": "^6",
     "electron-vite": "^2",
