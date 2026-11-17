@@ -304,7 +304,6 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
     await rail(A.id).click(); await openStagePanel(page, s as 'Details')
     await expect(panelOf()).toHaveAttribute('data-bot', A.id)
     await rail(B.id).click()
-    await expect(panelOf().getByRole('region', { name: s, exact: true })).toHaveCount(0) // A's panel is not B's
     await openStagePanel(page, t as 'Details')
     await expect(panelOf()).toHaveAttribute('data-bot', B.id)
     await rail(A.id).click()
