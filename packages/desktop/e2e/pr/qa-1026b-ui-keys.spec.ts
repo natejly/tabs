@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openSettingsPage } from '../settingsNav'
+import { PANE, openStagePanel } from '../stage'
 
 const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
@@ -28,20 +29,6 @@ test('Mod+, opens Settings', async ({ page }) => {
   await expect(page.getByRole('tablist', { name: 'Settings pages' })).toBeVisible()
 })
 
-test('Mod+T opens a blank tab; picking a Bot there starts a fresh conversation (also from Settings)', async ({ page }) => {
-  await composer(page).fill('first conversation marker'); await composer(page).press('Enter')
-  await expect(page.locator('.transcript')).toContainText('first conversation marker')
-  await page.locator('body').click({ position: { x: 5, y: 5 } })
-  const choices = page.getByRole('listbox', { name: 'New tab choices' })
-  await page.keyboard.press(`${MOD}+t`)
-  await choices.getByRole('option').filter({ has: page.locator('.wb-nt-name') }).first().click() // the blank tab: pick a Bot card
-  await expect(page.locator('.transcript')).not.toContainText('first conversation marker')
-  await page.keyboard.press(`${MOD}+,`)
-  await page.keyboard.press(`${MOD}+t`)
-  await expect(choices).toBeVisible()
-  await choices.getByRole('option').filter({ has: page.locator('.wb-nt-name') }).first().click()
-  await expect(composer(page)).toBeVisible()
-})
 
 test('Mod+. stops the current run (interrupt request sent)', async ({ page }) => {
   const req = page.waitForRequest((r) => /interrupt|stop/.test(r.url()) && r.method() === 'POST', { timeout: 5000 })
@@ -49,13 +36,16 @@ test('Mod+. stops the current run (interrupt request sent)', async ({ page }) =>
   await req
 })
 
-test('Mod+I toggles the right panel; Mod+B toggles the sidebar; Mod+L focuses/blurs composer', async ({ page }) => {
-  const pane = page.locator('aside.right-pane')
-  const was = await pane.count()
+test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/blurs composer', async ({ page }) => {
+  const pane = page.locator(PANE)
+  await openStagePanel(page, 'Details') // the Stage is the ⌘I panel: it opens on the segment the Bot was last on
+  await expect(pane).toHaveCount(1)
   await page.keyboard.press(`${MOD}+i`)
-  await expect(pane).toHaveCount(was ? 0 : 1)
+  await expect(pane).toHaveCount(0)
   await page.keyboard.press(`${MOD}+i`)
-  await expect(pane).toHaveCount(was)
+  await expect(pane).toHaveCount(1)
+  await page.keyboard.press(`${MOD}+i`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
+  await expect(pane).toHaveCount(0)
   const rail = page.locator('nav.rail'); const w = await rail.evaluate((n) => n.classList.contains('wide'))
   await page.keyboard.press(`${MOD}+b`)
   await expect(rail).toHaveClass(w ? /^(?!.*\bwide\b)/ : /\bwide\b/)
@@ -118,7 +108,7 @@ test('? cheat sheet lists every documented group and closes with Esc', async ({ 
   await page.keyboard.press('Shift+?')
   const d = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await expect(d).toBeVisible()
-  for (const g of ['Go to', 'Create and act', 'Panels', 'Read and scroll', 'Lists', 'Split screen']) await expect(d).toContainText(g)
+  for (const g of ['Go to', 'Create and act', 'Panels', 'Read and scroll', 'Lists']) await expect(d).toContainText(g)
   await page.keyboard.press('Escape'); await expect(d).toHaveCount(0)
 })
 

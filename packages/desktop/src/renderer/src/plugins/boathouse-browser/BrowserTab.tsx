@@ -161,7 +161,7 @@ export function BrowserTab({ agentId, openUrl, onTakeBack, onTitle }: { agentId:
   const barText = held ? `You are driving. ${name} is paused.` : state?.handoff ? `${name} needs you here. Take over, then hand back.` : `${name} is driving · clicks paused`
   const driving = !held && !state?.handoff // the Bot has the page: the banner pulses in its color
   const drive = <>
-    {onTakeBack && <Tip label="Open this address in a Browser tab of your own again"><button type="button" className="bt-btn primary" onClick={() => onTakeBack(state?.url ?? '')}>Take back</button></Tip>}
+    {onTakeBack && <Tip label="Open this address as a page of your own again"><button type="button" className="bt-btn primary" onClick={() => onTakeBack(state?.url ?? '')}>Take back</button></Tip>}
     {/* Take back returns the page to your Browser tab; Take over grabs the Bot's own browser. Different actions, so both stay. */}
     <button type="button" className={`bt-btn${held && !onTakeBack ? ' primary' : ''}`} disabled={!state?.running} onClick={() => send({ t: 'control', on: !held })}>{held ? (onTakeBack ? 'Hand back' : `Hand back to ${name}`) : 'Take over'}</button>
   </>

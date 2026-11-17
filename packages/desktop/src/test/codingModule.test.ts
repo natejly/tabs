@@ -22,6 +22,6 @@ test('the terminal api and buffer helpers still export', () => {
 })
 
 test('no core shell reaches into the removed Coding pages', () => {
-  for (const f of ['components/RightPane.tsx', 'components/Workers.tsx', 'components/Viewer.tsx', 'components/Composer.tsx']) assert.doesNotMatch(read(f), /plugins\/coding\/(BotCoding|CodeSessionPage|CodingTerminals|rows|command|ActivityStream)/, f)
-  assert.doesNotMatch(read('components/RightPane.tsx'), /'Coding'/)
+  for (const f of ['components/StagePanels.tsx', 'components/Workers.tsx', 'components/Viewer.tsx', 'components/Composer.tsx']) assert.doesNotMatch(read(f), /plugins\/coding\/(BotCoding|CodeSessionPage|CodingTerminals|rows|command|ActivityStream)/, f)
+  assert.doesNotMatch(read('components/StagePanels.tsx'), /'Coding'/)
 })

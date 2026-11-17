@@ -1,12 +1,13 @@
 import { expect, test } from '../fixtures'
+import { openStagePanel } from '../stage'
 
 // The worker's page is shared: leave Dev mode off, or later specs (the bubbles in dark-bubble-wizard, which only 'auto' shows outside Dev mode) run in it.
 test.afterEach(async ({ page }) => { await page.evaluate(() => (window as unknown as { desktop?: { setDevMode?(v: boolean): Promise<unknown> } }).desktop?.setDevMode?.(false)).catch(() => {}) })
 
 async function openComputer(page: import('@playwright/test').Page, id: string) {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await page.getByRole('tab', { name: 'Computer' }).click()
+  await openStagePanel(page, 'Details')
+  await openStagePanel(page, 'Computer')
 }
 
 test('Computer opens on Screen by default, and Terminal is one click away', async ({ page, env }) => {
@@ -51,7 +52,7 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
   const card = page.locator('.wg').filter({ hasText: 'refactor' })
   await card.locator('.cc-more > summary').click()
   await card.getByRole('button', { name: 'Log', exact: true }).click()
-  await page.locator('.side-panel').getByTestId('code-term').click()
+  await page.locator('.stage-item[data-kind="viewer"]').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })

@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 test('Act on its own asks before Settings saves it', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -16,16 +17,20 @@ test('Act on its own asks before Settings saves it', async ({ page }) => {
   await expect(level.getByRole('radio', { name: 'Act on its own' })).toHaveAttribute('aria-checked', 'true')
 })
 
-test('Bot panel tabs update while Dev mode changes', async ({ page, env }) => {
+test('Panels menu updates while Dev mode changes', async ({ page, env }) => {
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await pane.getByRole('tab', { name: 'Computer' }).click()
-  await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
+  await openStagePanel(page, 'Details')
+  const panels = async () => page.getByRole('group', { name: 'Panel' }) // the Stage's segments
+  let p = await panels()
+  await expect(p.getByRole('button', { name: 'Computer' })).toBeVisible()
+  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('ControlOrMeta+Shift+T')
-  await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Context' }).click()
+  p = await panels()
+  await expect(p.getByRole('button', { name: 'Context' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.keyboard.press('ControlOrMeta+Shift+T')
-  await expect(pane.getByRole('tab', { name: 'Context' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  p = await panels()
+  await expect(p.getByRole('button', { name: 'Context' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
 })

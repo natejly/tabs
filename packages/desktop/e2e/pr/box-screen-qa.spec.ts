@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openStagePanel } from '../stage'
 
 test('the app page may go full screen (permission handler used to deny it)', async ({ page }) => {
   await page.evaluate(() => {
@@ -24,8 +25,8 @@ test("the Computer tab's Bot's computer card keeps polling /box", async ({ page,
   page.on('request', (r) => { if (r.method() === 'GET' && /\/api\/agents\/[^/]+\/box(\?|$)/.test(r.url())) hits.push(r.url()) })
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828)
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await page.getByRole('tab', { name: 'Computer' }).click()
+  await openStagePanel(page, 'Details')
+  await openStagePanel(page, 'Computer')
   await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
   await expect.poll(() => hits.length, { timeout: 12_000 }).toBeGreaterThanOrEqual(2)
 })

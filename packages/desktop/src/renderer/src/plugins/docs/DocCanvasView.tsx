@@ -2,6 +2,7 @@ import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, ApiError, errText } from '../../api'
+import { stageDispatch, stageGet } from '../../lib/stage'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
@@ -41,7 +42,8 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const [editing, setEditing] = useState(false)
   const [docView, setDocView] = useState(readView)
   const app = useApp()
-  const { panelDispatch, selectedId, subscribeCanvas, settings, openInLibrary } = app
+  const { subscribeCanvas, settings, openInLibrary } = app
+  const selectedId = app.selectedId
   const diffs = settings.docDiffs !== false
   const [openRev, setOpenRev] = useState<number | null>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -91,7 +93,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
     const top = body.current?.scrollTop ?? 0
     void load().then(() => requestAnimationFrame(() => { if (top && body.current) body.current.scrollTop = top }))
   }), [subscribeCanvas, item.id, curVersion, load])
-  const onSeen = (version?: number) => { if (selectedId) panelDispatch(selectedId, { t: 'seen', id: item.id, version }) }
+  const onSeen = (version?: number) => { for (const i of stageGet().items) if (i.item?.id === item.id) stageDispatch({ t: 'patch', id: i.id, patch: { item: { ...i.item, seen: version } } }) }
   const toggle = (m: 'source' | 'history') => setMode((cur) => (cur === m ? 'view' : m))
 
   const save = () => {

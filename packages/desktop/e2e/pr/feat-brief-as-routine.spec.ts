@@ -1,5 +1,6 @@
 import { test, expect, openBotChat } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 // The daily brief is a seeded routine on the main Bot only: one row there, none on other Bots, same controls as any routine.
 test('the Daily brief routine is on the main Bot, not on other Bots, and has the normal controls', async ({ page, env, boot }) => {
@@ -66,7 +67,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   await page.reload(); await page.locator('.rail').waitFor()
   await openBotChat(page, 'Bot 07')
   await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
+  const pane = await openStagePanel(page, 'Details')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await pane.getByLabel('Instructions').fill('new words')

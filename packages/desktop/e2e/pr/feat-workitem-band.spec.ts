@@ -1,6 +1,7 @@
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { openStagePanel, showChat } from '../stage'
 
 // WORKITEM_SHOTS=<dir> also saves screenshots of the ⌘I pane (dark + light, 1600 + 900).
 const SHOTS = process.env.WORKITEM_SHOTS
@@ -29,6 +30,7 @@ async function openBot(page: Page, name: string) {
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ timeout: 15_000 }) // the Bot's chat is open (the pane identity label may be a thread title)
 }
 async function send(page: Page, text: string) {
+  await showChat(page)
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
   await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' })
@@ -40,17 +42,18 @@ async function approveIfAsked(page: Page) {
   await b.click({ timeout: 12_000 }).catch(() => {})
 }
 
-test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env }) => {
+test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env, size }) => {
+  test.skip(size.width < 1000, 'asserts the chat and the details panel together; at 900px they take turns (covered by the Stage spec)')
   const bot = await call(env, 'POST', '/api/agents', { name: 'Band Bot' })
   const orig = '# Plan\n\none\n'
   const file = await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'plan.md', text: orig })
   await openBot(page, 'Band Bot')
-  await page.keyboard.press('ControlOrMeta+i') // the thread's work item lives at the top of the details pane
-  await expect(page.getByRole('complementary', { name: 'Bot panel' })).toBeVisible()
+  await openStagePanel(page, 'Details') // the thread's work item lives at the top of the details pane
   const band = page.getByRole('region', { name: 'This thread' })
   await expect(page.locator('.chat').getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
   await send(page, 'wi edit')
   await approveIfAsked(page)
+  await openStagePanel(page, 'Details') // 900px: the chat and the Stage take turns
   await expect(band).toBeVisible({ timeout: 20_000 })
 
   // no goal field; status settles to Ready; cost line shows the model, details open on click
@@ -100,9 +103,8 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await expect(page.locator('.viewer, .viewer-doc, .doc-surface').first()).toBeVisible()
   await expect(page.getByText('hello').first()).toBeVisible()
 
-  // the file opened as a workbench tab: step back to the thread, the section is still in the pane
-  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click() // back to the Bot's chat pane (a file opens as a tab in the one pane, #828)
-  if (!(await band.isVisible())) await page.keyboard.press('ControlOrMeta+i')
+  // the file opened as a Stage item: step back to the thread, the section is still in the pane
+  await openStagePanel(page, 'Details') // the file is another item on the Stage: step back to the Details item
   await expect(band).toBeVisible()
 
   if (SHOTS) {

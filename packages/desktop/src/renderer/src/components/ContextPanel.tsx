@@ -10,7 +10,7 @@ import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
 import { SystemPromptView } from './SystemPromptView'
-import type { Tab } from './RightPane'
+import type { PanelName as Tab } from '../lib/stage'
 
 type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
 

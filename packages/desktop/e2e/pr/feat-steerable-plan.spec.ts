@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openStagePanel, showChat } from '../stage'
 import type { Page } from '@playwright/test'
 import type { Box } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -60,8 +61,9 @@ async function ask(page: Page, text: string, name = bot()) {
 const card = (page: Page) => page.locator('.steer-plan')
 // The band pill and the plan chip share one status word (the chip may add " · step N"; the pill may add the elapsed time).
 const agree = async (page: Page, word: string) => {
-  if (!(await page.locator('.wi-pill').count())) await page.keyboard.press('ControlOrMeta+i') // "This thread" is in the details pane
+  if (!(await page.locator('.wi-pill').count())) await openStagePanel(page, 'Details') // "This thread" is in the details panel
   await expect.poll(() => page.evaluate(() => [document.querySelector('.wi-pill')?.textContent ?? '', document.querySelector('.sp-chip')?.textContent ?? ''].map((t) => t.split(' · ')[0]))).toEqual([word, word])
+  await showChat(page) // 900px: back to the chat, where the plan card is
 }
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
@@ -79,8 +81,9 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
     await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
     await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
     await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
-    await page.keyboard.press('ControlOrMeta+i')
+    await openStagePanel(page, 'Details')
     await expect.poll(() => page.evaluate(() => { const [a, b] = [document.querySelector('.wi-pill'), document.querySelector('.sp-chip')].map((e) => (e?.textContent ?? '').split(' · ')[0]); return a === b && ['Working', 'Thinking'].includes(a!) })).toBe(true)
+    await showChat(page) // 900px: back to the chat, where the plan card is
     // not-started steps can be changed; a running one cannot
     await row(page, 's3').hover()
     await expect(row(page, 's3').getByRole('button', { name: 'Edit step 3' })).toBeVisible()
@@ -219,39 +222,29 @@ test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the
   await expect(card(page).locator('.sp-row')).toHaveCount(3)
 })
 
-// Under the tab strip and the work-item band, solo and tiled (the 900px window is under the split threshold: solo only).
-test('plan card sits under the strip, solo and in a split pane', async ({ page, env, theme }, info) => {
+// Inside the chat, solo and beside the Stage (the 900px window is under the split threshold: solo only).
+test('plan card sits inside the chat, solo and beside the Stage', async ({ page, env, theme }, info) => {
   const call = async (method: string, path: string, body?: unknown) => (await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json() as Promise<any>
   const name = bot() // the same Bot the card is asked of (ask() used to take the next one)
   await ask(page, 'steer plan demo', name)
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
   const top = async () => {
-    const strip = await page.locator('.wb-strip').boundingBox(), c = await card(page).first().boundingBox()
+    const c = await card(page).first().boundingBox(), chat = await page.locator('.cs-chat').boundingBox()
     expect(c, 'card is laid out').toBeTruthy()
-    expect(c!.y, 'the card starts below the strip').toBeGreaterThanOrEqual(strip!.y + strip!.height - 1)
+    expect(c!.y, 'the card starts inside the chat').toBeGreaterThanOrEqual(chat!.y - 1)
     const vp = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
     expect(c!.y + c!.height).toBeLessThanOrEqual(vp.height)
   }
   await top()
   await expect(card(page).locator('.sp-chip')).toBeVisible()
   await expect(card(page).getByRole('button', { name: 'Pause' })).toBeVisible()
-  await shot(page, theme, 'plan-solo-strip')
+  await shot(page, theme, 'plan-solo')
   if (!info.project.name.startsWith('small')) {
-    const bots = await call('GET', '/api/agents') as { id: string; name: string }[]
-    const b = bots.find((x) => x.name === name)!
-    const other = bots.find((x) => x.name === 'Throwaway')! // a Bot has one chat: a second pane is another Bot's chat
-    const sb = (await page.locator('.wb-stage').boundingBox()) as Box
-    const dt = async (sel: string) => page.evaluate(([srcSel, x, y]) => {
-      const src = document.querySelector(srcSel as string)!
-      const d = new DataTransfer()
-      const fire = (el: Element, type: string) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: d, clientX: x as number, clientY: y as number }))
-      fire(src, 'dragstart'); const over = document.elementFromPoint(x as number, y as number)!
-      fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(src, 'dragend')
-    }, [sel, sb.x + sb.width * 0.95, sb.y + sb.height * 0.5] as const)
-    await dt(`.rail-bot[data-id="${other.id}"]`) // dragging the other Bot from the rail tiles its chat beside this one
-    await expect(page.locator('.tile')).toHaveCount(2)
-    const tile = page.locator('.tile', { has: card(page) })
-    await expect(tile).toHaveCount(1) // the card belongs to the pane of its own Bot
+    await page.keyboard.press('ControlOrMeta+t') // a page on the Stage puts the chat and the Stage side by side
+    await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
+    await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
+    const tile = page.locator('.cs-chat', { has: card(page) })
+    await expect(tile).toHaveCount(1)
     const tb = (await tile.boundingBox())!, cb = (await card(page).boundingBox())!
     expect(cb.x).toBeGreaterThanOrEqual(tb.x - 1)
     expect(cb.x + cb.width).toBeLessThanOrEqual(tb.x + tb.width + 1)

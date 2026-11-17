@@ -131,37 +131,6 @@ test('Option+Up/Down steps through messages from an empty composer only', async 
   void env
 })
 
-test('split tiles: Mod+Right moves the focused tile and no ring glow is drawn', async ({ page }) => {
-  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
-  const area = page.locator('.chat-area')
-  await expect(area).toBeVisible()
-  const b = (await area.boundingBox())!
-  const src = await page.locator('.rail-tile[aria-label="Bot 02"]').elementHandle()
-  await page.evaluate(([el, x, y]) => {
-    const dt = new DataTransfer()
-    const fire = (t: Element, type: string) => t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x as number, clientY: y as number }))
-    fire(el as Element, 'dragstart')
-    const over = document.elementFromPoint(x as number, y as number)!
-    fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(el as Element, 'dragend')
-  }, [src, b.x + b.width - 12, b.y + b.height / 2] as const)
-  await expect(page.locator('.tile')).toHaveCount(2)
-  const tiles = page.locator('.tile[data-bot]')
-  const first = tiles.first(), second = tiles.nth(1)
-  await first.getByRole('textbox', { name: 'Message' }).click()
-  await expect(first).toHaveClass(/\bfocused\b/)
-  await page.keyboard.press(`${MOD}+ArrowRight`)
-  await expect(second).toHaveClass(/\bfocused\b/)
-  await expect(first).not.toHaveClass(/\bfocused\b/)
-  expect(await second.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
-  // Focus is quiet: no ring, glow or shadow on any pane; the focused header is full strength, the others muted.
-  const shadow = (l: typeof second) => l.evaluate((el) => getComputedStyle(el).boxShadow)
-  expect(await shadow(second)).toBe('none')
-  expect(await shadow(first)).toBe('none')
-  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
-  expect(Number(await first.locator('.chat-head').evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1)
-  await second.getByRole('button', { name: /^Close / }).click()
-  await expect(page.locator('.tile')).toHaveCount(0)
-})
 
 test.describe('dictation (mocked audio)', () => {
   test.beforeEach(async ({ page }) => {

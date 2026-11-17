@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { bookmarksOf, cookieToDetails, favoritesOf, fillScript, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
+import { bookmarksOf, cookieToDetails, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
 const PASSWORD = 'fake-keychain-password'
@@ -187,4 +187,17 @@ test('favorites: only direct children of the bookmarks bar, in Chrome order; fol
   assert.deepEqual(favoritesOf({ bookmarks: r.bookmarks }).map((b) => [b.title, b.url]), [['Mail', 'https://mail.example.com/'], ['Calendar', 'https://cal.example.com/']])
   assert.equal(favoritesOf({ bookmarks: r.bookmarks }, 1).length, 1)
   assert.deepEqual(favoritesOf({ bookmarks: [{ kind: 'bookmark', title: 'Old', url: 'https://old.example.com/', at: 0 }] }), [], 'an import from before the bar flag has no favorites until imported again')
+})
+
+test('homeSites skips addresses that are not web pages', () => {
+  const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'Bad', url: 'javascript:alert(1)', at: 1 }, { kind: 'bookmark', title: 'File', url: 'file:///etc/passwd', at: 1 }], history: [{ kind: 'visited', title: 'Chrome', url: 'chrome://settings', at: 3, visits: 1 } as HistoryRow] })
+  assert.deepEqual(r, { favorites: [], recent: [] })
+})
+
+test('homeSites: first bookmarks and the latest distinct pages; nothing imported is empty', () => {
+  assert.deepEqual(homeSites({ bookmarks: [], history: [] }), { favorites: [], recent: [] })
+  const h = (url: string, at: number): HistoryRow => ({ kind: 'visited', title: url, url, at, visits: 1 } as HistoryRow)
+  const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'Mail', url: 'https://mail.test/', at: 1 }], history: [h('https://mail.test/', 9), h('https://a.test/', 5), h('https://b.test/', 7)] })
+  assert.deepEqual(r.favorites.map((x) => x.title), ['Mail'])
+  assert.deepEqual(r.recent.map((x) => x.url), ['https://b.test/', 'https://a.test/']) // newest first, the bookmarked address is not repeated
 })

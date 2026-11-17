@@ -1,27 +1,25 @@
 import type { ComponentType } from 'react'
 import type { IconName } from '../components/icons'
-import type { WbTab } from './workbench'
+import type { StageItem } from './stage'
 
 /**
- * The tab-kind registry: how the workbench draws and closes each kind of tab. Other parts plug in by calling `registerTabKind`
- * once at module load (the last registration for a kind wins, so a richer file tab can replace the built-in viewer).
+ * The item-kind registry: how the Stage draws and closes each kind of item. Other parts plug in by calling `registerTabKind`
+ * once at module load (the last registration for a kind wins, so a richer file item can replace the built-in viewer).
  *
- *   kind       the tab's `kind` ('history', 'canvas', 'file', 'preview', or your own)
- *   icon       strip and pane-header glyph: an icon name, or a function of the tab
- *   component  the content; rendered once per tab shown in a pane (props: TabViewProps)
- *   canClose   asked before the tab closes; false cancels. Default: a dirty tab asks "Discard changes?"
- *   onClose    side effects after the tab is gone; never blocks the close
+ *   kind       the item's `kind` ('history', 'canvas', 'file', 'pane', 'web', or your own)
+ *   icon       switcher glyph: an icon name, or a function of the item
+ *   component  the content; rendered once per item on show (props: TabViewProps)
+ *   canClose   asked before the item closes; false cancels. Default: a dirty item asks "Discard changes?"
+ *   onClose    side effects after the item is gone; never blocks the close
  */
 export interface TabViewProps {
-  tab: WbTab
-  /** This pane has the focus (it drives ⌘T, ⌘N, ⌘S and the Ask chips). */
+  tab: StageItem
+  /** This item has the focus (it drives ⌘S, ⌘L and the Ask chips). */
   focused: boolean
-  /** The only pane on screen: no pane header. */
-  solo: boolean
   /** Close this tab (runs canClose and onClose). */
   close(): void
   setTitle(title: string): void
-  /** Shows the unsaved dot in the strip. */
+  /** Marks unsaved edits (the default `canClose` asks). */
   setDirty(dirty: boolean): void
 }
 export interface TabCloseEnv {
@@ -29,18 +27,16 @@ export interface TabCloseEnv {
   toast(msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }): void }
 export interface TabKind {
   kind: string
-  icon: IconName | ((tab: WbTab) => IconName)
-  title?(tab: WbTab): string
+  icon: IconName | ((tab: StageItem) => IconName)
+  title?(tab: StageItem): string
   component: ComponentType<TabViewProps>
-  /** Hover card under the tab in the strip. Mounted only while hovered; must be read-only (no focus, no input). */
-  peek?: ComponentType<{ tab: WbTab; x: number; y: number }>
-  canClose?(tab: WbTab, env: TabCloseEnv): boolean | Promise<boolean>
-  onClose?(tab: WbTab, env: TabCloseEnv): void | Promise<void>
+  canClose?(tab: StageItem, env: TabCloseEnv): boolean | Promise<boolean>
+  onClose?(tab: StageItem, env: TabCloseEnv): void | Promise<void>
 }
 
 const kinds = new Map<string, TabKind>()
 export const registerTabKind = (k: TabKind): void => void kinds.set(k.kind, k)
 export const tabKindOf = (kind: string): TabKind | undefined => kinds.get(kind)
 export const tabKinds = (): TabKind[] => [...kinds.values()]
-export const tabIcon = (tab: WbTab): IconName => { const i = kinds.get(tab.kind)?.icon; return typeof i === 'function' ? i(tab) : (i ?? 'file') }
-export const tabTitle = (tab: WbTab): string => kinds.get(tab.kind)?.title?.(tab) || tab.title || tab.kind
+export const tabIcon = (tab: StageItem): IconName => { const i = kinds.get(tab.kind)?.icon; return typeof i === 'function' ? i(tab) : (i ?? 'file') }
+export const tabTitle = (tab: StageItem): string => kinds.get(tab.kind)?.title?.(tab) || tab.title || tab.kind
