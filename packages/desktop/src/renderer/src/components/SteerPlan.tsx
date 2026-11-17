@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { latestPlan, pendingApproval, planDiff, planHead, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
-import { BotCrewmate } from './crewmate/BotCrewmate'
+import { Icon } from './icons'
 import './steerplan.css'
 
 const Svg = ({ children, size = 12, vb = 12 }: { children: React.ReactNode; size?: number; vb?: number }) => <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} aria-hidden="true">{children}</svg>
@@ -27,7 +27,8 @@ function showApproval(entryId: string) {
 
 /** The plan at the top of a thread: numbered steps; edit, skip, retry, add, remove and move steps that have not run; ask the Bot to replan; Pause at the next step boundary (plugins/steerplan). */
 export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: string; entries: Entry[]; sessionId: string; busy: boolean }) {
-  const { agents } = useApp()
+  const { agents, tasks } = useApp()
+  const more = useRef<HTMLDetailsElement>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null)
   const [wait, setWait] = useState(false)
@@ -48,6 +49,12 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
   const proposal = plan.replan?.status === 'proposed' ? plan.replan : undefined
   const writing = plan.replan?.status === 'asking' && busy
   const { done, total } = progress(rows)
+  // The run's workers (subagents and background commands), from the existing task state: counted for the line above the card and under the running step.
+  const mine = tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli' && (!t.sessionId || t.sessionId === sessionId))
+  const nRun = mine.filter((t) => t.status === 'running').length
+  const nDone = mine.filter((t) => t.status === 'done').length
+  const closeMore = () => { if (more.current) more.current.open = false }
+  const chipShown = paused || head.pausing || head.tone === 'needs'
   const act = (p: Promise<unknown>) => { setWait(true); p.catch(notifyError).finally(() => setWait(false)) }
   const save = () => {
     const e = editing
@@ -71,11 +78,11 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
   const shown = collapsed ? (cur ? [cur] : []) : rows
 
   const icon = (r: StepRow) => {
-    if (r.status === 'done') return <span className="sp-ico done"><Svg size={12} vb={10}><polygon points="1,5.4 2.4,4 4,5.6 7.6,1.8 9,3.2 4,8.4" fill="currentColor" /></Svg></span>
-    if (r.status === 'running') return <span className="sp-ico bare"><BotCrewmate agent={bot} mood={paused || !busy ? 'sleeping' : 'working'} size={20} /></span>
+    if (r.status === 'done') return <span className="sp-ico done" aria-hidden="true"><Svg size={12} vb={10}><polygon points="1,5.4 2.4,4 4,5.6 7.6,1.8 9,3.2 4,8.4" fill="currentColor" /></Svg></span>
+    if (r.status === 'running') return <span className="sp-ico run" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="3" cy="7" r="1.1" fill="currentColor" /><circle cx="7" cy="7" r="1.1" fill="currentColor" /><circle cx="11" cy="7" r="1.1" fill="currentColor" /></svg></span>
     if (r.status === 'needs') return <span className="sp-ico needs" aria-hidden="true">!</span>
     if (r.status === 'failed') return <span className="sp-ico failed" aria-hidden="true">×</span>
-    return <span className={`sp-ico ${r.status}`} aria-hidden="true">{r.n}</span>
+    return <span className={`sp-ico ${r.status}`} aria-hidden="true" />
   }
   const addForm = () => adding && (
     <div className="sp-addform">
@@ -88,20 +95,20 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
 
   return (
     <section className={`steer-plan tone-${head.tone}`} aria-label="Plan" data-paused={paused || undefined}>
-      <header className="sp-head">
-        <button type="button" className="sp-toggle" aria-expanded={!collapsed} onClick={() => setCollapsed((v) => !v)}>
-          <span className={`sp-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Svg size={10} vb={10}><polygon points="2,1 8,5 2,9" fill="currentColor" /></Svg></span>
-          <span className="sp-title">Plan</span>
-        </button>
-        <span className="sp-prog tnum">{done} of {total} done</span>
-        <span className="sp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><i style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></span>
-        <span className="sp-spacer" />
-        <span className={`sp-chip ${head.tone}`} role="status"><span className="sp-dot" aria-hidden="true" />{head.label}</span>
-        {!busy && !paused && !plan.replan && <button type="button" className="btn sm sp-quiet" disabled={wait} onClick={() => setAsking('')}>Ask {bot.name} to replan</button>}
-        {(busy || paused) && <button type="button" className="btn sm sp-pause" aria-pressed={paused} disabled={wait} onClick={() => act(api.steerPause(agentId, sessionId, !paused))}>
-          {paused ? <PlayIcon /> : <PauseIcon />}{paused ? 'Resume' : 'Pause'}
-        </button>}
-      </header>
+      <span className="sr-only sp-prog tnum">{done} of {total} done</span>
+      <div className={`sp-above${nRun || nDone || chipShown ? ' has' : ''}`}>
+        <span className={`sp-chip ${head.tone}${chipShown ? '' : ' sr-only'}`} role="status"><span className="sp-dot" aria-hidden="true" />{head.label}</span>
+        {(nRun > 0 || nDone > 0) && <span className="sp-workers tnum">{nDone > 0 && `${nDone} worker${nDone === 1 ? '' : 's'} done${nRun > 0 ? ', ' : ''}`}{nRun > 0 && <b>{nRun} running</b>}</span>}
+      </div>
+      <div className="sp-card">
+      <details ref={more} className="sp-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
+        <summary aria-label="Plan options"><Icon name="moreH" size={14} /></summary>
+        <div className="sp-menu">
+          {(busy || paused) && <button type="button" className="sp-pause" aria-pressed={paused} disabled={wait} onClick={() => { closeMore(); act(api.steerPause(agentId, sessionId, !paused)) }}>{paused ? <PlayIcon /> : <PauseIcon />}{paused ? 'Resume' : 'Pause'}</button>}
+          {!busy && !paused && !plan.replan && <button type="button" className="sp-quiet" disabled={wait} onClick={() => { closeMore(); setAsking('') }}>Ask {bot.name} to replan</button>}
+          <button type="button" aria-pressed={collapsed} onClick={() => { closeMore(); setCollapsed((v) => !v) }}>{collapsed ? 'Show all steps' : 'Show current step only'}</button>
+        </div>
+      </details>
       {asking !== null && !plan.replan && (
         <div className="sp-ask">
           <input className="sp-edit" aria-label="What changed" placeholder="What changed? (optional)" autoFocus value={asking} maxLength={1000} onChange={(e) => setAsking(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') ask(); else if (e.key === 'Escape') setAsking(null) }} />
@@ -137,7 +144,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
                 {editing?.id === r.id
                   ? <input className="sp-edit" aria-label="Step text" autoFocus value={editing.draft} maxLength={300} onChange={(e) => setEditing({ id: r.id, draft: e.target.value })} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') setEditing(null) }} />
                   : <span className="sp-text">{r.text}{r.edited && <span className="sp-tag">edited</span>}</span>}
-                <span className="sp-sub">{r.sub ?? (r.status === 'running' ? (busy ? 'Running now' : 'Stopped here') : '')}{r.status === 'needs' && r.approval && <button type="button" className="sp-show" onClick={() => showApproval(r.approval!.entryId)}>Show</button>}</span>
+                <span className="sp-sub">{r.status === 'running' && nRun > 0 ? `${nRun} running task${nRun === 1 ? '' : 's'}` : r.status === 'next' || (r.status === 'skipped' && !r.byOwner) ? '' : r.sub ?? (r.status === 'running' && !busy ? 'Stopped here' : '')}{r.status === 'needs' && r.approval && <button type="button" className="sp-show" onClick={() => showApproval(r.approval!.entryId)}>Show</button>}</span>
               </div>
               <span className="sr-only">{LABEL[r.status]}</span>
               <div className="sp-acts">
@@ -166,6 +173,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
         ))}
       </ol>}
       {!proposal && !editing && (adding && adding.after === undefined ? addForm() : <div className="sp-foot"><button type="button" className="sp-add" disabled={wait} onClick={() => setAdding({ draft: '', chain: true })}><PlusIcon />Add a step</button></div>)}
+      </div>
     </section>
   )
 }
