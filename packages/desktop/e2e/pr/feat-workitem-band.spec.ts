@@ -42,7 +42,8 @@ async function approveIfAsked(page: Page) {
   await b.click({ timeout: 12_000 }).catch(() => {})
 }
 
-test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env }) => {
+test('This thread (details pane): a Bot file edit is a New chip, review, revert, undo revert, open', async ({ page, env, size }) => {
+  test.skip(size.width < 1000, 'asserts the chat and the details panel together; at 900px they take turns (covered by the Stage spec)')
   const bot = await call(env, 'POST', '/api/agents', { name: 'Band Bot' })
   const orig = '# Plan\n\none\n'
   const file = await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'plan.md', text: orig })
@@ -52,6 +53,7 @@ test('This thread (details pane): a Bot file edit is a New chip, review, revert,
   await expect(page.locator('.chat').getByRole('region', { name: /work item/i })).toHaveCount(0) // nothing above the transcript any more
   await send(page, 'wi edit')
   await approveIfAsked(page)
+  await openStagePanel(page, 'Details') // 900px: the chat and the Stage take turns
   await expect(band).toBeVisible({ timeout: 20_000 })
 
   // no goal field; status settles to Ready; cost line shows the model, details open on click
