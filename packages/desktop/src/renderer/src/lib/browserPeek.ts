@@ -6,6 +6,8 @@ import type { StageItem } from './stage'
  * subscriber, closed with the last), a trailing throttle for frames, and which tab a click should land on. Nothing here ever sends.
  */
 export const PEEK_FRAME_MS = 500 // <= 2 fps
+/** The chat's live page card refreshes its thumbnail at most once a second. */
+export const CARD_FRAME_MS = 1000
 
 export type PeekOpen = (agentId: string, onMsg: (m: BrowserServerMsg) => void) => () => void
 export function createPeekHub(open: PeekOpen) {

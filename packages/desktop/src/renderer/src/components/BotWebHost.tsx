@@ -10,7 +10,7 @@ import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import './botweb.css'
 
-interface Webview extends HTMLElement { getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
+interface Webview extends HTMLElement { capturePage(): Promise<{ toDataURL(): string }>; getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
 const OFF = { left: 0, top: 0, width: 1280, height: 800, opacity: 0 } // not shown: full size and in the viewport at opacity 0 so it keeps painting (display:none and visibility:hidden both stop it, and a screenshot or click then never answers)
 
 /** One Bot page. Mounted while its tab exists; moved over its pane when shown, parked full-size and invisible otherwise. */
@@ -33,7 +33,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     const evs = ['page-title-updated', 'did-navigate', 'did-navigate-in-page', 'did-stop-loading']
     el.addEventListener('dom-ready', ready, { once: true })
     for (const n of evs) el.addEventListener(n, title)
-    const off = registerBotWebCtl(e.key, { back: () => { try { el.goBack() } catch { /* not attached */ } }, forward: () => { try { el.goForward() } catch { /* not attached */ } }, reload: () => { try { el.reload() } catch { /* not attached */ } } })
+    const off = registerBotWebCtl(e.key, { back: () => { try { el.goBack() } catch { /* not attached */ } }, forward: () => { try { el.goForward() } catch { /* not attached */ } }, reload: () => { try { el.reload() } catch { /* not attached */ } }, capture: async () => (await el.capturePage()).toDataURL() })
     return () => { el.removeEventListener('dom-ready', ready); for (const n of evs) el.removeEventListener(n, title); off() }
   }, [e.key, id])
   // Follow the pane's stage (it moves with the Stage's divider and split, so poll the frame; two rect reads per frame at most).

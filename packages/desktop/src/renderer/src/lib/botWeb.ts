@@ -24,7 +24,7 @@ export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'rect'>): 
 /** The pointer is over the page's (view-only) stage: the "You're watching" hint shows. */
 export function setBotWebHover(key: string, on: boolean): void { if (!!state.hover[key] !== on) set({ ...state, hover: { ...state.hover, [key]: on } }) }
 /** The webview's own back, forward and reload, for the owner while holding the page (the address stays read only). */
-export interface BotWebCtl { back(): void; forward(): void; reload(): void }
+export interface BotWebCtl { back(): void; forward(): void; reload(): void; /** A still of the page (data URL), taken from this webview, so always the Bot's own session. Rejects while the webview is not attached. */ capture(): Promise<string> }
 const ctls = new Map<string, BotWebCtl>()
 export const registerBotWebCtl = (key: string, c: BotWebCtl): (() => void) => { ctls.set(key, c); return () => { if (ctls.get(key) === c) ctls.delete(key) } }
 export const botWebCtl = (key: string): BotWebCtl | undefined => ctls.get(key)
