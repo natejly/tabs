@@ -35,7 +35,10 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
   const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
-  // Off by default: the tab says how to turn it on.
+  // Off by default: the page says how to turn it on. An earlier spec in the same worker may have turned the plugin on (server state outlives a test), so start from off.
+  await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: false })
+  { const a0 = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id); await call('PATCH', `/api/agents/${id}`, { plugins: (a0.plugins ?? []).filter((p: string) => p !== 'boathouse-browser') }) }
+  await page.reload(); await page.locator('.rail').waitFor()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()

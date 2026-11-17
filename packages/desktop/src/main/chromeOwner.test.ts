@@ -189,6 +189,11 @@ test('favorites: only direct children of the bookmarks bar, in Chrome order; fol
   assert.deepEqual(favoritesOf({ bookmarks: [{ kind: 'bookmark', title: 'Old', url: 'https://old.example.com/', at: 0 }] }), [], 'an import from before the bar flag has no favorites until imported again')
 })
 
+test('homeSites skips addresses that are not web pages', () => {
+  const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'Bad', url: 'javascript:alert(1)', at: 1 }, { kind: 'bookmark', title: 'File', url: 'file:///etc/passwd', at: 1 }], history: [{ kind: 'visited', title: 'Chrome', url: 'chrome://settings', at: 3, visits: 1 } as HistoryRow] })
+  assert.deepEqual(r, { favorites: [], recent: [] })
+})
+
 test('homeSites: first bookmarks and the latest distinct pages; nothing imported is empty', () => {
   assert.deepEqual(homeSites({ bookmarks: [], history: [] }), { favorites: [], recent: [] })
   const h = (url: string, at: number): HistoryRow => ({ kind: 'visited', title: url, url, at, visits: 1 } as HistoryRow)

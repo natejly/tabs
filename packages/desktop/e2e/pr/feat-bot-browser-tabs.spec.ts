@@ -108,6 +108,14 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await expect(page.locator('.bw')).toHaveAttribute('data-held', '')
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '') // the page takes the owner's own mouse and keys now
   await shot('taken-over')
+  // 3b. Leaving a held page (another segment, hiding the Stage) must not release the hold: the Bot stays paused until Take back.
+  await openStagePanel(page, 'Details')
+  await page.keyboard.press('ControlOrMeta+i')
+  await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
+  await page.keyboard.press('ControlOrMeta+i')
+  await show('Bot Fixture')
+  await expect(bar).toContainText('You are driving')
+  await expect(page.locator('.bw')).toHaveAttribute('data-held', '')
   await run('bt poke while held')
   expect((await outputs()).at(-1)).toContain('The owner is using the browser right now')
 

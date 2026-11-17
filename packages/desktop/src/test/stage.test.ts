@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clampRatio, itemFor, loadState, sanitizeState, saveState, shownIds, stageInit, stageReducer, viewingItem, RATIO_DEFAULT, type OpenItem, type StageAction, type StageState } from '../renderer/src/lib/stage'
-import { KEEP_KINDS, keptTabs, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
+import { heldIds, KEEP_KINDS, keptTabs, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
 
 const f = (ref: string, botId = 'a', title = ref): OpenItem => ({ kind: 'file', ref, botId, title })
 const run = (acts: StageAction[], s: StageState = stageInit): StageState => acts.reduce(stageReducer, s)
@@ -64,7 +64,7 @@ test('hide keeps the items; focus shows again; step wraps; recent goes to the on
 })
 
 test('replace swaps a blank item in place, or focuses the one that already exists', () => {
-  const blank: OpenItem = { kind: 'web', ref: 'w1', botId: 'a', title: 'New tab' }
+  const blank: OpenItem = { kind: 'web', ref: 'w1', botId: 'a', title: 'New page' }
   let s = run([open(f('1')), open(blank), { t: 'replace', id: 'web:w1', item: f('2') }])
   assert.deepEqual(ids(s), ['file:1', 'file:2'])
   assert.equal(s.current, 'file:2')
@@ -116,7 +116,7 @@ test('persistence round-trips and drops the dirty flag', () => {
 test('the old workbench state migrates: tabs that map stay, the rest drop', () => {
   const old = { v: 2, tabs: [
     { id: 'x', kind: 'canvas', ref: 'canvas:c', botId: 'a', title: 'Board', pinned: true },
-    { id: 'y', kind: 'new', ref: 'n1', botId: 'a', title: 'New tab' },
+    { id: 'y', kind: 'new', ref: 'n1', botId: 'a', title: 'New page' },
     { id: 'z', kind: 'history', ref: 's1', botId: 'a', title: 'Old' },
     { id: 'w', kind: 'thread', ref: 't1', botId: 'a', title: 'Gone' },
     { kind: 'file' },
@@ -144,4 +144,27 @@ test('web keep-alive cap is still 12 and discards the least recently viewed', ()
   const kept = keptTabs({ tabs: items, shown: ['web:14'], mru })
   assert.equal(kept.length, 11) // 12 live pages including the shown one
   assert.ok(!kept.includes('web:0'))
+})
+
+test('the migration writes boathouse.stage before it drops the old key, so a quit before any change loses nothing', () => {
+  const old = { v: 2, tabs: [{ kind: 'canvas', ref: 'canvas:c', botId: 'a', title: 'Board' }], focus: 'canvas:canvas:c', layout: null, last: {} }
+  const st = mem({ 'boathouse.workbench': JSON.stringify(old) })
+  const first = loadState(st) // no dispatch after this: the app quits
+  assert.equal(first.items.length, 1)
+  assert.notEqual(st.getItem('boathouse.stage'), null)
+  assert.equal(st.getItem('boathouse.workbench'), null)
+  const second = loadState(st) // next launch
+  assert.deepEqual(second.items.map((i) => i.id), ['canvas:canvas:c'])
+  assert.equal(second.current, 'canvas:canvas:c')
+  assert.equal(second.shown, true)
+  // a write that does not take keeps the old key for the next try
+  const full = { ...mem({ 'boathouse.workbench': JSON.stringify(old) }), setItem: () => { throw new Error('quota') } }
+  assert.equal(loadState(full).items.length, 1)
+  assert.notEqual(full.getItem('boathouse.workbench'), null)
+})
+
+test('a held Bot page stays mounted while hidden; a free one does not', () => {
+  const items = [{ id: 'botweb:k1', kind: 'botweb', ref: 'k1' }, { id: 'botweb:k2', kind: 'botweb', ref: 'k2' }, { id: 'file:f', kind: 'file', ref: 'f' }]
+  assert.deepEqual(heldIds(items, { k1: true, k2: false }), ['botweb:k1'])
+  assert.deepEqual(heldIds(items, {}), [])
 })

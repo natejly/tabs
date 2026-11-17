@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { PANE } from '../stage'
+import { PANE, openStagePanel } from '../stage'
 
 // Leave no crew behind for later specs in the worker.
 test.afterEach(async ({ env }) => {
@@ -23,7 +23,7 @@ test('New crew dialog creates a crew and ⌘I shows its members', async ({ page 
 
   const pane = page.locator(PANE)
   await expect(pane).toHaveCount(0)
-  await page.keyboard.press('ControlOrMeta+i')
+  await openStagePanel(page, 'Details') // ⌘I shows the Stage; Details is its segment
   await expect(pane.getByRole('heading', { name: 'Members' })).toBeVisible()
   await expect(pane).toContainText('Bot 01')
   await page.keyboard.press('ControlOrMeta+i')

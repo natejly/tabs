@@ -23,7 +23,7 @@ const hostOf = (url: string): string => { try { return new URL(url).host.replace
 /** The open browser pages, from the Stage's items. `urlOf` is webTab.webUrlOf (a page's ref is an id, its address lives in a store). Blank pages are not pages yet. */
 export function pagesOf(items: StageItem[], urlOf: (ref: string) => string): OPage[] {
   return items.flatMap((t): OPage[] => {
-    if (t.kind === 'web') { const url = urlOf(t.ref); const host = hostOf(url); return url ? [{ tabId: t.id, kind: 'web', ref: t.ref, botId: t.botId, title: t.title && t.title !== 'New tab' ? t.title : host || url, host, url, driven: false }] : [] }
+    if (t.kind === 'web') { const url = urlOf(t.ref); const host = hostOf(url); return url ? [{ tabId: t.id, kind: 'web', ref: t.ref, botId: t.botId, title: t.title && t.title !== 'New page' ? t.title : host || url, host, url, driven: false }] : [] }
     if (t.kind === 'browser') { const url = /^https?:\/\//i.test(t.ref) ? t.ref : ''; const host = hostOf(url); return [{ tabId: t.id, kind: 'browser', ref: t.ref, botId: t.botId, title: t.title && t.title !== 'Browser' ? t.title : host, host, url, driven: true }] }
     return []
   })

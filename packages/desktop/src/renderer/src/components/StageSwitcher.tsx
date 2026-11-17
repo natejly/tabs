@@ -4,6 +4,7 @@ import { botStyleOf } from '../lib/botColor'
 import { openItem, setSegment, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { webUrlOf } from '../lib/webTab'
+import { PAGE_MIME } from '../lib/pageAttach'
 import { Avatar } from '../ui'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
@@ -64,7 +65,7 @@ export function StageSwitcher() {
                 const b = bot(i.botId), s = status(i)
                 return (
                   <div key={i.id} className={`sw-row${i.id === st.current ? ' on' : ''}`} data-item={i.id}>
-                    <button type="button" role="menuitem" className="sw-pick" onClick={() => pick(i.id)}>
+                    <button type="button" role="menuitem" className="sw-pick" onClick={() => pick(i.id)} draggable={i.kind === 'web' || i.kind === 'browser'} onDragStart={(e) => { e.dataTransfer.setData(PAGE_MIME, i.id); e.dataTransfer.effectAllowed = 'copy' }}>
                       <span className="sw-ico">{urlOf(i) ? <Favicon url={urlOf(i)} size={16} /> : <Icon name={tabIcon(i)} size={16} />}</span>
                       <span className="sw-name truncate">{tabTitle(i)}</span>
                       {driven(i) && b && <span className="sw-bot bot-scope" style={botStyleOf(b)}><Avatar agent={b} size={16} /></span>}

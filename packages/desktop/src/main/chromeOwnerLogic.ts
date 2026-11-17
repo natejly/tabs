@@ -203,8 +203,8 @@ export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: 
 export function homeSites(store: Pick<OwnerStore, 'bookmarks' | 'history'>, favorites = 8, recent = 6): { favorites: OwnerSite[]; recent: OwnerSite[] } {
   const seen = new Set<string>()
   const pick = (s: OwnerSite): OwnerSite => ({ kind: s.kind, title: s.title, url: s.url, at: s.at })
-  const fav = store.bookmarks.filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, favorites).map(pick)
-  const rec = [...store.history].sort((a, b) => b.at - a.at).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, recent).map(pick)
+  const fav = store.bookmarks.filter((s) => isWebUrl(s.url)).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, favorites).map(pick)
+  const rec = [...store.history].filter((s) => isWebUrl(s.url)).sort((a, b) => b.at - a.at).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, recent).map(pick)
   return { favorites: fav, recent: rec }
 }
 

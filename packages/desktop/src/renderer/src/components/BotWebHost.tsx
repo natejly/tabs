@@ -28,7 +28,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     let raf = 0
     const tick = () => {
       const slot = botWebSlot(e.key)
-      if (!slot || !layer) setBox((b) => (b ? null : b))
+      if (!slot || !layer || slot.closest('.kept, .stage.off')) setBox((b) => (b ? null : b)) // parked: a held page stays mounted while its item is not on show
       else {
         const s = slot.getBoundingClientRect(), l = layer.getBoundingClientRect()
         const b = { left: Math.round(s.left - l.left), top: Math.round(s.top - l.top), width: Math.round(s.width), height: Math.round(s.height) }
