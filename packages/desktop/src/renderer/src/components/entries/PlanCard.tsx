@@ -29,15 +29,16 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
   const card = ({ id, item: t, state }: PlanRow) => {
     const names = (t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => byId.get(d)?.content ?? d)
     const bad = state === 'blocked' || state === 'failed'
-    const detail = (t.reason || t.result)?.replace(/^(waiting on )(.+)$/i, (_m, p: string, ids: string) => p + ids.split(/,\s*/).map((i) => byId.get(i)?.content ?? i).join(', ')) // "waiting on s0" names the step, not its id
+    const raw = t.reason || t.result
+    const detail = /^waiting on /i.test(raw ?? '') && names.length > 0 ? undefined : raw?.replace(/^(waiting on )(.+)$/i, (_m, p: string, ids: string) => p + ids.split(/,\s*/).map((i) => byId.get(i)?.content ?? i).join(', ')) // "waiting on s0" names the step, not its id
     return (
       <div key={id} className={`plan-item plan-${state}${bad ? ' is-blocked' : ''}`} role="listitem">
         <span className="plan-ico" title={LABEL[state] ?? state}>
-          {state === 'in_progress' ? <span className="plan-spin" aria-hidden /> : state === 'completed' ? <Icon name="check" size={12} /> : bad ? <Icon name="x" size={12} /> : <span className="plan-ring" aria-hidden />}
+          {state === 'in_progress' ? <span className="plan-spin" aria-hidden /> : state === 'completed' ? <Icon name="check" size={14} /> : bad ? <Icon name="x" size={14} /> : <span className="plan-ring" aria-hidden />}
           <span className="sr-only">{LABEL[state] ?? state}</span>
         </span>
         <div className="plan-body">
-          <span className="plan-content">{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
+          <span className="plan-content" title={t.content}>{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
           {detail && state !== 'completed' && state !== 'in_progress' && <span className="plan-reason hint">{detail}</span>}
           {names.length > 0 && state !== 'completed' && <span className="plan-after">after: {names.join(', ')}</span>}
         </div>

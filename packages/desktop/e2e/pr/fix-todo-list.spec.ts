@@ -13,7 +13,7 @@ test.beforeEach(async ({ env }) => {
 })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
-test('plan card as a task list: three icon states, 14px rows 36px apart, quiet controls', async ({ page, env, theme }) => {
+test('plan card as a task list: three icon states, 15px rows 28px apart, quiet controls', async ({ page, env, theme }) => {
   const e = env as unknown as { url: string; token: string; fakeScript: string; app: any }
   const bot = await call(e, 'POST', '/api/agents', { name: 'Todo Bot' })
   await page.reload(); await page.locator('.rail').waitFor()
@@ -26,7 +26,7 @@ test('plan card as a task list: three icon states, 14px rows 36px apart, quiet c
   await expect(card.locator('[data-step="t2"]')).toHaveAttribute('data-status', 'running', { timeout: 20_000 })
 
   const m = await card.evaluate((c) => {
-    const cs = (el: Element) => getComputedStyle(el)
+    const cs = (el: Element, pseudo?: string) => getComputedStyle(el, pseudo)
     const sc = c.querySelector('.sp-card') as HTMLElement
     const ico = (id: string) => c.querySelector(`[data-step="${id}"] .sp-ico`) as HTMLElement
     const txt = (id: string) => c.querySelector(`[data-step="${id}"] .sp-text`) as HTMLElement
@@ -35,22 +35,22 @@ test('plan card as a task list: three icon states, 14px rows 36px apart, quiet c
     const root = cs(document.documentElement)
     return {
       card: [cs(sc).borderTopLeftRadius, cs(sc).borderTopWidth, cs(sc).boxShadow], head: c.querySelectorAll('.sp-head').length,
-      run: { box: rect(ico('t2')), border: cs(ico('t2')).borderTopStyle, dots: ico('t2').querySelectorAll('circle').length, anim: cs(ico('t2').querySelector('circle')!).animationName, color: cs(txt('t2')).color, fs: cs(txt('t2')).fontSize },
-      next: { box: rect(ico('t3')), border: cs(ico('t3')).borderTopStyle, color: cs(txt('t3')).color },
-      done: { box: rect(ico('t1')), bg: cs(ico('t1')).backgroundColor, check: ico('t1').querySelectorAll('polygon').length, color: cs(txt('t1')).color },
-      skipped: { border: cs(ico('t5')).borderTopStyle, deco: cs(txt('t5')).textDecorationLine },
+      run: { box: rect(ico('t2')), anim: cs(ico('t2'), '::before').animationName, color: cs(txt('t2')).color, fs: cs(txt('t2')).fontSize },
+      next: { box: rect(ico('t3')), border: cs(ico('t3'), '::before').borderTopStyle, color: cs(txt('t3')).color },
+      done: { box: rect(ico('t1')), ico: cs(ico('t1')).color, check: ico('t1').querySelectorAll('polygon').length, color: cs(txt('t1')).color },
+      skipped: { border: cs(ico('t5'), '::before').borderTopStyle, deco: cs(txt('t5')).textDecorationLine },
       pitch: tops.slice(1, 2).map((t, i) => Math.round(t - tops[i]!)), text: root.getPropertyValue('--text').trim(), text3: root.getPropertyValue('--text-3').trim(),
       above: c.querySelector('.sp-above')!.classList.contains('has'),
     }
   })
   expect(m.card).toEqual(['12px', '1px', 'none']); expect(m.head).toBe(0)
-  expect(m.run).toMatchObject({ box: [20, 20], border: 'solid', dots: 3, anim: 'dot-pulse', fs: '14px' })
-  expect(m.next).toMatchObject({ box: [20, 20], border: 'dashed' })
-  expect(m.done).toMatchObject({ box: [20, 20], check: 1 }); expect(m.done.bg).not.toBe('rgba(0, 0, 0, 0)')
+  expect(m.run).toMatchObject({ box: [14, 22], anim: 'plan-spin', fs: '15px' })
+  expect(m.next).toMatchObject({ box: [14, 22], border: 'dashed' })
+  expect(m.done).toMatchObject({ box: [14, 22], check: 1 }); expect(m.done.ico).not.toBe(m.next.color)
   expect(m.skipped).toEqual({ border: 'dashed', deco: 'line-through' })
   expect(m.run.color).not.toBe(m.next.color) // running text is primary, pending is muted
   expect(m.done.color).toBe(m.next.color)    // done is muted like pending
-  for (const p of m.pitch) expect(Math.abs(p - 36)).toBeLessThanOrEqual(2)
+  for (const p of m.pitch) expect(Math.abs(p - 28)).toBeLessThanOrEqual(2)
   expect(m.above).toBe(false) // no workers, nothing to count
 
   // quiet controls: hidden at rest, shown on row hover; Pause lives in the menu
@@ -64,7 +64,7 @@ test('plan card as a task list: three icon states, 14px rows 36px apart, quiet c
 
   // reduced motion: no pulse
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await card.locator('[data-step="t2"] .sp-ico circle').first().evaluate((c) => getComputedStyle(c).animationName)).toBe('none')
+  expect(await card.locator('[data-step="t2"] .sp-ico').evaluate((c) => getComputedStyle(c, '::before').animationName)).toBe('none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   await shoot(page, e, 'todo', theme)
