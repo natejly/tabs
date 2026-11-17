@@ -166,7 +166,7 @@ export class Bridge {
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
+    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)
