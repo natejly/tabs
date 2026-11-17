@@ -9,4 +9,4 @@ export const STARTER_CARDS: readonly StarterCard[] = [
   { id: 'brief', tag: 'Uses the browser', text: 'Research a topic and write me a one-page brief' },
 ]
 export const STARTER_HEADING = 'What can I do for you?'
-export const STARTER_SUB = 'Pick one to start, or type your own below. A card only fills the box; nothing runs until you send.'
+export const STARTER_SUB = 'Pick a starter or type your own. Nothing runs until you send.'

@@ -51,7 +51,7 @@
 .sp-ib:hover { background: var(--surface-hover); color: var(--text); }
 .sp-restore { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .sp-restore:hover { background: var(--surface-hover); }
-.sp-retry { height: 26px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: 13px; background: transparent; color: var(--bad); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sp-retry { height: 28px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: var(--radius-sm); background: transparent; color: var(--bad); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .sp-retry:hover:not(:disabled) { background: var(--surface-hover); }
 .sp-retry:disabled { opacity: 0.5; cursor: default; }
 .sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; outline: none; }
@@ -71,7 +71,7 @@
 .sp-diff-ask { font-weight: 400; color: var(--text-3); }
 .sp-diff-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sp-diff-list li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; line-height: 1.35; }
-.sp-mark { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.sp-mark { width: 16px; flex: none; text-align: center; font-weight: 600; }
 .sp-diff-list .rm .sp-mark { color: var(--bad); }
 .sp-diff-list .rm .sp-text { text-decoration: line-through; color: var(--text-3); }
 .sp-diff-list .ch .sp-mark { color: var(--warn); }

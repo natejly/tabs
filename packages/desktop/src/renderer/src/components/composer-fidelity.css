@@ -12,10 +12,10 @@
 /* Send: Bot color with ink on it. Voice (empty box): the ink-filled wave. */
 .composer .btn.primary.icon.send { background: var(--bot); border-color: var(--bot); color: var(--bot-contrast); }
 .composer .btn.primary.icon.send:hover:not(:disabled) { background: var(--bot); border-color: var(--bot); filter: brightness(1.08); }
-.composer .btn.primary.icon.send.voice { background: #0b0b10; border-color: #0b0b10; color: #ededf3; }
-.composer .btn.primary.icon.send.voice:hover:not(:disabled) { background: #0b0b10; border-color: #0b0b10; filter: brightness(1.25); }
-[data-theme='light'] .composer .btn.primary.icon.send.voice { background: #f6f5f2; border-color: var(--border-strong); color: #1a1a22; }
-[data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled) { background: #f6f5f2; filter: brightness(0.97); }
+.composer .btn.primary.icon.send.voice { background: var(--glass-rail-bg); border-color: var(--glass-rail-bg); color: var(--text); }
+.composer .btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(1.25); }
+[data-theme='light'] .composer .btn.primary.icon.send.voice { border-color: var(--border-strong); }
+[data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(0.97); }
 .voice-mic .boat-live { left: 14px; bottom: 9px; }
 
 /* Meta row: right-aligned, 28px items, 13px/500, 4px apart; effort dimmer than the model; warning colors stay on the mode label. */

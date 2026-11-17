@@ -42,7 +42,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .page > * { max-width: 768px; }
 .page > * + * { margin-top: var(--s-12); }
 .page > .page-head + * { margin-top: var(--s-6); }
-.page-title, h1 { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; letter-spacing: -0.02em; }
+.page-title, h1 { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; letter-spacing: 0; }
 .page-head { align-items: baseline; }
 .page-actions { align-self: center; }
 .page-desc { color: var(--text-3); font-size: var(--fs-1); margin-top: var(--s-1); }
@@ -71,7 +71,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-1); }
 .tool-head:hover, .tool-group-head:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-2); }
 .tool-label { font-weight: 400; color: var(--text-3); }
-.tool-preview { color: var(--text-3); opacity: 0.7; font-size: var(--fs-1); }
+.tool-preview { color: var(--text-3); font-size: var(--fs-1); }
 .tool-row.open { background: none; border: 0; }
 .tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
 .tool-row.status-pending_approval .tool-head, .tool-row.status-denied .tool-head { color: var(--bad); }
@@ -106,7 +106,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .empty-state { position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
 .transcript-col > .empty-state { border: 0; }
 .empty-icon { width: 32px; height: 32px; font-size: 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
-.empty-title { font-size: 14px; font-weight: 500; }
+.empty-title { font-size: var(--t-13); font-weight: 500; }
 .empty-desc { font-size: var(--fs-1); color: var(--text-3); }
 
 /* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
@@ -135,6 +135,6 @@ html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover
 html { --rail-btn-x: calc(var(--s-2) + var(--s-2)); }
 html[data-mac] { --rail-btn-x: calc(var(--s-2) + 54px + var(--s-2)); } /* past the 54px traffic-light cluster */
 .rail-reveal { position: absolute; z-index: 6; top: calc(var(--s-2) + (var(--s-12) - 28px) / 2); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
-.rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn, #E8A33D); box-shadow: 0 0 0 2px var(--bg); }
+.rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
 /* Headers clear the button (and the lights) instead of sitting under them. */
 html[data-rail-hidden] :is(.chat-bar) { padding-left: calc(var(--rail-btn-x) + 27px); }
