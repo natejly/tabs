@@ -135,5 +135,5 @@ export function BotWebHost() {
     for (const e of entries) if (!wb.items.some((t) => t.id === itemId('botweb', e.key))) { removeBotWeb(e.key); void window.desktop.botweb?.closed(e.key) }
     for (const t of wb.items) if (t.kind === 'botweb' && !hasBotWeb(t.ref)) stageDispatch({ t: 'close', id: t.id })
   }, [wb.items, entries])
-  return <div ref={layer} className="bw-layer" aria-hidden={entries.length ? undefined : true}>{entries.map((e) => <BotWebview key={e.key} e={e} layer={el} />)}</div>
+  return <div ref={layer} className="bw-layer">{entries.map((e) => <BotWebview key={e.key} e={e} layer={el} />)}</div>
 }
