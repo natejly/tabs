@@ -65,6 +65,8 @@ const agree = async (page: Page, word: string) => {
   await expect.poll(() => page.evaluate(() => [document.querySelector('.wi-pill')?.textContent ?? '', document.querySelector('.sp-chip')?.textContent ?? ''].map((t) => t.split(' · ')[0]))).toEqual([word, word])
   await showChat(page) // 900px: back to the chat, where the plan card is
 }
+/** The card's quiet menu holds Pause, Resume and replan. */
+const inMenu = async (page: Page, name: string | RegExp) => { await card(page).locator('.sp-more > summary').click(); return card(page).getByRole('button', { name }) }
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
 
@@ -75,9 +77,8 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
   await test.step('numbered steps; a running step carries the Bot character, the rest are Next', async () => {
     await expect(card(page).locator('.sp-row')).toHaveCount(5)
     await expect(row(page, 's1')).toHaveAttribute('data-status', 'running')
-    await expect(row(page, 's1').locator('.crewmate')).toHaveCount(1)
-    const b = await row(page, 's1').locator('.crewmate').boundingBox()
-    expect(b && b.width >= 18 && b.width <= 24).toBe(true)
+    const b = await row(page, 's1').locator('.sp-ico.run').boundingBox() // a circle with dots, 20px
+    expect(b && b.width === 20 && b.height === 20).toBe(true)
     await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
     await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
     await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
@@ -121,13 +122,14 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
   })
 
   await test.step('Pause: asked now, held at the next step boundary; the character sleeps; the working row is gone', async () => {
-    await card(page).getByRole('button', { name: 'Pause' }).click()
+    await (await inMenu(page, 'Pause')).click()
     await expect(card(page).locator('.sp-chip')).toContainText('Pausing after this step')
-    await expect(card(page).locator('.sp-pause')).toHaveText(/Resume/)
+    await expect(await inMenu(page, /Resume/)).toBeVisible()
+    await card(page).locator('.sp-more > summary').click()
     await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 }) // 9 s hold, then the tool round, then the boundary
     await expect(card(page).locator('.sp-chip')).not.toContainText('Pausing')
     await expect(page.locator('.typing-row')).toHaveCount(0)
-    await expect(row(page, 's2').locator('.crewmate')).toHaveCount(1)
+    await expect(row(page, 's2').locator('.sp-ico.run')).toHaveCount(1)
     await expect(row(page, 's2')).toContainText('Paused after this step')
     await shot(page, theme, 'plan-paused')
     // the owner's choices survived the Bot's own rewrite of its list
@@ -136,7 +138,7 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
   })
 
   await test.step('Resume: the run continues to the end', async () => {
-    await card(page).getByRole('button', { name: 'Resume' }).click()
+    await (await inMenu(page, 'Resume')).click()
     await expect(card(page)).toHaveCount(0, { timeout: 20_000 }) // all steps done: the card leaves with the run
   })
 })
@@ -159,7 +161,7 @@ test('plan card: a step waiting on an approval says Needs you and links to the r
 test('plan card: stop during a pause ends the run', async ({ page }) => {
   await ask(page, 'steer plan demo')
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
-  await card(page).getByRole('button', { name: 'Pause' }).click()
+  await (await inMenu(page, 'Pause')).click()
   await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' }) // Stop is a typed stop-intent while a turn is busy (no button)
   await box.fill('stop'); await box.press('Enter')
@@ -171,7 +173,8 @@ test('plan card: edit, add, move and remove steps with no run going; Enter saves
   await ask(page, 'steer fail demo')
   await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
   await expect(card(page).getByRole('button', { name: 'Pause' })).toHaveCount(0)
-  await expect(card(page).getByRole('button', { name: /to replan/ })).toBeVisible()
+  await expect(await inMenu(page, /to replan/)).toBeVisible()
+  await card(page).locator('.sp-more > summary').click()
   await row(page, 's5').hover()
   await expect(row(page, 's5').getByRole('button', { name: 'Move step 5 up' })).toHaveCount(0) // s4 failed, so s5 cannot pass it
   await card(page).getByRole('button', { name: 'Add a step', exact: true }).click()
@@ -208,7 +211,7 @@ test('plan card: ask the Bot to replan, review the diff, Use this plan keeps the
   await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 20_000 })
   await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 }) // the run is over: a replan asked while it winds down is a 409
   await page.waitForTimeout(500)
-  await card(page).getByRole('button', { name: /to replan/ }).click()
+  await (await inMenu(page, /to replan/)).click()
   const why = card(page).getByRole('textbox', { name: 'What changed' })
   await why.fill('the venue is closed'); await why.press('Enter')
   await expect(card(page).locator('.sp-diff')).toBeVisible({ timeout: 20_000 })
@@ -237,7 +240,8 @@ test('plan card sits inside the chat, solo and beside the Stage', async ({ page,
   }
   await top()
   await expect(card(page).locator('.sp-chip')).toBeVisible()
-  await expect(card(page).getByRole('button', { name: 'Pause' })).toBeVisible()
+  await expect(await inMenu(page, 'Pause')).toBeVisible()
+  await card(page).locator('.sp-more > summary').click()
   await shot(page, theme, 'plan-solo')
   if (!info.project.name.startsWith('small')) {
     await page.keyboard.press('ControlOrMeta+t') // a page on the Stage puts the chat and the Stage side by side

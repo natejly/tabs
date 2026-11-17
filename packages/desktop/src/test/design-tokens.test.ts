@@ -196,3 +196,17 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Ap
   assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)
 })
+
+// PR fix/todo-list: the plan card as the owner's task list (measured by e2e/pr/fix-todo-list.spec.ts).
+const planCss = strip('components/steerplan.css')
+test('plan card: radius 12 hairline card, 20px icons (dots / dashed / filled check), 14px rows 36px apart (the owner density call), one pulse, none when reduced', () => {
+  assert.match(planCss, /\.sp-card \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;/)
+  assert.match(planCss, /\.sp-ico \{ width: 20px; height: 20px;/)
+  assert.match(planCss, /\.sp-ico\.next, \.sp-ico\.skipped \{ border: 1\.5px dashed/)
+  assert.match(planCss, /\.sp-ico\.done \{ background: var\(--text-3\)/)
+  assert.match(planCss, /\.sp-ico\.run circle \{ animation: dot-pulse/)
+  assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run circle \{ animation: none/)
+  assert.match(planCss, /\.sp-text \{ font-size: 14px; line-height: 20px;/)
+  assert.match(planCss, /\.sp-line \{[^}]*min-height: 36px/)
+  assert.doesNotMatch(planCss, /\.sp-head\b/)
+})
