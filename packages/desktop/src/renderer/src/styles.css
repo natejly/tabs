@@ -2756,3 +2756,5 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .attachment button::after { content: ''; position: absolute; inset: -6px; } /* 18px chip + 6px each side (past the 1px border) = 30px */
 .link-btn { display: inline-flex; align-items: center; min-height: 24px; }
 .rail-head { min-height: 24px; }
+/* A doc card with no picture to show (a sent attachment with no preview): a 56px chip row, not a blank thumbnail. */
+.doc-card:not(.gone):not(:has(.file-thumb)) .doc-card-open { min-height: 56px; justify-content: center; padding: var(--s-2) 0; }

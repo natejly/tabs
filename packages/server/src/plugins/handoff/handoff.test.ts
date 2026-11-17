@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { buildHandoff, joinMax } from './build.js'
+import { buildHandoff, chipOf, joinMax } from './build.js'
 import type { HandoffData } from './build.js'
 
 const widgets = (es: Entry[]) => es.filter((e) => e.body.kind === 'widget' && e.body.type === 'handoff.summary')
@@ -150,4 +150,15 @@ test('the outcome reaches the trace turn_end event and the turnDone hook; plain 
     assert.deepEqual(events.filter((e) => e.type === 'turn_end').map((e) => [e.outcome, e.outcomeReasons]), [['unverified', ['unverified_write']], [undefined, undefined]])
     assert.deepEqual(seen.map((s) => [s.outcome, s.text]), [['unverified', 'Saved.'], [undefined, 'Hi.']])
   } finally { cleanup() }
+})
+
+test('buildHandoff: an approved write that errors says what failed and why, not "Partly done"', () => {
+  const d = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file'], files: [], todos: [], failed: [{ name: 'box_write_file', input: { path: 'ux.txt', content: 'x' }, reason: 'EACCES: permission denied' }], asks: [] })
+  assert.equal(d.failedOnly, true)
+  assert.match(d.notDone[0]!, /ux\.txt \(failed: EACCES: permission denied\)/)
+  assert.equal(chipOf(d), "Didn't finish")
+  // with other open work the card stays "Partly done"
+  const e = buildHandoff({ outcome: 'partial', reasons: ['failed:box_write_file', 'todos'], files: [], todos: [{ id: 'a', content: 'ship it', status: 'pending' } as never], failed: [{ name: 'box_write_file', input: { path: 'ux.txt' } }], asks: [] })
+  assert.equal(e.failedOnly, undefined)
+  assert.equal(chipOf(e), 'Partly done')
 })
