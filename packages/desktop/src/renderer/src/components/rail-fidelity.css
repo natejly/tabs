@@ -20,7 +20,7 @@
 .rail-count.dot { min-width: 0; width: 14px; height: 14px; padding: 0; border-radius: 7px; }
 
 /* Section label: "CREW", 10px, tracked, no chevron (a chevron shows only on a collapsed group). */
-.rail-head, .rail-legend { font-size: 10px; font-weight: 600; letter-spacing: .12em; line-height: 12px; text-transform: uppercase; color: var(--text-3); }
+.rail-head, .rail-legend { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-3); }
 .rail-legend { width: 100%; text-align: center; padding: 4px 0 6px; flex: none; user-select: none; }
 .rail-head { padding: 4px 0 6px; margin: 0; }
 .rail-head svg { display: none; }

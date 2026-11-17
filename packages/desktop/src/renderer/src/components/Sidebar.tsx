@@ -369,8 +369,8 @@ export function Sidebar() {
       ...copyId,
       'sep',
       { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(notifyError) } },
-      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'folder' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
-      { label: 'Replace…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
+      ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive Bot…', icon: 'folder' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
+      { label: 'Merge into another Bot…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
       remove,
     ]
