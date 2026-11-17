@@ -30,19 +30,19 @@
  */
 
 :root, [data-theme='dark'] {
-  --bg: #111117; /* the panel; the frame behind it is --glass-rail-bg #0b0b10 */
-  --surface: #17171f; /* raised: cards, owner bubble, composer */
-  --surface-2: #1d1d27; /* overlays */
-  --surface-hover: #1f1f29;
-  --border: #24242f;
-  --border-strong: #3a3a4a;
-  --control-border: #74727b; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
-  --text: #ededf3;
-  --text-2: #c4c4d2;
-  --text-3: #9b9bb0;
-  --accent: #ececf2; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
+  --bg: #171717; /* the panel; the frame behind it is --glass-rail-bg #101010 */
+  --surface: #1e1e1e; /* raised: cards, owner bubble, composer */
+  --surface-2: #252525; /* overlays */
+  --surface-hover: #282828;
+  --border: #2a2a2a;
+  --border-strong: #3d3d3d;
+  --control-border: #727272; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
+  --text: #ececec;
+  --text-2: #c6c6c6;
+  --text-3: #a8a8a8;
+  --accent: #ececec; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
   --accent-hover: #ffffff;
-  --accent-fg: #111117;
+  --accent-fg: #171717;
   --bad-fg: #0b0d18;
   --accent-soft: rgba(255, 255, 255, 0.07); /* selected row: neutral overlay */
   --ok: #4cc38a;
@@ -70,7 +70,7 @@
   /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
-  --glass-rail-bg: #0b0b10; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
+  --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 0 0 0 transparent; /* no inner highlight (kept as a token for themes) */
