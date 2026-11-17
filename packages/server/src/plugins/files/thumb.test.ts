@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
 import { canvases } from '../canvas/tools.js'
-import { createThumbs, renderThumb, textSvg, thumbItem, type Out } from './thumb.js'
+import { createThumbs, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
 const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
@@ -150,4 +150,17 @@ test('pdf and docx first page via Quick Look (macOS only)', { skip: process.plat
     assert.equal(o?.type, 'image/png', f)
     assert.ok(o!.bytes.length > 200, f)
   }
+})
+
+test('run SIGKILLs a tool that ignores SIGTERM after the timeout', async () => {
+  const dir = tmp(), pidFile = path.join(dir, 'pid'), script = path.join(dir, 'hang.js')
+  fs.writeFileSync(script, `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`)
+  fs.chmodSync(script, 0o755)
+  const t0 = Date.now()
+  await assert.rejects(run(process.execPath, [script], 300))
+  assert.ok(Date.now() - t0 < 5000)
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+  await new Promise((r) => setTimeout(r, 100))
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  fs.rmSync(dir, { recursive: true })
 })

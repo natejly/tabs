@@ -15,7 +15,9 @@ import { attachments } from './attach.js'
 import { files } from './tools.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
-const run = promisify(execFile)
+const exec = promisify(execFile)
+/** Run a tool with a deadline. SIGKILL, not the default SIGTERM: qlmanage ignores SIGTERM and hung for days. */
+export const run = (bin: string, args: string[], timeout = 10_000) => exec(bin, args, { timeout, killSignal: 'SIGKILL' })
 /** What a thumbnail is made from: a name (its extension picks the renderer), and bytes (originals) or text. */
 export interface Src { name: string; text?: string; bytes?: Buffer; /** A canvas page: drawn in the sandboxed renderer first. */ page?: string }
 export interface Out { bytes: Buffer; type: string }
@@ -73,12 +75,12 @@ export const renderThumb: Render = async (s) => {
   }
   if (s.bytes && IMG[ext]) {
     if (process.platform === 'darwin') {
-      try { return await withTmp(s, async (f, d) => { const o = path.join(d, `out.${ext}`); await run('sips', ['-Z', '256', f, '--out', o], { timeout: 10_000 }); return { bytes: fs.readFileSync(o), type: IMG[ext]! } }) } catch { /* the original is the fallback */ }
+      try { return await withTmp(s, async (f, d) => { const o = path.join(d, `out.${ext}`); await run('sips', ['-Z', '256', f, '--out', o]); return { bytes: fs.readFileSync(o), type: IMG[ext]! } }) } catch { /* the original is the fallback */ }
     }
     return { bytes: s.bytes, type: IMG[ext]! }
   }
   if (s.bytes && ext === 'heic' && process.platform === 'darwin') { // sips decodes HEIC; the browser cannot
-    try { return await withTmp(s, async (f, d) => { const o = path.join(d, 'out.png'); await run('sips', ['-s', 'format', 'png', '-Z', '256', f, '--out', o], { timeout: 10_000 }); return { bytes: fs.readFileSync(o), type: 'image/png' } }) } catch { return undefined }
+    try { return await withTmp(s, async (f, d) => { const o = path.join(d, 'out.png'); await run('sips', ['-s', 'format', 'png', '-Z', '256', f, '--out', o]); return { bytes: fs.readFileSync(o), type: 'image/png' } }) } catch { return undefined }
   }
   if (s.bytes && ext === 'svg') return { bytes: s.bytes, type: 'image/svg+xml' }
   if (s.bytes && TEXTY.has(ext) && !s.bytes.subarray(0, 4096).includes(0)) s = { name: s.name, text: s.bytes.subarray(0, 8192).toString('utf8') }
@@ -86,7 +88,7 @@ export const renderThumb: Render = async (s) => {
   if (process.platform !== 'darwin' || !QL.has(ext)) return undefined
   try {
     return await withTmp(s, async (f, d) => {
-      await run('qlmanage', ['-t', '-s', QL_BIG.has(ext) ? '512' : '256', '-o', d, f], { timeout: 10_000 })
+      await run('qlmanage', ['-t', '-s', QL_BIG.has(ext) ? '512' : '256', '-o', d, f])
       return { bytes: fs.readFileSync(`${f}.png`), type: 'image/png' }
     })
   } catch { return undefined }
