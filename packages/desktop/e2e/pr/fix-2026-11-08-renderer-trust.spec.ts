@@ -4,7 +4,7 @@ import { test, expect } from '../fixtures'
 test('sidebar search tooltip says Search, not More', async ({ page }) => {
   await page.locator('.rail').waitFor()
   await page.locator('[data-shortcut="new"]').hover() // the search tile is the ⌘N box's entry now (#812 dropped the switcher)
-  await expect(page.locator('.tip')).toContainText(/^Search · /)
+  await expect(page.getByRole('tooltip')).toContainText(/^Search · /)
 })
 
 test('context menu opened then page navigated away does not crash', async ({ page }) => {

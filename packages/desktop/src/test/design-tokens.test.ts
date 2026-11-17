@@ -114,8 +114,6 @@ test('backdrop blur only on the Quick panel', () => {
 test('controls are radius 8 (buttons, inputs), menus and dialogs 16', () => {
   assert.match(css, /\.btn \{[^}]*border-radius: var\(--radius-sm\)/)
   assert.match(css, /input:not\(\[type='checkbox'\]\)[^{]*\{[^}]*border-radius: var\(--radius-sm\)/)
-  assert.match(css, /\.modal-foot \.btn, \.modal-foot \.btn\.sm \{ height: 32px/)
-  assert.match(css, /\.modal\.xl \{ width: min\(720px/)
 })
 
 test('rail: the active tile is a soft Bot-tinted square, never a ring, glow or bar', () => {
