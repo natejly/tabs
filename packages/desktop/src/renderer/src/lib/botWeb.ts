@@ -18,7 +18,7 @@ const slots = new Map<string, HTMLElement>()
 
 export const addBotWeb = (e: BotWebEntry): void => { if (!state.entries.some((x) => x.key === e.key)) set({ ...state, entries: [...state.entries, e] }) }
 const without = <T,>(m: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key))
-export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); ctls.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key) }) }
+export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); heldBy.delete(key); ctls.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key) }) }
 export function setBotWebPage(key: string, p: BotWebPage): void { const o = state.pages[key]; if (!o || o.url !== p.url || o.title !== p.title || o.canBack !== p.canBack || o.canForward !== p.canForward) set({ ...state, pages: { ...state.pages, [key]: p } }) }
 export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'rect'>): void { set({ ...state, acts: { ...state.acts, [key]: { ...a, at: Date.now(), n: (state.acts[key]?.n ?? 0) + 1 } } }) }
 /** The pointer is over the page's (view-only) stage: the "You're watching" hint shows. */
@@ -40,7 +40,15 @@ export const botWebEntry = (key: string): BotWebEntry | undefined => state.entri
 export const botWebHeld = (key: string): boolean => !!state.held[key]
 export const hasBotWeb = (key: string): boolean => state.entries.some((x) => x.key === key)
 /** The owner holds this tab (Take over): its page takes pointer and keys. Otherwise the page is view-only. */
-export const setBotWebHeld = (key: string, held: boolean): void => { if (!!state.held[key] !== held) set({ ...state, held: { ...state.held, [key]: held } }) }
+const heldBy = new Map<string, Map<string, true>>()
+/** `who`: the view saying so. A page can be shown by two views while one replaces the other; the page is held while any mounted view says so, and a view that unmounts clears only its own say. */
+export const setBotWebHeld = (key: string, held: boolean, who = ''): void => {
+  const m = heldBy.get(key) ?? new Map<string, true>()
+  if (held) m.set(who, true); else m.delete(who)
+  heldBy.set(key, m)
+  const any = m.size > 0
+  if (!!state.held[key] !== any) set({ ...state, held: { ...state.held, [key]: any } })
+}
 /**
  * A page's stage claims its slot, and only its own claim is ever released: two views of one page can be mounted at once (a Take over reveals the page's own tab while
  * the Bot's followed view is still up), and the one that unmounts must not take the slot from the one that stays. The latest claim shows; releasing hands the slot to the one before.
@@ -54,7 +62,12 @@ export function claimBotWebSlot(key: string, el: HTMLElement): () => void {
     subs.forEach((f) => f())
   }
 }
-export const botWebSlot = (key: string): HTMLElement | undefined => slots.get(key)
+/** The slot to draw over: the newest claim that is on show; a claimant parked in a kept (hidden) item never takes the page from a visible one. */
+export const botWebSlot = (key: string): HTMLElement | undefined => {
+  const all = claims.get(key) ?? []
+  for (let i = all.length - 1; i >= 0; i--) if (!all[i]!.closest('.kept, .stage.off')) return all[i]
+  return slots.get(key)
+}
 
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
 export const useBotWeb = (): Slice => useSyncExternalStore(subscribe, () => state)

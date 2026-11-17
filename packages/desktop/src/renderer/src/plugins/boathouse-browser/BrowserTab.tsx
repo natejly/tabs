@@ -1,5 +1,5 @@
 import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
 import { actionOf, pendingFor, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
@@ -149,7 +149,8 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
     if (!pageKey || !el) return
     return claimBotWebSlot(pageKey, el) // one owner per slot: unmounting releases only this view's claim
   }, [pageKey])
-  useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held); return () => setBotWebHeld(pageKey, false) }, [pageKey, held])
+  const who = useId()
+  useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held, who); return () => setBotWebHeld(pageKey, false, who) }, [pageKey, held, who])
   useEffect(() => () => { if (pageKey) setBotWebHover(pageKey, false) }, [pageKey])
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const acted = !entry || entry.wc === undefined || !state?.tabId || `t${entry.wc}` === state.tabId // the tab the Bot last acted on

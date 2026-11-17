@@ -1,5 +1,7 @@
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
+import { useBotPagesCount, pageItemId } from '../lib/pageCard'
+import { useBotWeb } from '../lib/botWeb'
 import { cycleLayout, itemId, layoutOf, openPanel, stageDispatch, useStage, type Layout, type PanelName } from '../lib/stage'
 import { useCodingSessions } from '../lib/codingSessions'
 import { boxExists } from '../lib/stagePanes'
@@ -29,6 +31,8 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   const st = useStage()
   const { owner, bots } = useStageScope()
   const layout = layoutOf(st)
+  const pages = useBotPagesCount(selected?.kind === 'bot' ? selected.id : '') // pages the Bot has open
+  const { entries } = useBotWeb()
   const full = layout !== 'hidden' && (narrow || strip) // the Stage has the window; the chat is one of its tabs
   const members = selectedCrew ? selectedCrew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? []) : []
   void crews
@@ -50,6 +54,9 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
         {selectedCrew
           ? <BotPillMenu crew={selectedCrew} members={members} />
           : selected && <BotPillMenu agent={selected} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+        {selected?.kind === 'bot' && pages > 0 && (
+          <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${pages} ${pages === 1 ? 'page' : 'pages'} open in ${selected.name}'s browser`} onClick={() => { const e = entries.filter((x) => x.agentId === selected.id).at(-1); if (e) stageDispatch({ t: 'focus', id: pageItemId(e) }) }}>{pages} {pages === 1 ? 'page' : 'pages'}</button>
+        )}
       </div>
       <div className="tr-stage">
         {layout !== 'hidden' && (

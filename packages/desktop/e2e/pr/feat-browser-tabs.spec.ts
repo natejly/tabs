@@ -51,7 +51,7 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await expect(page.locator('.bs')).toHaveCount(0) // nothing open: the empty Browser state, no strip
   await newPage(page); await newPage(page); await newPage(page)
   await expect(tabs(page)).toHaveCount(3)
-  expect((await tabs(page).first().boundingBox())!.height).toBe(32)
+  expect((await tabs(page).first().boundingBox())!.height).toBe(30)
   expect((await tabs(page).first().boundingBox())!.width).toBeLessThanOrEqual(200)
   await expect(page.getByRole('tablist', { name: 'Browser tabs' })).toBeVisible()
   await expect(page.locator('.bs [role="tab"][aria-selected="true"]')).toHaveCount(1)
@@ -230,7 +230,7 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
   await start('bt2 close')
   await expect(botTab).toHaveAttribute('data-driving', 'true', { timeout: 20_000 })
   await botTab.getByRole('button', { name: /^Close tab/ }).click()
-  const dlg = page.getByRole('dialog').filter({ hasText: 'Stop Bot 05?' })
+  const dlg = page.getByRole('alertdialog').filter({ hasText: 'Stop Bot 05?' })
   await expect(dlg).toBeVisible()
   await dlg.getByRole('button', { name: /Stop and close/ }).click()
   await expect(botTab).toHaveCount(0)

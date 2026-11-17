@@ -71,6 +71,14 @@
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
   --bg-sunk: #101010; /* the rail and tab strip: darker than the panel */
+  /* Liquid glass, the top rail and its tabs only: a translucent rail that blurs what scrolls under it, a frosted raised layer for the active tab. */
+  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 72%, transparent);
+  --rail-glass-blur: 20px;
+  --rail-glass-sat: 1.4;
+  --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
+  --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  --tab-hover-bg: rgb(255 255 255 / 0.04);
   --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (openbot.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
@@ -147,6 +155,11 @@
   --overlay-bg: var(--surface);
   --overlay-shadow: 0 8px 24px rgba(20, 22, 26, 0.14);
   --bg-sunk: #edebe6;
+  --rail-glass-bg: color-mix(in oklab, var(--bg-sunk) 72%, transparent);
+  --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
+  --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.5);
+  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  --tab-hover-bg: rgb(0 0 0 / 0.04);
   --bg-sunk: #edebe6;
   --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
   --shadow-1: none;
