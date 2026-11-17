@@ -12,9 +12,8 @@ import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { toolSurface, type ToolCtx, type TurnState } from '../../tools/types.js'
 import { LEGACY_PLUGINS } from '../builtin.js'
-import { deniedCommand } from '../../../../daemon/src/deny.js'
 import { stateDir } from '../../../../daemon/src/desktop.js'
-import { argvFor, classify, commandFor, desktopTool, stateRoot, forgetSnapshots, haltDesktop, haltDesktopAgent, inFlight, rememberSnapshot, resolverFor, sessionId } from './desktop.js'
+import { argvFor, classify, desktopTool, forgetSnapshots, haltDesktop, haltDesktopAgent, inFlight, rememberSnapshot, resolverFor, sessionId } from './desktop.js'
 import computer from './index.js'
 import { lookup, seedWith } from './axtree.js'
 
@@ -164,36 +163,12 @@ test('trust boundary: malformed input is refused and the argv is exactly the all
   } finally { s.cleanup() }
 })
 
-test('quoting: hostile text reaches a real sh -c as one literal argv element', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-q-'))
-  try {
-    const stub = path.join(dir, "bin dir's", 'stub')
-    fs.mkdirSync(path.dirname(stub), { recursive: true })
-    fs.writeFileSync(stub, '#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done\nprintf "%s\\0%s" "$AGENT_DESKTOP_HOME" "$AGENT_DESKTOP_MACOS_HELPER_PATH"\n', { mode: 0o755 })
-    const marker = path.join(dir, 'pwned')
-    for (const t of [`$(touch ${marker})'; echo pwned; touch ${marker}`, '--force', "it's `touch x` \"q\"", 'a\nb']) {
-      const argv = argvFor({ action: 'type', ref: 'e1', text: t }, () => '@s1:e1', 'bot_1')
-      const out = execFileSync('/bin/sh', ['-c', commandFor(argv, stub, "/h'elp er", path.join(dir, 'home dir'))], { encoding: 'utf8' }).split('\0')
-      assert.deepEqual(out, [...argv, path.join(dir, 'home dir'), "/h'elp er"])
-      assert.ok(!fs.existsSync(marker))
-    }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('the daemon deny guard lets the command through, and still blocks the data root', () => {
-  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-dr-'))
-  try {
-    const cmd = (home: string) => commandFor(argvFor({ action: 'snapshot', app: 'Finder' }, () => '', 'bot_1'), '/bin/ad', '/bin/helper', home)
-    assert.equal(deniedCommand(cmd(stateRoot()), { dataRoot }), false)
-    assert.equal(deniedCommand(cmd(path.join(dataRoot, 'agent-desktop')), { dataRoot }), true)
-  } finally { fs.rmSync(dataRoot, { recursive: true, force: true }) }
-})
-
 // ---- the real loop ----
 const cards = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e) => e.body).filter((b) => b.kind === 'approval') as unknown as { approvalId: string; status: string; title: string; toolName?: string; summary?: string }[]
 const pending = (ctx: Ctx, id: string) => cards(ctx, id).filter((c) => c.status === 'pending')
 const desktopFrames = (s: S) => s.frames.filter((f) => f.type === 'desktop') as (RequestFrame & { type: 'desktop' })[]
-const execFrames = (s: S) => s.frames.filter((f) => f.type === 'exec') as (RequestFrame & { type: 'exec'; command: string; authorizedBy?: string })[]
+/** Acting frames: typed `desktop` frames that are not reads. */
+const execFrames = (s: S) => desktopFrames(s).filter((f) => !['status', 'snapshot', 'screenshot'].includes(f.op))
 const go = (s: S, initiator: 'user' | 'task' = 'user') => s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm' + Math.random(), text: 'go', initiator })
 /** Answers any other card until the click's own card is the pending one; returns it. */
 async function clickCard(s: S) {
@@ -215,7 +190,7 @@ test('loop: an acting call waits for approval under default modes; exec runs onl
     assert.equal(execFrames(s).length, 0, 'nothing ran before approval')
     s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'allow-once')
     await s.ctx.loop.idle(s.main.id)
-    assert.deepEqual(execFrames(s).map((f) => [f.authorizedBy, /'launch' 'Notes' '--session' '[A-Za-z0-9_-]+'$/.test(f.command), f.command.startsWith('AGENT_DESKTOP_MACOS_HELPER_PATH=')]), [['approval', true, true]])
+    assert.deepEqual(execFrames(s).map((f) => [f.authorizedBy, f.op, f.app, f.session]), [['approval', 'launch', 'Notes', sessionId(s.main.id)]])
   } finally { s.cleanup() }
 })
 
@@ -232,7 +207,7 @@ test('loop: after a snapshot a click on Send still gets a card with the per-chat
       if (mode !== 'all-allow') s.ctx.approvals.allowMac(s.main.currentSessionId) // the owner already said yes to the Mac in this chat
       await go(s)
       await waitFor(() => pending(s.ctx, s.main.id).length === 1) // the snapshot needed no card, so the only card is the click's
-      assert.equal(execFrames(s).some((f) => /'click'/.test(f.command)), false, `${mode}: the click ran without a card`)
+      assert.equal(execFrames(s).some((f) => f.op === 'click'), false, `${mode}: the click ran without a card`)
       assert.equal(pending(s.ctx, s.main.id).length, 1, `${mode}: a card for the click`)
       s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
       await s.ctx.loop.idle(s.main.id)
@@ -259,11 +234,11 @@ test('loop: action send keeps its card under Skip and all-always-allow with Deci
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
     const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
-    assert.equal(execFrames(p).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    assert.equal(execFrames(p).some((f) => f.op === 'click'), false, 'the click ran without a card')
     p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
     await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
     assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
-    assert.deepEqual(execFrames(p).map((f) => /'click' '@s1:e4' '--session' '[A-Za-z0-9_-]+'$/.test(f.command)), [true])
+    assert.deepEqual(execFrames(p).map((f) => [f.op, f.ref]), [['click', '@s1:e4']])
   } finally { p.cleanup() }
 })
 
@@ -276,7 +251,7 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
     s.ctx.approvals.allowMac(s.main.currentSessionId)
     await go(s)
     const cc = await clickCard(s)
-    assert.equal(execFrames(s).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    assert.equal(execFrames(s).some((f) => f.op === 'click'), false, 'the click ran without a card')
     s.ctx.approvals.resolve(cc.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
@@ -286,11 +261,11 @@ test('loop: a mislabelled button named Done gets a card under Skip, every mode a
     p.ctx.approvals.allowMac(p.main.currentSessionId)
     await go(p)
     const cc = await clickCard(p) // under Skip the click still gets its own card: agent_desktop is the owner's Mac, and taint is a Skip floor there
-    assert.equal(execFrames(p).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    assert.equal(execFrames(p).some((f) => f.op === 'click'), false, 'the click ran without a card')
     p.ctx.approvals.resolve(cc.approvalId, 'allow-once')
     await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
     assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging ' + JSON.stringify(pending(p.ctx, p.main.id)))
-    assert.deepEqual(execFrames(p).map((f) => /'click' '@s1:e4' '--session' '[A-Za-z0-9_-]+'$/.test(f.command)), [true])
+    assert.deepEqual(execFrames(p).map((f) => [f.op, f.ref]), [['click', '@s1:e4']])
   } finally { p.cleanup() }
 })
 
@@ -331,15 +306,15 @@ test('refused: box-only chat, background worker, non-home machine, offline machi
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const dead = async (pid: number) => { for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50)); return !alive(pid) }
 
-/** A local-exec whose exec is a real `sleep 60` that dies with the signal, as the daemon's cancel does. */
+/** A bridge whose request is a real `sleep 60` that dies with the signal, as the daemon's cancel does. */
 function sleeper(s: S) {
   const pids: number[] = []
-  ;(s.ctx.slots as unknown as { get: unknown }).get = () => ({ exec: (_cmd: string, o: { signal: AbortSignal }) => new Promise((resolve) => {
+  s.ctx.bridge.request = ((_f: RequestFrame, o: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
     const p = spawn('sleep', ['60'])
     pids.push(p.pid!)
     o.signal.addEventListener('abort', () => p.kill('SIGKILL'))
-    p.on('exit', () => resolve({ output: '', exitCode: 'signal SIGKILL' }))
-  }) })
+    p.on('exit', () => reject(new Error('Cancelled')))
+  })) as never
   return pids
 }
 
@@ -405,7 +380,7 @@ test('loop: a snapshot runs with no approval card under default modes and goes o
     assert.equal(execFrames(s).length, 0)
     const [f] = desktopFrames(s)
     assert.deepEqual([desktopFrames(s).length, f!.op, f!.app, f!.authorizedBy, f!.session], [1, 'snapshot', 'Mail', 'standing', sessionId(s.main.id)])
-    assert.match(f!.bin, /agent-desktop\/bin\/agent-desktop-darwin-(arm64|x64)$/)
+    assert.match(f!.bin ?? '', /agent-desktop\/bin\/agent-desktop-darwin-(arm64|x64)$/)
     const tc = JSON.stringify(s.ctx.tx.page(s.main.id).map((e) => e.body).filter((b) => b.kind === 'tool_call'))
     assert.match(tc, /Mail: full tree, 17 elements/)
     assert.match(tc, /e1 button \\"Send\\"/)
@@ -514,7 +489,7 @@ test('the card pins its element: run clicks what prepare resolved, even after a 
     rememberSnapshot(SC(s), { role: 'window', children: [{ role: 'button', name: 'Delete everything', ref_id: '@s9:e4' }] }, 'Other') // newer snapshot: e4 now unknown
     assert.equal(lookup(SC(s), E(4)), undefined)
     await desktopTool.run(prepared, s.c)
-    assert.match(execFrames(s)[0]!.command, new RegExp(`'click' '${AD_REF(4)}' '--session'`))
+    assert.deepEqual(execFrames(s).map((f) => [f.op, f.ref]), [['click', AD_REF(4)]])
     await assert.rejects(desktopTool.run({ action: 'click', ref: 'e4', deviceId: 'm1' }, s.c), /not pinned/) // a ref action that skipped prepare
     await assert.rejects(desktopTool.run({ ...prepared, _ad: '--force' }, s.c), /Invalid ref/) // the pin still passes the strict regex
   } finally { s.cleanup() }
@@ -543,12 +518,11 @@ test('ungated reads refuse password managers, by the requested app or the app th
   } finally { s.cleanup() }
 })
 
-test('the state dir does not depend on TMPDIR, and the daemon and the server agree', mac, () => {
+test('the daemon state dir does not depend on TMPDIR', mac, () => {
   const saved = process.env.TMPDIR
   process.env.TMPDIR = '/nonexistent-tmp'
   try {
     const want = path.join(execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(), 'boathouse-agent-desktop')
-    assert.equal(stateRoot(), want)
     assert.equal(fs.realpathSync(stateDir()), fs.realpathSync(want))
   } finally { if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved }
 })
