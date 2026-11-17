@@ -51,10 +51,10 @@ export const Crewmate = memo(function Crewmate({ shape, color, mood = 'idle', si
   const eye = outline || photo ? hex : INK
   return (
     <svg ref={svg} className={className ? `crewmate ${className}` : 'crewmate'} viewBox="-120 -120 240 240" width={size} height={size} role="img" aria-label={label ?? `${shape}, ${mood}`} style={{ display: 'block', overflow: 'visible', flex: 'none' }}>
-      <g aria-hidden="true">
+      <g aria-hidden="true" role="presentation">
         {[0, 1, 2].map((i) => <circle key={i} data-c={`dot${i}`} r="5" fill={hex} opacity="0" />)}
         {[0, 1, 2, 3, 4, 5].map((i) => <circle key={i} data-c={`spark${i}`} r="1" fill={hex} opacity="0" />)}
-        {[0, 1].map((i) => <text key={i} data-c={`z${i}`} fill={hex} opacity="0" textAnchor="middle" fontWeight="700" fontFamily="'Space Grotesk', system-ui, sans-serif">z</text>)}
+        {[0, 1].map((i) => <text key={i} data-c={`z${i}`} aria-hidden="true" fill={hex} opacity="0" textAnchor="middle" fontWeight="700" fontFamily="'Space Grotesk', system-ui, sans-serif">z</text>)}
       </g>
       <g data-c="g" transform={first.tf}>
         {photo && <clipPath id={clip}><path data-c="clip" d={first.bodyD} /></clipPath>}

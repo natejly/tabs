@@ -1129,7 +1129,7 @@ export type EntryBody =
   | { kind: 'notice'; text: string; fresh?: true }
   | { kind: 'digest'; items: { entryId: string; source: string; why: string; preview: string }[] }
   /** `pause`: the owner asked to pause at the next step boundary ('next'), or the run is holding there ('held'). Absent: running as normal. */
-  | { kind: 'plan'; todos: PlanItem[]; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }
+  | { kind: 'plan'; todos: PlanItem[]; /** The owner pressed Stop while steps were open. */ stopped?: boolean; pause?: 'next' | 'held'; /** The owner asked the Bot to replan: `asking` while it works, `proposed` when `todos` is its proposal and `base` the plan to fall back to. */ replan?: { status: 'asking' | 'proposed'; base?: PlanItem[]; ask?: string } }
   | {
       kind: 'suggestion'
       suggestionId: string
