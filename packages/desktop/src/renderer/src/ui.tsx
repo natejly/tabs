@@ -73,6 +73,11 @@ export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof 
   )
 }
 
+/**
+ * Inline notice for an error, warning or info message, with optional Retry and Dismiss actions. Errors are announced as alerts.
+ * @example
+ * <Banner kind="error" onRetry={load}>{error}</Banner>
+ */
 export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel = 'Retry', busy, className }: {
   kind?: 'error' | 'warn' | 'info'
   retryLabel?: string
@@ -95,6 +100,11 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel
   )
 }
 
+/**
+ * Loading placeholder: text lines, or one block when `height` is given.
+ * @example
+ * <Skeleton lines={3} />
+ */
 export function Skeleton({ lines = 3, height }: { lines?: number; height?: number | string }) {
   if (height !== undefined) return <div className="skeleton" style={{ height }} aria-hidden="true" />
   return (
@@ -104,6 +114,11 @@ export function Skeleton({ lines = 3, height }: { lines?: number; height?: numbe
   )
 }
 
+/**
+ * Loading placeholder shaped like a list of rows with an avatar.
+ * @example
+ * <SkeletonList rows={4} />
+ */
 export function SkeletonList({ rows = 4 }: { rows?: number }) {
   return (
     <div className="list" aria-busy="true" aria-label="Loading">
@@ -117,6 +132,11 @@ export function SkeletonList({ rows = 4 }: { rows?: number }) {
   )
 }
 
+/**
+ * Centered empty view: optional icon, a title, a short description and one action.
+ * @example
+ * <EmptyState title="No files yet" desc="Ask your Bot to create one." />
+ */
 export function EmptyState({ icon, title, desc, action }: {
   icon?: ReactNode
   title: string
@@ -133,6 +153,11 @@ export function EmptyState({ icon, title, desc, action }: {
   )
 }
 
+/**
+ * On/off toggle for a boolean setting. Needs an accessible `label`.
+ * @example
+ * <Switch checked={on} onChange={setOn} label="Notifications" />
+ */
 export function Switch({ checked, onChange, label, disabled }: {
   checked: boolean
   onChange: (v: boolean) => void
@@ -148,9 +173,24 @@ export function Switch({ checked, onChange, label, disabled }: {
   )
 }
 
+/**
+ * Keyboard key cap for shortcut hints.
+ * @example
+ * <Kbd>⌘K</Kbd>
+ */
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>
+/**
+ * Indeterminate loading spinner with an accessible label.
+ * @example
+ * <Spinner />
+ */
 export const Spinner = ({ label = 'Loading' }: { label?: string }) => <span className="spinner" role="status" aria-label={label} />
 
+/**
+ * Pick-one control for 2 to 5 short options (radio group). Replaces ad-hoc `.seg`, `.stage-seg` and tab-bar CSS.
+ * @example
+ * <Segmented label="Theme" value={theme} options={['light', 'dark']} onChange={setTheme} />
+ */
 export function Segmented<T extends string>({ value, options, onChange, label, setting }: {
   /** Registry id of this row (see pages/settingRow.tsx). */
   setting?: string
@@ -171,7 +211,11 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   )
 }
 
-/** Label + control + error stack. `children` may be a function receiving the control id. */
+/**
+ * Label + control + error stack. `children` may be a function receiving the control id.
+ * @example
+ * <Field label="Name" error={err}>{(id) => <input id={id} value={v} onChange={onChange} />}</Field>
+ */
 export function Field({ label, error, setting, children }: {
   label: ReactNode
   /** Registry id of this row (see pages/settingRow.tsx). */
@@ -189,7 +233,11 @@ export function Field({ label, error, setting, children }: {
   )
 }
 
-/** Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)". */
+/**
+ * Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)".
+ * @example
+ * <Combobox label="Model" value={model} options={models} onChange={setModel} />
+ */
 export function Combobox({ id, value, options, onChange, label }: {
   id?: string; value: string; options: string[]; onChange(v: string): void; label?: string
 }) {
@@ -249,9 +297,18 @@ export function Combobox({ id, value, options, onChange, label }: {
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
 const modalStack: string[] = []
+/**
+ * True while any `Modal` is open (used to suppress global shortcuts).
+ */
 export const modalOpen = () => modalStack.length > 0
 
-/** Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close. */
+/**
+ * Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close.
+ * @example
+ * <Modal title="Rename" size="sm" onClose={close} footer={<button className="btn primary" onClick={save}>Save</button>}>
+ *   <Field label="Name">{(id) => <input id={id} />}</Field>
+ * </Modal>
+ */
 export function Modal({ title, onClose, children, footer, size, label, dismissable = true }: {
   title?: ReactNode
   onClose: () => void
@@ -319,14 +376,24 @@ export function pushConfirm(opts: ConfirmOpts): Promise<boolean> {
   if (confirmQ.some((q) => q.title === opts.title && (typeof q.body === 'string' || q.body === undefined) && q.body === opts.body)) return Promise.resolve(false)
   return new Promise((done) => { confirmQ = [...confirmQ, { ...opts, done }]; confirmListener?.() })
 }
+/**
+ * Resolve the front `askConfirm` request; called by `ConfirmHost` only.
+ */
 export function resolveConfirm(ok: boolean) {
   const [head, ...rest] = confirmQ
   if (!head) return
   confirmQ = rest; head.done(ok); confirmListener?.()
 }
-/** Styled stand-in for window.confirm; resolves false on Esc/backdrop/Cancel. Needs <ConfirmHost /> mounted. */
+/**
+ * Styled stand-in for window.confirm; resolves false on Esc/backdrop/Cancel. Needs <ConfirmHost /> mounted.
+ * @example
+ * if (await askConfirm({ title: 'Delete chat?', confirmLabel: 'Delete', danger: true })) remove()
+ */
 export const askConfirm = pushConfirm
 
+/**
+ * Renders the queue of `askConfirm` dialogs. Mounted once at the app root.
+ */
 export function ConfirmHost() {
   const [, bump] = useState(0)
   useEffect(() => { confirmListener = () => bump((n) => n + 1); return () => { confirmListener = null } }, [])
@@ -354,9 +421,16 @@ export function useNow(intervalMs = 1000, enabled = true): number {
   }, [intervalMs, enabled])
   return now
 }
+/**
+ * Alias of `useNow`.
+ */
 export const useTimer = useNow
 
-/** Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child. */
+/**
+ * Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child.
+ * @example
+ * <Tip label="Close"><button className="btn sm ghost icon" aria-label="Close"><Icon name="x" size={14} /></button></Tip>
+ */
 export function Tip({ label, side = 'bottom', children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; children: ReactElement }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const ref = useRef<HTMLElement>(null)
@@ -383,11 +457,16 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   )
 }
 
+/** One selectable menu row; `danger` renders it red, `checked` shows a check mark. */
 export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
 /** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
-/** Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list. */
+/**
+ * Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list.
+ * @example
+ * <ContextMenu x={pt.x} y={pt.y} onClose={() => setPt(null)} items={[{ label: 'Rename', icon: 'edit', onSelect: rename }, 'sep', { label: 'Delete', danger: true, onSelect: del }]} />
+ */
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x, y })
