@@ -34,7 +34,7 @@ interface Webview extends HTMLElement {
   getURL(): string; getTitle(): string; getWebContentsId(): number
   loadURL(url: string): Promise<void>
   executeJavaScript(code: string): Promise<unknown>
-  findInContents(text: string, o?: { forward?: boolean; findNext?: boolean }): number
+  findInPage(text: string, o?: { forward?: boolean; findNext?: true }): number
   stopFindInPage(a: 'clearSelection'): void
   focus(): void
 }
@@ -169,7 +169,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
 
   const runFind = (q: string, forward = true, next = false) => {
     setFinding((f) => (f ? { ...f, q } : f))
-    try { if (q) wv.current?.findInContents(q, { forward, findNext: next }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
+    // findNext is only ever passed as true: an explicit findNext:false makes Chromium report no result at all
+    try { if (q) wv.current?.findInPage(q, next ? { forward, findNext: true } : { forward }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
   }
 
   const openHand = () => { setPop(false); setSheet(true) }
