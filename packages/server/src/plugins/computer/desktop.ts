@@ -1,14 +1,13 @@
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import type { AuthorizedBy, DesktopHelperInfo, DesktopOp } from '@boathouse/protocol'
 import { MAX_OUTPUT, cap, errMsg, uid } from '../../util.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { dropBase, forget, ingest, lookup } from './axtree.js'
 import { MAX_ACTIONS_PER_TURN } from './tool.js'
 
-// Drives the OWNER's real Mac through the pinned `agent-desktop` CLI. Acting goes through the local-exec slot (the daemon's own gate and cancel apply) and asks like host_shell, not like the Bot-box `computer` tool. Reads (status, snapshot) are ungated and go out as a typed `desktop` frame the daemon builds the argv for itself.
+// Drives the OWNER's real Mac through the pinned `agent-desktop` CLI. Everything goes out as a typed `desktop` frame the daemon turns into argv itself and runs through the Boathouse Computer Use helper (its own TCC identity). Acting asks like host_shell (the daemon applies its Commands-on-this-Mac gate to `act-desktop`), not like the Bot-box `computer` tool. Reads (status, snapshot) are ungated.
 const READS = new Set(['status', 'snapshot'])
 const ACTS = new Set(['click', 'type', 'key', 'send', 'launch', 'close_app'])
 const REF = /^@[A-Za-z0-9]+:e\d+$/ // agent-desktop's own ref: only ever resolved from a stable ref, never taken from the model
@@ -27,7 +26,6 @@ const BUTTONISH = /button/i
 const PICKS = /radio|popup|menu/i // only choose or open something
 const GONE = 'Native Mac control is off. The owner can turn it on in Settings.'
 
-const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 const lbl = (t: string) => (t.length > 24 ? `${t.slice(0, 24)}…` : t)
 
 const counts = new WeakMap<TurnState, number>()
@@ -118,28 +116,17 @@ const label = (i: Record<string, unknown>): string => {
 
 const enabled = (ctx: ToolCtx['ctx']) => ctx.settings.pluginSetting('computer', 'agentDesktop') === true
 
-/** The pinned package's binaries for this machine. Throws on a version drift or a non-Mac server. */
-export function binaries(): { bin: string; helper: string } {
+/** The pinned package's binaries for this machine, only for the daemon's dev direct mode (no helper bundle built). A packaged server has no node_modules agent-desktop: undefined. Throws on a version drift or a non-Mac server. */
+export function binaries(): { bin: string; helper: string } | undefined {
   if (process.platform !== 'darwin') throw new Error('Native Mac control only runs on a Mac.')
-  const pkg = createRequire(import.meta.url).resolve('agent-desktop/package.json')
+  let pkg: string
+  try { pkg = createRequire(import.meta.url).resolve('agent-desktop/package.json') } catch { return undefined }
   const { version } = JSON.parse(fs.readFileSync(pkg, 'utf8')) as { version: string }
   if (!/^1\.1\./.test(version)) throw new Error(`agent-desktop ${version} is not the pinned 1.1.x`)
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
   const dir = path.join(path.dirname(pkg), 'bin')
   return { bin: path.join(dir, `agent-desktop-darwin-${arch}`), helper: path.join(dir, `agent-desktop-macos-helper-darwin-${arch}`) }
 }
-
-/** Outside the data root, which the daemon's deny check protects (it would refuse every command naming it); per-user tmp so cached UI text does not outlive a reboot. */
-/** Not os.tmpdir(): a daemon started without TMPDIR would keep refmaps elsewhere and every act after a read would fail. The daemon's stateDir() (packages/daemon/src/desktop.ts) must compute the same path. */
-let userTemp: string | undefined
-const userTempDir = (): string => (userTemp ??= (() => {
-  if (process.platform === 'darwin') try { const t = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', timeout: 3000 }).trim(); if (t) return t } catch { /* fall back */ }
-  return os.tmpdir()
-})())
-export const stateRoot = (): string => path.join(userTempDir(), 'boathouse-agent-desktop')
-
-export const commandFor = (argv: string[], bin: string, helper: string, home: string): string =>
-  `AGENT_DESKTOP_MACOS_HELPER_PATH=${q(helper)} AGENT_DESKTOP_HOME=${q(home)} ${q(bin)} ${argv.map(q).join(' ')}`
 
 /** Fail closed at run time too: prepare ran before the owner decided, and the owner can flip a switch meanwhile. */
 function allowed(c: ToolCtx): void {
@@ -204,32 +191,30 @@ export const desktopTool: ToolDef = {
       if (n > MAX_ACTIONS_PER_TURN) return 'Action limit reached for this turn; tell the owner what you did and what is left.'
       counts.set(c.turn, n)
     }
-    const { bin, helper } = binaries()
+    const bins = binaries()
     const ctl = new AbortController()
     live.set(ctl, id)
     const signal = AbortSignal.any([c.signal, ctl.signal])
     try {
       if (i.action === 'status' || i.action === 'snapshot') {
         const appName = typeof i.app === 'string' ? i.app : undefined
-        const env = await readEnvelope(c, { op: i.action, app: appName, session: sid, bin, helper, machineId, signal })
-        if (i.action === 'status') return cap(JSON.stringify(env.data ?? {}))
+        const env = await readEnvelope(c, { op: i.action, app: appName, session: sid, ...bins, machineId, signal })
+        if (i.action === 'status') return cap(JSON.stringify({ ...((env.data ?? {}) as object), helper: helperNote(env.helper) }))
         const data = (env.data ?? {}) as { app?: unknown; tree?: unknown; complete?: unknown }
         if (typeof data.app === 'string' && PWM.test(data.app)) throw new Error(PWM_MSG) // the frontmost app can be one when none was named
         const appKey = typeof data.app === 'string' && data.app ? data.app : appName ?? 'Mac'
         let out = ingest(scopeOf(c.t), appKey, data, { full: i.full === true })
         if (out.length > MAX_OUTPUT) dropBase(scopeOf(c.t), appKey) // cut by cap(): the Bot never saw the whole tree, so it is no diff baseline
-        if (i.screenshot === true) out += await shot(c, { app: appName!, session: sid, bin, helper, machineId, signal })
+        if (i.screenshot === true) out += await shot(c, { app: appName!, session: sid, ...bins, machineId, signal })
         return cap(out)
       }
-      const home = stateRoot()
-      fs.mkdirSync(home, { recursive: true, mode: 0o700 })
-      const r = await c.ctx.slots.get('local-exec', { agent: c.t.agent }).exec(commandFor(argv, bin, helper, home), { timeoutSec: 30, signal, authorizedBy: c.authorizedBy, machineId })
-      return cap(JSON.stringify(envelope(r.output, r.exitCode).data ?? {}))
+      const env = await readEnvelope(c, { ...actFields(i), session: sid, ...bins, machineId, signal, authorizedBy: c.authorizedBy }) // the daemon's own gate and cancel apply
+      return cap(JSON.stringify(env.data ?? {}))
     } finally { live.delete(ctl) }
   },
 }
 
-type Env = { ok?: boolean; data?: unknown; error?: { code?: string; message?: string; suggestion?: string } }
+type Env = { ok?: boolean; data?: unknown; error?: { code?: string; message?: string; suggestion?: string }; helper?: DesktopHelperInfo }
 /** The CLI prints one JSON envelope; anything else (a crash, a refusal) becomes a clear error. */
 function envelope(output: string, exitCode?: unknown): Env {
   const line = output.trim().split('\n').reverse().find((l) => l.startsWith('{'))
@@ -241,20 +226,38 @@ function envelope(output: string, exitCode?: unknown): Env {
   throw new Error(cap(`agent-desktop failed. ${why}`, 1000))
 }
 
-interface Read { op: 'status' | 'snapshot' | 'screenshot'; app?: string; session: string; bin: string; helper: string; machineId: string; signal: AbortSignal }
-/** An ungated read: a typed frame to the home Mac's daemon, which builds the argv and runs the CLI itself. */
+/** Who ran it, in words for the status output. */
+const helperNote = (h?: DesktopHelperInfo): unknown => (!h ? 'unknown' : h.mode === 'direct' ? 'direct mode, no helper' : { version: h.version, accessibility: h.accessibility, screen: h.screen })
+
+/** The typed frame fields for an acting call: the daemon rebuilds the argv from these, never from ours. */
+function actFields(i: Record<string, unknown>): Pick<Read, 'op' | 'app' | 'ref' | 'text' | 'keys'> {
+  const ref = () => text(i._ad, 'ref', 80, REF)
+  const press = (): Pick<Read, 'op' | 'app' | 'keys'> => ({ op: 'press', keys: text(i.keys, 'keys', 40, COMBO), ...(i.app !== undefined && { app: app(i) }) })
+  switch (i.action) {
+    case 'click': return { op: 'click', ref: ref() }
+    case 'type': return { op: 'type', ref: ref(), text: String(i.text ?? '') }
+    case 'key': return press()
+    case 'send': return i.ref !== undefined ? { op: 'click', ref: ref() } : press()
+    case 'launch': return { op: 'launch', app: app(i) }
+    case 'close_app': return { op: 'close-app', app: app(i) }
+    default: throw new Error(`Unknown action "${String(i.action)}"`)
+  }
+}
+
+interface Read { op: DesktopOp; app?: string; ref?: string; text?: string; keys?: string; session: string; bin?: string; helper?: string; machineId: string; signal: AbortSignal; authorizedBy?: AuthorizedBy }
+/** A typed frame to the home Mac's daemon, which builds the argv and runs it through the helper. Reads are ungated ('standing'); acts carry the kernel's authorizedBy. */
 async function readEnvelope(c: ToolCtx, r: Read): Promise<Env> {
   let f
   try {
     f = await c.ctx.bridge.request(
-      { type: 'desktop', requestId: uid(), op: r.op, ...(r.app && { app: r.app }), session: r.session, bin: r.bin, helper: r.helper, authorizedBy: 'standing' },
+      { type: 'desktop', requestId: uid(), op: r.op, ...(r.app && { app: r.app }), ...(r.ref && { ref: r.ref }), ...(r.text !== undefined && { text: r.text }), ...(r.keys && { keys: r.keys }), session: r.session, ...(r.bin && { bin: r.bin }), ...(r.helper && { helper: r.helper }), authorizedBy: r.authorizedBy ?? 'standing' },
       { signal: r.signal, timeoutMs: 60_000, machineId: r.machineId },
     )
   } catch (e) { throw new Error(`agent-desktop failed. ${errMsg(e)}`) } // offline, halted, cancelled
   if (f.type === 'refused') throw new Error(cap(`The computer refused: ${f.reason}`, 300))
   if (f.type !== 'desktop') throw new Error('Unexpected reply from the computer')
   if (!f.ok) throw new Error(`agent-desktop failed. ${f.message}`)
-  return envelope(f.stdout, f.exitCode)
+  return { ...envelope(f.stdout, f.exitCode), helper: f.helper }
 }
 
 /** The PNG sits somewhere in `data` as base64 (maybe a data: URI): take the first long base64 string, whatever the key. */
@@ -263,7 +266,7 @@ const pngOf = (d: unknown): string | undefined => {
   if (d && typeof d === 'object') for (const v of Object.values(d)) { const p = pngOf(v); if (p) return p }
 }
 /** Attach a window screenshot; a failure is a note, not an error, so the tree the Bot already has is not lost. */
-async function shot(c: ToolCtx, r: Omit<Read, 'op'>): Promise<string> {
+async function shot(c: ToolCtx, r: Omit<Read, 'op' | 'ref' | 'text' | 'keys'>): Promise<string> {
   try {
     const png = pngOf((await readEnvelope(c, { ...r, op: 'screenshot' })).data)
     if (!png) return '\nScreenshot unavailable: agent-desktop returned no image.'
@@ -273,7 +276,7 @@ async function shot(c: ToolCtx, r: Omit<Read, 'op'>): Promise<string> {
     return '\nScreenshot attached.'
   } catch (e) {
     const m = errMsg(e)
-    return /PERM_DENIED|Screen Recording/i.test(m) ? '\nScreenshot unavailable: Screen Recording is off for Boathouse (System Settings > Privacy & Security > Screen Recording).' : `\nScreenshot unavailable: ${m}`
+    return /PERM_DENIED|Screen Recording/i.test(m) ? '\nScreenshot unavailable: Screen Recording is off for Boathouse Computer Use (System Settings > Privacy & Security > Screen Recording).' : `\nScreenshot unavailable: ${m}`
   }
 }
 
