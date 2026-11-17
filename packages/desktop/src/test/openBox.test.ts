@@ -45,3 +45,9 @@ test('file mode narrows by the typed name and never offers a web search', () => 
   const files = [{ item: { type: 'file' as const, id: 'a', title: 'notes.md' }, botId: 'a', updatedAt: 1 }, { item: { type: 'file' as const, id: 'b', title: 'plan.md' }, botId: 'a', updatedAt: 2 }]
   assert.deepEqual(boxModel('notes', src({ fileMode: true, files })).results.map((r) => r.label), ['notes.md'])
 }) 
+
+test('the address bar: the same rows start from the current address (a go row first), so Enter loads it', () => {
+  const m = boxModel('http://127.0.0.1:3000/', src())
+  assert.equal(m.results[0]!.id, 'go')
+  assert.deepEqual(m.results[0]!.act, { do: 'web', url: 'http://127.0.0.1:3000/' })
+})

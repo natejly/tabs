@@ -34,11 +34,13 @@ export interface StageState {
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
   mru: string[]
+  /** Focus page (browse mode): the Stage fills the window and the chat is a 48px strip. Not persisted. */
+  full: boolean
 }
 export const RATIO_MIN = 0.3
 export const RATIO_MAX = 0.75
 export const RATIO_DEFAULT = 0.58
-export const stageInit: StageState = { items: [], current: null, split: null, shown: false, ratio: RATIO_DEFAULT, mru: [] }
+export const stageInit: StageState = { items: [], current: null, split: null, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false }
 
 const withBot = new Set(['browser', 'pane'])
 export const itemId = (kind: string, ref: string, botId?: string): string => (withBot.has(kind) && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`)
@@ -50,6 +52,7 @@ export type StageAction =
   | { t: 'close'; id: string }
   | { t: 'show' }
   | { t: 'hide' }
+  | { t: 'full'; on?: boolean }
   | { t: 'unsplit' }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'dirty' | 'item'>> }
   | { t: 'step'; dir: 1 | -1 }
@@ -105,10 +108,11 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (split?.includes(a.id)) { const other = split.find((x) => x !== a.id)!; split = null; if (current === a.id) current = other }
       else if (current === a.id) current = mru.find((x) => items.some((i) => i.id === x)) ?? items.at(-1)?.id ?? null
       if (!current) shown = false
-      return { ...s, items, mru, current, split, shown }
+      return { ...s, items, mru, current, split, shown, full: shown && s.full }
     }
     case 'show': return s.shown ? s : { ...s, shown: true }
-    case 'hide': return s.shown ? { ...s, shown: false } : s
+    case 'hide': return s.shown || s.full ? { ...s, shown: false, full: false } : s
+    case 'full': { const on = a.on ?? !s.full; return on === s.full ? s : { ...s, full: on, shown: s.shown || on } }
     case 'unsplit': return s.split ? { ...s, split: null } : s
     case 'patch': {
       const cur = s.items.find((i) => i.id === a.id)
@@ -203,7 +207,7 @@ export function sanitizeState(raw: unknown): StageState {
   // The old workbench always showed something (a chat pane counted): the Stage is open only when the focused pane was an item.
   const shown = !!current && (old ? true : r.shown !== false)
   const ratio = typeof r.ratio === 'number' && Number.isFinite(r.ratio) ? clampRatio(r.ratio) : RATIO_DEFAULT
-  return { items, current: current ?? null, split, shown, ratio, mru }
+  return { items, current: current ?? null, split, shown, ratio, mru, full: false }
 }
 
 export function loadState(st: Store = localStorage): StageState {

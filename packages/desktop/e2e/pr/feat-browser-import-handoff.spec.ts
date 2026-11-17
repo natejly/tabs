@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { gotoUrl, showChat } from '../stage'
 import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
@@ -42,11 +43,9 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await devOn(page) // the owner's Browser tab is Dev mode only until the Stage replaces tabs
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
-    const addr = page.getByLabel('Address')
-    await addr.fill(url)
-    await addr.press('Enter')
+    await gotoUrl(page, url)
     await expect(page.locator('.stage .sw-btn')).toContainText('Lisbon')
-    await page.getByRole('button', { name: /^Hand this tab to / }).click()
+    await page.getByRole('button', { name: /^Hand this page to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
     await expect(sheet.getByLabel(/^What should .* do\?$/)).toHaveValue('Finish this for me')
     await expect(sheet.getByLabel('Hand to')).toBeVisible()
@@ -71,10 +70,9 @@ test('@ this page chip shows while a page is open and fills the composer', async
     await devOn(page)
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
-    await page.getByLabel('Address').fill(url)
-    await page.getByLabel('Address').press('Enter')
+    await gotoUrl(page, url)
     await expect(page.locator('.stage .sw-btn')).toContainText('Fixture')
-    await page.getByRole('button', { name: /^Ask / }).click() // opens the Bot's chat beside the page: the composer
+    await showChat(page) // 900px: the chat and the Stage take turns
     const chip = page.getByRole('button', { name: '@ this page' })
     await expect(chip).toBeVisible()
     await chip.click()

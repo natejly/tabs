@@ -57,6 +57,11 @@ export const IDENTITY_HINT = (bot: string, site: string): string => `This signs 
 export const lastWebBot = (ids: string[], fallback: string, st?: Store): string => { const b = read<string>(BOT, '', st); return ids.includes(b) ? b : ids.includes(fallback) ? fallback : (ids[0] ?? fallback) }
 export const rememberWebBot = (id: string, st?: Store): void => write(BOT, id, st)
 
+/** The address bar is the Open box: it asks a page to load an address through this (the page registers while mounted). */
+const navs = new Map<string, (url: string) => void>()
+export function registerWebNav(id: string, go: (url: string) => void): () => void { navs.set(id, go); return () => { if (navs.get(id) === go) navs.delete(id) } }
+export const navigateWeb = (id: string, url: string): boolean => { const f = navs.get(id); f?.(url); return !!f }
+
 let n = 0
 /** A new browser page (unique ref) that starts on `url`, or blank. */
 export function newWebTab(botId: string, url?: string): OpenItem {
