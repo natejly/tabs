@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
-import { boxModel, pagesOf, type BoxSource } from '../renderer/src/lib/openBox'
+import { ago, boxModel, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
 const none = { favorites: [], recent: [] }
 const src = (o: Partial<BoxSource> = {}): BoxSource => ({ sites: [], home: none, pages: [], files: [], ...o })
 
-test('nothing imported: three actions, no favorites or recents, no errors', () => {
+test('nothing imported: four actions, no favorites, recents or Computer rows, no errors', () => {
   const m = boxModel('', src())
-  assert.deepEqual(m.actions.map((r) => r.label), ['New browser page', 'Open a file…', 'From Library'])
-  assert.equal(m.favorites.length + m.recent.length, 0)
-  assert.equal(m.all.length, 3)
+  assert.deepEqual(m.actions.map((r) => r.label), ['New browser page', 'Open a file…', 'From Library', 'New coding session'])
+  assert.equal(m.favorites.length + m.recent.length + m.computer.length, 0)
+  assert.equal(m.all.length, 4)
 })
 
 test('imported favorites and recent pages follow the actions, each opening a page', () => {
   const m = boxModel('', src({ home: { favorites: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [site('https://news.test/', 'News')] } }))
-  assert.deepEqual(m.all.map((r) => r.group), ['Open', 'Open', 'Open', 'Favorites', 'Recent'])
+  assert.deepEqual(m.all.map((r) => r.group), ['Open', 'Open', 'Open', 'Open', 'Favorites', 'Recent'])
   assert.deepEqual(m.favorites[0]!.act, { do: 'web', url: 'https://mail.test/' })
 })
 
@@ -31,9 +31,9 @@ test('typed text also finds open pages, history and Library files', () => {
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon guide' }, { id: 'web:w2', kind: 'web', botId: 'a', ref: 'w2', title: 'New page' }], (r) => ({ w1: 'https://travel.test/lisbon', w2: '' }[r] ?? ''))
   assert.equal(pages.length, 1) // a blank page is not a page
   const m = boxModel('lisbon', src({ pages, sites: [site('https://travel.test/lisbon/food', 'Lisbon food')], files: [{ item: { type: 'file', id: 'f1', title: 'Lisbon plan.md' }, botId: 'a', updatedAt: 5 }] }))
-  assert.deepEqual(m.results.map((r) => r.group), ['Open', 'Pages open', 'History', 'Files'])
-  assert.deepEqual(m.results[1]!.act, { do: 'switch', id: 'web:w1' })
-  assert.equal((m.results[3]!.act as { item: { kind: string } }).item.kind, 'file')
+  assert.deepEqual(m.results.map((r) => r.group), ['Open', 'Files', 'Pages open', 'History'])
+  assert.deepEqual(m.results[2]!.act, { do: 'switch', id: 'web:w1' })
+  assert.equal((m.results[1]!.act as { item: { kind: string } }).item.kind, 'file')
 })
 
 test('file mode lists Library files newest first', () => {
@@ -50,4 +50,101 @@ test('the address bar: the same rows start from the current address (a go row fi
   const m = boxModel('http://127.0.0.1:3000/', src())
   assert.equal(m.results[0]!.id, 'go')
   assert.deepEqual(m.results[0]!.act, { do: 'web', url: 'http://127.0.0.1:3000/' })
+})
+
+
+const computer: BoxComputer = {
+  screens: [{ botId: 'a', name: 'Scout', state: 'running' }],
+  sessions: [
+    { id: 'old', botId: 'a', title: 'Fix flaky login test', status: 'done', startedAt: 10, repo: 'boathouse' },
+    { id: 'bad', botId: 'a', title: 'Migrate schema', status: 'failed', startedAt: 20 },
+    { id: 'run', botId: 'a', title: 'Fix checkout', status: 'running', startedAt: 5, repo: 'trip-planner' },
+    { id: 't1', botId: 'a', title: 'zsh', status: 'running', terminal: true, startedAt: 1 },
+  ],
+}
+
+test('every row has a kind and a type hint', () => {
+  const m = boxModel('', src({ computer, home: { favorites: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [] } }))
+  for (const r of m.all) { assert.ok(r.kind, r.id); assert.ok(r.hint, r.id) }
+  const t = boxModel('fix', src({ computer, files: [{ item: { type: 'canvas', id: 'c', title: 'Fix list' }, botId: 'a', updatedAt: 1 }] }))
+  assert.deepEqual(t.results.map((r) => r.kind), ['page', 'doc', 'code', 'code'])
+})
+
+test('Computer group: the screen first, then sessions with running first and newest next', () => {
+  const m = boxModel('', src({ computer }))
+  assert.deepEqual(m.computer.map((r) => [r.kind, r.label]), [['computer', "Scout's computer"], ['code', 'Fix checkout'], ['terminal', 'zsh'], ['code', 'Migrate schema'], ['code', 'Fix flaky login test']])
+  assert.deepEqual(m.computer.slice(1).map((r) => r.status), ['running', 'running', 'failed', 'done'])
+  assert.equal(m.computer[2]!.sub, 'running')
+  assert.equal(m.computer[1]!.sub, 'running · trip-planner')
+  assert.deepEqual(m.all.map((r) => r.group), ['Open', 'Open', 'Open', 'Open', ...m.computer.map(() => 'Computer')]) // arrows run on through it
+})
+
+test('no box and no sessions: no Computer group; a session opens as a viewer item through itemFor', () => {
+  assert.equal(boxModel('', src({ computer: { screens: [], sessions: [] } })).computer.length, 0)
+  const m = boxModel('checkout', src({ computer }))
+  const row = m.results.find((r) => r.id === 'session-run')!
+  assert.deepEqual(row.act, { do: 'item', item: sessionItem({ id: 'run', botId: 'a', title: 'Fix checkout' }) })
+  assert.equal(sessionItem({ id: 'run', botId: 'a', title: 'x' }).ref, 'code:run')
+})
+
+test('typeahead filters every group: by title, by type word; order is Go, Files, Pages open, Computer, History', () => {
+  const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Fix list' }], () => 'https://x.test/fix')
+  const m = boxModel('fix', src({ pages, computer, sites: [site('https://x.test/fix2', 'Fix 2')], files: [{ item: { type: 'file', id: 'f', title: 'fix.md' }, botId: 'a', updatedAt: 1 }] }))
+  assert.deepEqual(m.results.map((r) => r.group), ['Open', 'Files', 'Pages open', 'Computer', 'Computer', 'History'])
+  assert.deepEqual(boxModel('terminal', src({ computer })).results.filter((r) => r.group === 'Computer').map((r) => r.label), ['zsh'])
+  assert.deepEqual(boxModel('computer', src({ computer })).results.filter((r) => r.group === 'Computer').map((r) => r.kind), ['computer'])
+})
+
+test('New coding session prefills a starter naming the repo, and never starts anything', () => {
+  const a = boxModel('', src({ repo: 'trip-planner' })).actions.find((r) => r.id === 'newcode')!
+  assert.deepEqual(a.act, { do: 'prefill', text: 'Start a coding session in trip-planner: ' })
+  assert.equal((boxModel('', src()).actions.find((r) => r.id === 'newcode')!.act as { text: string }).text, 'Start a coding session in this project: ')
+})
+
+test('↵ opens, ⇧↵ opens beside, ⌥↵ in the background', () => {
+  assert.equal(modeOf({}), 'open')
+  assert.equal(modeOf({ shiftKey: true }), 'beside')
+  assert.equal(modeOf({ altKey: true }), 'background')
+})
+
+test('Tab and ⇧Tab jump between groups, wrapping', () => {
+  const g = ['Open', 'Open', 'Files', 'Pages open', 'Pages open', 'Computer'].map((group) => ({ group }) as { group: never })
+  assert.equal(groupJump(g, 0, 1), 2)
+  assert.equal(groupJump(g, 2, 1), 3)
+  assert.equal(groupJump(g, 4, 1), 5)
+  assert.equal(groupJump(g, 5, 1), 0) // wraps
+  assert.equal(groupJump(g, 4, -1), 3) // to the start of this group first
+  assert.equal(groupJump(g, 3, -1), 2)
+  assert.equal(groupJump(g, 0, -1), 5)
+  assert.equal(groupJump([], 0, 1), 0)
+})
+
+const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
+
+test('New tab, empty: Favorites, Library, Open pages, Computer, Recent; empty groups are left out', () => {
+  assert.deepEqual(tabModel('', src()).sections, [])
+  const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
+  const t = tabModel('', src({ pages, computer, files: lib(6), home: { favorites: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library', 'Open pages', 'Computer', 'Recent'])
+  assert.equal(t.sections[0]!.rows.length, 8) // up to 8 tiles
+  assert.deepEqual(t.sections[1]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2']) // newest 4
+  assert.equal(t.sections[1]!.rows[0]!.sub, 'Canvas · 5 h')
+  assert.deepEqual(t.sections[1]!.more!.act, { do: 'library' })
+  assert.equal(t.sections[3]!.rows.at(-1)!.label, 'New coding session')
+  assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
+})
+
+test('New tab, before any Chrome import: Library first, no Favorites or Recent', () => {
+  assert.deepEqual(tabModel('', src({ files: lib(2) })).sections.map((x) => x.title), ['Library'])
+})
+
+test('New tab, typed: Go, Library, Open pages, Computer, History, Favorites', () => {
+  const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Fix notes' }], () => 'https://t.test/fix')
+  const t = tabModel('fix', src({ pages, computer, files: [{ item: { type: 'file', id: 'f', title: 'fix.md' }, botId: 'a', updatedAt: 1 }], sites: [site('https://h.test/fix', 'Fix h'), site('https://b.test/fix', 'Fix b', 'bookmark')] }))
+  assert.deepEqual(t.sections.map((x) => x.title), ['Go', 'Library', 'Open pages', 'Computer', 'History', 'Favorites'])
+  assert.equal(t.sections[5]!.rows[0]!.act.do, 'web')
+})
+
+test('ago: minutes, hours, days', () => {
+  assert.deepEqual([ago(0, 30_000), ago(0, 5 * 60_000), ago(0, 3 * 3_600_000), ago(0, 2 * 86_400_000)], ['now', '5 m', '3 h', '2 d'])
 })

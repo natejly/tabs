@@ -1,0 +1,141 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { OwnerSite } from '@boathouse/protocol'
+import { api } from '../api'
+import { useApp } from '../context'
+import { suffixOf } from '../lib/addrSuggest'
+import { panelItemOf } from '../lib/library'
+import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
+import { boxExists } from '../lib/stagePanes'
+import { useStage } from '../lib/stage'
+import { webUrlOf } from '../lib/webTab'
+import { webTarget } from '../../../shared/webUrl'
+import { terminalsApi } from '../plugins/coding/api'
+import { Favicon } from './Favicon'
+import { Icon, type IconName } from './icons'
+import './stage.css'
+
+const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings' }
+const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
+const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
+
+/**
+ * What the New tab shows and what a pick means. The tab is wired in a later PR (after the top rail lands): it replaces itself with the pick for `open`,
+ * keeps itself and opens the item beside it for `beside`, and opens it behind for `background`.
+ * `act` is the row's action: a web address (`web`), a Stage item (`item`, which may already be open: the caller switches to it), an open page to
+ * switch to (`switch`), a Bot's computer screen (`screen`), "From Library" / Show all (`library`), or a composer starter (`prefill`).
+ */
+export interface NewTabPageProps {
+  /** The Bot whose pages, files and computer the page shows (the open chat's, or a crew's first member). */
+  botId: string
+  onPick(act: BoxAct, mode: BoxMode): void
+  /** Esc with an empty field: close this tab. */
+  onClose?(): void
+  /** Bump to focus the field again (⌘T or ⌘L on the New tab). */
+  focusToken?: number
+}
+
+/** The New tab: a large field, then Favorites, Library, Open pages, Computer and Recent; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
+export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPageProps) {
+  const { agents, selectedCrew, settings, tasks } = useApp()
+  const st = useStage()
+  const [text, setText] = useState('')
+  const [comp, setComp] = useState('')
+  const [idx, setIdx] = useState(0)
+  const [home, setHome] = useState<{ favorites: OwnerSite[]; recent: OwnerSite[] }>({ favorites: [], recent: [] })
+  const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
+  const [files, setFiles] = useState<LibFile[]>([])
+  const [boxUp, setBoxUp] = useState(false)
+  const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
+  const input = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const owner = agents.find((a) => a.id === botId)
+  useEffect(() => { input.current?.focus() }, [focusToken])
+  useEffect(() => {
+    let dead = false
+    const o = window.desktop.chromeOwner
+    void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ favorites: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
+    api.library({ limit: 200 }).then((p) => {
+      if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? botId, updatedAt: i.updatedAt ?? 0 }] : [] }))
+    }).catch(() => {})
+    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
+    terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
+    return () => { dead = true }
+  }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const suggestFor = (v: string, deleting: boolean) => {
+    const o = window.desktop.chromeOwner
+    if (!v.trim() || !o) { setSites({ q: v, rows: [] }); return }
+    void o.suggest(v).then((r) => {
+      setSites({ q: v, rows: r.rows })
+      if (!deleting && input.current?.value === v) setComp(suffixOf(v, r.inline))
+    }).catch(() => {})
+  }
+  const pages = useMemo(() => pagesOf(st.items, webUrlOf), [st.items])
+  const computer = useMemo((): BoxComputer | undefined => {
+    if (!owner || selectedCrew) return undefined
+    const mine = tasks.filter((t) => t.kind === 'cli' && t.agentId === botId)
+    const idOf = (t: { id: string; handle?: string }) => t.handle?.replace(/^claude-code:/, '') ?? t.id
+    const ids = new Set(mine.map(idOf))
+    const sessions: BoxSession[] = [
+      ...mine.map((t): BoxSession => ({ id: idOf(t), botId, title: t.title, status: SESSION_STATUS[t.status] ?? 'done', startedAt: t.startedAt, repo: baseName(t.cwd) })),
+      ...terms.filter((t) => !ids.has(t.id)).map((t): BoxSession => ({ id: t.id, botId, title: t.title, status: t.live ? 'running' : 'done', terminal: true, startedAt: t.startedAt })),
+    ]
+    return { screens: boxUp ? [{ botId, name: owner.name, state: 'running' }] : [], sessions }
+  }, [owner, selectedCrew, tasks, terms, boxUp, botId])
+  const repo = useMemo(() => computer?.sessions.filter((s) => !s.terminal && s.repo).sort((a, b) => b.startedAt - a.startedAt)[0]?.repo, [computer])
+  const model = useMemo(() => tabModel(text, { sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, repo, settings.searchEngine])
+  const { sections, all } = model
+  const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
+  useEffect(() => setIdx(0), [text])
+  useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
+  useEffect(() => { const el = input.current; if (comp && el && el.value === text + comp) el.setSelectionRange(text.length, text.length + comp.length) }, [comp, text])
+
+  const pick = (r: BoxRow | undefined, mode: BoxMode) => {
+    if (!r) return
+    if (r.id === 'go' && comp) { const t = webTarget(text + comp, settings.searchEngine); if (t) return onPick({ do: 'web', url: t.url }, mode) }
+    onPick(r.act, mode)
+  }
+  const type = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.value
+    setText(v); setComp(''); suggestFor(v, /^delete/.test((e.nativeEvent as InputEvent).inputType ?? ''))
+  }
+  const onKey = (e: React.KeyboardEvent) => {
+    const n = all.length
+    if (e.key === 'Tab') { e.preventDefault(); setComp(''); setIdx((i) => groupJump(groups, i, e.shiftKey ? -1 : 1)) } // jump between groups; focus stays in the field
+    else if (e.key === 'Escape') { e.preventDefault(); if (text) { setText(''); setComp(''); setSites({ q: '', rows: [] }) } else onClose?.() }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i + 1) % n : 0)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }
+    else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
+    else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
+  }
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const at = (r: BoxRow) => all.indexOf(r)
+  const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
+  return (
+    <div className="ntp" data-testid="newtab" onKeyDown={onKey}>
+      <div className="ntp-col">
+        <div className="ntp-field">
+          <Icon name="search" size={16} />
+          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search, type an address, or open something from your Library" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
+        </div>
+        <p className="ntp-keys">↵ open here · ⇧↵ open beside · ⌥↵ in background · Tab next group{onClose ? ' · Esc close tab' : ''}</p>
+        <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
+          {sections.map((s) => (
+            <section key={s.id} className="ntp-sec" aria-label={s.title}>
+              <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
+              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} /></span><span className="truncate">{r.label}</span></button>)}</div>}
+              {s.layout === 'grid' && <div className="ntp-grid">{s.rows.map((r) => <div key={r.id} className={`ntp-card${at(r) === idx ? ' sel' : ''}`} {...common(r)}><span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span><span className="ntp-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{r.sub}</span></span></div>)}</div>}
+              {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
+                <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
+                  <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
+                  <span className="ntp-text inline"><span className="truncate">{r.status && <i className={`ob-dot ${r.status}`} aria-hidden="true" />}{r.label}</span>{r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
+                  <span className="ntp-hint">{r.hint}</span>
+                </div>
+              ))}</div>}
+            </section>
+          ))}
+          {!sections.length && <p className="ntp-none" role="presentation">Nothing matches.</p>}
+        </div>
+      </div>
+    </div>
+  )
+}
