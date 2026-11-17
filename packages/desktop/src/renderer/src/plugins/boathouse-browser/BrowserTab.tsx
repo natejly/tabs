@@ -13,6 +13,7 @@ import { singleFlight } from '../../lib/singleFlight'
 import { pageUpload } from '../../lib/pageContext'
 import { addrParts, allowChip, statusLine, statusWord, stepsTitle, typedUrl, type BrowserState } from '../../lib/browserTab'
 import { useBrowserFeed } from '../../lib/browserFeed'
+import { botWebSlot, setBotWebHeld, setBotWebSlot, useBotWeb } from '../../lib/botWeb'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
 import { Tip } from '../../ui'
@@ -98,6 +99,18 @@ export function BrowserTab({ agentId, openUrl, onTakeBack, onTitle }: { agentId:
   const img = useRef<HTMLImageElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const held = !!state?.held
+  // In the desktop app the Bot's page is a real webview (BotWebHost) in its own session, drawn over a slot: this page's stage is that slot, so the owner sees the live page here
+  // (no screencast: the webview is the page). The tab the Bot last acted on; view-only (inert) until Take over, same as the page's own Stage item.
+  const { entries } = useBotWeb()
+  const mine = entries.filter((e) => e.agentId === agentId)
+  const pageKey = state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1))?.key : undefined // the tab the Bot last acted on, else its newest
+  useEffect(() => {
+    const el = stage.current
+    if (!pageKey || !el) return
+    setBotWebSlot(pageKey, el)
+    return () => { if (botWebSlot(pageKey) === el) setBotWebSlot(pageKey, null) }
+  }, [pageKey])
+  useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held); return () => setBotWebHeld(pageKey, false) }, [pageKey, held])
   const drawer = drawerPref ?? (!narrow || !!appr.pend)
   const setDrawer = (f: (d: boolean) => boolean) => setDrawerPref(f(drawer))
   const word = statusWord(bot?.status, state, !!appr.pend)
