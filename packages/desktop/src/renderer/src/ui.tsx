@@ -52,15 +52,13 @@ export function Avatar({ agent, size = 'sm' }: {
 }
 
 /** Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mood and the chat's name (the Bot for its Main chat, the thread title for a side thread). Draggable, no handlers. */
-export function ChatIdentity({ agent, status, label }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string }) {
+export function ChatIdentity({ agent, status, label, onOpen, open }: { agent: Parameters<typeof Avatar>[0]['agent']; /** This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; open?: boolean }) {
   const s = status ?? agent.status ?? 'idle'
   const name = label || agent.name
-  return (
-    <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={name === agent.name ? name : `${agent.name}: ${name}`}>
-      <Avatar agent={{ ...agent, status: s }} size={24} />
-      <span className="chat-id-name truncate">{name}</span>
-    </div>
-  )
+  const body = (<><Avatar agent={{ ...agent, status: s }} size={24} /><span className="chat-id-name truncate">{name}</span></>)
+  const title = name === agent.name ? name : `${agent.name}: ${name}`
+  if (onOpen) return <button type="button" className="chat-id" data-testid="chat-identity" aria-label={name} aria-haspopup="menu" aria-expanded={!!open} title={title} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>{body}</button>
+  return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={title}>{body}</div>
 }
 
 /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
@@ -442,6 +440,17 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
     setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
   }
   const hide = () => setPos(null)
+  // A shown tip never outlives its trigger's hover or focus: a menu opening under it, a key, a scroll, the window losing focus, or the pointer
+  // being somewhere else all close it (a missed mouseleave used to leave tips stuck, two at once).
+  useEffect(() => {
+    if (!pos) return
+    const away = (e: Event) => { if (e.type !== 'pointermove' || !ref.current?.contains(e.target as Node)) setPos(null) }
+    const evs = ['pointerdown', 'keydown', 'wheel', 'pointermove'] as const
+    evs.forEach((n) => document.addEventListener(n, away, true))
+    window.addEventListener('blur', hide)
+    window.addEventListener('scroll', hide, true)
+    return () => { evs.forEach((n) => document.removeEventListener(n, away, true)); window.removeEventListener('blur', hide); window.removeEventListener('scroll', hide, true) }
+  }, [pos])
   return (
     <>
       {cloneElement(children as ReactElement<Record<string, unknown>>, {

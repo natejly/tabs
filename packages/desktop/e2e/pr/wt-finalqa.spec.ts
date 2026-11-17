@@ -75,7 +75,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await shot(page, 'slash-popup')
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.locator('textarea').fill('Keep my inbox tidy and manage my calendar')
@@ -107,7 +107,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.locator('.rail.wide').waitFor()
   const rail = await page.locator('.rail').boundingBox()
   const row = await page.locator('.rail-rows .rail-row').first().boundingBox()
-  for (const name of ['Files', 'Settings']) { // the Inbox row is gone; the footer nav rows keep the same inset
+  for (const name of ['Library', 'Settings']) { // the Inbox row is gone; the footer nav rows keep the same inset
     const nav = await page.locator('.rail').getByRole('button', { name, exact: true }).boundingBox()
     expect(nav!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
   }

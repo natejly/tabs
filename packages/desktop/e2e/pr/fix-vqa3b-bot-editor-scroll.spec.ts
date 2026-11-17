@@ -6,7 +6,7 @@ test('Bot editor: a bottom fade shows there is more, and More is reachable by sc
   await env.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(1300, 640) })
   await page.waitForTimeout(400)
   await page.locator('.rail-bot').nth(1).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const body = page.locator('.modal:has(#bot-editor) .modal-body')
   await expect(body).toBeVisible()
   await page.waitForTimeout(700)

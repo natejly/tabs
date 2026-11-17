@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../context'
-import { CrewAvatar } from '../ui'
+import { openPanel } from '../lib/stage'
+import { ContextMenu, CrewAvatar } from '../ui'
 import { Chat } from './Chat'
 import { CrewSettings } from './CrewSettings'
 
@@ -8,6 +9,7 @@ import { CrewSettings } from './CrewSettings'
 export function CrewView() {
   const { selectedCrew: crew, agents } = useApp()
   const [settings, setSettings] = useState(false)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   if (!crew) return null
   const members = crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const count = `${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`
@@ -16,7 +18,7 @@ export function CrewView() {
       <Chat
         header={(toggle) => (
           <div className="chat-bar">
-            <button type="button" className="chat-id" data-testid="chat-identity" aria-label={`${crew.name}, ${count}. Crew settings`} onClick={() => setSettings(true)}>
+            <button type="button" className="chat-id" data-testid="chat-identity" aria-label={`${crew.name}, ${count}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.left), y: r.bottom + 4 }) }}>
               <CrewAvatar members={members} size={24} />
               <span className="chat-id-name truncate">{crew.name}</span>
               <span className="chat-id-sub">{count}</span>
@@ -25,6 +27,10 @@ export function CrewView() {
           </div>
         )}
       />
+      {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={[
+        { label: 'Members', icon: 'usersGroup', onSelect: () => openPanel(crew.id, 'Details') },
+        { label: 'Crew settings', icon: 'settings', onSelect: () => setSettings(true) },
+      ]} />}
       {settings && <CrewSettings id={crew.id} onClose={() => setSettings(false)} />}
     </>
   )

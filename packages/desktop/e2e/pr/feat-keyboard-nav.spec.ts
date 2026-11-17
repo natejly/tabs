@@ -48,7 +48,7 @@ test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page
   await page.keyboard.press('j')
   await expect(page.locator('.rail [data-nav-item]:focus')).toHaveCount(1)
   // J walks down to the Files row (it sits under the Bots, above Settings); Enter opens it.
-  const inbox = page.getByRole('button', { name: 'Files', exact: true })
+  const inbox = page.getByRole('button', { name: 'Library', exact: true })
   for (let i = 0; i < 200 && !(await inbox.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('j')
   await expect(inbox).toBeFocused()
   await page.keyboard.press('Enter')
@@ -73,7 +73,7 @@ test('mod+L focuses the composer, again blurs it', async ({ page }) => {
 
 test('Ctrl+2 goes to Files, Backspace returns', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'Ctrl+digit sections are Mac-only')
-  const inbox = page.getByRole('button', { name: 'Files', exact: true })
+  const inbox = page.getByRole('button', { name: 'Library', exact: true })
   await page.keyboard.press('Control+2')
   await expect(inbox).toHaveAttribute('aria-current', 'page')
   await page.keyboard.press('Backspace')
