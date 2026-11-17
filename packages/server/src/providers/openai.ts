@@ -72,21 +72,9 @@ export function fromResponse(r: any): BetaMessage {
 }
 
 type Blk = { type?: string; content?: Blk[] | string }
-const isImg = (b: Blk) => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(isImg))
-/** Only the newest turn (the owner's last message and the tool calls after it) decides who pays: an old image is not a reason to skip the plan. */
-const hasImages = (req: TurnRequest): boolean => {
-  for (let i = req.messages.length - 1; i >= 0; i--) {
-    const m = req.messages[i]!
-    const c = m.content as string | Blk[]
-    if (typeof c !== 'string' && c.some(isImg)) return true
-    if (m.role === 'user' && (typeof c === 'string' || c.some((b) => b.type !== 'tool_result'))) return false
-  }
-  return false
-}
-const OMITTED = { type: 'text', text: '[image omitted]' }
-const noImg = (b: Blk): Blk => b.type === 'image' ? OMITTED : b.type === 'tool_result' && Array.isArray(b.content) ? { ...b, content: b.content.map(noImg) } : b
-/** The plan only takes text: swap every image in the history for a placeholder. */
-const textOnly = (req: TurnRequest): TurnRequest => ({ ...req, messages: req.messages.map((m) => typeof m.content === 'string' ? m : { ...m, content: (m.content as Blk[]).map(noImg) }) as TurnRequest['messages'] })
+const isImg = (b: Blk): boolean => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(isImg))
+/** Any image anywhere in the request: only used to tell a plan 4xx on a picture from other 4xx. */
+const hasImages = (req: TurnRequest): boolean => req.messages.some((m) => typeof m.content !== 'string' && (m.content as Blk[]).some(isImg))
 
 export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
@@ -103,7 +91,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     async stream(req, h) {
       const modelId = splitModel(req.model).id
       const t0 = Date.now()
-      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
+      return fromResponse(await authed(req, async (token) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
