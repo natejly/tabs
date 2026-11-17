@@ -29,6 +29,13 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
     const sub = c.querySelector('.approval-one') as HTMLElement | null
     return { w: c.getBoundingClientRect().width, r: s.borderTopLeftRadius, bar: [bar.width, bar.backgroundColor], apBg: a.backgroundColor, apH: ap.getBoundingClientRect().height, kbd: kbd ? getComputedStyle(kbd).display : 'none', oneLine: sub ? [getComputedStyle(sub).whiteSpace, sub.getBoundingClientRect().height] : null, text: (c.querySelector('.approval-title') as HTMLElement).innerText, eyebrow: !!c.querySelector('.approval-eyebrow'), details: c.querySelectorAll('.approval-details').length, tech: c.querySelectorAll('.pres-tech').length, bot: getComputedStyle(document.documentElement).getPropertyValue('--text') }
   })
+  // the write's content is visible inline, in monospace, without opening Details; the path is on the summary line
+  const pv = card.locator('.approval-preview-text')
+  await expect(pv).toBeVisible()
+  await expect(pv).toHaveText('hello')
+  expect(await pv.evaluate((e) => getComputedStyle(e).fontFamily)).toMatch(/mono|Menlo|Consolas/i)
+  await expect(card.locator('.approval-one')).toContainText('ux.txt')
+  expect(await card.evaluate((c) => document.activeElement === c), 'a card that just appeared is not auto-focused').toBe(false)
   expect(m.w).toBe(720); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px')
   expect(m.bar[1]).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.apH).toBe(32); expect(m.kbd).toBe('none')
@@ -78,4 +85,43 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   expect((await cards.nth(2).boundingBox())!.height).toBeLessThanOrEqual(64)
   await shoot(page, e, 'doc-cards', theme)
   await call(e, 'DELETE', `/api/agents/${bot.id}`)
+})
+
+
+const send = (sessionId: string, agentId: string, entries: unknown[]) => entries.map((e, i) => ({ seq: i + 1, updatedSeq: i + 1, entryId: `ap${i}`, agentId, sessionId, createdAt: Date.now() + i, body: e }))
+
+test('send and long-content approvals: recipients on the line, 4 lines of body inline, fade and Show all', async ({ page, env, theme }) => {
+  const e = env as unknown as { url: string; token: string; throwaway: string; fakeScript: string; app: any }
+  const agents = await (await fetch(`${e.url}/api/agents`, { headers: { authorization: `Bearer ${e.token}` } })).json() as { id: string; currentSessionId: string }[]
+  const sessionId = agents.find((a) => a.id === e.throwaway)!.currentSessionId
+  const BODY = ['Hi Dana,', 'The Meridian Freight wire is still unmatched.', 'Could you confirm the amount with the vendor', 'before Friday close?', 'Thanks,', 'Nate', 'P.S. numbers attached'].join('\n')
+  const entries = send(sessionId, e.throwaway, [
+    { kind: 'approval', approvalId: 'ap-send', toolUseId: 'tu1', surface: 'google', title: 'Send email to dana@meridian.example?', summary: 'Send an email', status: 'pending', expiresAt: Date.now() + 3_600_000, presentation: { title: 'Send email to dana@meridian.example?', fields: [{ label: 'To', value: 'dana@meridian.example' }, { label: 'Subject', value: 'Wire check' }, { label: 'Body', value: BODY }] } },
+    { kind: 'approval', approvalId: 'ap-open', toolUseId: 'tu2', surface: 'browser', title: 'Open a site?', summary: 'Open example.com', status: 'pending', expiresAt: Date.now() + 3_600_000, presentation: { title: 'Open a site?', items: [{ icon: 'globe', primary: 'example.com' }] } },
+  ])
+  await page.addInitScript(({ id, entries }) => {
+    const orig = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes(`/api/agents/${id}/transcript`)) return new Response(JSON.stringify({ entries }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return orig(input, init)
+    }
+  }, { id: e.throwaway, entries })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await setMainSize(e.app, page, 1440, 900)
+  await page.locator(`.rail-bot[data-id="${e.throwaway}"]`).click()
+  const mail = page.locator('.approval:not(.resolved)').first()
+  await expect(mail).toBeVisible({ timeout: 20_000 })
+  await expect(mail.locator('.approval-one')).toContainText('dana@meridian.example') // recipients on the summary line
+  const pv = mail.locator('.approval-preview-text')
+  await expect(pv).toContainText('Meridian Freight wire')
+  expect(await pv.evaluate((el) => [el.classList.contains('clamp'), Math.round(el.getBoundingClientRect().height), getComputedStyle(el).maskImage !== 'none'])).toEqual([true, 96, true]) // 4 lines + padding, faded
+  await shoot(page, e, 'send', theme)
+  await mail.getByRole('button', { name: 'Show all' }).click()
+  await expect(pv).toContainText('P.S. numbers attached')
+  expect(await pv.evaluate((el) => el.classList.contains('clamp'))).toBe(false)
+  // an approval with no content stays one line: no preview block
+  const open = page.locator('.approval:not(.resolved)').nth(1)
+  await expect(open.locator('.approval-preview')).toHaveCount(0)
+  await shoot(page, e, 'send-expanded', theme)
 })
