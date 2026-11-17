@@ -7,7 +7,7 @@ test('Bot editor: a bottom fade shows there is more, and More is reachable by sc
   await page.waitForTimeout(400)
   await page.locator('.rail-bot').nth(1).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const body = page.locator('.modal:has(#bot-editor) .modal-body')
+  const body = page.locator('.ui-dialog:has(#bot-editor) .ui-dialog-body')
   await expect(body).toBeVisible()
   await page.waitForTimeout(700)
   const fade = () => body.evaluate((e) => parseFloat(getComputedStyle(e, '::after').opacity))
