@@ -13,9 +13,9 @@ export function effectivePermission(s: LocalSettings): PermissionLevel {
 export function decide(action: LocalAction, authorizedBy: AuthorizedBy | undefined, s: LocalSettings): Decision {
   const approved: Decision = authorizedBy === 'approval' ? { allow: true } : { allow: false, reason: "Sending a message needs your tap on its card; Act on its own doesn't cover it" }
   // Messages: reading is allowed unless local tools are off (the owner enabling the plugin is the consent); a send always needs a human-approved frame, even on 'always'.
-  if (action === 'read-messages' || action === 'send-message') {
+  if (action === 'read-messages' || action === 'send-message' || action === 'read-desktop') {
     if (effectivePermission(s) === 'never') return { allow: false, reason: "Commands on this Mac is set to Never, so Bots can't use this Mac. Change it in Settings > Approvals & privacy > Commands on this Mac" }
-    return action === 'read-messages' ? { allow: true } : approved
+    return action === 'send-message' ? approved : { allow: true } // read-desktop: reads of the screen, same consent as reading messages
   }
   switch (effectivePermission(s)) {
     case 'always': return { allow: true }
