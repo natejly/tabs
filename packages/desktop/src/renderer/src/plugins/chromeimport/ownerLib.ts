@@ -1,6 +1,6 @@
 import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
 
-/** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words, and the first-run dismiss. */
+/** The pure side of the owner's Chrome import sheet and Settings page: fixed copy, counts as words. */
 export const STAYS_LOCAL = 'Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.'
 export const KEYCHAIN_NOTE = 'macOS will ask for Keychain access to Chrome’s data (cookies and passwords). Choose Allow once if you prefer.'
 export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: string; done: string }[] = [
@@ -19,9 +19,3 @@ export const tiles = (c: OwnerCounts, w: OwnerWant): { n: string; l: string }[] 
   [w.cookies && { n: fmt(c.sites), l: 'sites signed in' }, w.passwords && { n: fmt(c.passwords), l: 'passwords' }, w.bookmarks && { n: fmt(c.bookmarks), l: 'bookmarks' }, w.history && { n: fmt(c.history), l: 'pages of history' }].filter((x): x is { n: string; l: string } => !!x)
 /** The steps the progress list shows: what was asked for, in the fixed order main reads them. */
 export const stepsOf = (w: OwnerWant): (typeof WANTS)[number][] => WANTS.filter((x) => w[x.key])
-
-/** First-run card: dismissed once, stays dismissed. */
-const FIRST_RUN = 'boathouse.browser.firstrun.dismissed'
-type Store = Pick<Storage, 'getItem' | 'setItem'>
-export const firstRunDismissed = (st?: Store): boolean => { try { return (st ?? localStorage).getItem(FIRST_RUN) === '1' } catch { return false } }
-export const dismissFirstRun = (st?: Store): void => { try { (st ?? localStorage).setItem(FIRST_RUN, '1') } catch { /* private mode: it shows again next time */ } }

@@ -95,7 +95,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
         env: {
-          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1',
+          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: join(desktopDir, 'e2e/chrome-fixture'),
           BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_BROWSER_TEST_LOOPBACK: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ...keyEnv(keys),
         },
       })

@@ -5,7 +5,7 @@ import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
 import { cookieToDetails, emptyStore, favoritesOf, fillScript, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
-import { readChrome, readProfiles } from './chromeOwnerRead'
+import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import type { IpcHandle } from './ipc'
 
 /**
@@ -50,15 +50,18 @@ async function removeCookies(s: OwnerStore): Promise<void> {
   s.cookies = []
 }
 
+const e2eRoot = resolveChromeRoot()
+const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never asks the real Keychain
+
 export function registerChromeOwner(handle: IpcHandle, getWindow: () => BrowserWindow | null): void {
-  handle('chromeOwner:profiles', () => readProfiles())
+  handle('chromeOwner:profiles', () => readProfiles(e2eRoot))
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
   handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>) => {
     const w: OwnerWant = { cookies: !!want?.cookies, passwords: !!want?.passwords, bookmarks: !!want?.bookmarks, history: !!want?.history }
     if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
     if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
     try {
-      const read = await readChrome(String(profile), w, {}, (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
+      const read = await readChrome(String(profile), w, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) }, (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
       const s = load()
       if (w.cookies) {
         await removeCookies(s) // a second import replaces the first

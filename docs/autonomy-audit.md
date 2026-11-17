@@ -127,7 +127,7 @@ Frequency = observed in this install over 5 days unless noted. "Risk if automate
 | B6 | `plugins/google/index.ts:18,22` GUIDE; `gmail_send` / `calendar_create` / `calendar_rsvp` descriptions (`google/tools.ts:194,278,298`) | "Never send email or invite people without being asked", "ask the owner which one if not clear" (account) | Appropriate for sends | KEEP (send), AUTO (account: use default) | |
 | B7 | `claude-code/tools.ts:68,170` | Free memory below 20%: "Ask the owner whether to start anyway... confirm:'yes'" | not observed | AUTO `[cc-terminal-autonomy]` | A resource warning, not authority |
 | B8 | `tools/suggest.ts:28,54`; `suggestions.ts` accept; `Presentation` cards | `suggest{integration,agent,crew,routine,profile}`, `skill_propose` | `suggestion_created` 6, accepted 6 (100%) | RULE | Setup suggestions: 6/6 accepted; skill install stays KEEP-ASK (executable instructions) |
-| B9 | `plugins/botintro/index.ts:70,82` | ask_owner scope questions, `propose_bot_profile` confirm/edit | 1 offer, 1 summary | KEEP | One-time onboarding |
+| B9 | `plugins/botintro/index.ts:70,82` | ask_owner scope questions, `propose_bot_profile` confirm/edit | 1 offer, 1 summary | REMOVED | The setup conversation was replaced by the four-screen first run |
 | B10 | `plugins/types.ts:221` `confirm:true` -> `google/widgets.ts:251` (Send), `:278` (RSVP); `widgets/google/mail.tsx:98` | Second click on a widget action | 18 `widget_action`s | KEEP (Send), RULE (RSVP) | |
 | B11 | `onboarding/flow.ts:12,186`; `onboarding/index.ts:192`; `chromeimport/index.ts:130` | One-tap "defaults" step sets every surface to `needs-approval` ("Ask me first"); Chrome import tightens `computer` | First-run default is the opposite of the principle | AUTO | Default = High autonomy |
 

@@ -39,8 +39,6 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(visibleEntry(mail, true), true)
   assert.equal(isReadTool('web_search'), true)
   assert.equal(isReadTool('box_shell'), false)
-  assert.equal(decisionWidget('botintro.summary'), true)
-  assert.equal(decisionWidget('onboarding.setup'), true)
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)

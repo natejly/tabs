@@ -13,7 +13,7 @@ test('everyday settings are the task pages, and the core five keep one plain lin
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint
   assert.deepEqual(hints && Object.keys(hints), ['general', 'autonomy', 'appearance', 'apps', 'devices'])
-  for (const s of [PLAIN.devHint, PLAIN.notifyHint, PLAIN.morningHint, PLAIN.welcomeBody, ...Object.values(hints ?? {})]) {
+  for (const s of [PLAIN.devHint, PLAIN.notifyHint, PLAIN.morningHint, ...Object.values(hints ?? {})]) {
     assert.equal(s.includes('\n'), false, s)
     assert.equal(JARGON.test(s), false, s)
   }

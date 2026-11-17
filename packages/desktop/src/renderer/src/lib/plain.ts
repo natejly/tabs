@@ -14,9 +14,6 @@ export const PLAIN = {
     apps: 'Accounts and features you can turn on.',
     devices: 'Pair a phone with this computer.',
   },
-  welcomeTitle: 'Welcome',
-  welcomeBody: 'Hold the microphone and say what you need.',
-  welcomeAction: 'Got it',
 } as const
 
 /** Step id owned by the Tailscale onboarding work. Plain mode never shows it. */
