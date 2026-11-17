@@ -129,11 +129,11 @@ test('a removed row has no control, search says where it went, and its stored va
   await expect(list.getByRole('note').first()).toContainText('Removed: one fixed look')
   await expect(list.getByRole('option')).toHaveCount(0)
   // a value saved before the row went is still applied: the corner scale follows it
-  await fetch(`${env.url}/api/settings`, { method: 'PATCH', headers: headers(env), body: JSON.stringify({ radius: 'sharp' }) })
+  await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: headers(env), body: JSON.stringify({ radius: 'sharp' }) })
   await page.reload()
   await page.locator('.rail').waitFor()
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--radius-md').trim())).toBe('4px')
-  await fetch(`${env.url}/api/settings`, { method: 'PATCH', headers: headers(env), body: JSON.stringify({ radius: 'default' }) })
+  await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: headers(env), body: JSON.stringify({ radius: 'default' }) })
 })
 
 // Screenshots for review (not part of the gate): SETTINGS_SHOTS=<dir> pnpm exec playwright test ... -g screenshots
