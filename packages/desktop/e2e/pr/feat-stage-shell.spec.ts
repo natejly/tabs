@@ -1,4 +1,5 @@
 import { expect, setMainSize, test } from '../fixtures'
+import { dismissAddress } from '../stage'
 import { mkdirSync } from 'node:fs'
 
 // The Stage replaces the tab strip: chat | Stage, hidden until something opens, the Open box (⌘T), the switcher, open beside, and 900px.
@@ -49,6 +50,7 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
 
   // New browser page: always works, not Dev-mode only.
   await box.getByRole('option', { name: /New browser page/ }).click()
+  await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(stage).toHaveAttribute('data-stage', 'on')
   await expect(page.locator('.stage-item[data-kind="web"]')).toBeVisible()
   await expect(page.locator('.stage .web-bar')).toBeVisible()
@@ -123,6 +125,7 @@ test('Stage: divider resizes within bounds and the width survives a reload', asy
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
+  await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const stage = page.locator('aside.stage')
   const w0 = (await stage.boundingBox())!.width
   const d = (await page.locator('.stage-divider').boundingBox())!
@@ -144,6 +147,7 @@ test('Stage at 900px: chat or Stage one at a time, with a back chevron', async (
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
+  await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/900-stage-${theme}.png` })
@@ -224,6 +228,7 @@ test('the segmented control fits at the Stage minimum and at 900px, never scroll
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
+  await dismissAddress(page) // a blank page opens the Open box on its address: this test is about the Stage, not the address
   const bar = page.locator('.stage-bar')
   await expect(page.locator('.stage-seg button')).toHaveCount(5)
   const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.children].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))

@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { gotoUrl, showChat } from '../stage'
 import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
@@ -42,16 +43,15 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await devOn(page) // the owner's Browser tab is Dev mode only until the Stage replaces tabs
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
-    const addr = page.getByLabel('Address')
-    await addr.fill(url)
-    await addr.press('Enter')
+    await gotoUrl(page, url)
     await expect(page.locator('.stage .sw-btn')).toContainText('Lisbon')
-    await page.getByRole('button', { name: /^Hand this tab to / }).click()
+    await page.getByRole('button', { name: /^Hand this page to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
     await expect(sheet.getByLabel(/^What should .* do\?$/)).toHaveValue('Finish this for me')
     await expect(sheet.getByLabel('Hand to')).toBeVisible()
     await expect(sheet.getByRole('checkbox', { name: /^Share my login for / })).toBeChecked()
-    await expect(sheet).toContainText('never touches yours, except the one site’s login you choose to share. Bots never see your passwords.')
+    await expect(sheet).toContainText('uses its own browser and never sees your passwords. Take it back any time.')
+    await expect(sheet).toContainText('Copies only this site’s login. It stays on this Mac.')
     await shot(page, `handoff-sheet-${size.width}-${theme}`)
     await sheet.getByLabel(/^What should .* do\?$/).fill('check the dates')
     await sheet.getByRole('button', { name: 'Hand off' }).click()
@@ -71,10 +71,9 @@ test('@ this page chip shows while a page is open and fills the composer', async
     await devOn(page)
     await page.keyboard.press('Meta+t')
     await page.getByRole('option', { name: /^New browser page/ }).first().click()
-    await page.getByLabel('Address').fill(url)
-    await page.getByLabel('Address').press('Enter')
+    await gotoUrl(page, url)
     await expect(page.locator('.stage .sw-btn')).toContainText('Fixture')
-    await page.getByRole('button', { name: /^Ask / }).click() // opens the Bot's chat beside the page: the composer
+    await showChat(page) // 900px: the chat and the Stage take turns
     const chip = page.getByRole('button', { name: '@ this page' })
     await expect(chip).toBeVisible()
     await chip.click()
