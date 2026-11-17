@@ -1,10 +1,12 @@
-/* Composer per the mockup: 50px pill (8px padding, 4px grid), radius 24, 32px buttons, Bot-colored ring on focus. The resting border stays --control-border (>= 3:1); the focus border is --bot-strong (>= 3:1) and the soft ring is --bot-ring. Doubled selectors beat styles.css and glass.css regardless of import order. */
-.composer.composer { min-height: 48px; padding: 8px; gap: 0; border-radius: 24px; background: var(--surface-2); }
-.composer.composer:has(.attachments, .reply-chip, .page-chip, .attach-error) { border-radius: 24px; gap: var(--s-1); }
-.composer.composer:focus-within { border-color: var(--bot-strong); box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px var(--bot-ring); }
+/* Composer per decisions.md: 48px, radius 16, flat, neutral border (--control-border, >= 3:1), 32px radius-8 buttons. Doubled selectors beat styles.css and glass.css regardless of import order. */
+.composer.composer { min-height: 48px; padding: 7px; /* + 1px border = the 8px inset: 16 - 8 = 8 on the 32px buttons */ gap: 0; border-radius: 16px; background: var(--surface-2); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.composer.composer:has(.attachments, .reply-chip, .page-chip, .attach-error) { border-radius: 16px; gap: var(--s-1); }
+/* Focus changes the border colour only: no ring, no Bot-colour glow (decisions.md). */
+.composer.composer:focus-within { border-color: var(--text-2); box-shadow: none; }
+.composer.composer textarea:focus, .composer.composer textarea:focus-visible { outline: none; box-shadow: none; }
 .composer .composer-row { gap: 8px; }
 .composer.composer textarea, .composer.composer textarea:hover:not(:disabled) { min-height: 32px; padding: 4px 0 4px 2px; font-size: 15px; line-height: 24px; }
-.composer .btn.icon { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 16px; }
+.composer.composer .btn.btn.icon { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
 .composer .btn.ghost.icon { color: var(--text-3); }
 .composer .btn.ghost.icon:hover:not(:disabled) { color: var(--text); }
 /* Send: Bot color with ink on it. Voice (empty box): the ink-filled wave. */
