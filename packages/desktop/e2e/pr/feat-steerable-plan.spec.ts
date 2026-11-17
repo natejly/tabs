@@ -163,8 +163,8 @@ test('plan card: stop during a pause ends the run', async ({ page }) => {
   await expect(card(page).locator('.sp-chip')).toContainText('Paused', { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' }) // Stop is a typed stop-intent while a turn is busy (no button)
   await box.fill('stop'); await box.press('Enter')
-  await expect(card(page).locator('.sp-chip')).toContainText('Ready', { timeout: 15_000 }) // the run ended; the plan stays, ready to edit or continue
-  await expect(card(page).getByRole('button', { name: 'Pause' })).toHaveCount(0)
+  await expect(page.locator('.sp-stopped')).toContainText(/^Stopped · \d of 5 done$/, { timeout: 15_000 }) // the run ended: one line, not a pinned Ready card
+  await expect(card(page)).toHaveCount(0)
 })
 
 test('plan card: edit, add, move and remove steps with no run going; Enter saves, Escape cancels', async ({ page }) => {
