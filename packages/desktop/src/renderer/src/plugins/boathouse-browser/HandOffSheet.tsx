@@ -4,7 +4,7 @@ import { siteOfUrl } from '../../../../shared/webUrl'
 import { errText } from '../../api'
 import { botStyleOf } from '../../lib/botColor'
 import { handOff, type HandOffPage, type HandOffResult } from '../../lib/handOff'
-import { canShareLogin, HAND_LIMIT, IDENTITY_HINT, isIdentitySite, HAND_LINES, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
+import { canShareLogin, HAND_NOTE, IDENTITY_HINT, isIdentitySite, HAND_TASK_DEFAULT, HAND_TASK_LABEL, HAND_TITLE, LOGIN_HINT, LOGIN_LABEL, SENSITIVE_REASON } from '../../lib/webTab'
 import { Avatar } from '../../ui'
 import './handoff.css'
 
@@ -60,9 +60,8 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
         </label>
       )}
       {identity && !share && <p className="hos-hint">{IDENTITY_HINT(bot.name, site!)}</p>}
-      {site && <p className="hos-hint">{can ? LOGIN_HINT(bot.name, site) : SENSITIVE_REASON(site, bot.name)}</p>}
-      <p className="hos-note">{HAND_LIMIT(bot.name)}</p>
-      <p className="hos-note">{HAND_LINES(bot.name)[0]}</p>
+      {site && <p className="hos-hint">{can ? LOGIN_HINT() : SENSITIVE_REASON(site, bot.name)}</p>}
+      <p className="hos-note">{HAND_NOTE(bot.name)}</p>
       {err && <p className="hos-err" role="alert">{err}</p>}
       <div className="hos-act">
         <button type="button" className="btn sm" onClick={onClose}>Cancel</button>

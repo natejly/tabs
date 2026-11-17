@@ -31,7 +31,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
     if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: 'Fixture' }).click() } // below 1000px the chat replaced the page: return to the Browser page
     await page.getByRole('button', { name: /^Hand this page to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
-    await expect(sheet).toContainText('its own browser profile')
+    await expect(sheet).toContainText('uses its own browser')
     await expect(sheet.getByRole('checkbox')).toBeChecked() // sharing the login is on by default
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)

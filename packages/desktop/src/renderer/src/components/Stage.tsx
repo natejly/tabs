@@ -91,7 +91,7 @@ export function ChatStage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
-      if (e.key === '.' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘. brings the chat over the page and back (elsewhere it stops the run)
+      if (e.key.toLowerCase() === 'j' && (MAC ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && D.current.strip) { // browse mode: ⌘J brings the chat over the page and back (⌘. is Stop in every mode)
         e.preventDefault(); e.stopImmediatePropagation(); setDrawer((d) => !d)
         return
       }
@@ -178,7 +178,7 @@ export function ChatStage() {
     <div className="chat-stage" ref={root} data-stage={on_ ? 'on' : 'off'} data-narrow={narrow || undefined} data-full={strip || undefined}>
       <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}`} hidden={chatHidden} aria-label="Chat">
         {strip && (
-          <button type="button" className="cs-strip bot-scope" style={botStyleOf(selected ?? undefined)} aria-label={`Open chat${selected ? ` with ${selected.name}` : ''} (${MAC ? '⌘' : 'Ctrl+'}.)`} title={`Chat · ${MAC ? '⌘' : 'Ctrl+'}.`} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>
+          <button type="button" className="cs-strip bot-scope" style={botStyleOf(selected ?? undefined)} aria-label={`Open chat${selected ? ` with ${selected.name}` : ''} (${MAC ? '⌘' : 'Ctrl+'}J)`} title={`Chat · ${MAC ? '⌘' : 'Ctrl+'}J`} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}>
             {selected ? <Avatar agent={selected} size={32} /> : <Icon name="chat" size={20} />}
           </button>
         )}
