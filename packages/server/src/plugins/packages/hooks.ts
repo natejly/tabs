@@ -21,7 +21,8 @@ export async function runHooks(ctx: Ctx, row: Installed, e: RunEvent): Promise<v
       const rec = servers(ctx).get(id)
       const name = rec && toolNames(id, rec.tools).get(h.tool)
       const t = rec?.tools.find((x) => x.name === h.tool)
-      const skip = !intact(ctx, row) ? 'package changed'
+      const skip = ctx.settings.get().halted ? 'halted'
+        : !intact(ctx, row) ? 'package changed'
         : !rec || rec.source !== pluginId(row.id) ? 'server missing'
         : ctx.plugins.isOff(`mcp:${id}`) ? 'server off'
         : !rec.hash || rec.pending ? 'server not approved'

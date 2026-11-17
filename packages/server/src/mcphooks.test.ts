@@ -156,3 +156,11 @@ test('validation: unknown server, bad type, unknown event are refused; the wrapp
   assert.equal(bad({ hooks: hook('Stop') }), '')
   assert.equal(bad(hook('Interrupt')), '')
 })
+
+test('halted: with the kill switch on, a finished turn calls no hook', async () => {
+  const s = await setup()
+  s.ctx.settings.setHalted(true)
+  await s.say()
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(s.f.calls.length, 0)
+})

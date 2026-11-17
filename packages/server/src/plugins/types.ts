@@ -33,13 +33,13 @@ export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
 export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
+/** A run ended (see `runEvent`). */
+export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentId: string; sessionId: string; turnId: string }
+
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
  */
-/** A run ended (see `runEvent`). */
-export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentId: string; sessionId: string; turnId: string }
-
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
   /** Slot implementations this plugin offers (built-in plugins only). */
