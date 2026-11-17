@@ -15,7 +15,7 @@ import { LEGACY_PLUGINS } from '../builtin.js'
 import { deniedCommand } from '../../../../daemon/src/deny.js'
 import { argvFor, classify, commandFor, desktopTool, stateRoot, forgetSnapshots, haltDesktop, haltDesktopAgent, inFlight, rememberSnapshot, resolverFor, sessionId } from './desktop.js'
 import computer from './index.js'
-import { lookup } from './axtree.js'
+import { lookup, seedWith } from './axtree.js'
 
 const mac = process.platform === 'darwin' ? {} : { skip: 'agent_desktop is Mac-only' }
 const TREE = { role: 'window', name: 'Mail', children: [
@@ -28,6 +28,8 @@ const TREE = { role: 'window', name: 'Mail', children: [
 ] }
 const SNAP = JSON.stringify({ ok: true, data: { app: 'Mail', complete: true, tree: TREE } })
 // Boathouse refs are handed out in tree order (e1, e2, ...): E(n) is the one for agent-desktop's @s1:e<n>; E(9) is not in the tree.
+const SC = (s: { main: { id: string; currentSessionId: string } }) => `${s.main.id}:${s.main.currentSessionId}`
+seedWith(() => 0) // refs count from e1 here; axtree.test.ts covers the random base
 const E = (n: number) => `e${TREE.children.findIndex((c) => c.ref_id === `@s1:e${n}`) + 1}`
 const AD_REF = (n: number) => `@s1:e${n}`
 
@@ -84,7 +86,7 @@ test('surface: reads are ungated, acting and unknown actions host_shell', () => 
 test('classification: the server computes _sensitive and _element and ignores what the model sent', mac, async () => {
   const s = setup()
   try {
-    rememberSnapshot(s.main.id, TREE)
+    rememberSnapshot(SC(s), TREE)
     const kind = async (i: Record<string, unknown>) => (await prep(s, i))._sensitive
     assert.equal(await kind({ action: 'send', keys: 'cmd+return' }), 'send')
     assert.equal(await kind({ action: 'click', ref: E(1) }), 'send') // "Send"
@@ -95,8 +97,8 @@ test('classification: the server computes _sensitive and _element and ignores wh
     assert.equal(await kind({ action: 'type', ref: E(6), text: 'a\nb' }), 'send')
     await assert.rejects(prep(s, { action: 'click', ref: 'e99' }), /Unknown ref e99: take a new snapshot/) // unknown ref: refused before the owner is asked
     await assert.rejects(prep(s, { action: 'type', ref: 'e99', text: 'x' }), /Unknown ref/)
-    assert.equal(classify(s.main.id, { action: 'click', ref: 'e99' })._sensitive, 'send') // and classify itself still fails closed
-    assert.equal(classify(s.main.id, { action: 'type', ref: 'e99', text: 'x' })._sensitive, 'login')
+    assert.equal(classify(SC(s), { action: 'click', ref: 'e99' })._sensitive, 'send') // and classify itself still fails closed
+    assert.equal(classify(SC(s), { action: 'type', ref: 'e99', text: 'x' })._sensitive, 'login')
     assert.equal(await kind({ action: 'click', ref: E(5) }), 'send') // unnamed icon button
     assert.equal(await kind({ action: 'click', ref: E(4) }), undefined) // plain named non-button (tab)
     // labels are not trusted: any button role gets a card; pickers and non-buttons do not; login/payment names keep priority
@@ -119,18 +121,18 @@ test('classification: the server computes _sensitive and _element and ignores wh
     assert.match(desktopTool.summary(spoof, {} as never), /Click "Send" button/)
     assert.match(desktopTool.summary({ action: 'click', ref: 'e99' }, {} as never), /e99/)
     // only the newest snapshot counts: the tab's ref is retired by a snapshot without it, and a new element never inherits it
-    rememberSnapshot(s.main.id, { role: 'window', children: [{ role: 'button', name: 'Archive', ref_id: '@s2:e1' }] })
-    assert.equal(classify(s.main.id, { action: 'click', ref: E(4) })._sensitive, 'send')
+    rememberSnapshot(SC(s), { role: 'window', children: [{ role: 'button', name: 'Archive', ref_id: '@s2:e1' }] })
+    assert.equal(classify(SC(s), { action: 'click', ref: E(4) })._sensitive, 'send')
     await assert.rejects(prep(s, { action: 'click', ref: E(4) }), /Unknown ref/)
-    assert.equal(lookup(s.main.id, 'e17')?.name, 'Archive') // handed out after the 16 earlier refs, never reused
+    assert.equal(lookup(SC(s), 'e17')?.name, 'Archive') // handed out after the 16 earlier refs, never reused
   } finally { s.cleanup() }
 })
 
 test('trust boundary: malformed input is refused and the argv is exactly the allowed shapes', mac, async () => {
   const s = setup()
   try {
-    rememberSnapshot(s.main.id, TREE)
-    const R = resolverFor(s.main.id)
+    rememberSnapshot(SC(s), TREE)
+    const R = resolverFor(SC(s))
     const sid = sessionId(s.main.id)
     const argv = (i: Record<string, unknown>) => argvFor(i, R, sid)
     for (const bad of [
@@ -469,5 +471,35 @@ test('Stop all aborts an in-flight read and the cancel reaches the bridge reques
     assert.match(String(await run), /Cancelled/)
     assert.ok(sawAbort)
     assert.equal(inFlight(), 0)
+  } finally { s.cleanup() }
+})
+
+test('two chats of one Bot: each gets a full tree first, and a ref from one is unknown in the other', mac, async () => {
+  const s = setup()
+  try {
+    const other = { ...s.c, t: { ...s.t, mSessionId: 'other-chat' } } as ToolCtx
+    const snap = (c: ToolCtx) => desktopTool.run({ action: 'snapshot', app: 'Mail', deviceId: 'm1' }, c) as Promise<string>
+    assert.match(await snap(s.c), /full tree/)
+    assert.match(await snap(other), /full tree/) // not "no changes": the other chat never saw it
+    assert.match(await snap(s.c), /no changes/)
+    await snap(s.c)
+    assert.equal(lookup(SC(s), 'e1')?.name, 'Send')
+    assert.equal(lookup(`${s.main.id}:other-chat`, 'e1')?.name, 'Send')
+    // a different tree in the other chat retires only its own refs
+    rememberSnapshot(`${s.main.id}:other-chat`, { role: 'window', children: [] })
+    assert.equal(lookup(`${s.main.id}:other-chat`, 'e1'), undefined)
+    assert.equal(lookup(SC(s), 'e1')?.name, 'Send')
+    await assert.rejects(desktopTool.run({ action: 'click', ref: 'e1', deviceId: 'm1' }, other), /Unknown ref e1/)
+  } finally { s.cleanup() }
+})
+
+test('reads without the owner in the chat (routine, heartbeat, task) are refused; acting is untouched by this rule', mac, async () => {
+  const s = setup()
+  try {
+    for (const source of ['routine', 'heartbeat', 'task']) for (const action of ['status', 'snapshot'])
+      await assert.rejects(desktopTool.run({ action, deviceId: 'm1' }, { ...s.c, source } as unknown as ToolCtx), /only works in a chat with the owner/, `${source}/${action}`)
+    assert.equal(s.frames.length, 0)
+    await desktopTool.run({ action: 'status', deviceId: 'm1' }, s.c) // the owner's chat reads fine
+    assert.equal(s.frames.length, 1)
   } finally { s.cleanup() }
 })

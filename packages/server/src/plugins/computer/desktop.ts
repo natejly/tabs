@@ -11,7 +11,7 @@ import { MAX_ACTIONS_PER_TURN } from './tool.js'
 const READS = new Set(['status', 'snapshot'])
 const ACTS = new Set(['click', 'type', 'key', 'send', 'launch', 'close_app'])
 const REF = /^@[A-Za-z0-9]+:e\d+$/ // agent-desktop's own ref: only ever resolved from a stable ref, never taken from the model
-const STABLE = /^e\d{1,7}$/ // the ref the Bot sees (axtree.ts)
+const STABLE = /^e\d{1,9}$/ // the ref the Bot sees (axtree.ts)
 const SESSION = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/
 const MAX_PNG = 5_000_000
 const APP = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/
@@ -30,14 +30,16 @@ const lbl = (t: string) => (t.length > 24 ? `${t.slice(0, 24)}…` : t)
 const counts = new WeakMap<TurnState, number>()
 const live = new Map<AbortController, string>() // in-flight calls, so Stop all can kill them
 
-/** Record a snapshot's tree for a Bot (stable refs, newest-snapshot ref table); returns what the Bot reads. */
-export const rememberSnapshot = (agentId: string, tree: unknown, app = 'Mac'): string => ingest(agentId, app, { tree })
+/** Record a snapshot's tree for a chat (`scope`: stable refs, newest-snapshot ref table); returns what the Bot reads. */
+export const rememberSnapshot = (scope: string, tree: unknown, app = 'Mac'): string => ingest(scope, app, { tree })
 export const forgetSnapshots = (): void => forget()
 /** Per Bot, so Bots do not evict each other's agent-desktop refmaps. */
 export const sessionId = (agentId: string): string => { const s = agentId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64); return /^[A-Za-z0-9_]/.test(s) ? s : `_${s.slice(1)}` }
-/** Stable ref -> the live agent-desktop ref of this Bot's newest snapshot; unknown fails closed. */
-export const resolverFor = (agentId: string) => (ref: string): string => {
-  const el = lookup(agentId, ref)
+/** The axtree state key: refs and diffs belong to one chat of one Bot (the agent-desktop --session stays per Bot). */
+export const scopeOf = (t: { agent: { id: string }; mSessionId: string }): string => `${t.agent.id}:${t.mSessionId}`
+/** Stable ref -> the live agent-desktop ref of this chat's newest snapshot; unknown fails closed. */
+export const resolverFor = (scope: string) => (ref: string): string => {
+  const el = lookup(scope, ref)
   if (!el) throw new Error(`Unknown ref ${ref}: take a new snapshot and use its refs.`)
   return el.ad
 }
@@ -54,7 +56,7 @@ const flag = (v: unknown, what: string): void => { if (v !== undefined && typeof
 export function argvFor(i: Record<string, unknown>, resolve: Resolve, session?: string): string[] {
   const a = i.app === undefined ? [] : ['--app', app(i)]
   const sess = session === undefined ? [] : ['--session', text(session, 'session', 64, SESSION)]
-  const ref = () => text(resolve(text(i.ref, 'ref', 8, STABLE)), 'ref', 80, REF) // the resolved ref must still be a plain agent-desktop ref
+  const ref = () => text(resolve(text(i.ref, 'ref', 10, STABLE)), 'ref', 80, REF) // the resolved ref must still be a plain agent-desktop ref
   switch (i.action) {
     case 'status': return ['status']
     case 'snapshot':
@@ -76,9 +78,9 @@ export function argvFor(i: Record<string, unknown>, resolve: Resolve, session?: 
 
 /** Marks what the owner must see a card for, and the element in plain words. Label heuristic only. */
 // ponytail: agent-desktop 1.1 shows no default-button or form info, so every button-role click gets a card whatever its label. Ceiling: a custom clickable with a non-button role and an innocent name still slips by.
-export function classify(agentId: string, i: Record<string, unknown>): { _sensitive?: 'send' | 'payment' | 'login'; _element?: string } {
+export function classify(scope: string, i: Record<string, unknown>): { _sensitive?: 'send' | 'payment' | 'login'; _element?: string } {
   const a = i.action
-  const el = typeof i.ref === 'string' ? lookup(agentId, i.ref) : undefined
+  const el = typeof i.ref === 'string' ? lookup(scope, i.ref) : undefined
   const _element = el ? `"${el.name}" ${el.role}` : undefined
   const out = (_sensitive?: 'send' | 'payment' | 'login') => ({ ...(_sensitive ? { _sensitive } : {}), ...(_element ? { _element } : {}) })
   if (a === 'send') return out('send')
@@ -174,14 +176,15 @@ export const desktopTool: ToolDef = {
     if (!box) throw new Error("The owner's Mac is offline right now.")
     if (box.machine.home !== true || box.fallbackFrom) throw new Error("Native Mac control works only on the home Mac, and it is not the one your tools are set to.")
     const { _sensitive: _s, _element: _e, device: _d, deviceId: _id, ...rest } = input // never trust model-supplied truth
-    argvFor(rest, resolverFor(c.t.agent.id), sessionId(c.t.agent.id)) // refuse a malformed call before the owner is asked
-    return { ...rest, ...classify(c.t.agent.id, rest), device: box.machine.label, deviceId: box.machine.machineId }
+    argvFor(rest, resolverFor(scopeOf(c.t)), sessionId(c.t.agent.id)) // refuse a malformed call before the owner is asked
+    return { ...rest, ...classify(scopeOf(c.t), rest), device: box.machine.label, deviceId: box.machine.machineId }
   },
   async run(i, c) {
     allowed(c)
     const id = c.t.agent.id
     const sid = sessionId(id)
-    const argv = argvFor(i, resolverFor(id), sid)
+    if (READS.has(String(i.action)) && c.source !== 'user') throw new Error("Reading the owner's Mac without asking only works in a chat with the owner.")
+    const argv = argvFor(i, resolverFor(scopeOf(c.t)), sid)
     const machineId = typeof i.deviceId === 'string' ? i.deviceId : undefined
     if (!machineId) throw new Error('No Mac was chosen for this call.')
     if (ACTS.has(String(i.action))) {
@@ -199,7 +202,7 @@ export const desktopTool: ToolDef = {
         const env = await readEnvelope(c, { op: i.action, app: appName, session: sid, bin, helper, machineId, signal })
         if (i.action === 'status') return cap(JSON.stringify(env.data ?? {}))
         const data = (env.data ?? {}) as { app?: unknown; tree?: unknown; complete?: unknown }
-        let out = ingest(id, typeof data.app === 'string' && data.app ? data.app : appName ?? 'Mac', data, { full: i.full === true })
+        let out = ingest(scopeOf(c.t), typeof data.app === 'string' && data.app ? data.app : appName ?? 'Mac', data, { full: i.full === true })
         if (i.screenshot === true) out += await shot(c, { app: appName!, session: sid, bin, helper, machineId, signal })
         return cap(out)
       }
