@@ -46,3 +46,10 @@ test('read-desktop: allowed on Ask for any caller, refused only on Never (ceilin
     assert.equal(decide('read-desktop', b, { localToolPermission: p, localToolPermissionCeiling: c }).allow, eff !== 'never', `${p}/${c}/${b}`)
   }
 })
+
+test('act-desktop is decided exactly like run-command', () => {
+  for (const p of perms) for (const c of ceilings) for (const b of by) {
+    const set = { localToolPermission: p, localToolPermissionCeiling: c }
+    assert.deepEqual(decide('act-desktop', b, set), decide('run-command', b, set), `${p}/${c}/${b}`)
+  }
+})
