@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, RadioGroup, SegmentedControl, Select, Switch, ToastHost, Tooltip, toast } from '../ui/index'
 import type { MenuEntry } from '../ui/index'
+import { askConfirm, ConfirmHost } from '../ui'
 import { useRef } from 'react'
 
 const MODELS = ['Balanced', 'Fast', 'Deep']
@@ -70,6 +71,8 @@ export function PrimitivesGallery() {
       </section>
       <section style={{ display: 'flex', gap: 8 }}>
         {(['sm', 'md', 'lg'] as const).map((s) => <Button key={s} data-testid={`p-dlg-${s}`} onClick={() => setDlg(s)}>Dialog {s}</Button>)}
+        <Button data-testid="p-confirm-danger" onClick={() => void askConfirm({ title: 'Delete this chat?', body: 'This cannot be undone.', confirmLabel: 'Delete', danger: true }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm danger</Button>
+        <Button data-testid="p-confirm" onClick={() => void askConfirm({ title: 'Send this reply?', confirmLabel: 'Send' }).then((ok) => setLast(ok ? 'confirmed' : 'cancelled'))}>Confirm</Button>
         <Button data-testid="p-toast" onClick={() => toast('Chat archived', { action: { label: 'Undo', onClick: () => setLast('Undo') } })}>Toast</Button>
         <Button data-testid="p-toast-err" onClick={() => toast('Could not send', { kind: 'error', action: { label: 'Retry', onClick: () => setLast('Retry') } })}>Error toast</Button>
         <Tooltip label="Hover or focus me" shortcut="⌘K"><Button data-testid="p-tip-btn" variant="ghost" icon="info" aria-label="Info" /></Tooltip>
@@ -80,6 +83,7 @@ export function PrimitivesGallery() {
           <Select label="Inside dialog" value={model} options={MODELS} onChange={setModel} />
         </Dialog>
       )}
+      <ConfirmHost />
       <ToastHost />
     </div>
   )

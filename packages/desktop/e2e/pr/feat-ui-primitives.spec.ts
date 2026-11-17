@@ -51,6 +51,7 @@ test('tooltip: keyboard focus shows it at once with aria-describedby, Escape hid
   await page.keyboard.press('Escape')
   await expect(tip).toHaveCount(0)
   await page.getByTestId('p-toast').focus() // move away, then try pointer
+  await page.mouse.move(2, 2) // away first: hovering an element the pointer already rests on fires no pointerenter
   await b.hover()
   await expect(tip).toHaveCount(0) // 400 ms delay
   await expect(tip).toBeVisible()
@@ -135,6 +136,8 @@ test('dialog: widths 400/520/720, radius 16, padding 24, focus trapped, backgrou
     const s = await css(dlg, ['width', 'borderRadius', 'paddingTop', 'paddingLeft'])
     expect(s).toEqual({ width: `${Math.min(w, vp.width - 32)}px`, borderRadius: '16px', paddingTop: '24px', paddingLeft: '24px' })
     await expect(dlg).toHaveAttribute('aria-modal', 'true')
+    await expect(dlg.getByRole('button', { name: 'Close' })).not.toBeFocused() // initial focus is the first field, never the header Close
+    await expect(dlg.getByRole('combobox', { name: 'Inside dialog' })).toBeFocused()
     if (size === 'md') {
       expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden') // inline: the app's own CSS already sets body overflow hidden
       expect(await page.locator('#root').evaluate((el) => el.hasAttribute('inert'))).toBe(true)
@@ -157,6 +160,23 @@ test('dialog: widths 400/520/720, radius 16, padding 24, focus trapped, backgrou
   await page.getByTestId('p-dlg-sm').click()
   await page.mouse.click(4, 4) // the dim area
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('askConfirm: focus lands on the safe action (Cancel when destructive, the confirm button otherwise), not on Close', async ({ page }) => {
+  await page.getByTestId('p-confirm-danger').click()
+  const dlg = page.getByRole('alertdialog', { name: 'Delete this chat?' })
+  await expect(dlg).toBeVisible()
+  await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  expect(await css(dlg.getByRole('button', { name: 'Delete' }), ['height', 'borderRadius'])).toEqual({ height: '32px', borderRadius: '8px' })
+  await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-confirm-danger.png` })
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('p-last')).toHaveText('cancelled')
+  await page.getByTestId('p-confirm').click()
+  const plain = page.getByRole('dialog', { name: 'Send this reply?' })
+  await expect(plain.getByRole('button', { name: 'Send' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('p-last')).toHaveText('confirmed')
+  await expect(plain).toHaveCount(0)
 })
 
 test('segmented: radiogroup, one tab stop, arrows move and select, disabled skipped, 32/24 sizes, icons when narrow', async ({ page }) => {

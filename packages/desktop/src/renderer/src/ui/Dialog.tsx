@@ -48,7 +48,7 @@ export function Dialog({ title, label, size = 'md', onClose, dismissable = true,
         {title && (
           <div className="ui-dialog-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label="Close" onClick={onClose} />}
+            {dismissable && <Button variant="ghost" size="sm" icon="x" aria-label="Close" data-skip-initial onClick={onClose} />}
           </div>
         )}
         <div className="ui-dialog-body">{children}</div>

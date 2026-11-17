@@ -1,8 +1,11 @@
 import type { AgentStatus, AvatarSpec } from '@boathouse/protocol'
 import { BotCrewmate } from './components/crewmate/BotCrewmate'
-import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { Icon, type IconName } from './components/icons'
+import { type CSSProperties, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Icon } from './components/icons'
+import { Button } from './ui/Button'
+import { Dialog } from './ui/Dialog'
+import { hasOpenLayer } from './ui/hooks'
+import { Tooltip } from './ui/Tooltip'
 import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
 import { errText } from './api'
 
@@ -91,7 +94,7 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
           {onRetry && <button className="btn sm" onClick={onRetry} disabled={busy} aria-busy={busy}>{retryLabel}</button>}
-          {onDismiss && <Tip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss"><Icon name="x" size={14} /></button></Tip>}
+          {onDismiss && <Tooltip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss"><Icon name="x" size={14} /></button></Tooltip>}
         </div>
       )}
     </div>
@@ -152,26 +155,6 @@ export function EmptyState({ icon, title, desc, action }: {
 }
 
 /**
- * On/off toggle for a boolean setting. Needs an accessible `label`.
- * @example
- * <Switch checked={on} onChange={setOn} label="Notifications" />
- */
-export function Switch({ checked, onChange, label, disabled }: {
-  checked: boolean
-  onChange: (v: boolean) => void
-  /** Accessible name (also used as aria-label). */
-  label: string
-  disabled?: boolean
-}) {
-  return (
-    <button
-      type="button" role="switch" className="switch" aria-checked={checked} aria-label={label}
-      disabled={disabled} onClick={() => onChange(!checked)}
-    />
-  )
-}
-
-/**
  * Keyboard key cap for shortcut hints.
  * @example
  * <Kbd>⌘K</Kbd>
@@ -183,31 +166,6 @@ export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kb
  * <Spinner />
  */
 export const Spinner = ({ label = 'Loading' }: { label?: string }) => <span className="spinner" role="status" aria-label={label} />
-
-/**
- * Pick-one control for 2 to 5 short options (radio group). Replaces ad-hoc `.seg`, `.stage-seg` and tab-bar CSS.
- * @example
- * <Segmented label="Theme" value={theme} options={['light', 'dark']} onChange={setTheme} />
- */
-export function Segmented<T extends string>({ value, options, onChange, label, setting }: {
-  /** Registry id of this row (see pages/settingRow.tsx). */
-  setting?: string
-  value: T
-  options: { value: T; label: ReactNode }[] | readonly T[]
-  onChange: (v: T) => void
-  label: string
-}) {
-  const opts = (options as unknown[]).map((o) => (typeof o === 'string' ? { value: o as T, label: o } : (o as { value: T; label: ReactNode })))
-  return (
-    <div className="seg" role="radiogroup" aria-label={label} data-setting={setting}>
-      {opts.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 /**
  * Label + control + error stack. `children` may be a function receiving the control id.
@@ -232,135 +190,9 @@ export function Field({ label, error, setting, children }: {
 }
 
 /**
- * Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)".
- * @example
- * <Combobox label="Model" value={model} options={models} onChange={setModel} />
+ * True while any dialog, menu or popover is open (used to suppress global shortcuts).
  */
-export function Combobox({ id, value, options, onChange, label }: {
-  id?: string; value: string; options: string[]; onChange(v: string): void; label?: string
-}) {
-  const [q, setQ] = useState('')
-  const [open, setOpen] = useState(false)
-  const [i, setI] = useState(0)
-  const known = options.includes(value)
-  // The list is fixed-positioned from the input's rect so no scrolling/overflow:hidden ancestor can clip it; it opens upward when there is more room above.
-  const wrap = useRef<HTMLDivElement>(null)
-  const [place, setPlace] = useState<CSSProperties>()
-  useLayoutEffect(() => {
-    if (!open) return
-    const calc = () => {
-      const r = wrap.current!.getBoundingClientRect()
-      const below = window.innerHeight - r.bottom - 12, above = r.top - 12
-      const up = below < 200 && above > below
-      setPlace({ position: 'fixed', left: r.left, width: r.width, right: 'auto', maxHeight: Math.max(96, Math.min(260, up ? above : below)), ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
-    }
-    calc()
-    window.addEventListener('resize', calc)
-    const onScroll = (e: Event) => { if (!(e.target as Element | null)?.classList?.contains?.('combo-list')) calc() }
-    window.addEventListener('scroll', onScroll, true)
-    return () => { window.removeEventListener('resize', calc); window.removeEventListener('scroll', onScroll, true) }
-  }, [open])
-  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()))
-  useEffect(() => { if (open) document.getElementById(`${id}-opt-${i}`)?.scrollIntoView?.({ block: 'nearest' }) }, [open, i, id])
-  const pick = (o: string) => { onChange(o); setOpen(false); setQ('') }
-  return (
-    <div className="combo" ref={wrap}>
-      <input
-        id={id} role="combobox" aria-label={label} aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
-        aria-invalid={!known && !!value}
-        value={open ? q : known ? value : value ? `Unknown (${value})` : ''}
-        placeholder={open ? (known ? value : 'Search…') : 'Pick one…'}
-        onFocus={() => { setOpen(true); setQ(''); setI(0) }}
-        onBlur={() => setOpen(false)}
-        onChange={(e) => { setQ(e.target.value); setOpen(true); setI(0) }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setI((n) => Math.max(0, Math.min(shown.length - 1, n + (e.key === 'ArrowDown' ? 1 : -1)))) }
-          else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[i]) pick(shown[i]!) }
-          else if (e.key === 'Escape') { setOpen(false); setQ('') }
-        }}
-      />
-      {open && (
-        <ul id={`${id}-list`} className="combo-list" role="listbox" style={place}>
-          {shown.length === 0 && <li className="hint">No match</li>}
-          {shown.map((o, n) => (
-            <li key={o} id={`${id}-opt-${n}`} role="option" aria-selected={o === value} className={n === i ? 'sel' : ''}
-              onMouseDown={(e) => { e.preventDefault(); pick(o) }} onMouseMove={() => setI(n)}>{o}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
-
-const modalStack: string[] = []
-/**
- * True while any `Modal` is open (used to suppress global shortcuts).
- */
-export const modalOpen = () => modalStack.length > 0
-
-/**
- * Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close.
- * @example
- * <Modal title="Rename" size="sm" onClose={close} footer={<button className="btn primary" onClick={save}>Save</button>}>
- *   <Field label="Name">{(id) => <input id={id} />}</Field>
- * </Modal>
- */
-export function Modal({ title, onClose, children, footer, size, label, dismissable = true }: {
-  title?: ReactNode
-  onClose: () => void
-  children: ReactNode
-  footer?: ReactNode
-  size?: 'sm' | 'lg' | 'xl'
-  /** aria-label when no visible title. */
-  label?: string
-  dismissable?: boolean
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-  const titleId = useId()
-
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
-    const el = ref.current
-    modalStack.push(titleId)
-    const first = el?.querySelector<HTMLElement>('[data-autofocus],[autofocus],input,textarea,select') ?? el?.querySelector<HTMLElement>(FOCUSABLE)
-    ;(first ?? el)?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (modalStack[modalStack.length - 1] !== titleId) return
-      if (e.key === 'Escape' && dismissable) { e.stopPropagation(); closeRef.current(); return }
-      if (e.key !== 'Tab' || !el) return
-      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE))
-      if (!items.length) { e.preventDefault(); return }
-      const a = items[0]
-      const z = items[items.length - 1]
-      if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus() }
-      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus() }
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => { document.removeEventListener('keydown', onKey, true); modalStack.splice(modalStack.indexOf(titleId), 1); prev?.focus?.() }
-  }, [dismissable, titleId])
-
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
-      <div
-        ref={ref} className={cx('modal', size)} role="dialog" aria-modal="true" tabIndex={-1}
-        aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : label}
-      >
-        {title && (
-          <div className="modal-head">
-            <h2 id={titleId}>{title}</h2>
-            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>}
-          </div>
-        )}
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
-      </div>
-    </div>
-  )
-}
+export const modalOpen = hasOpenLayer
 
 /** Fallback for lazy pages/panes. */
 export const PageFallback = () => <div className="page-fallback"><Spinner /></div>
@@ -398,13 +230,13 @@ export function ConfirmHost() {
   const r = confirmQ[0]
   if (!r) return null
   return (
-    <Modal
-      key={confirmQ.length + r.title} size="sm" title={r.title} onClose={() => resolveConfirm(false)}
+    <Dialog
+      key={confirmQ.length + r.title} size="sm" title={r.title} role={r.danger ? 'alertdialog' : 'dialog'} onClose={() => resolveConfirm(false)}
       footer={<>
-        <button className="btn ghost" onClick={() => resolveConfirm(false)}>Cancel</button>
-        <button className={cx('btn', r.danger ? 'danger' : 'primary')} autoFocus data-autofocus onClick={() => resolveConfirm(true)}>{r.confirmLabel ?? 'Confirm'}</button>
+        <Button variant="ghost" data-autofocus={r.danger ? true : undefined} onClick={() => resolveConfirm(false)}>Cancel</Button>
+        <Button variant={r.danger ? 'danger' : 'primary'} data-autofocus={r.danger ? undefined : true} onClick={() => resolveConfirm(true)}>{r.confirmLabel ?? 'Confirm'}</Button>
       </>}
-    >{r.body}</Modal>
+    >{r.body}</Dialog>
   )
 }
 
@@ -424,116 +256,7 @@ export function useNow(intervalMs = 1000, enabled = true): number {
  */
 export const useTimer = useNow
 
-/**
- * Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child.
- * @example
- * <Tip label="Close"><button className="btn sm ghost icon" aria-label="Close"><Icon name="x" size={14} /></button></Tip>
- */
-export function Tip({ label, side = 'bottom', children }: { label: ReactNode; side?: 'right' | 'bottom' | 'top'; children: ReactElement }) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
-  const ref = useRef<HTMLElement>(null)
-  const p = children.props as Record<string, ((e: never) => void) | undefined>
-  const show = () => {
-    const r = ref.current?.getBoundingClientRect() // null when the child dropped the ref or already unmounted
-    if (!r) return
-    const cx = Math.min(Math.max(r.left + r.width / 2, 140), window.innerWidth - 140)
-    setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
-  }
-  const hide = () => setPos(null)
-  // A shown tip never outlives its trigger's hover or focus: a menu opening under it, a key, a scroll, the window losing focus, or the pointer
-  // being somewhere else all close it (a missed mouseleave used to leave tips stuck, two at once).
-  useEffect(() => {
-    if (!pos) return
-    const away = (e: Event) => { if (e.type !== 'pointermove' || !ref.current?.contains(e.target as Node)) setPos(null) }
-    const evs = ['pointerdown', 'keydown', 'wheel', 'pointermove'] as const
-    evs.forEach((n) => document.addEventListener(n, away, true))
-    window.addEventListener('blur', hide)
-    window.addEventListener('scroll', hide, true)
-    return () => { evs.forEach((n) => document.removeEventListener(n, away, true)); window.removeEventListener('blur', hide); window.removeEventListener('scroll', hide, true) }
-  }, [pos])
-  return (
-    <>
-      {cloneElement(children as ReactElement<Record<string, unknown>>, {
-        ref,
-        onMouseEnter: (e: never) => { p.onMouseEnter?.(e); show() },
-        onMouseLeave: (e: never) => { p.onMouseLeave?.(e); hide() },
-        onFocus: (e: React.FocusEvent<HTMLElement>) => { p.onFocus?.(e as never); if (e.currentTarget.matches(':focus-visible')) show() },
-        onBlur: (e: never) => { p.onBlur?.(e); hide() },
-        onClick: (e: never) => { hide(); p.onClick?.(e) },
-      })}
-      {pos && createPortal(<div className={`tip ${side}`} role="presentation" style={{ left: pos.x, top: pos.y }}>{label}</div>, document.body)}
-    </>
-  )
-}
-
-/** One selectable menu row; `danger` renders it red, `checked` shows a check mark. */
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
-/** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
-export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
-
-/**
- * Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list.
- * @example
- * <ContextMenu x={pt.x} y={pt.y} onClose={() => setPt(null)} items={[{ label: 'Rename', icon: 'edit', onSelect: rename }, 'sep', { label: 'Delete', danger: true, onSelect: del }]} />
- */
-export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose(): void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState({ x, y })
-  const [openSub, setOpenSub] = useState<string | null>(null)
-  // Keep the whole menu on screen: re-clamp whenever it grows (a submenu opening) or the window resizes; CSS max-height + scroll covers taller-than-window menus.
-  const [vw, setVw] = useState(0)
-  useEffect(() => {
-    const on = () => setVw((n) => n + 1)
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-  useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect()
-    if (!r) return
-    setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
-  }, [x, y, openSub, vw])
-  useEffect(() => { const m = ref.current; if (m && !m.contains(document.activeElement)) (m.querySelector<HTMLElement>('button:not(:disabled)') ?? m).focus() }, [items]) // focus the first live item; again when async items replace the focused one (version history loads after it opens) or the first is disabled: without focus inside, Esc never reaches the menu
-  useEffect(() => {
-    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
-    window.addEventListener('mousedown', down)
-    return () => window.removeEventListener('mousedown', down)
-  }, [onClose])
-  const key = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); return onClose() }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
-    const b = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])
-    if (!b.length) return
-    const i = b.indexOf(document.activeElement as HTMLElement)
-    b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
-  }
-  return createPortal(
-    <div ref={ref} className="ctx-menu" role="menu" tabIndex={-1} style={{ left: pos.x, top: pos.y }} onKeyDown={key}
-      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) onClose() }} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it, i) => it === 'sep' ? <div key={i} className="ctx-sep" role="separator" /> : 'sub' in it ? (
-        <div key={it.label}>
-          <button role="menuitem" className="ctx-item" aria-haspopup="menu" aria-expanded={openSub === it.label} onClick={() => setOpenSub(openSub === it.label ? null : it.label)}>
-            {it.icon && <Icon name={it.icon} size={16} />}{it.label}<span className="spacer" /><span className={`ctx-chev${openSub === it.label ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
-          </button>
-          {openSub === it.label && (
-            <div className="ctx-sub" role="menu" aria-label={it.label}>
-              {it.sub.map((c) => (
-                <button key={c.label} role="menuitemcheckbox" aria-checked={!!c.checked} className="ctx-item" onClick={() => { c.onSelect(); if (!c.keepOpen) onClose() }}>
-                  <span className="ctx-check">{c.checked && <Icon name="check" size={13} />}</span>{c.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : (
-        <button key={it.label} role="menuitem" className={`ctx-item${it.danger ? ' danger' : ''}`} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
-          {it.icon && <Icon name={it.icon} size={16} />}{it.label}{it.checked && <><span className="spacer" /><Icon name="check" size={13} /></>}
-        </button>
-      ))}
-    </div>, document.body)
-}
-
-// The shared primitives (ui/, see THIRD_PARTY_NOTICES.md). Legacy names above (Switch, Combobox, Modal, ContextMenu, Tip, Segmented) keep their own implementations until
-// PR B migrates callers; the new equivalents are `Dialog`, `Tooltip`, `SegmentedControl` here and `Switch`, `Combobox`, `ContextMenu` from './ui/index'.
-export { Button, Tooltip, Popover, Menu, MenuTrigger, Dialog, SegmentedControl, Checkbox, RadioGroup, Select, ToastHost, toast, dismissToast } from './ui/index'
+// The shared primitives (ui/, see THIRD_PARTY_NOTICES.md). Switch, Combobox, Modal, ContextMenu, Tip and Segmented are the legacy APIs on top of them (ui/legacy.tsx).
+export { Button, Tooltip, Popover, Menu, MenuTrigger, Dialog, SegmentedControl, Checkbox, RadioGroup, Select, ToastHost, toast, dismissToast, Switch } from './ui/index'
+export { ComboboxAdapter as Combobox, ContextMenuAdapter as ContextMenu, ModalAdapter as Modal, SegmentedAdapter as Segmented, TipAdapter as Tip, type MenuItem, type MenuLeaf } from './ui/legacy'
 export type { ButtonProps, TooltipProps, PopoverProps, MenuProps, MenuEntry, MenuGroup, DialogProps, SegmentOption, SelectOption, ToastItem, ToastOptions, ToastKind } from './ui/index'

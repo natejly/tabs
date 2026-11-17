@@ -38,8 +38,8 @@ test('Models: Connect before Models; no Routines or Usage. Routines are on the B
   await expect(s.getByRole('heading', { name: /Routines/ })).toHaveCount(0)
   await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible() // the daily limits are the Spending section here
   await openBotSettings(page, 'routines')
-  await expect(page.locator('.modal').getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
-  await expect(page.locator('.modal').getByRole('combobox', { name: 'Default model', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /Routines/ }).first()).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Default model', exact: true })).toHaveCount(0)
 })
 
 for (const [target, label] of [['settings:voice', 'Voice & shortcuts'], ['settings:usage', 'Models'], ['settings:models', 'Models']] as const) {
