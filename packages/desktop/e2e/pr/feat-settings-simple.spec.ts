@@ -102,7 +102,7 @@ test('the daily limit still saves the same budget fields, now from Models', asyn
   await expect(page.getByRole('combobox', { name: 'Daily limit, all Bots' })).toBeVisible()
 })
 
-test('at 900px the page list still works as the nav, and below 760px it is a select', async ({ page, env }) => {
+test('at 900px the page list still works as the nav, and below 760px it is a select', async ({ page, env, size }) => {
   await setMainSize(env.app, page, 900, 700)
   await openSettings(page)
   expect(await names(page)).toEqual(PLAIN)
@@ -114,7 +114,7 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
   await expect(page.getByLabel('Settings page', { exact: true })).toBeVisible()
   await page.getByLabel('Settings page', { exact: true }).selectOption({ label: 'Models' })
   await expect(page.locator('.settings-page').getByRole('heading', { name: 'Spending' })).toBeVisible()
-  await setMainSize(env.app, page, env.size.width, env.size.height)
+  await setMainSize(env.app, page, size.width, size.height)
 })
 
 // Screenshots for review (not part of the gate): SETTINGS_SHOTS=<dir> pnpm exec playwright test ... -g screenshots
