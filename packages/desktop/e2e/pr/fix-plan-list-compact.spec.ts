@@ -44,14 +44,14 @@ test('Todo pane plan card: one card, 15px rows 28px apart, 14px icons', async ({
       card: [cs(c).borderTopWidth, cs(c).borderTopLeftRadius], itemBorder: items.map((i) => cs(i).borderTopWidth), itemBg: items.map((i) => cs(i).backgroundColor),
       fs: cs(c.querySelector('.plan-content')!).fontSize, spin: [(c.querySelector('.plan-spin') as HTMLElement).offsetWidth, (c.querySelector('.plan-spin') as HTMLElement).offsetHeight], ring: box('.plan-ring'), check: box('.plan-completed .plan-ico svg'),
       run: cs(items[0]!.querySelector('.plan-content')!).color, pend: cs(items[1]!.querySelector('.plan-content')!).color,
-      after: c.querySelectorAll('.plan-after').length,
+      after: c.querySelectorAll('.plan-after').length, reasons: c.querySelectorAll('.plan-reason').length,
       pitch: [0].map((i) => Math.round(tops[i + 1]! - tops[i]!)),
     }
   })
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/plan-compact-${theme}.png` }); await card.screenshot({ path: `${SHOTS}/plan-compact-card-${theme}.png` }) }
   expect(m.card).toEqual(['1px', '12px']); expect(m.itemBorder.every((b) => b === '0px')).toBe(true); expect(m.itemBg.every((b) => b === 'rgba(0, 0, 0, 0)')).toBe(true)
   expect(m.fs).toBe('15px'); expect(m.spin).toEqual([14, 14]); expect(m.ring).toEqual([14, 14]); expect(m.check).toEqual([14, 14])
-  expect(m.run).not.toBe(m.pend); expect(m.after).toBe(2)
+  expect(m.run).not.toBe(m.pend); expect(m.after).toBe(2); expect(m.reasons).toBe(0) // 'waiting on' is not repeated beside after:
   for (const p of m.pitch) expect(Math.abs(p - 28)).toBeLessThanOrEqual(1)
 
   await call(e, 'POST', `/api/agents/${bot.id}/interrupt`).catch(() => {})
