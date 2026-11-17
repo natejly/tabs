@@ -1,9 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ScopedBot, useApp } from '../context'
-import { registerTabKind, type TabViewProps } from '../lib/tabKinds'
-import { replaceItem } from '../lib/stage'
+import { registerTabKind, type TabCloseEnv, type TabViewProps } from '../lib/tabKinds'
+import { replaceItem, type StageItem } from '../lib/stage'
 import { forgetWeb, handedSiteOf, isHanded, markHanded, newWebTab } from '../lib/webTab'
 import { takeBack as takeBackLogin } from '../lib/handOff'
+import { api } from '../api'
+import { botWebEntry, botWebHeld } from '../lib/botWeb'
+import { feedSend, feedStateOf } from '../lib/browserFeed'
+import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
@@ -78,7 +82,18 @@ function FileTab(p: TabViewProps) {
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
 registerTabKind({ kind: 'preview', icon: 'globe', component: Preview })
 registerTabKind({ kind: 'web', icon: 'globe', title: (t) => t.title || 'New page', component: Web, onClose: (t) => forgetWeb(t.ref) })
-registerTabKind({ kind: 'botweb', icon: 'globe', title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense> })
+/** Closing the page a Bot is working in stops that run: ask first ("Stop Kite?"). Any other Bot tab closes plainly. */
+async function confirmDriven(t: StageItem, env: TabCloseEnv): Promise<boolean> {
+  const bot = env.agents.find((a) => a.id === t.botId), st = feedStateOf(t.botId), e = botWebEntry(t.ref)
+  const driven = (bot?.status === 'working' || bot?.status === 'thinking') && !st?.held && !!st?.tabId && e?.wc !== undefined && st.tabId === `t${e.wc}`
+  if (!driven) return true
+  const name = bot?.name ?? 'the Bot'
+  if (!(await askConfirm({ title: `Stop ${name}?`, body: `${name} is working in this tab. Closing it stops the run.`, confirmLabel: 'Stop and close', danger: true }))) return false
+  await api.interrupt(t.botId).catch(() => {})
+  return true
+}
+registerTabKind({ kind: 'botweb', icon: 'globe', canClose: confirmDriven, onClose: (t) => { const st = feedStateOf(t.botId), e = botWebEntry(t.ref); if (botWebHeld(t.ref) || (st?.held && e?.wc !== undefined && st.tabId === `t${e.wc}`)) feedSend(t.botId, { t: 'control', on: false }) }, // closing a page you hold gives it back (the Bot would stay paused on a page that is gone)
+  title: (t) => t.title || 'Bot browser', component: (p: TabViewProps) => <Suspense fallback={null}><BotWebTab {...p} /></Suspense> })
 registerTabKind({ kind: 'browser', icon: 'globe', title: (t) => t.title || 'Browser', component: BrowserKind })
 registerTabKind({ kind: 'viewer', icon: 'panel', component: ItemView })
 /** Details, Computer, Context and the other Bot panels that used to live in the ⌘I pane. */

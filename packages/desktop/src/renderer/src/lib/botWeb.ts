@@ -6,16 +6,38 @@ import { useSyncExternalStore } from 'react'
  * the host, main's requests and the tab's pane.
  */
 export interface BotWebEntry { key: string; agentId: string; url: string; /** The guest webContents id once mounted: the relay's tab id is `t<this>`. */ wc?: number }
-interface Slice { entries: BotWebEntry[]; held: Record<string, boolean> }
-let state: Slice = { entries: [], held: {} }
+/** Where a page is, read from its own webview (the Bot's feed only knows the tab the Bot last acted on). */
+export interface BotWebPage { url: string; title: string; canBack: boolean; canForward: boolean }
+/** The Bot just clicked or typed here: the element's box in page pixels, drawn as a ring for a moment. `n` makes a repeat on the same box a new act. */
+export interface BotWebAct { kind: 'click' | 'type'; rect: { x: number; y: number; w: number; h: number }; at: number; n: number }
+interface Slice { entries: BotWebEntry[]; held: Record<string, boolean>; pages: Record<string, BotWebPage>; acts: Record<string, BotWebAct>; hover: Record<string, boolean> }
+let state: Slice = { entries: [], held: {}, pages: {}, acts: {}, hover: {} }
 const subs = new Set<() => void>()
 const set = (s: Slice) => { state = s; subs.forEach((f) => f()) }
 const slots = new Map<string, HTMLElement>()
 
 export const addBotWeb = (e: BotWebEntry): void => { if (!state.entries.some((x) => x.key === e.key)) set({ ...state, entries: [...state.entries, e] }) }
-export const removeBotWeb = (key: string): void => { slots.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: Object.fromEntries(Object.entries(state.held).filter(([k]) => k !== key)) }) }
+const without = <T,>(m: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key))
+export const removeBotWeb = (key: string): void => { slots.delete(key); ctls.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key) }) }
+export function setBotWebPage(key: string, p: BotWebPage): void { const o = state.pages[key]; if (!o || o.url !== p.url || o.title !== p.title || o.canBack !== p.canBack || o.canForward !== p.canForward) set({ ...state, pages: { ...state.pages, [key]: p } }) }
+export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'rect'>): void { set({ ...state, acts: { ...state.acts, [key]: { ...a, at: Date.now(), n: (state.acts[key]?.n ?? 0) + 1 } } }) }
+/** The pointer is over the page's (view-only) stage: the "You're watching" hint shows. */
+export function setBotWebHover(key: string, on: boolean): void { if (!!state.hover[key] !== on) set({ ...state, hover: { ...state.hover, [key]: on } }) }
+/** The webview's own back, forward and reload, for the owner while holding the page (the address stays read only). */
+export interface BotWebCtl { back(): void; forward(): void; reload(): void }
+const ctls = new Map<string, BotWebCtl>()
+export const registerBotWebCtl = (key: string, c: BotWebCtl): (() => void) => { ctls.set(key, c); return () => { if (ctls.get(key) === c) ctls.delete(key) } }
+export const botWebCtl = (key: string): BotWebCtl | undefined => ctls.get(key)
+/** The layer the webviews are drawn in: popovers over a page render here too (the page is above the rest of the window). */
+let layerEl: HTMLElement | null = null
+export const setBotWebLayer = (el: HTMLElement | null): void => { layerEl = el; subs.forEach((f) => f()) }
+export const botWebLayer = (): HTMLElement | null => layerEl
 /** The webview mounted: remember its guest id so a Bot's "current tab" (a relay tab id) can be matched to it. */
 export const setBotWebGuest = (key: string, wc: number): void => set({ ...state, entries: state.entries.map((x) => (x.key === key ? { ...x, wc } : x)) })
+/** The key of the page this Bot's relay tab id (`t<webContentsId>`) belongs to. */
+export const botWebKeyOfTab = (agentId: string, tabId: string | undefined): string | undefined => state.entries.find((x) => x.agentId === agentId && x.wc !== undefined && `t${x.wc}` === tabId)?.key
+export const botWebEntry = (key: string): BotWebEntry | undefined => state.entries.find((x) => x.key === key)
+export const botWebHeld = (key: string): boolean => !!state.held[key]
 export const hasBotWeb = (key: string): boolean => state.entries.some((x) => x.key === key)
 /** The owner holds this tab (Take over): its page takes pointer and keys. Otherwise the page is view-only. */
 export const setBotWebHeld = (key: string, held: boolean): void => { if (!!state.held[key] !== held) set({ ...state, held: { ...state.held, [key]: held } }) }
@@ -26,4 +48,4 @@ export const botWebSlot = (key: string): HTMLElement | undefined => slots.get(ke
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
 export const useBotWeb = (): Slice => useSyncExternalStore(subscribe, () => state)
 /** Test hook. */
-export const resetBotWeb = (): void => { slots.clear(); set({ entries: [], held: {} }) }
+export const resetBotWeb = (): void => { slots.clear(); ctls.clear(); set({ entries: [], held: {}, pages: {}, acts: {}, hover: {} }) }

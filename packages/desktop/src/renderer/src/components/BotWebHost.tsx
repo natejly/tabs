@@ -1,11 +1,16 @@
-import { createElement, useEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { botPartition } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
-import { addBotWeb, botWebSlot, hasBotWeb, removeBotWeb, setBotWebGuest, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { useApp } from '../context'
+import { addBotWeb, botWebLayer, botWebSlot, hasBotWeb, registerBotWebCtl, removeBotWeb, setBotWebAct, setBotWebGuest, setBotWebLayer, setBotWebPage, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { botStyleOf } from '../lib/botColor'
+import { useBrowserFeed } from '../lib/browserFeed'
+import { presentTense } from '../lib/browserTabs'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import './botweb.css'
 
-interface Webview extends HTMLElement { getURL(): string; getTitle(): string; getWebContentsId(): number }
+interface Webview extends HTMLElement { getURL(): string; getTitle(): string; getWebContentsId(): number; goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean }
 const OFF = { left: 0, top: 0, width: 1280, height: 800, opacity: 0 } // not shown: full size and in the viewport at opacity 0 so it keeps painting (display:none and visibility:hidden both stop it, and a screenshot or click then never answers)
 
 /** One Bot page. Mounted while its tab exists; moved over its pane when shown, parked full-size and invisible otherwise. */
@@ -18,10 +23,18 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     const el = wv.current
     if (!el) return
     const ready = () => { try { const g = el.getWebContentsId(); setBotWebGuest(e.key, g); void window.desktop.botweb?.ready(e.key, g) } catch { /* not attached */ } }
-    const title = () => { try { const t = el.getTitle(); stageDispatch({ t: 'patch', id, patch: { title: t || webLabel(el.getURL()) } }) } catch { /* gone */ } }
+    const title = () => {
+      try {
+        const t = el.getTitle(), u = el.getURL()
+        stageDispatch({ t: 'patch', id, patch: { title: t || webLabel(u) } })
+        setBotWebPage(e.key, { url: u, title: t, canBack: el.canGoBack(), canForward: el.canGoForward() })
+      } catch { /* gone */ }
+    }
+    const evs = ['page-title-updated', 'did-navigate', 'did-navigate-in-page', 'did-stop-loading']
     el.addEventListener('dom-ready', ready, { once: true })
-    for (const n of ['page-title-updated', 'did-navigate', 'did-stop-loading']) el.addEventListener(n, title)
-    return () => { el.removeEventListener('dom-ready', ready); for (const n of ['page-title-updated', 'did-navigate', 'did-stop-loading']) el.removeEventListener(n, title) }
+    for (const n of evs) el.addEventListener(n, title)
+    const off = registerBotWebCtl(e.key, { back: () => { try { el.goBack() } catch { /* not attached */ } }, forward: () => { try { el.goForward() } catch { /* not attached */ } }, reload: () => { try { el.reload() } catch { /* not attached */ } } })
+    return () => { el.removeEventListener('dom-ready', ready); for (const n of evs) el.removeEventListener(n, title); off() }
   }, [e.key, id])
   // Follow the pane's stage (it moves with the Stage's divider and split, so poll the frame; two rect reads per frame at most).
   useEffect(() => {
@@ -40,12 +53,60 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     return () => cancelAnimationFrame(raf)
   }, [e.key, layer])
   const mine = !!held[e.key]
-  return createElement('webview', {
-    ref: wv, partition: botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
-    style: box ? { ...box } : { ...OFF },
-    // view-only unless the owner took over: no pointer, no focus (inert) so a stray click or Tab never reaches the Bot's page
-    ...(box && mine ? {} : { inert: '' }),
-  })
+  return <>
+    {createElement('webview', {
+      ref: wv, partition: botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
+      style: box ? { ...box } : { ...OFF },
+      // view-only unless the owner took over: no pointer, no focus (inert) so a stray click or Tab never reaches the Bot's page
+      ...(box && mine ? {} : { inert: '' }),
+    })}
+    {box && <Overlay e={e} box={box} />}
+  </>
+}
+
+const RING_MS = 2200
+/** What the Bot is doing on its page, drawn above the webview (the page is a separate surface, so this lives in the same layer): a Bot-colored ring on the element it acts on, one short caption, and the hint while you only watch. */
+function Overlay({ e, box }: { e: BotWebEntry; box: { left: number; top: number; width: number; height: number } }) {
+  const { agents } = useApp()
+  const { acts, hover, held } = useBotWeb()
+  const { state } = useBrowserFeed(e.agentId, true)
+  const bot = agents.find((a) => a.id === e.agentId)
+  const act = acts[e.key]
+  const [, tick] = useState(0)
+  useEffect(() => { if (!act) return; const t = setTimeout(() => tick((n) => n + 1), Math.max(0, RING_MS - (Date.now() - act.at)) + 20); return () => clearTimeout(t) }, [act])
+  const lit = !!state?.desktop && e.wc !== undefined && `t${e.wc}` === state.tabId // the tab the Bot last acted on
+  const mine = !!held[e.key]
+  const working = bot?.status === 'working' || bot?.status === 'thinking'
+  const fresh = !!act && Date.now() - act.at < RING_MS
+  const step = state?.steps.find((s) => s.state === 'current')
+  const caption = lit && !mine && (fresh || working) ? (step ? presentTense(step.text) : act ? (act.kind === 'type' ? 'Typing' : 'Clicking') : '') : ''
+  const rect = lit && !mine && fresh && act ? { x: Math.max(0, act.rect.x - 2), y: Math.max(0, act.rect.y - 2), w: Math.min(box.width, act.rect.w + 4), h: Math.min(box.height, act.rect.h + 4) } : null
+  const hint = !!hover[e.key] && !mine && !!state?.desktop
+  if (!caption && !rect && !hint) return null
+  const below = rect ? rect.y + rect.h + 40 < box.height : true
+  const cap: CSSProperties = rect
+    ? { left: Math.min(Math.max(0, rect.x), Math.max(0, box.width - 240)), top: below ? rect.y + rect.h + 8 : Math.max(0, rect.y - 32) }
+    : { left: '50%', top: 8, transform: 'translateX(-50%)' }
+  return (
+    <div className="bw-ov bot-scope" style={{ ...botStyleOf(bot), left: box.left, top: box.top, width: box.width, height: box.height }} aria-hidden={hint && !caption ? undefined : true}>
+      {rect && <div className="bw-ring" data-testid="act-ring" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} />}
+      {caption && <div className="bw-cap" data-testid="act-caption" style={cap}><span className="bw-cap-dot" />{caption}</div>}
+      {hint && <div className="bw-hint">You&apos;re watching. Take over to click.</div>}
+    </div>
+  )
+}
+
+/** Renders `children` in the webview layer at the anchor's edge: popovers over a Bot page must sit above the page itself. */
+export function LayerPortal({ anchor, align = 'right', children }: { anchor: HTMLElement | null; align?: 'left' | 'right'; children: ReactNode }) {
+  useBotWeb() // the layer registers after first paint
+  const layer = botWebLayer()
+  const [at, setAt] = useState<{ top: number; left?: number; right?: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!anchor || !layer) return
+    const a = anchor.getBoundingClientRect(), l = layer.getBoundingClientRect()
+    setAt({ top: Math.round(a.bottom - l.top + 4), ...(align === 'right' ? { right: Math.round(l.right - a.right) } : { left: Math.round(a.left - l.left) }) })
+  }, [anchor, layer, align])
+  return layer && at ? createPortal(<div className="bw-pop bot-scope" style={at}>{children}</div>, layer) : null
 }
 
 /**
@@ -57,7 +118,7 @@ export function BotWebHost() {
   const wb = useStage()
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
-  useEffect(() => setEl(layer.current), [])
+  useEffect(() => { setEl(layer.current); setBotWebLayer(layer.current); return () => setBotWebLayer(null) }, [])
   useEffect(() => {
     const d = window.desktop.botweb
     if (!d) return
@@ -65,6 +126,7 @@ export function BotWebHost() {
       d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }),
       d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
       d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
+      d.onAct((m) => setBotWebAct(m.key, m)),
     ]
     return () => offs.forEach((f) => f())
   }, [])
