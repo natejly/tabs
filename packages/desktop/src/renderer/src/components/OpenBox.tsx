@@ -99,6 +99,7 @@ export function OpenBox() {
   }
   const onKey = (e: React.KeyboardEvent) => {
     const n = all.length
+    if (e.key === 'Tab') { e.preventDefault(); input.current?.focus(); return } // the field is the only stop: focus never leaves the box for the window behind it
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (fileMode) { setFileMode(false); input.current?.focus() } else close() }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i + 1) % n : 0)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setComp(''); setIdx((i) => (n ? (i - 1 + n) % n : 0)) }

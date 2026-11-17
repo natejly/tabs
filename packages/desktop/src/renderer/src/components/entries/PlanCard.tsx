@@ -29,7 +29,7 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
   const card = ({ id, item: t, state }: PlanRow) => {
     const names = (t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => byId.get(d)?.content ?? d)
     const bad = state === 'blocked' || state === 'failed'
-    const detail = t.reason || t.result
+    const detail = (t.reason || t.result)?.replace(/^(waiting on )(.+)$/i, (_m, p: string, ids: string) => p + ids.split(/,\s*/).map((i) => byId.get(i)?.content ?? i).join(', ')) // "waiting on s0" names the step, not its id
     return (
       <div key={id} className={`plan-item plan-${state}${bad ? ' is-blocked' : ''}`} role="listitem">
         <span className="plan-ico" title={LABEL[state] ?? state}>
