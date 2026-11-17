@@ -64,7 +64,6 @@ export function VoiceSection() {
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
       <SettingRow setting="voice.dictation-key" label="Dictate in a chat"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       <SettingRow setting="voice.sidebar-key" label="Hide the sidebar"><span className="hint">{sidebarKeyLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
-      <SettingRow setting="voice.thread-keys" label="Open box and close item"><span className="hint">{threadKeysLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="voice.voice" label="Voice">
         {(id) => (
@@ -110,9 +109,6 @@ export function VoiceMore() {
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow setting="voice.model" label="Spoken replies" desc={devModeHint(vs.voiceModel)}>
-        {(id) => <ModelPicker id={id} label="Spoken replies" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
-      </SettingRow>
       <SettingRow setting="voice.on-device" label="Keep my speech on this Mac" desc="Turns speech into text on this Mac instead of online.">
         <Switch checked={vs.transcriber === 'apple'} label="Keep my speech on this Mac" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
       </SettingRow>

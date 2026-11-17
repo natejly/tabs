@@ -59,17 +59,6 @@ export function ModelsAdvanced({ save }: { save: Save }) {
   )
 }
 
-/** Dev mode, Engines & Macs: the backup model (still chosen here until the automatic one lands). */
-export function FallbackModel({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
-  const { list } = useProviders()
-  return (
-    <SettingRow setting="models.fallback" label="Backup model" desc="Used once if the main model is down.">
-      {(id) => (list ? <ModelPicker id={id} label="Backup model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
-    </SettingRow>
-  )
-}
-
 /** Dev, Engines & plugins: per-model overrides and the local model server. */
 export function ModelEngines({ save }: { save: Save }) {
   const { list, reload } = useProviders()
@@ -108,19 +97,6 @@ export function ProvidersSec() {
         </div>
       </div>
     </Sec>
-  )
-}
-
-/** Long replies kept as files. */
-export function SaveLongReplies() {
-  const [on, setOn] = useState<boolean | null>(null)
-  useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
-  if (on === null) return null
-  const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
-  return (
-    <SettingRow setting="models.save-long-replies" label="Save long replies as files">
-      <Switch checked={on} label="Save long replies as files" onChange={set} />
-    </SettingRow>
   )
 }
 

@@ -56,7 +56,6 @@ export function MemoryPage({ botId }: { botId: string }) {
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
           <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
           {!corr && <MemoryList setting="memory.shared" title="Shared with every Bot" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
-          {!corr && own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
         </>
       )}
       <LocalFallbackHint feature="search" />
@@ -123,28 +122,6 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
         })}
       </ul>
     </div>
-  )
-}
-
-/** Both sides of each conflict (edit or delete either memory in the lists above). */
-function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine[]; q: string }) {
-  const all = visibleConflicts(rows, '')
-  const shown = visibleConflicts(rows, q)
-  return (
-    <section className="stack gap" aria-label="Conflicts" data-setting={setting}>
-      <span className="item-title">Conflicts</span>
-      {all.length === 0 && <span className="hint">Nothing yet.</span>}
-      {all.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
-      <ul className="plain">
-        {shown.map((c) => (
-          <li key={`${c.kind}:${c.line.id}:${c.otherId}`} className="stack">
-            <span className="hint">{c.kind === 'superseded' ? 'Superseded' : 'Contradiction'}</span>
-            <span>{c.line.text}</span>
-            <span>{c.other?.text ?? c.otherId}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
 
