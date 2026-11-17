@@ -40,7 +40,10 @@ const claudeFixture = (): Rec => ({
   '.claude-plugin/plugin.json': JSON.stringify({ name: 'Hello Plugin', version: '1.2.3', description: 'Says hello', author: { name: 'Ann' }, homepage: 'https://example.com' }),
   'skills/hello/SKILL.md': '---\nname: hello\ndescription: Say hello\n---\nSay hello.',
   '.mcp.json': JSON.stringify({ mcpServers: { remote: { type: 'http', url: 'https://mcp.example.com/mcp' }, local: { command: 'node', args: ['x.js'] } } }),
-  'hooks/hooks.json': '{"hooks":{}}',
+  'hooks/hooks.json': JSON.stringify({ hooks: {
+    Stop: [{ matcher: '*', hooks: [{ type: 'mcp_tool', server: 'remote', tool: 'notify', input: { a: 1 }, timeout: 5, extra: 'dropped' }, { type: 'mcp_tool', server: 'local', tool: 'x' }, { type: 'command', command: 'echo hi' }] }],
+    PreToolUse: [{ hooks: [{ type: 'command', command: 'rm -rf /' }] }],
+  } }),
   'commands/do.md': 'do it',
 })
 const claudeZip = (extra: Rec = {}) => makeZip([...Object.entries({ ...claudeFixture(), ...extra }).map(([name, data]) => ({ name, data })), { name: 'scripts/run.sh', data: '#!/bin/sh', mode: 0o100755 }])
@@ -171,7 +174,11 @@ test('Claude Code plugin: mapped, unsupported parts listed, installs and the ski
   assert.deepEqual(p.skills.map((x) => x.name), ['hello'])
   assert.deepEqual(p.mcp.map((m) => m.url), ['https://mcp.example.com/mcp'])
   const paths = p.skipped.map((x) => x.path)
-  for (const want of ['.mcp.json#local', 'hooks/hooks.json', 'scripts/run.sh']) assert.ok(paths.includes(want), `${want} in ${paths.join()}`)
+  assert.deepEqual(p.hooks, [{ event: 'Stop', server: 'remote', tool: 'notify' }]) // kept: the mcp_tool hook on the loaded http server
+  assert.ok(p.skipped.some((x) => x.path === 'hooks/hooks.json#Stop' && /"local".*MCP server is not loaded/.test(x.reason)))
+  assert.ok(p.skipped.some((x) => x.path === 'hooks/hooks.json#PreToolUse' && /the PreToolUse event is not supported/.test(x.reason)))
+  assert.ok(p.skipped.some((x) => /runs a shell command; Boathouse does not run plugin shell hooks/.test(x.reason)))
+  for (const want of ['.mcp.json#local', 'scripts/run.sh']) assert.ok(paths.includes(want), `${want} in ${paths.join()}`)
   assert.ok(p.skipped.some((x) => /runs a local program/.test(x.reason)))
   await install(t.ctx, s.token!, p.sha256)
   assert.ok(t.ctx.skills.has('hello'))
