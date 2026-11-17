@@ -104,9 +104,7 @@ function StopAll() {
 
 /** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules are Dev mode (Agent tuning). */
 export function SafetyPage({ save }: { save: Save }) {
-  const { settings, agents, select } = useApp()
-  const waitingBots = agents.filter((b) => b.status === 'waiting')
-  const waiting = waitingBots.length
+  const { settings } = useApp()
   const shown = displayedAutonomy(settings)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   const [local, setLocal] = useState<PermissionLevel | null>(null)
@@ -130,7 +128,6 @@ export function SafetyPage({ save }: { save: Save }) {
         <SettingRow setting="autonomy.level" label="How much Bots do on their own" desc={shown === 'custom' ? 'Pick a step to reset the custom areas.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
         </SettingRow>
-        <SettingRow setting="autonomy.waiting" label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'Bot is' : 'Bots are'} waiting for you in ${waiting === 1 ? 'its chat' : 'their chats'}.`}>{waiting > 0 && <button type="button" className="btn sm" onClick={() => select(waitingBots[0]!.id, { open: true })}>Open the chat</button>}</SettingRow>
         <div className="stack gap"><span className="item-title">Always ask me before</span><DangerList save={save} /></div>
         <TrustedDomains save={save} />
       </Sec>

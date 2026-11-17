@@ -78,18 +78,11 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.accent', 'Accent', 'general', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'general', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
   e('appearance.text-size', 'Text size', 'general', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),
-  e('appearance.corner-radius', 'Corner radius', 'general', { tier: 'more', key: 'radius', kw: ['round', 'sharp'] }),
-  e('appearance.chat-width', 'Chat width', 'general', { tier: 'more', key: 'chatWidth', kw: ['narrow', 'wide'] }),
-  e('appearance.bubbles', 'Message bubbles', 'general', { tier: 'more', key: 'messageBubbles' }),
-  e('appearance.doc-diffs', 'Show Bot edits in documents', 'general', { key: 'docDiffs', kw: ['changes', 'undo'], was: ['Show document diffs for agent edits'] }),
   e('appearance.dashboard-style', 'Style of pages a Bot builds', 'advanced', { key: 'dashboardStyle', kw: ['pages', 'generated ui'], was: ['Dashboard style'] }),
-  e('appearance.style-prompt', 'Describe your style', 'general', { key: 'dashboardStylePrompt', cond: true, was: ['Custom style prompt'] }),
-  e('appearance.avatar', 'Animated avatar', 'general', { scope: 'mac', cond: true, kw: ['presence', 'motion'] }),
 
   // Autonomy
   e('autonomy.level', 'How much the Bot does on its own', 'safety', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask first', 'review then act', 'act on its own', 'permissions'], was: ['Approvals', 'Permissions'] }),
   e('autonomy.override', 'Custom settings', 'advanced/tuning', { tier: 'dev', key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
-  e('autonomy.waiting', 'Waiting on you', 'safety', { ios: true, kw: ['inbox', 'requests'] }),
   e('autonomy.danger', 'Always ask me before', 'safety', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
   e('autonomy.allow-rules', 'Always allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.allowInstructions', kw: ['standing rules'], was: ['Allow rules'] }),
   e('autonomy.block-rules', 'Never allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
@@ -128,10 +121,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // Voice (the Voice page hosts dictation and instant commands; the notch rows live on Appearance)
   e('voice.dictation-key', 'Dictate in a chat', 'voice', { g: 'voice', scope: 'mac', kw: ['hold fn', 'composer', 'shortcut'], was: ['Dictation'] }),
   e('voice.sidebar-key', 'Hide the sidebar', 'voice', { g: 'voice', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
-  e('voice.thread-keys', 'New tab and close tab', 'voice', { g: 'voice', scope: 'mac', kw: ['command t', 'command w', 'close tab', 'new tab', 'new thread', 'archive', 'shortcut'] }),
   e('voice.voice', 'Voice', 'voice', { g: 'voice', scope: 'mac', key: 'voice.openaiVoice', kw: ['speech', 'sample', 'say'] }),
   e('voice.speed', 'Speaking speed', 'voice', { g: 'voice', scope: 'mac', key: 'voice.speechWpm', kw: ['wpm', 'rate', 'talk speed'], was: ['Live voice speed'] }),
-  e('voice.model', 'Spoken replies', 'voice', { tier: 'dev', g: 'voice', scope: 'mac', key: 'voice.voiceModel', kw: ['fast', 'same as the bot', 'model'], was: ['Spoken replies model'] }),
   e('voice.wake', 'Wake word', 'voice', { g: 'voice', scope: 'mac', key: 'voice.wake', kw: ['hey boathouse', 'hands free'] }),
   e('voice.on-device', 'Keep my speech on this Mac', 'advanced', { g: 'voice', scope: 'mac', key: 'voice.transcriber', kw: ['apple', 'local', 'transcription'], was: ['On-device transcription'] }),
   e('voice.mic', 'Microphone', 'voice', { g: 'voice', scope: 'mac', kw: ['accessibility', 'input monitoring', 'fn key', 'allow pasting', 'window and music control', 'permission', 'access'], was: ['Allow pasting into other apps', 'Allow the fn key', 'Allow window and music control'] }),
@@ -144,12 +135,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.pause', 'Pause before done', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.vadSilenceMs', kw: ['silence', 'vad'] }),
   e('voice.dictate', 'Dictate anywhere', 'voice', { g: 'dictate', scope: 'mac', cond: true, kw: ['shortcut', 'hotkey', 'paste', 'any app'], was: ['Dictate anywhere shortcut'] }),
   e('voice.commands', 'Instant commands', 'voice', { g: 'commands', scope: 'mac', cond: true, kw: ['hold fn', 'open app', 'no model'] }),
-  e('voice.commands-list', 'Commands', 'voice', { g: 'commands', scope: 'mac', cond: true }),
-  e('voice.commands-speech', 'Where speech goes', 'voice', { g: 'commands', scope: 'mac', cond: true, kw: ['privacy'] }),
   e('voice.notch', 'Show Bots in the menu bar', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
-  e('voice.notch-fullscreen', 'Hide in full screen', 'general', { g: 'notch', scope: 'mac', cond: true }),
-  e('voice.notch-other', 'Other displays', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['no notch'] }),
-  e('voice.notch-display', 'Display', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['screen', 'monitor'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -157,20 +143,16 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('routines.list', 'Routines', 'bot/routines', { scope: 'bot', kw: ['scheduled', 'tasks'], was: ['Tasks'] }),
   e('insight.jobs', 'Saved jobs', 'bot/routines', { kw: ['jobs', 'saved prompts', 'run', 'rerun'] }),
   e('routines.proactive', 'Check-ins', 'bot/routines', { kw: ['check every', 'hours', 'interval', 'inbox', 'mail', 'calendar'], was: ['Check every', 'Proactive check-ins'] }),
-  e('routines.proactive-schema', 'Check-in options', 'bot/routines', { cond: true }),
   e('routines.run-now', 'Run a check now', 'advanced/server', { tier: 'dev', kw: ['sweep'] }),
 
   // Models (the Models page; per-Bot models live on Bots)
   e('models.default', 'Main model', 'models', { scope: 'bot', key: 'model', kw: ['llm', 'claude', 'gpt'] }),
   e('models.reviewer', 'Background model', 'advanced', { key: 'reviewerModel', kw: ['cheap model', 'quick checks', 'titles', 'auto approval', 'safety check', 'risky actions', 'reviewer'], was: ['Safety check model', 'Reviewer', 'Reviewer model', 'Activity line model', 'Quick checks', 'Quick check model'] }),
-  e('models.activity', 'Show what the Bot is doing', 'general', { key: 'activity.enabled', kw: ['status', 'progress'], was: ['Live activity line'] }),
   e('models.effort', 'Thinking effort', 'advanced', { key: 'effort', kw: ['thinking', 'reasoning', 'effort'], was: ['Effort'] }),
   e('models.per-bot', 'Bot models', 'bot/model', { scope: 'bot', kw: ['override', 'model per bot'], was: ['Per Bot'] }),
-  e('models.save-long-replies', 'Save long replies as files', 'advanced', { cond: true, kw: ['autosave', 'library'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
-  e('models.fallback', 'Backup model', 'advanced/engines', { tier: 'dev', key: 'fallbackModel', kw: ['fallback model', 'outage', 'overloaded', 'failover'], was: ['Fallback model'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
   e('models.custom-providers', 'Add another provider', 'models', { cond: true, kw: ['openai compatible', 'openrouter', 'groq', 'together', 'base url', 'address', 'custom endpoint', 'lm studio', 'ollama'], was: ['Add provider'] }),
   e('models.providers', 'Connect', 'models', { kw: ['api key', 'anthropic', 'openai', 'fireworks', 'providers'], was: ['Providers'] }),
@@ -197,7 +179,6 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
   e('memory.shared', 'Shared memories', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),
-  e('memory.conflicts', 'Conflicts', 'bot/memory', { cond: true, kw: ['contradiction', 'superseded'] }),
   e('memory.summaries', 'Summaries', 'advanced/tuning', { tier: 'dev', cond: true }),
   e('memory.search-model', 'Search model', 'advanced/tuning', { tier: 'dev', cond: true, kw: ['embedding', 'retrieval'] }),
 
@@ -243,6 +224,33 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('rawhealth.digest', 'Tell me when things keep failing', 'advanced/server', { key: 'healthDigest.enabled', kw: ['daily digest'] }),
   e('rawhealth.digest-threshold', 'Failures needed', 'advanced/server', { key: 'healthDigest.threshold' }),
 ]
+
+/** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */
+export interface RemovedSetting { label: string; was: string[]; where: string }
+export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
+  { label: 'Corner radius, chat width, message bubbles', was: ['corner radius', 'radius', 'round', 'sharp', 'chat width', 'narrow', 'wide', 'message bubbles', 'bubbles'], where: 'Removed: one fixed look' },
+  { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
+  { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },
+  { label: 'Animated avatar', was: ['avatar', 'presence', 'motion'], where: 'Removed: avatars are always animated' },
+  { label: 'Menu bar: hide in full screen, other displays, display', was: ['notch', 'full screen', 'other displays', 'display', 'monitor'], where: 'Removed: sensible defaults' },
+  { label: 'Show what the Bot is doing', was: ['activity line', 'status line', 'live activity'], where: 'Removed: the status line is always on' },
+  { label: 'Backup model', was: ['fallback model', 'failover', 'outage'], where: 'Removed: chosen from the models you have connected' },
+  { label: 'Save long replies as files', was: ['autosave', 'long replies'], where: 'Removed: always on, delete files in the Library' },
+  { label: 'Spoken replies model', was: ['voice model', 'spoken replies'], where: 'Removed: Automatic is always right' },
+  { label: 'New tab and close tab shortcuts', was: ['new tab', 'close tab', 'command t', 'command w', 'thread shortcut'], where: 'Removed: there are no tabs' },
+  { label: 'Instant commands list, where speech goes', was: ['commands list', 'where speech goes'], where: 'Now the help line under Instant commands' },
+  { label: 'Waiting on you', was: ['inbox', 'requests'], where: 'Removed: waiting Bots ask in their chat' },
+  { label: 'Check-in options', was: ['check-in options', 'checkin schema'], where: 'Removed: each Bot has its own check-in settings' },
+  { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },
+  { label: 'Bot picker on Memory', was: ['memory bot'], where: 'Memory is on each Bot' },
+]
+
+/** Removed settings whose name or old keywords match every word of `q`. */
+export function searchRemoved(q: string): RemovedSetting[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  return REMOVED_SETTINGS.filter((r) => { const hay = [r.label, ...r.was].join(' ').toLowerCase(); return words.every((w) => hay.includes(w)) })
+}
 
 const BY_ID = new Map(SETTINGS_REGISTRY.map((x) => [x.id, x]))
 
