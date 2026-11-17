@@ -47,30 +47,6 @@ test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: proje
   await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
 })
 
-// One chat per Bot: a Bot's only chat already holds its setup turn, so the empty greeting can no longer be reached from the UI (it needed a new thread). Needs a seeded empty Bot.
-test.fixme('empty thread: the Bot greets first with a Crewmate and a suggestion list, UI only', async ({ page, env, theme: project }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Throwaway'); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea[placeholder^="Message Throwaway"]')).toBeVisible()
-  // Enter opened the Bot's Main chat (#828), which holds the setup turn; the empty ⌘N box offers "New thread with <this Bot>" (the header's New thread button went with #836)
-  await page.keyboard.press('ControlOrMeta+n')
-  await page.getByRole('option', { name: /New thread with Throwaway/ }).click()
-  const g = page.getByTestId('bot-greeting')
-  await expect(g).toBeVisible()
-  await expect(g).toContainText("Hi, I'm Throwaway. What can I help you with?")
-  await expect.poll(async () => Math.round((await g.locator('.crewmate').boundingBox())!.width)).toBe(40) // the entrance scale shrinks the box for ~480ms
-  await expect(page.getByText(/No messages with/)).toHaveCount(0)
-  const opts = g.locator('button.greet-opt')
-  expect(await opts.count()).toBeGreaterThanOrEqual(3)
-  expect((await opts.first().boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  await opts.first().click()
-  await expect(page.getByRole('textbox', { name: 'Message' })).not.toHaveValue('')
-  for (const theme of THEMES) {
-    await setTheme(page, env, theme)
-    if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(800); await page.screenshot({ path: `${SHOTS}/window-${theme}.png` }) }
-  }
-  await setTheme(page, env, project) // back to the project's theme: the worker (and its seed) is shared
-})
-
 test('Bot editor: shape, color and mood pickers drive the live preview and persist as owner-chosen', async ({ page, env, theme: project }) => {
   const dlg = await openNewBot(page)
   await dlg.getByLabel('Name', { exact: true }).fill('Crew Tester')

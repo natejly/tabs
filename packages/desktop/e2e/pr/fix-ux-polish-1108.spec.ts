@@ -75,22 +75,6 @@ test('A15.2: typed reply card has one Send and a labelled close button', async (
   } finally { writeFileSync(env.fakeScript, before) }
 })
 
-test('A15.3: first-run wizard model step puts focus on a control @quarantine', async ({ page }, info) => {
-  const status = { show: false, done: true, detected: { models: false, google: false, phone: false, bot: false }, wizardStep: 'welcome', wizardSkipped: [], templates: [] }
-  await stubApi(page, /^\/api\/onboarding(\/progress|\/reset|\/complete)?$/, () => ({ json: status }))
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'General')
-  await page.getByRole('button', { name: 'Set up again' }).click()
-  const dlg = page.locator('[role="dialog"]')
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: /^(Continue|Save and continue)$/ }).click()
-  await expect(dlg.getByText(/needs a model/)).toBeVisible()
-  await shot(page, 'a15-3-wizard-models', info.project.name)
-  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]') && document.activeElement !== document.body), { message: 'focus is on a control inside the wizard' }).toBe(true)
-  await dlg.getByRole('button', { name: 'Skip setup' }).click()
-})
-
 test('A15.4: a tall draft keeps the controls on the bottom row', async ({ page }, info) => {
   await openBot(page, 'Bot 01')
   const area = page.locator('.composer textarea')

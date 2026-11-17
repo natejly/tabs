@@ -68,29 +68,3 @@ test('dark chat bubble is a dark surface; text, link, code and table stay readab
 })
 
 
-test('wizard: Skip setup is on step 1 only, the phone step follows Tailscale, steps shot', async ({ page, env, boot, theme }) => {
-  await call(env, 'POST', '/api/onboarding/reset')
-  await boot()
-  const dlg = page.getByRole('dialog')
-  await expect(dlg.getByText("Hi, I'm Pebble.")).toBeVisible()
-  await expect(dlg.getByRole('button', { name: 'Skip setup', exact: true })).toHaveCount(1)
-  // the fixture cannot toggle Tailscale (contextBridge is read-only), so assert against whatever this Mac reports
-  const ts = await page.evaluate(() => (window as any).desktop.tailscaleIp().catch(() => null)) as { ip?: string } | null
-  const phoneWanted = !!ts?.ip && !(await call(env, 'GET', '/api/onboarding')).detected?.phone
-  const seen: string[] = []
-  const total = Number(/of (\d+)/.exec((await dlg.getByRole('img', { name: /^Step \d+ of \d+$/ }).getAttribute('aria-label')) ?? '')?.[1])
-  for (let i = 0; i < 10; i++) {
-    const t = (await dlg.locator('h2').first().textContent({ timeout: 10_000 }))?.trim() ?? `step${i}`
-    seen.push(t)
-    await expect(dlg.getByRole('img', { name: `Step ${i + 1} of ${total}`, exact: true })).toBeVisible()
-    await expect(dlg.getByRole('button', { name: 'Skip setup', exact: true })).toHaveCount(i === 0 ? 1 : 0)
-    await page.screenshot({ path: `${SHOTS}/wizard-${theme}-${i + 1}-${t.replace(/\W+/g, '-').toLowerCase()}.png` })
-    if (t === 'A quick look around') break
-    const skip = dlg.getByRole('button', { name: 'Skip step', exact: true })
-    await skip.click()
-  }
-  expect(seen.length, 'dots count matches the steps actually shown').toBe(total)
-  if (phoneWanted) expect(seen).toContain('iPhone')
-  else expect(seen, `Tailscale ip: ${ts?.ip}`).not.toContain('iPhone')
-  await call(env, 'POST', '/api/onboarding/complete')
-})

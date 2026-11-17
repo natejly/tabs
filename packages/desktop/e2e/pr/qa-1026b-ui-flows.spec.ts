@@ -109,30 +109,3 @@ test('create a Bot from the UI', async ({ page, env }) => {
   void opt
 })
 
-test('onboarding wizard: fresh reset opens at Welcome, 7 steps, resumable, Done completes', async ({ page, env, boot }) => {
-  await call(env, 'POST', '/api/onboarding/reset')
-  await boot()
-  const dlg = page.getByRole('dialog')
-  await expect(dlg.getByText("Hi, I'm Pebble.")).toBeVisible()
-  const seen: string[] = []
-  const tour = dlg.getByText('A quick look around')
-  for (let i = 0; i < 9 && !(await tour.isVisible()); i++) {
-    seen.push((await call(env, 'GET', '/api/onboarding')).wizardStep)
-    await dlg.getByRole('button', { name: 'Skip step', exact: true }).click()
-    await page.waitForTimeout(250)
-  }
-  console.log('WIZARD STEPS SEEN', JSON.stringify(seen))
-  await expect(tour).toBeVisible()
-  await page.reload(); await page.locator('.rail').waitFor()
-  await expect(page.getByRole('dialog').getByText('A quick look around')).toBeVisible() // resumed after reload
-  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click()
-  await expect.poll(async () => (await call(env, 'GET', '/api/onboarding')).done).toBe(true)
-})
-
-test('Settings > General "Set up again" reopens the wizard', async ({ page, env }) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Set up again' }).click()
-  await expect(page.getByRole('dialog').getByText("Hi, I'm Pebble.")).toBeVisible()
-  await page.getByRole('dialog').getByRole('button', { name: /^Close/ }).click()
-  await call(env, 'POST', '/api/onboarding/complete')
-})

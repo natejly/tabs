@@ -18,10 +18,9 @@ import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { setChatInfo } from '../lib/chatInfo'
-import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { BotGreeting } from './BotGreeting'
+import { StarterCards } from './StarterCards'
 import { Avatar, Banner, ChatIdentity, CrewAvatar, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
@@ -370,11 +369,7 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
           {hasMore && !earlierHidden && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {empty && (
-            <BotGreeting
-              avatar={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={40} /> : <BotCrewmate agent={agent!} mood="idle" size={40} track />}
-              name={name} role={crew ? undefined : agent?.role} starters={agent && !crew ? startersFor(agent) : undefined} onPick={(s) => emit('prefill', s)} />
-          )}
+          {empty && <StarterCards onPick={(s) => emit('prefill', s)} face={crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={48} /> : agent ? <BotCrewmate agent={agent} mood="idle" size={48} track /> : undefined} />}
           {foldCards(items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null

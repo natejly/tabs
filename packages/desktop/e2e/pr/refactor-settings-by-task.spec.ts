@@ -54,7 +54,7 @@ test('General holds timezone, appearance, setup and Dev mode (voice has its own 
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible() // Appearance is the Look and feel card here
   await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toHaveCount(0) // on Bots
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible()
   await expect(page.getByText('Bot computers', { exact: true })).toBeVisible() // the setup checklist
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
   for (const n of ['Notifications', 'Check-ins', 'Quick checks', 'Save long replies as files', 'Let other apps start routines', 'Commands on this Mac']) {

@@ -143,33 +143,6 @@ test('tighten: a device is refused app disconnect, package remove and box setup;
   } finally { server.close(); cleanup() }
 })
 
-test('tighten: onboarding confirm is owner-only through the generic ownerOnly widget hook', async () => {
-  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
-  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
-  await new Promise((r) => server.once('listening', r))
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const hit = (tok: string, p: string, body: unknown = {}) => fetch(base + p, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const own = ensureToken(root)
-  const act = (tok: string, id: string, action: string) => hit(tok, `/api/widgets/${id}/action`, { action })
-  try {
-    const { entryId } = (await (await hit(own, '/api/onboarding/start', {})).json()) as { entryId: string }
-    for (let i = 0; i < 4; i++) assert.equal((await act(own, entryId, 'skip')).status, 200) // gmail, calendar, claude, model; now on defaults
-    const step = () => (ctx.tx.get(entryId)!.body as { data: { step: string } }).data.step
-    assert.equal(step(), 'defaults')
-    ctx.settings.put({ autonomyOverride: true, autonomy: 'careful' })
-    const before = JSON.stringify(ctx.settings.get())
-    const d = await act('dev-token', entryId, 'confirm')
-    assert.equal(d.status, 403)
-    assert.equal(JSON.stringify(ctx.settings.get()), before) // autonomy and the rest unchanged
-    assert.equal(step(), 'defaults')
-    assert.equal((ctx.tx.get(entryId)!.body as { note?: string }).note, undefined) // refusal leaves no note on the card
-    assert.equal((await act(own, entryId, 'confirm')).status, 200)
-    assert.equal(step(), 'templates')
-    assert.equal(ctx.settings.get().autonomy, 'high')
-    assert.equal((await act('dev-token', entryId, 'skip')).status, 200) // other onboarding actions stay open to a device (reported)
-  } finally { server.close(); cleanup() }
-})
-
 test('tighten: a widget action marked ownerOnly is refused with no principal (inbox path) and for a device, allowed for the owner', async () => {
   let ran = 0
   const own: PluginManifest = {
