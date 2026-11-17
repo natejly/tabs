@@ -61,7 +61,7 @@ test('inserting into a list keeps the other refs and shows one added subtree und
   assert.equal(lookup(b, 'e3')!.name, 'Two')
   assert.equal(refOf(out, 'New'), 'e4') // a new ref, past every earlier one
   assert.equal(out, [
-    'Finder: changes since your last snapshot: 2 added, 0 removed, 0 changed, 4 unchanged. Pass full: true for the whole tree. If you no longer have the earlier tree, pass full: true.',
+    'Finder: changes since your last snapshot: 2 added, 0 removed, 0 changed, 4 unchanged. Pass full: true for the whole tree, or if you no longer have the earlier one.',
     '+ under e1',
     '+ e4 row "New"',
     '+  statictext "inner" = "hi"',
@@ -129,7 +129,7 @@ test('headers: full, diff, no change; the ratio fallback returns the full tree',
   assert.match(first, /^Finder: full tree, 32 elements\. Refs \(eN\) stay the same across snapshots while the element exists\.\n/)
   assert.equal(ingest(b, 'Finder', data(win('A', many))), 'Finder: no changes since your last snapshot.')
   const small = ingest(b, 'Finder', data(win('A', [...many.slice(0, 29), row('Changed', 31)])))
-  assert.match(small, /^Finder: changes since your last snapshot: 1 added, 1 removed, 0 changed, 31 unchanged\. Pass full: true for the whole tree\. If you no longer have the earlier tree, pass full: true\.\n/)
+  assert.match(small, /^Finder: changes since your last snapshot: 1 added, 1 removed, 0 changed, 31 unchanged\. Pass full: true for the whole tree, or if you no longer have the earlier one\.\n/)
   // everything replaced: the diff is as long as the tree, so the Bot gets the tree
   const swapped = ingest(b, 'Finder', data(win('A', many.map((r, i) => ({ ...r, name: `Other ${i}` })))))
   assert.match(swapped, /^Finder: full tree, 32 elements/)
@@ -207,17 +207,29 @@ test('deleting a list row never moves a remembered Delete ref onto the next row'
   assert.match(out, /^- e41 row \(under table\)$/m)
 })
 
-test('lookalike siblings (two identical rows) get a fresh ref every snapshot; the old ref is unknown and the diff says so', () => {
+test('lookalike siblings whose neighbours changed (a third identical row appears) get fresh refs; the old ref is unknown and the diff says so', () => {
   const b = bot()
-  const dup = () => inbox([{ role: 'row', ref_id: 'e1', children: [{ role: 'cell', name: 'Same' }] }, { role: 'row', ref_id: 'e2', children: [{ role: 'cell', name: 'Same' }] }])
-  ingest(b, 'Mail', data(dup()))
-  const old = [lookup(b, 'e41'), lookup(b, 'e42')]
-  assert.deepEqual(old.map((x) => x?.role), ['row', 'row'])
-  const out = ingest(b, 'Mail', data(dup()))
+  const same = (n: number): T => ({ role: 'row', ref_id: `e${n}`, children: [{ role: 'cell', name: 'Same' }] })
+  ingest(b, 'Mail', data(inbox([same(1), same(2)])))
+  assert.deepEqual([lookup(b, 'e41'), lookup(b, 'e42')].map((x) => x?.role), ['row', 'row'])
+  const out = ingest(b, 'Mail', data(inbox([same(1), same(2), same(3)])))
   assert.equal(lookup(b, 'e41'), undefined)
   assert.equal(lookup(b, 'e42'), undefined)
   assert.match(out, /~ e\d+ row: ref was e41/)
   assert.match(out, /~ e\d+ row: ref was e42/)
+})
+
+test('an unchanged tree with duplicate unnamed buttons is "no changes" with the same refs; removing one of them is not', () => {
+  const b = bot()
+  const tree = (n: number): T => ({ role: 'window', name: 'W', children: [...Array.from({ length: n }, (_, i) => ({ role: 'button', ref_id: `e${i + 1}` })), ...side] })
+  const first = ingest(b, 'Finder', data(tree(4)))
+  const refs = [1, 2, 3, 4].map((i) => lookup(b, `e${i}`)?.role)
+  assert.deepEqual(refs, ['button', 'button', 'button', 'button'])
+  assert.equal(ingest(b, 'Finder', data(tree(4))), 'Finder: no changes since your last snapshot.')
+  assert.deepEqual([1, 2, 3, 4].map((i) => lookup(b, `e${i}`)?.role), refs) // same refs
+  assert.ok(first.includes('e4 button'))
+  const out = ingest(b, 'Finder', data(tree(3))) // one of the lookalikes went: nothing carries over
+  assert.match(out, /ref was e1/)
 })
 
 test('two compose windows with the same role are ambiguous: their refs do not carry over to a different window', () => {

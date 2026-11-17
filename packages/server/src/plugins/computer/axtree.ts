@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto'
 // agent-desktop trees -> stable refs, compact text, and "what changed" diffs. Pure: no I/O.
 // agent-desktop refs (@<snapshot_id>:eN) renumber on every snapshot; the Bot sees `eN` refs that stay put while the element exists.
 
-export interface AxNode { key: string; base: string; parent?: string; depth: number; role: string; name: string; value: string; states: string[]; actions: string[]; ad?: string }
+export interface AxNode { key: string; base: string; local: string; parent?: string; depth: number; role: string; name: string; value: string; states: string[]; actions: string[]; ad?: string }
 type Raw = { role?: unknown; name?: unknown; value?: unknown; ref_id?: unknown; states?: unknown; available_actions?: unknown; native_id?: { value?: unknown }; children?: unknown }
 /** What a stable ref resolves to: the live agent-desktop ref plus what the owner would see (full name: classification must not miss a keyword past the display cap). */
 export interface AxRef { ad: string; role: string; name: string }
@@ -47,7 +47,7 @@ export function flatten(tree: unknown): AxNode[] {
     const n = siblings.get(base) ?? 0
     siblings.set(base, n + 1)
     const key = `${base}#${n}`
-    out.push({ key, base, parent, depth, role, name, value: str(o.value), states: strs(o.states), actions: strs(o.available_actions), ad: typeof o.ref_id === 'string' ? o.ref_id : undefined })
+    out.push({ key, base, local: `${role}|${label}`, parent, depth, role, name, value: str(o.value), states: strs(o.states), actions: strs(o.available_actions), ad: typeof o.ref_id === 'string' ? o.ref_id : undefined })
     const kids = new Map<string, number>()
     if (Array.isArray(o.children)) {
       // Only lookalikes (several unlabelled siblings of one role) get a fingerprint: a lone container labelled by its first row would re-key everything under it whenever that row goes.
@@ -68,7 +68,7 @@ function line(n: AxNode, ref?: string): string {
   return [ref, n.role || '?', n.name && q(n.name), n.value && n.value !== n.name && `= ${q(n.value)}`, n.states.length && list(n.states), acts.length && `{${acts.join(',')}}`].filter(Boolean).join(' ')
 }
 
-interface AppSnap { nodes: Map<string, AxNode>; refs: Map<string, string>; counts: Map<string, number> /** siblings per role|label, to tell lookalikes apart */ }
+interface AppSnap { nodes: Map<string, AxNode>; refs: Map<string, string>; counts: Map<string, number> /** siblings per role|label, to tell lookalikes apart */; kids: Map<string, string> /** per parent: its children's ordered shape */ }
 interface Bot { n: number; apps: Map<string, AppSnap>; table: Map<string, AxRef> }
 const bots = new Map<string, Bot>() // keyed by `${agentId}:${chat session}`: a diff only makes sense against what THIS chat saw
 // Random counter base: after a server restart an old ref from the chat history is almost surely unknown, never another element.
@@ -97,8 +97,23 @@ export function ingest(botId: string, app: string, data: { tree?: unknown; compl
   for (const n of nodes) counts.set(n.base, (counts.get(n.base) ?? 0) + 1)
   // A ref carries over only when the node cannot be mistaken for a lookalike: unique among its siblings before and now, under parents that are too.
   // Otherwise it gets a fresh ref, so an old remembered ref is unknown instead of sliding to a neighbour.
+  // Lookalikes still carry over positionally when their parent's children are the same sequence of the same shapes (values excluded) as last time: nothing moved among them.
+  const sig = new Map<string, string>()
+  const kids = new Map<string, string[]>()
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i]!
+    const mine = `${n.local}(${(kids.get(n.key) ?? []).join(',')})`
+    sig.set(n.key, mine)
+    if (n.parent !== undefined) kids.set(n.parent, [mine, ...(kids.get(n.parent) ?? [])]) // walking backwards, so prepend to keep document order
+  }
+  const kidsShape = new Map([...kids].map(([k, v]) => [k, v.join(',')]))
   const sure = new Map<string, boolean>()
-  for (const n of nodes) sure.set(n.key, (n.parent === undefined || sure.get(n.parent) === true) && counts.get(n.base) === 1 && (prev?.counts.get(n.base) ?? 1) === 1)
+  for (const n of nodes) {
+    const p = n.parent
+    const unique = counts.get(n.base) === 1 && (prev?.counts.get(n.base) ?? 1) === 1
+    const positional = p !== undefined && n.role !== 'window' && !!prev && kidsShape.get(p) === prev.kids.get(p) // sibling windows never: their contents can swap unseen
+    sure.set(n.key, (p === undefined || sure.get(p) === true) && (unique || positional))
+  }
   for (const n of nodes) {
     if (!n.ad) continue
     const old = prev?.refs.get(n.key)
@@ -108,7 +123,7 @@ export function ingest(botId: string, app: string, data: { tree?: unknown; compl
   }
   bot.table = table
   bot.apps.delete(app)
-  bot.apps.set(app, { nodes: cur, refs, counts })
+  bot.apps.set(app, { nodes: cur, refs, counts, kids: kidsShape })
   if (bot.apps.size > MAX_APPS) bot.apps.delete(bot.apps.keys().next().value as string)
 
   const full = nodes.map((n) => ' '.repeat(n.depth) + line(n, refs.get(n.key))).join('\n')
@@ -152,5 +167,5 @@ export function ingest(botId: string, app: string, data: { tree?: unknown; compl
   if (!gone.length && !added && !changed) return `${app}: no changes since your last snapshot.${note}`
   const body = lines.join('\n')
   if (body.length >= full.length * DIFF_MAX) return fullOut
-  return `${app}: changes since your last snapshot: ${added} added, ${gone.length} removed, ${changed} changed, ${nodes.length - added - changed} unchanged. Pass full: true for the whole tree. If you no longer have the earlier tree, pass full: true.\n${body}${note}`
+  return `${app}: changes since your last snapshot: ${added} added, ${gone.length} removed, ${changed} changed, ${nodes.length - added - changed} unchanged. Pass full: true for the whole tree, or if you no longer have the earlier one.\n${body}${note}`
 }
