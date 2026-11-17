@@ -45,7 +45,7 @@
 .chat .transcript.bubbles .bub-agent .assistant .md-table { max-width: 100%; overflow-x: auto; } /* wide content scrolls inside the bubble */
 .chat .transcript.bubbles .bub-agent .assistant .md > :first-child { margin-top: 0; }
 .chat .transcript.bubbles .bub-agent .assistant .md > :last-child { margin-bottom: 0; }
-.chat .transcript.bubbles .bub-agent .assistant .codeblock { border-radius: 8px; margin-inline: -4px; } /* 8px inset inside the 12px padding: 16 - 8 = 8 */
+.chat .transcript.bubbles .bub-agent .assistant .codeblock { border-radius: 8px; margin-inline: -4px; background: var(--bg); } /* the page colour: a step off the raised bubble in both themes */ /* 8px inset inside the 12px padding: 16 - 8 = 8 */
 
 /* owner messages: the Bot colour at 14% over the raised surface, right aligned inside the same column */
 .chat .msg-user { max-width: min(70%, var(--chat-col)); }

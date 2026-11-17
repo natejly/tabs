@@ -75,8 +75,8 @@ test('status line: phrase clears after the tool, elapsed time after 10 s, "No up
   })
   await test.step('light and dark: the text is readable against the page', async () => {
     const c = await line(page).evaluate((el) => { const cs = getComputedStyle(el); return { fill: cs.webkitTextFillColor, img: cs.backgroundImage } })
-    expect(c.fill).toBe('rgba(0, 0, 0, 0)') // the shimmer band shows through (the existing look)
-    expect(c.img).toContain('linear-gradient')
+    expect(c.fill).not.toBe('rgba(0, 0, 0, 0)') // a static line in the text colour (unslop: no shimmer band)
+    expect(c.img).toBe('none')
   })
 })
 
