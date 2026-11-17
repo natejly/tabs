@@ -10,12 +10,8 @@ import { askConfirm, Field } from '../../ui'
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
 
-/** What each Bot remembers, and the notes shared by every Bot. */
-export function MemoryPage() {
-  const { agents, selected, devMode } = useApp()
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const [id, setId] = useState('')
-  const botId = id || (selected?.kind === 'bot' ? selected.id : bots[0]?.id) || ''
+/** What one Bot remembers (the Bot editor's Memory tab), and the notes shared by every Bot. */
+export function MemoryPage({ botId }: { botId: string }) {
   const [q, setQ] = useState('')
   const [show, setShow] = useState<'all' | 'corrections'>('all')
   const [own, setOwn] = useState<MemoryViewLine[] | null>(null)
@@ -44,15 +40,10 @@ export function MemoryPage() {
   const rows = [...(own ?? []), ...shared]
   const corr = show === 'corrections'
   return (
-    <Sec title="Memory">
+    <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      {bots.length === 0 ? <p className="hint">No Bots.</p> : (
+      {(
         <>
-          <Field setting="memory.bot" label="Bot">{(fid) => (
-            <select id={fid} value={botId} onChange={(e) => setId(e.target.value)}>
-              {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          )}</Field>
           <Field setting="memory.corrections" label="Show">{(fid) => (
             <>
               <select id={fid} value={show} onChange={(e) => setShow(e.target.value as 'all' | 'corrections')}>
@@ -64,13 +55,30 @@ export function MemoryPage() {
           )}</Field>
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
           <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {!corr && <MemoryList setting="memory.shared" title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
+          {!corr && <MemoryList setting="memory.shared" title="Shared with every Bot" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
           {!corr && own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
-          {!corr && ownTree !== undefined && sharedTree !== undefined && <Summaries setting="memory.summaries" own={ownTree} shared={sharedTree} q={q} />}
         </>
       )}
       <LocalFallbackHint feature="search" />
-      {rowShown('memory.search-model', devMode) && <SearchModelStatus setting="memory.search-model" />}
+    </>
+  )
+}
+
+/** Dev mode, Agent tuning: conversation summaries (of the selected or main Bot) and the search model. */
+export function MemoryTuning() {
+  const { agents, selected } = useApp()
+  const bots = agents.filter((a) => a.kind === 'bot')
+  const botId = (selected?.kind === 'bot' ? selected.id : bots.find((b) => b.isMain)?.id ?? bots[0]?.id) ?? ''
+  const [own, setOwn] = useState<SummaryNode[] | null | undefined>(undefined)
+  const [shared, setShared] = useState<SummaryNode[] | null | undefined>(undefined)
+  useEffect(() => {
+    if (!botId) return
+    Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner')]).then(([o, s]) => { setOwn(treeFromBody(o)); setShared(treeFromBody(s)) }).catch(() => {})
+  }, [botId])
+  return (
+    <Sec title="Memory">
+      {own !== undefined && shared !== undefined && <Summaries setting="memory.summaries" own={own} shared={shared} q="" />}
+      <SearchModelStatus setting="memory.search-model" />
     </Sec>
   )
 }

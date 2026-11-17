@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { enableDevMode } from '../settingsNav'
 
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
   const before = readFileSync(file, 'utf8')
@@ -26,6 +27,6 @@ const openBot = async (page: Page, name: string) => {
 
 test('settings: no Coding session view row (Terminal is always the default)', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await enableDevMode(page)
   await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 })

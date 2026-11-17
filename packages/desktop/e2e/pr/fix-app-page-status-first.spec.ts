@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 // Never click Connect/Add account/Start/Build/Turn on access here: status is mocked, nothing real is touched.
 const out = shotPath('fix-app-page-status-first')
@@ -34,13 +34,13 @@ async function openSettings(page: Page, tab: string) {
 }
 
 test('app pages show their status view before Used by', async ({ page }) => {
-  await openSettings(page, 'Apps')
+  await openSettings(page, 'Advanced')
+  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
+  await openSettingsPage(page, 'Engines & Macs')
   await page.getByRole('button', { name: /Your Chrome/ }).first().click()
   const chrome = page.getByRole('region', { name: 'Chrome connection', exact: true })
-  const usedBy = page.getByRole('region', { name: 'Used by', exact: true })
   await expect(chrome).toBeVisible()
-  expect(await chrome.evaluate((a, b) => !!(a.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING), await usedBy.elementHandle())).toBe(true)
-  expect((await chrome.boundingBox())!.y).toBeLessThan((await usedBy.boundingBox())!.y)
+  await expect(page.getByRole('region', { name: 'Used by', exact: true })).toHaveCount(0) // Used by moved onto the Bot (Apps this Bot can use)
   const avail = page.getByRole('region', { name: 'Availability', exact: true })
   expect(await chrome.evaluate((a, b) => !!(a.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING), await avail.elementHandle()), 'status before Availability').toBe(true)
   expect((await chrome.boundingBox())!.y).toBeLessThan((await avail.boundingBox())!.y)
@@ -52,10 +52,10 @@ test('app pages show their status view before Used by', async ({ page }) => {
 
   // Google's view shows even before an account exists (showWhenNotReady)
   await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
+  await openSettingsPage(page, 'Connections')
   await page.getByRole('button', { name: /Google Workspace/ }).first().click()
   const accounts = page.getByRole('region', { name: 'Accounts', exact: true })
   await expect(accounts).toBeVisible()
-  expect((await accounts.boundingBox())!.y).toBeLessThan((await page.getByRole('region', { name: 'Used by', exact: true }).boundingBox())!.y)
 })
 
 test('a Connect footer sits inside its card on the Apps list', async ({ page }) => {
@@ -98,9 +98,11 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await openSettingsPage(page, 'Usage'); await openSettingsPage(page, 'General') }
+    const reopen = async () => { await openSettingsPage(page, 'Models'); await openSettingsPage(page, 'Engines & Macs') }
     await setTs(ts); await setBox(status())
-    await openSettings(page, 'General') // the setup checklist (Container runtime) is on General
+    await openSettings(page, 'Advanced')
+    await enableDevMode(page)
+    await openSettingsPage(page, 'Engines & Macs') // the setup checklist (Container runtime) is on Engines & Macs
     const idle = await reference('idle'), bad = await reference('bad')
     expect(idle).not.toBe(bad)
 
@@ -127,8 +129,8 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     expect(await color(dotOf('Bot computer setup'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
-    await openSettingsPage(page, 'Approvals & privacy') // Stop all is the page header's kill switch (moved here from Health)
-    const sys = page.locator('.settings-page .page-actions'), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
+    await openSettingsPage(page, 'Safety') // Stop all is in the Stop everything section
+    const sys = page.locator('[data-setting="health.kill-switch"]'), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
     await stop.click()
     try {
       await expect(sys.getByText('Stopped', { exact: true })).toBeVisible()

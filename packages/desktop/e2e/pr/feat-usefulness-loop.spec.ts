@@ -115,7 +115,10 @@ test('save a job with /job save, run it from the palette, see it in Settings; op
   const sent = (await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=80`)).entries.filter((e: { body: { kind: string; text?: string } }) => e.body.kind === 'user_message' && e.body.text === 'ix summarize my day')
   expect(sent.length).toBe(2)
 
-  await openSettingsPage(page, 'bots') // saved jobs stay on Bots
+  // saved jobs are on the Bot now: its editor, Routines tab
+  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('tab', { name: 'Routines', exact: true }).click()
   const sec = page.locator('section[aria-label="Saved jobs"]')
   await expect(sec).toContainText(name)
   await expect(sec).toContainText('1 of last 1 finished')

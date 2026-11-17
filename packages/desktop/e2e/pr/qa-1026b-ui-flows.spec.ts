@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 import { openLibraryFile } from '../library'
 import { viewerMenu } from '../viewerMenu'
 import type { Page } from '@playwright/test'

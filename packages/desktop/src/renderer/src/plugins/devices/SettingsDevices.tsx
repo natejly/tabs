@@ -52,8 +52,7 @@ export function DevicesPage() {
           })}
         </ul>
       </Sec>
-      <PairDevice setting="devices.pair-phone" />
-      <PairWithHome />
+      <PairDevice />
     </>
   )
 }
@@ -127,7 +126,7 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
   )
 }
 
-function PairWithHome() {
+export function PairWithHome() {
   const [url, setUrl] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)

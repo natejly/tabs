@@ -2,21 +2,22 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SETTINGS_REGISTRY, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
 
-const PAGES = ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage', 'advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs']
+const PAGES = ['general', 'models', 'safety', 'connections', 'voice', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server']
+const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
 
 test('registry ids are unique, dotted, and name a real Settings page', () => {
   const ids = SETTINGS_REGISTRY.map((x) => x.id)
   assert.equal(new Set(ids).size, ids.length)
   for (const x of SETTINGS_REGISTRY) {
     assert.match(x.id, /^[a-z]+\.[a-z0-9._-]+$/i, x.id)
-    assert.ok(PAGES.includes(x.section), `${x.id} -> ${x.section}`)
+    assert.ok(PAGES.includes(x.section) || BOT_TABS.includes(x.section), `${x.id} -> ${x.section}`)
     assert.equal(x.section, x.target)
     assert.ok(x.platforms.includes('mac'), x.id)
   }
 })
 
 test('dev pages hold only dev rows; the surface list matches the protocol', () => {
-  for (const s of PAGES.filter((p) => p.startsWith('advanced/'))) for (const x of entriesFor(s)) assert.equal(x.tier, 'dev', x.id)
+  for (const s of PAGES.filter((p) => p.startsWith('advanced/') )) for (const x of entriesFor(s)) assert.equal(x.tier, 'dev', x.id)
   assert.ok(entriesFor('advanced/tuning').length > 5)
   assert.deepEqual(SETTINGS_SURFACES.map(([s]) => s), SURFACES)
 })
@@ -31,9 +32,22 @@ test('search finds rows by label, keyword and retired name; unknown ids are unde
   assert.deepEqual(searchSettings('zzzzqq'), [])
 })
 
-test('everyday model rows are Main, Per Bot and Background; backup and spoken-reply models wait for Dev mode', () => {
+test('everyday model rows are Default, the Bot\'s own model and Background; backup and spoken-reply models wait for Dev mode', () => {
   const tier = (id: string) => settingsEntry(id)?.tier
   assert.deepEqual(['models.default', 'models.reviewer', 'models.per-bot'].map(tier), ['everyday', 'everyday', 'everyday'])
+  assert.equal(settingsEntry('models.per-bot')?.section, 'bot/model')
   assert.deepEqual(['models.fallback', 'voice.model'].map(tier), ['dev', 'dev'])
   assert.equal(settingsEntry('models.reviewer')?.key, 'reviewerModel') // saved values keep working
+})
+
+test('the five pages: moved rows point at the Bot, merged rows are found under the surviving row', () => {
+  for (const id of ['routines.list', 'insight.jobs', 'routines.recovery', 'routines.proactive']) assert.equal(settingsEntry(id)?.section, 'bot/routines', id)
+  for (const id of ['memory.search', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
+  for (const id of ['autonomy.standing', 'autonomy.skip-permissions', 'apps.used-by']) assert.equal(settingsEntry(id)?.section, 'bot/permissions', id)
+  // the merged rows are gone as rows but their names still find the row they went into
+  for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['allow the fn key', 'voice.mic'], ['search destination', 'general.search-engine']] as const) {
+    assert.equal(settingsEntry(q.replace(/ /g, '-')), undefined)
+    assert.ok(searchSettings(q).some((x) => x.id === into), `${q} -> ${into}`)
+  }
+  for (const id of ['general.logins', 'usage.range', 'apps.notify', 'voice.dictate-ax', 'activity.bot-messages', 'memory.bot']) assert.equal(settingsEntry(id), undefined, id)
 })

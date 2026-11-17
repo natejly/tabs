@@ -41,7 +41,7 @@ test('voice plugin settings, More entry, and collapsed thread follow enable', as
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'General')
+  await openSettingsPage(page, 'Advanced')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await openSettingsPage(page, 'Voice & shortcuts')
