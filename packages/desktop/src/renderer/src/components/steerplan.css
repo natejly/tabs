@@ -5,7 +5,7 @@
 .sp-toggle:hover { background: var(--surface-hover); }
 .sp-chev { display: inline-flex; color: var(--text-3); transition: transform var(--dur-hover) var(--ease); }
 .sp-chev.open { transform: rotate(90deg); }
-.sp-title { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.sp-title { font-size: 12px; font-weight: 500; }
 .sp-prog { font-size: 13px; color: var(--text-3); white-space: nowrap; }
 .sp-bar { flex: 1 1 80px; max-width: 200px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .sp-bar > i { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width 200ms var(--ease); }

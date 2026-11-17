@@ -124,3 +124,22 @@ test('rail: the active tile is a soft Bot-tinted square, never a ring, glow or b
   assert.doesNotMatch(rail, /\.rail-tile\.rail-bot\.active[^{]*::before/)
   assert.match(rail, /\.rail-tile\.rail-bot\.active:not\(\[data-drop\]\) \{[^}]*color-mix\(in srgb, var\(--halo\) 14%, transparent\);[^}]*box-shadow: none/)
 })
+
+// fix/focus-copy: labels are sentence case at 12px; one status pulse; 24px hit targets.
+test('no tracked-uppercase labels outside Settings, the Bot editor and file/badge tags', () => {
+  const keep = /\.set-group|\.ed-|\.file-thumb-tag|\.cg-new/
+  for (const { name, css: c } of allCss)
+    for (const m of c.matchAll(/([^{}]+)\{([^{}]*text-transform:\s*uppercase[^{}]*)\}/g)) assert.match(m[1]!, keep, `${name}: ${m[1]!.trim()}`)
+})
+
+test('status pulse: the keyframes outside chat and browser share dot-pulse', () => {
+  assert.match(css, /@keyframes dot-pulse/)
+  assert.doesNotMatch(css, /@keyframes (pulse|screen-pulse|mt-pulse)\b/)
+})
+
+test('buttons: primary is weight 500; splitters have a focus ring; small controls keep a 24px hit area', () => {
+  assert.match(css, /\.btn\.primary \{[^}]*font-weight: 500/)
+  assert.match(css, /\.splitter:focus-visible \{ outline: 2px solid var\(--info\)/)
+  assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
+  assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
+})
