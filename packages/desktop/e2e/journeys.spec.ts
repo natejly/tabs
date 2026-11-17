@@ -47,40 +47,27 @@ test.afterEach(async ({ page }, info) => {
   await page.screenshot({ path: join(ART, 'failures', `${info.title.replace(/\W+/g, '-').slice(0, 40)}-${info.project.name}.png`) }).catch(() => {})
 })
 
-test('journey 1: new bot, intro interview, saved profile', async ({ page, env }, info) => {
+test('journey 1: new bot opens an empty chat with the six starter cards', async ({ page }, info) => {
   const shot = shooter(page, 'new-bot', info)
-  const restore = script(env.fakeScript, {
-    intro: { match: 'begin the setup conversation', tool: 'ask_owner', input: { title: 'Which tools may I use?', multi: true, options: [{ id: 'gmail', label: 'Gmail' }, { id: 'cal', label: 'Calendar' }, { id: 'files', label: 'Files' }] } },
-    profile: { match: '[answered "which tools may i use?"]', tool: 'propose_bot_profile', input: { role: 'Inbox helper', tasks: 'Keep the inbox tidy', scope: 'Gmail and Calendar, ask before sending', checkInMinutes: 0 } },
-  })
-  try {
-    await shot('start')
-    await page.getByRole('button', { name: 'More', exact: true }).click()
-    await page.getByRole('option', { name: 'New bot', exact: true }).click()
-    const dlg = page.getByRole('dialog')
-    await expect(dlg).toBeVisible()
-    await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
-    await shot('describe')
-    await dlg.locator('textarea').fill('Keep my inbox tidy and draft replies')
-    await dlg.getByRole('button', { name: 'Continue' }).click()
-    await expect(dlg.getByLabel('Name')).toBeVisible()
-    await shot('form')
-    await dlg.getByLabel('Name').fill('Inbox Pilot')
-    await dlg.getByRole('button', { name: 'Create' }).click()
-    await expect(dlg).toHaveCount(0)
-    await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
-    const card = page.locator('.transcript').getByText('Which tools may I use?')
-    await expect(card).toBeVisible({ timeout: 20_000 })
-    await shot('intro-question')
-    await page.locator('.transcript').getByRole('checkbox', { name: 'Gmail' }).check()
-    await page.locator('.transcript').getByRole('checkbox', { name: 'Calendar' }).check()
-    await page.locator('.transcript').getByRole('button', { name: 'Send', exact: true }).first().click()
-    await expect(page.locator('.transcript').getByRole('textbox', { name: 'Role' })).toHaveValue('Inbox helper', { timeout: 20_000 })
-    await shot('profile-card')
-    await page.locator('.transcript').getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.locator('.transcript').getByText('Saved to profile')).toBeVisible()
-    await shot('saved')
-  } finally { restore() }
+  await shot('start')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
+  await shot('describe')
+  await dlg.locator('textarea').fill('Keep my inbox tidy and draft replies')
+  await dlg.getByRole('button', { name: 'Continue' }).click()
+  await expect(dlg.getByLabel('Name')).toBeVisible()
+  await shot('form')
+  await dlg.getByLabel('Name').fill('Inbox Pilot')
+  await dlg.getByRole('button', { name: 'Create' }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
+  const cards = page.getByTestId('starter-cards')
+  await expect(cards.getByRole('heading', { name: 'What can I do for you?' })).toBeVisible()
+  await expect(cards.getByRole('button')).toHaveCount(6) // nothing was sent: a new Bot no longer starts a setup conversation
+  await shot('starter-cards')
 })
 
 const send = async (page: Page, text: string) => {
@@ -352,7 +339,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await page.getByRole('tab', { name: 'Engines & plugins', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()
-  await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible() // #286 replaced Replay tour
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await dev.click()
 })
 
