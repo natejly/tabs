@@ -60,7 +60,7 @@ export function StageSwitcher({ all = false }: { /** The Stage is hidden: list e
         )}
         <span className="sw-title truncate">{cur ? tabTitle(cur) : 'Nothing open'}</span>
         <span className="sw-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
-        <span className="sw-count">· {n} open</span>
+        {n > 0 && <span className="sw-count">· {n} open</span>}
       </button>
       {open && (
         <div className="sw-menu" role="menu" aria-label="Open on the Stage">

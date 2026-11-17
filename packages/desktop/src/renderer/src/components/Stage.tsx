@@ -20,6 +20,7 @@ import { Icon, type IconName } from './icons'
 import { StagePanel } from './StagePanels'
 import { StageSwitcher } from './StageSwitcher'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
+import { BrowserStateDriver } from './BrowserStateDriver'
 import { useStageScope } from './useStageScope'
 import { TileClose } from './TileClose'
 import { useCloseItem } from './useCloseItem'
@@ -171,7 +172,9 @@ export function ChatStage() {
       const b = bot(e); clear()
       if (!b) return
       e.preventDefault(); e.stopPropagation() // the rail's own reorder drop must not see it
-      emit('hand-page', { botId: b.id, itemId: e.dataTransfer.getData(HAND_MIME) })
+      const item = e.dataTransfer.getData(HAND_MIME)
+      stageDispatch({ t: 'focus', id: item }) // a tab that is not in front has no page mounted to answer: bring it forward first
+      setTimeout(() => emit('hand-page', { botId: b.id, itemId: item }), 150)
     }
     window.addEventListener('dragover', over, true); window.addEventListener('drop', drop, true); window.addEventListener('dragend', clear) // capture: the rail's tiles handle (and stop) their own drag events
     return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', drop, true); window.removeEventListener('dragend', clear); clear() }
@@ -240,6 +243,7 @@ export function ChatStage() {
         {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
       </aside>
       <BotWebHost />
+      <BrowserStateDriver front={on_ && seg === 'Browser' ? lit_ : null} />
     </div>
   )
 }
