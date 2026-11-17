@@ -31,7 +31,6 @@ a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in
 a:not([class]):hover { text-decoration-color: currentColor; }
 :focus-visible { outline-color: var(--info); }
 input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; outline: 2px solid var(--info); outline-offset: -1px; border-color: var(--info); } /* 2px outline, -1px offset on inputs: no ring glow */
-.composer:focus-within { box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px color-mix(in srgb, var(--info) 22%, transparent); }
 
 /* ---------- buttons: ink primary, flat ---------- */
 .btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
@@ -74,12 +73,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .tool-label { font-weight: 400; color: var(--text-3); }
 .tool-preview { color: var(--text-3); opacity: 0.7; font-size: var(--fs-1); }
 .tool-row.open { background: none; border: 0; }
-.tool-row.status-running .tool-head { animation: tool-pulse 2.4s ease-in-out infinite; }
+.tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
 .tool-row.status-pending_approval .tool-head, .tool-row.status-denied .tool-head { color: var(--bad); }
 .tool-row.status-error .tool-head { color: var(--warn); }
 .tool-row.status-pending_approval .tool-label, .tool-row.status-denied .tool-label { color: var(--bad); }
 .tool-row.status-error .tool-label { color: var(--warn); }
-@keyframes tool-pulse { 50% { opacity: 0.6; } }
 .tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: 1px solid var(--border); font-size: 12px; max-height: 280px; overflow-y: auto; }
 .tool-group-head .chev.open, .tool-head .chev.open { transform: rotate(90deg); }
 .tool-body pre { background: color-mix(in srgb, var(--text) 4%, transparent); border: 0; }
