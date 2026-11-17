@@ -1,4 +1,5 @@
-import type { ClaudePlanStatus, Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
+import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
+import { createPortal } from 'react-dom'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -30,10 +31,10 @@ const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: '
 interface Route { key: string; mark: string; title: string; tip: string; pays: string }
 const FIXED: Route[] = [
   { key: 'claude-cli', mark: 'claude-cli', title: 'Claude', tip: 'Claude plan', pays: 'Claude plan' },
-  { key: 'anthropic', mark: 'anthropic', title: 'Anthropic', tip: 'Anthropic API key', pays: 'API key' },
+  { key: 'anthropic', mark: 'anthropic', title: 'Anthropic', tip: 'Your Anthropic key', pays: 'Your Anthropic key' },
   { key: 'chatgpt', mark: 'chatgpt', title: 'ChatGPT', tip: 'ChatGPT plan', pays: 'ChatGPT plan' },
-  { key: 'openai', mark: 'openai', title: 'OpenAI', tip: 'OpenAI API key', pays: 'API key' },
-  { key: 'fireworks', mark: 'fireworks', title: 'Fireworks', tip: 'Fireworks API key', pays: 'API key' },
+  { key: 'openai', mark: 'openai', title: 'OpenAI', tip: 'Your OpenAI key', pays: 'Your OpenAI key' },
+  { key: 'fireworks', mark: 'fireworks', title: 'Fireworks', tip: 'Your Fireworks key', pays: 'Your Fireworks key' },
   { key: 'local', mark: 'local', title: 'Local', tip: 'On this Mac', pays: 'On this Mac' },
 ]
 interface Row { id: string; label: string; route: string }
@@ -53,7 +54,7 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
   const used = new Set(rows.map((r) => r.route))
   const custom = [...used].filter((k) => !FIXED.some((f) => f.key === k)).map((k): Route => {
     const name = list.find((p) => p.id === k)?.name ?? k
-    return { key: k, mark: 'custom', title: name, tip: name, pays: 'API key' }
+    return { key: k, mark: 'custom', title: name, tip: name, pays: `Your ${name} key` }
   })
   return { rows, routes: [...FIXED.filter((f) => used.has(f.key)), ...custom] }
 }
@@ -67,10 +68,10 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [err, setErr] = useState('')
+  const [at, setAt] = useState<{ bottom: number; right: number } | null>(null)
   const [caps, setCaps] = useState<ModelCapsInfo | null>(null)
-  const [cli, setCli] = useState<ClaudePlanStatus | null>(null)
   const root = useRef<HTMLSpanElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const uid = useId()
 
@@ -96,15 +97,15 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const hasEffort = alwaysEffort || !!caps?.reasoning
 
   useEffect(() => {
-    if (!open || shown?.key !== 'claude-cli') return
-    api.claudePlan().then(setCli).catch(() => setCli(null))
-  }, [open, shown?.key])
-
-  useEffect(() => {
     if (!open) return
-    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) setOpen(false) }
+    // Esc closes from anywhere (focus may be on the trigger or a row, not the search box); outside click and a resize close it too.
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
+    const shut = () => setOpen(false)
     document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc, true)
+    window.addEventListener('resize', shut)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', shut) }
   }, [open])
   useEffect(() => { if (open) search.current?.focus() }, [open])
   useEffect(() => { document.getElementById(`${uid}-o${active}`)?.scrollIntoView({ block: 'nearest' }) }, [active, uid, open])
@@ -113,11 +114,14 @@ export function ComposerModel({ agentId }: { agentId: string }) {
     if (open) return setOpen(false)
     if (routes.length === 0) return emit('navigate', 'settings:models') // nothing connected: the picker is a way to connect one
     const r = curRow?.route ?? routes[0]?.key ?? ''
+    // Anchor above the whole composer (not the footer row), so the popover never sits on the text field.
+    const box = (root.current?.closest('.composer-meta')?.parentElement?.querySelector('.composer') ?? root.current)?.getBoundingClientRect()
+    if (box) setAt({ bottom: window.innerHeight - box.top + 8, right: Math.max(8, window.innerWidth - box.right) })
     setRoute(r); setQ(''); setErr('')
     setActive(Math.max(0, rows.filter((x) => x.route === r).findIndex((x) => x.id === current)))
     setOpen(true)
   }
-  const close = () => { setOpen(false); trigger.current?.focus() }
+  const close = () => { setOpen(false); root.current?.querySelector<HTMLElement>('.mp-trigger')?.focus() } // Tip owns the trigger's ref, so find it by class
   const pick = (id: string) => {
     // The global default is stored as '' so the Bot keeps following it.
     api.updateAgent(agentId, { model: id === defaultId ? '' : id }).then(() => refreshAgents()).catch((e) => setErr(e instanceof Error ? e.message : 'Could not change the model'))
@@ -128,20 +132,20 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const name = (list && (curRow?.label ?? modelName(list)(current))) || current.slice(current.indexOf(':') + 1)
   const effortLabel = hasEffort ? ` · ${cap(settings.effort)}` : ''
   const tipText = `${cur?.title ?? 'Model'} · ${name}${effortLabel}`
-  const sub = shown?.key === 'claude-cli' ? `Claude plan${cli?.version ? ` · Claude Code ${cli.version}` : ''}` : shown?.pays
+  const sub = shown?.pays
 
   return (
     <span className="mp" ref={root}>
       <Tip label={tipText} side="top">
-        <button ref={trigger} type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
+        <button type="button" className={`mp-trigger${open ? ' on' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open}
           disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {hasEffort && <span className="mp-effort">{cap(settings.effort)}</span>}
         </button>
       </Tip>
-      {open && shown && (
-        <div className="mp-pop" role="dialog" aria-label="Choose a model" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
+      {open && shown && createPortal(
+        <div ref={pop} className="mp-pop" role="dialog" aria-label="Choose a model" style={at ?? undefined} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
           <div className="mp-rail" role="group" aria-label="Where the model runs">
             {routes.map((r) => (
               <button key={r.key} type="button" className={`mp-route${r.key === shown.key && !needle ? ' on' : ''}`} title={r.tip} aria-label={r.tip} aria-pressed={r.key === shown.key} onClick={() => pickRoute(r.key)}><ProviderLogo model={RAIL_LOGO[r.key]} size={16} fallback={<Mark id={r.mark} size={16} />} /><span className="mp-route-name">{r.title}</span></button>
@@ -178,7 +182,8 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </span>
   )
