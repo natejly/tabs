@@ -52,7 +52,7 @@
 /* The chat bar floats over the top of the chat: start below it, and drop the transcript's own bar-sized top padding (the card already sits in that space). */
 .chat-bar + .steer-plan, .chat-head + .steer-plan { margin-top: 40px; } /* clears the compact pane identity */
 .steer-plan { margin-bottom: var(--s-2); }
-.chat:has(.steer-plan) .transcript.transcript { padding-top: 16px; scroll-padding-top: 16px; }
+.chat:has(.steer-plan) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; } /* below the name scrim */
 .sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
 /* Edit, retry, add, move, replan. Icon buttons stay hidden until the row is hovered or focused; Retry is the one visible way back from a failed step. */
 .sp-chip.idle .sp-dot { background: var(--text-3); }
