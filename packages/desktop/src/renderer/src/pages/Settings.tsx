@@ -194,18 +194,16 @@ function ThemeWin({ theme, accent, half }: { theme: string; accent: SettingsT['a
 function Appearance({ save }: { save: Save }) {
   const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
-  const def = themeById(themeAttrs(settings.theme, window.matchMedia('(prefers-color-scheme: dark)').matches).id)
+  const def = themeById(themeAttrs(settings.theme).id)
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <Sec title="Look and feel">
       <SettingRow setting="appearance.theme" label="Theme" block>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
-          {([['system', 'Auto'], ...THEMES.map((t) => [t.id, t.label])] as [string, string][]).map(([id, label]) => (
+          {THEMES.map((t) => [t.id, t.label] as [string, string]).map(([id, label]) => (
             <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id as SettingsT['theme'] })}>
               <span className="theme-thumb">
-                {id === 'system'
-                  ? <><ThemeWin theme="light" accent={settings.accent} /><ThemeWin theme="dark" accent={settings.accent} half /></>
-                  : <ThemeWin theme={id} accent={settings.accent} />}
+                <ThemeWin theme={id} accent={settings.accent} />
               </span>
               {label}
             </button>

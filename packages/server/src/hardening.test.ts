@@ -173,7 +173,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
     const kinds = new Set(events.map((e) => e.kind))
     for (const k of ['kill_switch', 'credential_mint', 'auth_failure', 'settings_change', 'approval_requested', 'approval_decided']) assert.ok(kinds.has(k), k)
     assert.deepEqual(events.find((e) => e.kind === 'settings_change')!.data, { changes: { theme: { from: 'dark', to: 'light' } } })
-    assert.equal((await call('PUT', '/api/settings', { theme: 'system', halted: false })).status, 200) // whole-object round trip
+    assert.equal((await call('PUT', '/api/settings', { theme: 'dark', halted: false })).status, 200) // whole-object round trip
     ctx.audit.log('test', undefined, { apiKey: 'sk-ant-SECRET', nested: { credential: 'CRED-SECRET' } })
     const dump = JSON.stringify(ctx.audit.list({ limit: 1000 })) + fs.readFileSync(path.join(root, 'audit.jsonl'), 'utf8')
     for (const secret of [token, cred1, cred2, 'sk-ant-SECRET', 'CRED-SECRET', 'wrong-token-VALUE']) assert.ok(!dump.includes(secret), secret)

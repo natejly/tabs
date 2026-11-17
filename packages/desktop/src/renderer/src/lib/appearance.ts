@@ -1,4 +1,4 @@
-import { ACCENTS, BAD_FG, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, FRAME, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
 
@@ -28,12 +28,9 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
   v['--control-border'] = controlBorder(def.t)
-  // The frame behind the inset panel: the mockup's ground for the stock themes, else the panel pushed darker (dark) or the hover tone (light)
-  v['--glass-rail-bg'] = def.id === 'dark' ? '#0b0b10' : def.id === 'light' ? '#f6f5f2' : def.base === 'dark' ? `color-mix(in srgb, ${def.t.bg} 70%, #000)` : def.t.surfaceHover
-  // 9% tint: strong enough to read, light enough that status/text3 keep 4.5:1 on it over every surface (themes.test.ts)
-  // Selected rows: the stock Dark/Light themes use a neutral 7% overlay (white on dark, black on light); a picked accent or another theme tints its own accent.
-  const stock = !a && (def.id === 'dark' || def.id === 'light')
-  v['--accent-soft'] = stock ? (def.base === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.07)') : mix(v['--accent'], 9)
+  v['--glass-rail-bg'] = FRAME[def.base] // the frame behind the inset panel
+  // Selected rows: a neutral 7% overlay (white on dark, black on light), or the picked accent at 9% (light enough that status/text3 keep 4.5:1 on it, themes.test.ts)
+  v['--accent-soft'] = a ? mix(v['--accent'], 9) : def.base === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.07)'
   for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], 9)
   return v
 }
@@ -52,9 +49,9 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   return v
 }
 
-/** What <html> gets for a theme setting: data-theme is the light/dark base (so [data-theme='light'] rules apply to every light theme), id the exact theme. */
-export function themeAttrs(theme: Settings['theme'], osDark: boolean): { theme: 'dark' | 'light'; id: string } {
-  const def = themeById(theme === 'system' ? (osDark ? 'dark' : 'light') : theme)
+/** What <html> gets for a theme setting: data-theme is the light/dark base, id the exact theme (the same two values now). */
+export function themeAttrs(theme: Settings['theme']): { theme: 'dark' | 'light'; id: string } {
+  const def = themeById(theme)
   return { theme: def.base, id: def.id }
 }
 
@@ -70,8 +67,8 @@ function paint(attrs: { theme: string; id: string }, vars: Record<string, string
 }
 
 /** Apply a look to <html> and remember it, so the next launch paints it before Settings loads. */
-export function applyLook(look: Partial<Look> & { theme?: Settings['theme'] }, osDark: boolean): void {
-  const attrs = themeAttrs(look.theme ?? 'system', osDark)
+export function applyLook(look: Partial<Look> & { theme?: Settings['theme'] }): void {
+  const attrs = themeAttrs(look.theme ?? 'dark')
   const vars = appearanceVars(look, themeById(attrs.id))
   paint(attrs, vars)
   try { localStorage.setItem(CACHE, JSON.stringify({ attrs, vars })) } catch { /* no storage */ }

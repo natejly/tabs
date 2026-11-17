@@ -45,12 +45,31 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   cleanup()
 })
 
-test('theme: every theme id and "system" are accepted, unknown ids rejected', () => {
+test('theme: only dark and light are accepted', () => {
   const { ctx, cleanup } = mk()
-  for (const theme of ['system', ...THEME_IDS]) assert.equal(ctx.settings.put({ theme }).theme, theme)
+  assert.deepEqual(THEME_IDS, ['dark', 'light'])
+  for (const theme of THEME_IDS) assert.equal(ctx.settings.put({ theme: theme as 'dark' }).theme, theme)
   assert.throws(() => ctx.settings.put({ theme: 'neon' as never }))
-  assert.equal(ctx.settings.get().theme, THEME_IDS.at(-1))
+  assert.equal(ctx.settings.get().theme, 'light')
   assert.throws(() => ctx.settings.put({ accent: 'teal' as never }))
+  cleanup()
+})
+
+test('theme migration: dark-based -> dark, light-based -> light, system -> the OS at migration time, once', () => {
+  const { ctx, cleanup } = mk()
+  const run = (theme: string | undefined, osDark: boolean): string => {
+    kvSet(ctx.db, 'settings_theme_two_migrated', '')
+    kvSet(ctx.db, 'settings', JSON.stringify(theme === undefined ? {} : { theme }))
+    return new SettingsStore(ctx.db, () => osDark).get().theme
+  }
+  for (const t of ['dark', 'midnight', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(run(t, false), 'dark', t)
+  for (const t of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(run(t, true), 'light', t)
+  assert.equal(run('system', true), 'dark')
+  assert.equal(run('system', false), 'light')
+  assert.equal(run(undefined, false), 'dark') // fresh install default
+  // saved once: a later boot with the opposite OS appearance leaves it alone
+  run('system', false)
+  assert.equal(new SettingsStore(ctx.db, () => true).get().theme, 'light')
   cleanup()
 })
 
@@ -109,4 +128,18 @@ test('a Bot follows the live default until it has its own model; turn overrides 
     ctx.settings.setTurnModel(main.id, null)
     assert.equal(ctx.settings.modelFor(cleared), 'local:other')
   } finally { cleanup() }
+})
+
+test('an older client PUTting a removed theme or system keeps the whole save', () => {
+  const { ctx, cleanup } = mk()
+  ctx.settings.put({ theme: 'light' })
+  const whole = { ...ctx.settings.get(), effort: 'high' as const, density: 'compact' as const }
+  assert.equal(ctx.settings.put({ ...whole, theme: 'nord' as never }).theme, 'dark')
+  assert.equal(ctx.settings.get().effort, 'high')
+  assert.equal(ctx.settings.get().density, 'compact')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'cream' as never }).theme, 'light')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }).theme, 'light', 'system keeps the current theme')
+  ctx.settings.put({ theme: 'dark' })
+  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }).theme, 'dark')
+  cleanup()
 })
