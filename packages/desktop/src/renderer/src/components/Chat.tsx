@@ -47,7 +47,8 @@ import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { appKey, inEditor } from '../lib/inEditor'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
-import { ChatMenu, ChatPill } from './ChatMenu'
+import { BotPillMenu } from './BotPillMenu'
+import { ChatMenu } from './ChatMenu'
 
 const PAGE = 100
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -350,7 +351,7 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
   // Compact pane identity (top, centred) and pane actions (top-right, on hover or focus): no header bar.
   const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
-  const identity = agent && (readOnly ? <ChatIdentity agent={agent} status={hdrStatus} label={chatName} /> : <ChatPill agent={agent} status={hdrStatus} label={chatName} sessionId={sessionId} onFresh={startFresh} />)
+  const identity = agent && (readOnly ? <ChatIdentity agent={agent} status={hdrStatus} label={chatName} /> : <BotPillMenu agent={agent} status={hdrStatus} label={chatName} sessionId={sessionId} onFresh={startFresh} />)
   const header = crew ? crewHeader?.(toggle) : agent && (
     <div className="chat-bar">
       {identity}
