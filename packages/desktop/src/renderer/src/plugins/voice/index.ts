@@ -11,6 +11,7 @@ export const voiceDesktop: DesktopPlugin = {
   ],
   settings: [
     { id: 'voice', title: 'Voice', place: 'voice' },
+    { id: 'permissions', title: 'Permissions this Mac needs', place: 'voice-permissions' },
     { id: 'more', title: 'Voice (more)', place: 'voice-more' },
     { id: 'engines', title: 'Voice engines', place: 'voice-advanced' },
   ],

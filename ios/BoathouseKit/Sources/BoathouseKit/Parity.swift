@@ -13,28 +13,30 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "models", "bots", "voice", "memory", "connections", "privacy", "usage"]
+    public static let desktopPages = ["general", "models", "safety", "connections", "voice", "advanced"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
-    public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/computer", "advanced/server", "advanced/logs"]
-    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Approvals & privacy as Permissions).
-    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "privacy" }
+    public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/server"]
+    /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the two it mirrors (General, Safety as Permissions).
+    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "safety" }
 }
 
-/// The phone's Settings list: the desktop's eight pages in `desktopPages` order (iOS-Settings mockup). Which of them has a phone screen of its own is the view's call.
+/// The phone's Settings list: the desktop's five everyday pages in `desktopPages` order (Advanced is never on the phone). Which of them has a phone screen of its own is the view's call. Bots and Memory are on the Bot now, not in Settings.
 public enum SettingsIA {
     public struct Entry: Equatable, Sendable { public let id: String, title: String, symbol: String, tint: UInt32 }
     public static let entries: [Entry] = [
         Entry(id: "general", title: "General", symbol: "slider.horizontal.3", tint: 0x9B9BB0),
-        Entry(id: "models", title: "Models & accounts", symbol: "diamond.fill", tint: 0x8E8CF8),
-        Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
-        Entry(id: "voice", title: "Voice & shortcuts", symbol: "mic.fill", tint: 0xFF8A6B),
-        Entry(id: "memory", title: "Memory & files", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
+        Entry(id: "models", title: "Models", symbol: "diamond.fill", tint: 0x8E8CF8),
+        Entry(id: "safety", title: "Safety", symbol: "shield.fill", tint: 0xF38DC2),
         Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
-        Entry(id: "privacy", title: "Approvals & privacy", symbol: "shield.fill", tint: 0xF38DC2),
-        Entry(id: "usage", title: "Usage", symbol: "chart.bar.fill", tint: 0x8E8CF8),
+        Entry(id: "voice", title: "Voice & shortcuts", symbol: "mic.fill", tint: 0xFF8A6B),
     ]
-    /// The mockup's two groups: the first five, then the last three.
-    public static let groups: [[Entry]] = [Array(entries[0..<5]), Array(entries[5...])]
+    /// On the Mac these live on each Bot (its editor), not in Settings. The phone has no Bot screen for them yet, so its Settings list keeps pointing at the existing Bots and Memory screens.
+    public static let phoneBotEntries: [Entry] = [
+        Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
+        Entry(id: "memory", title: "Memory", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
+    ]
+    /// The five desktop pages, then the Bot screens the phone still lists here.
+    public static let groups: [[Entry]] = [entries, phoneBotEntries]
 }
 
 // MARK: - Bot editor (general + proactivity)

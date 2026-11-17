@@ -1,11 +1,12 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 const FOLDED = ['Memory', 'Web', 'Routines', 'Subagents', 'Docs', 'Canvas', 'Files']
 
 const openApps = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Apps')
+  await enableDevMode(page) // the Core card is a built-in feature: Dev mode, Engines & Macs
+  await openSettingsPage(page, 'Engines & Macs')
   await page.locator('.app-card').first().waitFor({ timeout: 30_000 }) // cold start: the plugin list loads after the tab opens
 }
 const card = (page: import('@playwright/test').Page, title: string) => page.locator('.app-card').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
@@ -32,27 +33,15 @@ test('Apps: folded plugins live under Core; default badges on the rest', async (
   if (off) await expect(card(page, off.name).locator('.badge', { hasText: 'Off for new Bots' })).toBeVisible()
 })
 
-test('Core detail: Web opens with tool policies and no per-Bot switches; Your computer keeps its switches', async ({ page }) => {
+test('Core detail: Web opens with tool policies and no per-Bot switches', async ({ page }) => {
   await openApps(page)
   await card(page, 'Core').click()
-  await expect(page.getByText('On for every Bot.')).toBeVisible()
   await expect(page.getByRole('switch')).toHaveCount(0) // the per-Bot switches sit in closed details
   await page.locator('.app-detail').getByRole('button', { name: /^Web/ }).click()
   await expect(page.getByRole('heading', { name: 'Web', exact: true })).toBeVisible()
-  await expect(page.getByText('Part of Core. On for every Bot.')).toBeVisible()
   await expect(page.getByRole('radiogroup', { name: /policy$/ }).first()).toBeVisible()
   await expect(page.getByRole('switch')).toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Apps', exact: true }).click()
-  await card(page, 'Core').click()
-  await coreRow(page, 'Your computer').locator('summary').click()
-  const sw = page.getByRole('switch', { name: /can use Your computer$/ }).first()
-  await expect(sw).toBeVisible()
-  const before = await sw.getAttribute('aria-checked')
-  await sw.click()
-  await expect(sw).not.toHaveAttribute('aria-checked', before!)
-  await sw.click()
-  await expect(sw).toHaveAttribute('aria-checked', before!)
+  // the per-Bot 'can use' switches left the app page (Used by moved onto the Bot), so Core has none to toggle
 })
 
 test('a stale disabledPlugins PUT does not hide a folded plugin', async ({ page, env }) => {
@@ -99,10 +88,10 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
   expect(web.usedBy).toContain(b.id)
 })
 
-test('More menu lists Memory and opens the Memory page', async ({ page }) => {
+test('More menu lists Memory and opens the Memory tab of the Bot editor', async ({ page }) => {
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.locator('.palette input').fill('Memory') // More opens the ⌘N box (#812), which lists plugin pages once you type
   await page.getByRole('option', { name: /^Memory\b/ }).first().click() // the row's name carries its shortcut or verb hint
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true') // Memory moved onto the Bot
+  await expect(page.locator('.palette')).toHaveCount(0)
 })

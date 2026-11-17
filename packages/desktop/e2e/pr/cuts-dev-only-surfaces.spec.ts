@@ -10,7 +10,7 @@ const devOn = async (page: Page) => {
 }
 const settingsApps = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Apps')
+  await openSettingsPage(page, 'Connections')
 }
 const computerTab = async (page: Page, id: string) => {
   await page.locator(`.rail-bot[data-id="${id}"]`).click()
@@ -43,7 +43,7 @@ test('package install UI: plain mode keeps Add a custom app, hides catalog and U
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Install from URL/ })).toHaveCount(0)
   await devOn(page)
-  await openSettingsPage(page, 'Engines & plugins') // the catalog moved to Advanced
+  await openSettingsPage(page, 'Engines & Macs') // the catalog moved to Advanced
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Install from URL/ })).toBeVisible()
 })

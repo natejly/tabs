@@ -13,7 +13,7 @@ export type HitTarget =
 export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handle?: string }[] = []): HitTarget | undefined {
   if (h.kind === 'chat') return h.agentId ? { to: 'chat', agentId: h.agentId, entryId: h.entryId } : undefined
   if (h.kind === 'file') return h.fileType ? { to: 'panel', item: { type: h.fileType, id: h.id, title: h.title, version: h.version }, agentId: h.agentId } : undefined
-  if (h.kind === 'memory') return { to: 'nav', page: 'settings:memory', reveal: `memory-${h.id}`, agentId: h.agentId }
+  if (h.kind === 'memory') return { to: 'nav', page: 'settings:memory', reveal: `memory-${h.id}`, agentId: h.agentId } // opens that Bot's editor on its Memory tab
   if (h.kind === 'library') {
     const item = h.open && panelItemOf({ title: h.title, open: h.open } as never)
     return item ? { to: 'panel', item, agentId: h.agentId } : h.external ? { to: 'external', url: h.external.url } : undefined
@@ -24,8 +24,8 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
 }
 
 const LABELS: Record<SettingsPage, string> = {
-  general: 'General', models: 'Models & accounts', bots: 'Bots', voice: 'Voice & shortcuts', memory: 'Memory & files', connections: 'Connections', privacy: 'Approvals & privacy', usage: 'Usage',
-  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & plugins', 'advanced/computer': 'Computers', 'advanced/server': 'Server', 'advanced/logs': 'Logs',
+  general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', voice: 'Voice & shortcuts', advanced: 'Advanced',
+  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 }
 
 /** Every Settings page as a ⌘N command; Dev-only pages need Dev mode. */

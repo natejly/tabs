@@ -1,9 +1,9 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openBotSettings } from '../settingsNav'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Bots') // Check-ins sit with the Bots' routines
+  await openBotSettings(page, 'routines') // Check-ins are a section of the Bot editor's Routines tab
 }
 
 test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page }) => {

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { boxOf, expect, test, viewport, type Box } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
 
 const mid = (b: Box) => b.y + b.height / 2
 const bottom = (b: Box) => b.y + b.height
@@ -61,6 +62,7 @@ test('composer: plus, field, and a send-sized mic, with and without Dev mode ', 
   await row(page, false)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   await expect(dev).toHaveAttribute('aria-checked', 'false')
   await dev.click()

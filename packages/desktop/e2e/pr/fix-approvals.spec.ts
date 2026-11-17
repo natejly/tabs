@@ -3,12 +3,12 @@ import { openSettingsPage } from '../settingsNav'
 
 const openAutonomy = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Autonomy')
+  await openSettingsPage(page, 'Safety')
 }
 
 test('Settings > Autonomy: trusted domains add and remove', async ({ page }) => {
   await openAutonomy(page)
-  const sec = page.getByRole('region', { name: 'Your rules' }) // trusted domains share this section with the standing permissions
+  const sec = page.getByRole('region', { name: 'What Bots can do' }) // trusted domains are in this Safety section
   await expect(sec).toContainText('Sites your Bot may open without asking')
   await sec.getByRole('textbox', { name: 'Add a trusted domain' }).fill('*.github.com')
   await sec.getByRole('button', { name: 'Add', exact: true }).click()
@@ -25,14 +25,13 @@ test('Settings > Autonomy: empty "Needs you" and a Bot\'s standing permission li
   await expect(page.locator('[data-setting="autonomy.waiting"]').getByText('Nothing is waiting.')).toBeVisible()
   const r = await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers, body: JSON.stringify({ allowTools: ['box_write_file'] }) })
   expect(r.ok).toBe(true)
-  // The Settings list is a read-only roll-up; each Bot's list is edited in its Bot editor (Edit).
-  const sec = page.getByRole('region', { name: 'Your rules' })
-  await expect(sec.getByText(/^Bot 01: /)).toBeVisible()
-  await sec.getByRole('button', { name: 'Edit Bot 01', exact: true }).click()
+  // The roll-up on Settings is gone: a Bot's standing permissions are edited in its Bot editor (General, under More).
+  await page.locator(`.rail-bot[data-id="${bot.id}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   const editor = page.getByRole('dialog')
-  await editor.getByText('More', { exact: true }).click()
+  const more = editor.getByText('More', { exact: true })
+  if (await more.count()) await more.click()
   await editor.getByRole('button', { name: 'Remove box_write_file' }).click()
-  await expect(editor.getByText('Nothing yet.')).toBeVisible()
+  await expect(editor.getByText('Nothing yet.').first()).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(sec.getByText(/^Bot 01: /)).toHaveCount(0)
 })

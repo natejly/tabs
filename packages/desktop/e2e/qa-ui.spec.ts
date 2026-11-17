@@ -144,9 +144,8 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
-  await openSettingsPage(page, 'Autonomy')
-  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
-  await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toHaveValue('high') // the default level; "Let the Bot decide" is part of the level now
+  await openSettingsPage(page, 'Safety')
+  await expect(page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Act on its own' })).toHaveAttribute('aria-checked', 'true') // the default level ('high'); "Let the Bot decide" is part of the level now
   const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()
   await expect(payment).toBeChecked()

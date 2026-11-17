@@ -1,3 +1,4 @@
+import { BriefingsView } from '../briefings/BriefingsView'
 import type { AppRow, Meeting, MeetingSetup } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
@@ -46,6 +47,7 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
         )}
       </Sec>
       <MeetingsSettings />
+      <BriefingsView />
     </>
   )
 }

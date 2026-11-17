@@ -30,7 +30,7 @@ function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { 
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
 }
 
-function AddCard({ label, help, onClick, setting }: { label: string; help?: string; onClick(): void; setting: string }) {
+function AddCard({ label, help, onClick, setting }: { label: string; help?: string; onClick(): void; setting?: string }) {
   return <button type="button" className="app-card app-add" data-setting={setting} onClick={onClick}><Icon name="plus" size={16} /> <span className="stack"><span>{label}</span>{help && <span className="hint">{help}</span>}</span></button>
 }
 
@@ -39,7 +39,7 @@ function Group({ title, help, setting, children }: { title: string; help: string
 }
 
 /** Settings > Connections > Apps: apps (accounts, Claude Code, MCP servers), plugins (built in + packages) and skills as one card grid. */
-export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
+export function Apps({ onDetail, view = 'connections' }: { onDetail?(open: boolean): void; /** Dev mode, Engines & Macs shows only the built-in features. */ view?: 'connections' | 'engines' } = {}) {
   const { devMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
@@ -80,19 +80,19 @@ export function Apps({ onDetail }: { onDetail?(open: boolean): void } = {}) {
   return (
     <div className="page">
             <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <input data-setting="apps.search" className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />
+      {view === 'connections' && <input data-setting="apps.search" className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />}
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>
-          <Group title="Plugins" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>
-          <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
+          {view === 'connections' && <Group title="Apps" help="Accounts and services your Bots can use." setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add a custom app" help="For developers: connect an MCP server." onClick={() => setDialog('mcp')} /></Group>}
+          {view === 'engines' && <Group title="Built-in features" help="Built-in abilities you can turn on or off." setting="apps.plugins">{plugins.map(appCard)}</Group>}
+          {view === 'connections' && <Group title="Skills" help="Step-by-step know-how a Bot follows for a kind of task." setting="apps.skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
                 pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />
             ))}
-            <AddCard setting="apps.add-skill" label="Add skill" onClick={() => setDialog('skill')} />
-          </Group>
-          {q && !g.apps.length && !plugins.length && !mine.length && <EmptyState title="No matches" />}
+            <AddCard label="Add skill" onClick={() => setDialog('skill')} />
+          </Group>}
+          {q && view === 'connections' && !g.apps.length && !mine.length && <EmptyState title="No matches" />}
         </div>
       )}
       {dialog === 'mcp' && <AddMcpDialog onClose={() => setDialog(null)} onAdded={(id) => { setDialog(null); load(); setOpen({ type: 'app', id }) }} />}
