@@ -12,13 +12,13 @@ test('defaults emit the theme tokens and nothing else', () => {
   assert.equal(v['--code-bg'], dark.t.codeBg)
   assert.equal(v['--syn-keyword'], dark.t.synKeyword)
   assert.equal(v['--accent'], dark.t.accent, 'default accent is the theme own')
-  assert.ok(!('--font' in v) && !('--fs-1' in v) && !('--col-w' in v) && !('--radius-sm' in v))
+  assert.ok(!('--font' in v) && !('zoom' in v) && !('--fs-1' in v) && !('--col-w' in v) && !('--radius-sm' in v))
 })
 
 test('look settings map to css vars', () => {
   const v = appearanceVars({ density: 'compact', accent: 'blue', radius: 'sharp', chatWidth: 'wide', fontFamily: 'serif' }, light)
-  assert.equal(v['--fs-2'], '12.125px')
-  assert.equal(v['--lh-2'], '18px')
+  assert.equal(v.zoom, '0.93', 'text size is a zoom, not fractional px')
+  assert.ok(!('--fs-2' in v))
   assert.equal(v['--radius-md'], '4px')
   assert.equal(v['--col-w'], '960px')
   assert.match(v['--font'], /New York/)
