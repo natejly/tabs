@@ -30,8 +30,13 @@ public enum SettingsIA {
         Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
         Entry(id: "voice", title: "Voice & shortcuts", symbol: "mic.fill", tint: 0xFF8A6B),
     ]
-    /// One group.
-    public static let groups: [[Entry]] = [entries]
+    /// On the Mac these live on each Bot (its editor), not in Settings. The phone has no Bot screen for them yet, so its Settings list keeps pointing at the existing Bots and Memory screens.
+    public static let phoneBotEntries: [Entry] = [
+        Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
+        Entry(id: "memory", title: "Memory", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
+    ]
+    /// The five desktop pages, then the Bot screens the phone still lists here.
+    public static let groups: [[Entry]] = [entries, phoneBotEntries]
 }
 
 // MARK: - Bot editor (general + proactivity)
