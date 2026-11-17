@@ -8,9 +8,10 @@ import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'
 import { closeSession, forget, manifestFor, servers, type McpServer } from '../mcp/servers.js'
 import type { PluginManifest } from '../types.js'
+import { runHooks } from './hooks.js'
 import { diffPackages } from './diff.js'
 import { deps } from './net.js'
-import { previewOf, validate, type Files, type Validated } from './validate.js'
+import { previewOf, validate, type Files, type Hooks, type Validated } from './validate.js'
 
 export const STAGE_TTL = 15 * 60_000
 export interface Installed {
@@ -27,6 +28,7 @@ export interface Installed {
   homepage?: string
   description: string
   guide?: string
+  hooks?: Hooks
 }
 export interface Staged { id: string; pkgId: string; dir: string; sha256: string; origin: PackageOrigin; expiresAt: number }
 
@@ -131,6 +133,7 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
   ...(row.guide ? { guide: row.guide } : {}),
   status: () => (intact(ctx, row) ? { state: 'ready' } : { state: 'needs_review' }),
   bundle: () => installed(ctx).get(row.id)?.members ?? row.members,
+  ...(row.hooks ? { runEvent: (c, e) => runHooks(c, row, e) } : {}),
 })
 
 const setOff = (ctx: Ctx, id: string, off: boolean) => {
@@ -165,7 +168,12 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
   for (const sv of m.mcp) {
     const id = mcpId(m.id, sv.id)
     const ex = servers(ctx).get(id)
-    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth, transport: undefined, stdio: undefined } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth }
+    const knobs: McpServer['knobs'] = {
+      ...(sv.enabled_tools ? { enabledTools: sv.enabled_tools } : {}), ...(sv.startup_timeout_sec ? { startupMs: sv.startup_timeout_sec * 1000 } : {}),
+      ...(sv.tools ? { outputTokens: Object.fromEntries(Object.entries(sv.tools).flatMap(([k, t]) => (t.output_token_limit ? [[k, t.output_token_limit]] : []))) } : {}),
+    }
+    const k = Object.keys(knobs).length ? { knobs } : { knobs: undefined }
+    const base: McpServer = ex && ex.url === sv.url ? { ...ex, name: sv.name, auth: sv.auth, transport: undefined, stdio: undefined, ...k } : { id, name: sv.name, url: sv.url, hash: '', tools: [], source, auth: sv.auth, ...k }
     if (ex && ex.url !== sv.url) { await closeSession(ctx, id); await ctx.plugins.purgeSource(`mcp:${id}`) }
     servers(ctx).put(base)
     ctx.plugins.register(manifestFor(ctx, base))
@@ -186,6 +194,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
     members: { plugins, skills: skillNames },
     files: [...v.files].map(([p, d]) => ({ path: p, sha256: sha(d) })).sort((a, b) => (a.path < b.path ? -1 : 1)),
     icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, ...(m.guide ? { guide: v.files.get(m.guide)!.toString('utf8') } : {}),
+    ...(m.hooks ? { hooks: m.hooks } : {}),
   }
   installed(ctx).put(row)
   ctx.plugins.register(manifestOf(ctx, row))
