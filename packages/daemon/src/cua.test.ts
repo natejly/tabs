@@ -31,7 +31,7 @@ function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
   makeApp(srcDir, o.sourceVersion ?? '1')
   const st = {
     calls: [] as string[], runs: [] as string[][], prompts: [] as string[], opens: 0, dittos: 0, closed: 0,
-    psComm: undefined as string | undefined, openOk: true, badVerify: new Set<string>(), badRequirement: false,
+    psComm: undefined as string | undefined, openOk: true, badVerify: new Set<string>(), badRequirement: false, healOnDitto: false,
     runReply: { ok: true, exitCode: 0, stdout: '{"ok":true}' } as Record<string, unknown> | 'hang' | 'drop',
     ping: { accessibility: true, screen: true, locked: false },
     server: undefined as net.Server | undefined, alive: new Set<number>(), clock: 1000, quitSeen: 0,
@@ -77,7 +77,7 @@ function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
       if (args.some((a) => a.startsWith('-R=')) && st.badRequirement) return { code: 3, stdout: '', stderr: 'requirement failed' }
       return ok()
     }
-    if (file.endsWith('ditto')) { st.dittos++; cpSync(args[0]!, args[1]!, { recursive: true }); return ok() }
+    if (file.endsWith('ditto')) { st.dittos++; if (st.healOnDitto) st.badVerify.delete(installed()); cpSync(args[0]!, args[1]!, { recursive: true }); return ok() }
     if (file.endsWith('open')) { st.opens++; if (!st.openOk) return { code: 1, stdout: '', stderr: 'launch denied' }; if (!st.alive.has(PID)) await startHelper(); return ok() } // LaunchServices does not start a second copy
     if (file.endsWith('ps')) return ok(`${st.psComm ?? join(installed(), 'Contents/MacOS', EXE)}\n`)
     throw new Error(`unexpected exec ${file}`)
@@ -274,5 +274,33 @@ test('why codes map to clear messages; accessibility prompts once per daemon run
     await cua.request(['screenshot', '--app', 'Mail'], live())
     assert.deepEqual(r.st.prompts, ['accessibility', 'screen'])
     assert.equal(cua.info()?.mode, 'helper')
+  } finally { r.cleanup() }
+})
+
+test('an installed copy that fails verify is reinstalled from the verified source, then launched', async () => {
+  const r = rig()
+  try {
+    await r.cua().request(['status'], live())
+    r.die()
+    r.st.badVerify.add(r.installed()); r.st.healOnDitto = true // a nested resource was modified; a fresh copy is intact
+    const res = await r.cua().request(['status'], live())
+    assert.equal(res.ok, true)
+    assert.equal(r.st.dittos, 2)
+    assert.equal(r.st.opens, 2)
+    assert.deepEqual(readdirSync(r.home), [NAME])
+  } finally { r.cleanup() }
+})
+
+test('a broken installed copy and a broken source: refused, nothing launched', async () => {
+  const r = rig()
+  try {
+    await r.cua().request(['status'], live())
+    r.die()
+    r.st.badVerify.add(r.installed()); r.st.badVerify.add(join(r.srcDir, NAME))
+    const res = await r.cua().request(['status'], live())
+    assert.equal(res.ok, false)
+    assert.match((res as { message: string }).message, /bundled Boathouse Computer Use is not validly signed/)
+    assert.equal(r.st.dittos, 1)
+    assert.equal(r.st.opens, 1)
   } finally { r.cleanup() }
 })

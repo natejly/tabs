@@ -198,7 +198,11 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     const dst = app()
     const [a, b] = [await ident(src), await ident(dst)]
     if (!a) throw new Error('Boathouse Computer Use is missing from this build.')
-    if (b && a.version === b.version && a.hash === b.hash) return
+    if (b && a.version === b.version && a.hash === b.hash) {
+      // Same main executable does not mean an intact bundle (a nested resource may have changed): heal once by reinstalling from the verified source.
+      const ok = await verify(dst, 'installed').then(() => true, () => false)
+      if (ok) return
+    }
     await verify(src, 'bundled')
     await quitRunning()
     const tag = randomBytes(4).toString('hex')
