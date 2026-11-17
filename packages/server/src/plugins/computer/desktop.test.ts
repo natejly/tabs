@@ -13,6 +13,7 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { toolSurface, type ToolCtx, type TurnState } from '../../tools/types.js'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { deniedCommand } from '../../../../daemon/src/deny.js'
+import { stateDir } from '../../../../daemon/src/desktop.js'
 import { argvFor, classify, commandFor, desktopTool, stateRoot, forgetSnapshots, haltDesktop, haltDesktopAgent, inFlight, rememberSnapshot, resolverFor, sessionId } from './desktop.js'
 import computer from './index.js'
 import { lookup, seedWith } from './axtree.js'
@@ -489,7 +490,7 @@ test('two chats of one Bot: each gets a full tree first, and a ref from one is u
     rememberSnapshot(`${s.main.id}:other-chat`, { role: 'window', children: [] })
     assert.equal(lookup(`${s.main.id}:other-chat`, 'e1'), undefined)
     assert.equal(lookup(SC(s), 'e1')?.name, 'Send')
-    await assert.rejects(desktopTool.run({ action: 'click', ref: 'e1', deviceId: 'm1' }, other), /Unknown ref e1/)
+    await assert.rejects(desktopTool.prepare!({ action: 'click', ref: 'e1' }, { ctx: s.ctx, t: { ...s.t, mSessionId: 'third-chat' }, turn: s.turn, signal: s.c.signal }), /Unknown ref e1/) // a chat that never snapshotted
   } finally { s.cleanup() }
 })
 
@@ -502,4 +503,52 @@ test('reads without the owner in the chat (routine, heartbeat, task) are refused
     await desktopTool.run({ action: 'status', deviceId: 'm1' }, s.c) // the owner's chat reads fine
     assert.equal(s.frames.length, 1)
   } finally { s.cleanup() }
+})
+
+test('the card pins its element: run clicks what prepare resolved, even after a snapshot renumbers e4', mac, async () => {
+  const s = setup()
+  try {
+    rememberSnapshot(SC(s), TREE, 'Mail')
+    const prepared = await prep(s, { action: 'click', ref: E(4), _ad: '@evil:e1' }) // a model-supplied pin is dropped
+    assert.equal(prepared._ad, AD_REF(4))
+    rememberSnapshot(SC(s), { role: 'window', children: [{ role: 'button', name: 'Delete everything', ref_id: '@s9:e4' }] }, 'Other') // newer snapshot: e4 now unknown
+    assert.equal(lookup(SC(s), E(4)), undefined)
+    await desktopTool.run(prepared, s.c)
+    assert.match(execFrames(s)[0]!.command, new RegExp(`'click' '${AD_REF(4)}' '--session'`))
+    await assert.rejects(desktopTool.run({ action: 'click', ref: 'e4', deviceId: 'm1' }, s.c), /not pinned/) // a ref action that skipped prepare
+    await assert.rejects(desktopTool.run({ ...prepared, _ad: '--force' }, s.c), /Invalid ref/) // the pin still passes the strict regex
+  } finally { s.cleanup() }
+})
+
+test('a snapshot cut by the output cap is not kept as the diff base', mac, async () => {
+  const s = setup()
+  try {
+    const big = JSON.stringify({ ok: true, data: { app: 'Big', tree: { role: 'window', children: Array.from({ length: 2500 }, (_, i) => ({ role: 'button', name: `Button number ${i} ${'x'.repeat(40)}`, ref_id: `@b:e${i}` })) } } })
+    s.ctx.bridge.request = (async (f: RequestFrame) => ({ type: 'desktop', requestId: (f as { requestId: string }).requestId, ok: true, exitCode: 0, stdout: big })) as never
+    const snap = () => desktopTool.run({ action: 'snapshot', app: 'Big', deviceId: 'm1' }, s.c) as Promise<string>
+    assert.match(await snap(), /full tree/)
+    assert.match(await snap(), /full tree/) // not "no changes": the Bot never saw the cut part
+  } finally { s.cleanup() }
+})
+
+test('ungated reads refuse password managers, by the requested app or the app that came back, and keep nothing', mac, async () => {
+  const s = setup()
+  try {
+    for (const app of ['1Password', '1Password 7', 'bitwarden', 'Keychain Access', 'Passwords', 'Proton Pass'])
+      await assert.rejects(desktopTool.run({ action: 'snapshot', app, deviceId: 'm1' }, s.c), /does not read password managers/, app)
+    assert.equal(s.frames.length, 0, 'refused before anything was read')
+    s.ctx.bridge.request = (async (f: RequestFrame) => ({ type: 'desktop', requestId: (f as { requestId: string }).requestId, ok: true, exitCode: 0, stdout: JSON.stringify({ ok: true, data: { app: '1Password', tree: TREE } }) })) as never
+    await assert.rejects(desktopTool.run({ action: 'snapshot', deviceId: 'm1' }, s.c), /does not read password managers/) // frontmost app was one
+    assert.equal(lookup(SC(s), 'e1'), undefined, 'the tree was not ingested')
+  } finally { s.cleanup() }
+})
+
+test('the state dir does not depend on TMPDIR, and the daemon and the server agree', mac, () => {
+  const saved = process.env.TMPDIR
+  process.env.TMPDIR = '/nonexistent-tmp'
+  try {
+    const want = path.join(execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(), 'boathouse-agent-desktop')
+    assert.equal(stateRoot(), want)
+    assert.equal(fs.realpathSync(stateDir()), fs.realpathSync(want))
+  } finally { if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved }
 })
