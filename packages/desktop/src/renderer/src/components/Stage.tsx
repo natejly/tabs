@@ -18,7 +18,6 @@ import { BotWebHost } from './BotWebHost'
 import { Icon, type IconName } from './icons'
 import { StagePanel } from './StagePanels'
 import { StageSwitcher } from './StageSwitcher'
-import { BrowserFirstRunCard } from '../plugins/chromeimport/BrowserFirstRunCard'
 import { TileClose } from './TileClose'
 import { useCloseItem } from './useCloseItem'
 import { useBoxState } from './useBoxState'
@@ -204,7 +203,7 @@ export function ChatStage() {
           {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={st.current === i.id} />)}
           {on_ && seg !== 'Browser' && owner && <div className="stage-seg-body"><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
           {seg === 'Browser' && ids.length === 0 && (
-            <div className="stage-empty"><BrowserFirstRunCard onOpenFavorites={() => emit('open-box')} /><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
+            <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
           )}
         </div>
         {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}

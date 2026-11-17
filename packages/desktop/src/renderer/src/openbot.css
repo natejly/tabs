@@ -2,7 +2,7 @@
  *
  * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
  * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
- * row-grammar lists and settings, decision cards, dot-matrix empty states, one strong ease, near-ink primary buttons.
+ * row-grammar lists and settings, decision cards, plain empty states, one strong ease, near-ink primary buttons.
  * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
  */
 
@@ -104,14 +104,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 .approval-line { color: var(--text-3); font-size: var(--fs-1); }
 .approval.ok .approval-line { color: var(--text-2); }
 
-/* ---------- dot-matrix empty states: the only decorative texture ---------- */
-.empty-state { position: relative; isolation: isolate; overflow: hidden; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
-.empty-state::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--text-3); opacity: 0.35;
-  -webkit-mask-image: radial-gradient(120% 120% at 100% 0, #000 0, transparent 62%), url('./assets/dot-matrix.svg');
-  mask-image: radial-gradient(120% 120% at 100% 0, #000 0, transparent 62%), url('./assets/dot-matrix.svg');
-  -webkit-mask-composite: source-in; mask-composite: intersect; -webkit-mask-size: 100% 100%, 108px 108px; mask-size: 100% 100%, 108px 108px; -webkit-mask-repeat: no-repeat, repeat; mask-repeat: no-repeat, repeat;
-}
+/* ---------- empty states: plain, no texture ---------- */
+.empty-state { position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
 .transcript-col > .empty-state { border: 0; }
 .empty-icon { width: 32px; height: 32px; font-size: 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
 .empty-title { font-size: 14px; font-weight: 500; }
