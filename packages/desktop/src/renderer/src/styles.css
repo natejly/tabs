@@ -1396,6 +1396,12 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; cursor: pointer; }
 .set-search-list button:hover { background: var(--surface-hover); }
 .set-search-none { padding: var(--s-2) var(--s-3); }
+/* Hit targets of at least 24px for the small controls, without changing how they look; checkbox corners on the 4px step. */
+.settings .switch { position: relative; }
+.settings .switch::before { content: ''; position: absolute; inset: -4px; }
+.settings .check { min-height: 24px; align-items: center; }
+.settings .swatch { width: 24px; height: 24px; }
+.settings input[type='checkbox']:not(.switch) { border-radius: 4px; }
 .set-hit { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: var(--radius-sm); }
 .settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-8) 0 var(--s-12); }
 .settings-page { max-width: 720px; display: flex; flex-direction: column; gap: var(--s-8); container-type: inline-size; container-name: settings; }
