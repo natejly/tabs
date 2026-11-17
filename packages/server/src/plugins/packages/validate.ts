@@ -7,7 +7,7 @@ import { hashFiles, validateSkillMd } from '../../skills.js'
  * Package validation. Declarative packages are text only: this module is the only code that touches raw zip entries, and it
  * decides everything (paths, sizes, file types, manifest) before a single byte reaches disk.
  */
-export const LIMITS = { zip: 5_000_000, inflated: 10_000_000, entries: 200, file: 1_000_000, depth: 6, skills: 20, mcp: 5, name: 100, guide: 4096 }
+export const LIMITS = { zip: 5_000_000, inflated: 10_000_000, entries: 200, file: 1_000_000, depth: 6, skills: 20, mcp: 5, hooks: 10, name: 100, guide: 4096 }
 export const ALLOWED_EXT = ['.md', '.txt', '.json', '.yaml', '.yml', '.csv']
 export const MANIFEST = 'boathouse-plugin.json'
 /** Icons the app can draw; anything else becomes `plug`. */
@@ -132,6 +132,15 @@ export function fromFolder(rec: Record<string, string>): Files {
 const slug = /^[a-z][a-z0-9-]{1,31}$/
 const semver = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
 const rel = z.string().min(1).max(200)
+const hook = z.object({
+  type: z.literal('mcp_tool'), server: z.string().min(1).max(32), tool: z.string().min(1).max(64),
+  input: z.record(z.unknown()).refine((i) => JSON.stringify(i).length <= 4096, 'must be at most 4096 characters as JSON').optional(),
+  timeout: z.number().positive().max(60).optional(),
+}).strict()
+const events = z.object(Object.fromEntries(['Stop', 'Interrupt', 'SubagentStop'].map((e) => [e, z.array(z.object({ matcher: z.string().optional(), hooks: z.array(hook) }).strict()).optional()]))).strict()
+const hooksSchema = z.preprocess((v) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && 'hooks' in v ? (v as { hooks: unknown }).hooks : v), events)
+export type Hooks = z.infer<typeof events>
+const hookList = (h: Hooks) => Object.entries(h).flatMap(([event, gs]) => (gs ?? []).flatMap((g) => g.hooks.map((x) => ({ event, ...x }))))
 const schema = z
   .object({
     format: z.literal(1, { errorMap: () => ({ message: 'must be 1' }) }),
@@ -145,9 +154,10 @@ const schema = z
     guide: rel.optional(),
     skills: z.array(rel).max(LIMITS.skills, `at most ${LIMITS.skills} skills`).default([]),
     mcp: z
-      .array(z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lowercase letters, digits and hyphens'), name: z.string().min(1).max(LIMITS.name), url: z.string().max(500), auth: z.enum(['none', 'bearer']) }).strict())
+      .array(z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be lowercase letters, digits and hyphens'), name: z.string().min(1).max(LIMITS.name), url: z.string().max(500), auth: z.enum(['none', 'bearer']), enabled_tools: z.array(z.string().max(64)).max(100).optional(), startup_timeout_sec: z.number().positive().max(120).optional(), tools: z.record(z.object({ output_token_limit: z.number().int().positive().max(100000).optional() }).strict()).optional() }).strict())
       .max(LIMITS.mcp, `at most ${LIMITS.mcp} MCP servers`)
       .default([]),
+    hooks: hooksSchema.optional(),
     widgets: z.array(z.never()).max(0, 'must be empty in this version').default([]),
   })
   .strict()
@@ -210,6 +220,9 @@ export function validate(files: Files): Validated {
     if (ids.has(s.id)) problems.push(`Two MCP servers are both named ${s.id}.`)
     ids.add(s.id)
   }
+  const hs = manifest.hooks ? hookList(manifest.hooks) : []
+  if (hs.length > LIMITS.hooks) problems.push(`At most ${LIMITS.hooks} hooks.`)
+  for (const h of hs) if (!ids.has(h.server)) problems.push(`Hook ${h.event}: ${h.server} is not one of the package's MCP servers.`)
   if (problems.length) return { ok: false, problems }
   return { ok: true, manifest, files, sha256: hashFiles(files) }
 }
@@ -227,6 +240,7 @@ export function previewOf(v: Extract<Validated, { ok: true }>): PackagePreview {
       return { name, description: validateSkillMd(body, name).description, body, files: [...files.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)).sort() }
     }),
     mcp: m.mcp.map(({ id, name, url, auth }) => ({ id, name, url, auth })),
+    ...(m.hooks ? { hooks: hookList(m.hooks).map(({ event, server, tool }) => ({ event, server, tool })) } : {}),
     files: [...files].map(([path, d]) => ({ path, size: d.length })).sort((a, b) => (a.path < b.path ? -1 : 1)),
   }
 }
