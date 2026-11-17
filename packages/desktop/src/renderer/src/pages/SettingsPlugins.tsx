@@ -25,6 +25,11 @@ function Skills({ preview }: { preview: PackagePreview }) {
           <ul className="list">{preview.mcp.map((m) => <li key={m.id}><div className="grow stack"><strong>{m.name}</strong><span className="mono pre-wrap">{m.url}</span></div></li>)}</ul>
         </section>
       )}
+      {preview.hooks && preview.hooks.length > 0 && (
+        <section className="stack gap" aria-label="Hooks"><h3 className="sec-title">Hooks</h3>
+          <ul className="list">{preview.hooks.map((h, i) => <li key={i}><span className="mono pre-wrap">On {h.event}: {h.server}.{h.tool}</span></li>)}</ul>
+        </section>
+      )}
     </>
   )
 }
