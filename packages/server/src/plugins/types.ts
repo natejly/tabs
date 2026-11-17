@@ -37,6 +37,9 @@ export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hin
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
  */
+/** A run ended (see `runEvent`). */
+export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentId: string; sessionId: string; turnId: string }
+
 export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provides'> {
   tools: ToolDef[]
   /** Slot implementations this plugin offers (built-in plugins only). */
@@ -223,6 +226,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /** A run ended (fire-and-forget: never awaited by the loop, errors logged). Stop = a turn ended; Interrupt = it was aborted (Stop, stop-this-reply, halt); SubagentStop = a worker/subagent turn (`child`) ended. */
+  runEvent?(ctx: Ctx, e: RunEvent): void | Promise<void>
   /**
    * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.

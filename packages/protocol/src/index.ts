@@ -2051,6 +2051,7 @@ export interface PackagePreview {
   guide?: string
   skills: { name: string; description: string; body: string; files: string[] }[]
   mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  hooks?: { event: string; server: string; tool: string }[]
   files: { path: string; size: number }[]
 }
 export interface PackageDiff {
