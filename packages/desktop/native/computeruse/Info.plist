@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.natejly.boathouse.computeruse</string>
+  <key>CFBundleName</key>
+  <string>Boathouse Computer Use</string>
+  <key>CFBundleExecutable</key>
+  <string>boathouse-computeruse</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Boathouse Computer Use reads app windows when a Bot you approved controls an app on this Mac.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Boathouse Computer Use opens and quits apps for your Bots when you approve it.</string>
+</dict>
+</plist>
