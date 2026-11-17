@@ -232,16 +232,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
   }, [])
 
-  // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
+  // Main points prefers-color-scheme at the chosen theme (nativeTheme.themeSource), so popups and the overlay follow it.
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => applyLook(settings, mq.matches)
-    apply()
-    if (settings.theme !== 'system') return
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
+    applyLook(settings)
   }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
