@@ -1,4 +1,4 @@
-/* Plan card per the owner's reference (the Claude Code task list): one rounded card, no header bar. An optional muted line above it counts the run's workers; each step is a row with a 20px status icon and 15px text. Neutral greys, no glow. Steer controls (edit, skip, move, remove, add) show on row hover or focus; Pause, Resume and replan live in the card's quiet menu. Tokens only, so it follows light and dark. */
+/* Plan card per the owner's reference (the Claude Code task list): one rounded card, no header bar. An optional muted line above it counts the run's workers; each step is a row with a 20px status icon and 14px text, rows 36px apart. Neutral greys, no glow. Steer controls (edit, skip, move, remove, add) show on row hover or focus; Pause, Resume and replan live in the card's quiet menu. Tokens only, so it follows light and dark. */
 .steer-plan { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; align-self: center; box-sizing: border-box; width: calc(100% - 2 * var(--s-4)); max-width: var(--col-w); margin: var(--s-2) var(--s-4) var(--s-2); }
 .sp-above { display: flex; align-items: baseline; gap: 12px; min-height: 20px; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--text-3); }
 .sp-above:not(.has) { display: contents; }
@@ -22,9 +22,9 @@
 .sp-menu button:disabled { color: var(--text-3); cursor: default; }
 .sp-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: min(40vh, 420px); }
 .sp-row { padding: 0; }
-.sp-line { display: flex; align-items: flex-start; gap: 12px; min-height: 40px; padding: 6px 0; box-sizing: border-box; }
+.sp-line { display: flex; align-items: flex-start; gap: 12px; min-height: 36px; padding: 4px 0; box-sizing: border-box; }
 /* 20px status icons: running = circle with dots, next and skipped = dashed circle, done = filled circle with a check */
-.sp-ico { width: 20px; height: 20px; flex: none; border-radius: 50%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; font-size: 13px; font-weight: 600; line-height: 1; }
+.sp-ico { width: 20px; height: 20px; flex: none; border-radius: 50%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; margin-top: 0; font-size: 13px; font-weight: 600; line-height: 1; }
 .sp-ico svg { display: block; }
 .sp-ico.next, .sp-ico.skipped { border: 1.5px dashed var(--text-3); }
 .sp-ico.done { background: var(--text-3); color: var(--bg); }
@@ -33,12 +33,12 @@
 .sp-ico.needs { border: 1.5px solid var(--warn); color: var(--warn); }
 .sp-ico.failed { border: 1.5px solid var(--bad); color: var(--bad); font-size: 14px; }
 .sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sp-text { font-size: 15px; line-height: 22px; color: var(--text-3); overflow-wrap: anywhere; }
+.sp-text { font-size: 14px; line-height: 20px; color: var(--text-3); overflow-wrap: anywhere; }
 .sp-row.st-running .sp-text, .sp-row.st-needs .sp-text, .sp-row.st-failed .sp-text { color: var(--text); }
 .sp-row.st-skipped .sp-text { text-decoration: line-through; }
 .sp-sub { padding-left: 16px; font-size: 13px; line-height: 20px; color: var(--text-3); }
 .sp-sub:empty { display: none; }
-.sp-row.st-running .sp-sub { font-size: 15px; line-height: 22px; color: var(--text); }
+.sp-row.st-running .sp-sub { font-size: 14px; line-height: 20px; color: var(--text); }
 .sp-row.st-needs .sp-sub { color: var(--warn); }
 .sp-row.st-failed .sp-sub { color: var(--bad); }
 .sp-tag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-2); vertical-align: 1px; }
@@ -54,7 +54,7 @@
 .sp-retry { height: 26px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: 13px; background: transparent; color: var(--bad); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .sp-retry:hover:not(:disabled) { background: var(--surface-hover); }
 .sp-retry:disabled { opacity: 0.5; cursor: default; }
-.sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 15px; padding: 0 10px; outline: none; }
+.sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; outline: none; }
 .sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0 8px 32px; font-size: 12px; color: var(--warn); }
 .sp-confirm span { flex: 1 1 200px; }
 .sp-ask, .sp-addform { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; }

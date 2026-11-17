@@ -13,7 +13,7 @@ test.beforeEach(async ({ env }) => {
 })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
-test('plan card as a task list: three icon states, 15px rows 40px apart, quiet controls', async ({ page, env, theme }) => {
+test('plan card as a task list: three icon states, 14px rows 36px apart, quiet controls', async ({ page, env, theme }) => {
   const e = env as unknown as { url: string; token: string; fakeScript: string; app: any }
   const bot = await call(e, 'POST', '/api/agents', { name: 'Todo Bot' })
   await page.reload(); await page.locator('.rail').waitFor()
@@ -44,13 +44,13 @@ test('plan card as a task list: three icon states, 15px rows 40px apart, quiet c
     }
   })
   expect(m.card).toEqual(['12px', '1px', 'none']); expect(m.head).toBe(0)
-  expect(m.run).toMatchObject({ box: [20, 20], border: 'solid', dots: 3, anim: 'dot-pulse', fs: '15px' })
+  expect(m.run).toMatchObject({ box: [20, 20], border: 'solid', dots: 3, anim: 'dot-pulse', fs: '14px' })
   expect(m.next).toMatchObject({ box: [20, 20], border: 'dashed' })
   expect(m.done).toMatchObject({ box: [20, 20], check: 1 }); expect(m.done.bg).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.skipped).toEqual({ border: 'dashed', deco: 'line-through' })
   expect(m.run.color).not.toBe(m.next.color) // running text is primary, pending is muted
   expect(m.done.color).toBe(m.next.color)    // done is muted like pending
-  for (const p of m.pitch) expect(Math.abs(p - 40)).toBeLessThanOrEqual(2)
+  for (const p of m.pitch) expect(Math.abs(p - 36)).toBeLessThanOrEqual(2)
   expect(m.above).toBe(false) // no workers, nothing to count
 
   // quiet controls: hidden at rest, shown on row hover; Pause lives in the menu
