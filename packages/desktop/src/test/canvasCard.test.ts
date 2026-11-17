@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CanvasCard } from '../renderer/src/plugins/canvas/CanvasCard'
-import { panelInit, panelReducer, tabKey } from '../renderer/src/lib/panel'
+import { itemFor, stageInit, stageReducer } from '../renderer/src/lib/stage'
 
 const item = { type: 'canvas' as const, id: 'c1', title: 'Budget', version: 3 }
 
@@ -26,7 +26,7 @@ test('the card button opens the canvas in the side panel', () => {
   assert.equal(btn.props['aria-label'], 'Open in panel')
   btn.props.onClick()
   assert.equal(opened, 1)
-  const s = panelReducer(panelInit, { t: 'open', item })
-  assert.equal(s.active, tabKey(item))
-  assert.deepEqual(s.tabs, [item])
+  const s = stageReducer(stageInit, { t: 'open', item: itemFor(item, 'b') })
+  assert.equal(s.current, 'canvas:canvas:c1')
+  assert.deepEqual(s.items[0]!.item, item)
 })

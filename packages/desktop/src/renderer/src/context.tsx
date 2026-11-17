@@ -1,9 +1,9 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit, on, requestDoc, requestSide } from './lib/bus'
+import { emit, noteSelected, on } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -12,16 +12,15 @@ import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
-import { openMain } from './lib/mainChat'
 import { isMock } from './lib/mock'
-import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
+import type { PanelItem } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey } from './lib/inEditor'
 import { setThreads } from './lib/threads'
-import { itemTab, openTab as wbOpen, useWorkbench, viewingItem } from './lib/workbench'
+import { itemFor, openItem, stageDispatch, stageGet, useStage, viewingItem } from './lib/stage'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 
 
@@ -98,15 +97,12 @@ interface AppState {
   select(id: string, o?: { open?: boolean }): void
   view: View
   setView(v: View): void
-  /** Side-panel tab state per Bot; survives leaving the chat view. */
-  panels: Record<string, PanelState>
-  panelDispatch(agentId: string, a: PanelAction): void
   /** Select that Bot's chat and open the item in its side panel. */
   /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
   openBeside(item: PanelItem, agentId?: string): void
   /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
   openInLibrary(item: PanelItem, agentId?: string): void
-  /** Open a file/canvas/doc as a workbench tab (`beside`: in a new pane to the right of the focused one). Types with no tab (meeting, code, ui) open in the side panel. */
+  /** Open a viewer item on the Stage (`beside`: split beside the current Stage item). */
   openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean }): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
@@ -121,9 +117,15 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null)
 /** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
-  const s = useApp().panels[agentId]
-  const wb = useWorkbench()
-  return viewingItem(wb, agentId) ?? s?.tabs.find((t) => tabKey(t) === s.active) ?? null
+  return viewingItem(useStage(), agentId)
+}
+/** A canvas changed on the server: refresh open items' version, or close them when it was deleted. */
+function canvasToStage(m: Exclude<CanvasMsg, { type: 'meta' }>): void {
+  for (const i of stageGet().items) {
+    if (i.item?.id !== m.id) continue
+    if (m.type === 'deleted') stageDispatch({ t: 'close', id: i.id })
+    else stageDispatch({ t: 'patch', id: i.id, patch: { item: { ...i.item, version: m.version } } })
+  }
 }
 /** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
 /** `sessionId`: show that thread of the Bot instead of its open one (two threads of one Bot side by side). */
@@ -146,8 +148,8 @@ export const useAppOptional = (): AppState | null => useContext(Ctx)
 /** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
 export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
   const value = useMemo(() => ({
-    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null, panels: {},
-    panelDispatch: () => {}, subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
+    subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
   }) as unknown as AppState, [subscribeCanvas])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
@@ -167,10 +169,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [machines, setMachines] = useState<Machine[]>([])
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
+  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem('boathouse.selected') } catch { return null } })
+  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId) } catch { /* private mode */ } }, [selectedId])
   const [view, setView] = useState<View>('chat')
-  const [panels, dispatchPanels] = useReducer(panelsReducer, {})
-  const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
   const [editor, setEditor] = useState<BotEditorState>(null)
@@ -260,9 +262,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
   const select = useCallback((id: string, o?: { open?: boolean }) => {
-    if (o?.open && agentsRef.current.some((a) => a.id === id)) openMain(id) // also when the Bot is already selected, where no rail change would fire
+    void o // `open` is kept for callers: the chat is always home now
     setSelectedId(id); setView('chat'); markRead(id)
   }, [markRead])
+  useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
   useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
 
@@ -327,7 +330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘T new tab, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T Open box, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
@@ -351,11 +354,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tn]$/i.test(e.key))) return
       if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
-      else if (e.key.toLowerCase() === 't') { // ⌘T: a new tab in the open Bot
+      else if (e.key.toLowerCase() === 't') { // ⌘T: the Open box
         e.preventDefault()
         if (e.repeat) return
-        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
-        else emit('new-conversation')
+        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('open-box'), 50) }
+        else emit('open-box')
       }
       else if (k === ',') { e.preventDefault(); setView('settings') }
       else if (k === '.') { e.preventDefault(); emit('stop-run') }
@@ -390,7 +393,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'canvas') { if (m.data.type !== 'meta') dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'canvas') { if (m.data.type !== 'meta') canvasToStage(m.data); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
@@ -432,37 +435,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
     select,
     view, setView,
-    panels, panelDispatch,
     openTab: (item, agentId, opts) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
-      const tab = id ? itemTab(item, id) : null
-      if (!id || !tab) return value.openBeside(item, agentId)
-      wbOpen(tab, opts)
-      select(id)
-    },
-    openBeside: (item, agentId) => {
-      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
-      if (itemTab(item, id)) return value.openTab(item, id) // chat cards and widgets: files and canvases are tabs now
-      requestSide()
-      dispatchPanels({ agentId: id, a: { t: 'open', item } })
-      select(id)
-      emit('show-side')
-    },
-    openInLibrary: (item, agentId) => {
-      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
-      if (!id) return
-      if (itemTab(item, id)) return value.openTab(item, id)
-      requestDoc(id, { ...item, version: undefined })
+      openItem(itemFor(item, id), opts)
       select(id)
     },
+    openBeside: (item, agentId) => value.openTab(item, agentId),
+    openInLibrary: (item, agentId) => value.openTab({ ...item, version: undefined }, agentId),
     subscribeCanvas,
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
     refreshRoutines: async () => setRoutines(await api.routines()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, expectInside, test } from './fixtures'
+import { openStagePanel, panelNames } from './stage'
 
 /** Cmd-K, sidebar icons, the shimmer status indicator, the Details panel, and the chat mic. */
 
@@ -97,10 +98,9 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
   await page.reload()
   await page.locator('.rail').waitFor()
   await openBot(page, 'Detail Bot')
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.pane-body')
+  const pane = await openStagePanel(page, 'Details')
   // Subagents are a panel tab only while one is running (2252ac42); a finished one is not listed in Details.
-  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
+  expect(await panelNames(page)).not.toContain('Subagents')
   await expect(pane.getByRole('list', { name: 'Plan' })).toContainText('Write the regression')
   await expect.soft(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect.soft(pane.getByRole('button', { name: /^Add\b(?! routine$)/ })).toHaveCount(0) // the always-on Routines section keeps its Add routine (#216)

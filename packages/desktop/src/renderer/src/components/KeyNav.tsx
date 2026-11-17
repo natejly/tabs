@@ -7,15 +7,14 @@ import { cycleIndex, keyAction, listIndex, pushMru, msgStep, regionKey, sectionI
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
 import { CHEAT_SHEET } from '../lib/shortcuts'
 import { VIEWS } from '../lib/nav'
-import { wbDispatch, wbGet } from '../lib/workbench'
 import { Modal } from '../ui'
 
 const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
 const canScroll = (el: Element) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)
-/** The scroller of the current view: an open full-screen viewer, else the focused tile / page (transcript and .page first). */
+/** The scroller of the current view: an open full-screen viewer, else the chat / page (transcript and .page first). */
 function scrollTarget(turns = false): HTMLElement | null {
   const fv = document.querySelector('.fullview')
-  const root = fv ?? document.querySelector('.tile.focused') ?? document.querySelector('.main')
+  const root = fv ?? document.querySelector('.cs-chat') ?? document.querySelector('.main')
   if (!root) return null
   const pref = fv ? [] : [...root.querySelectorAll<HTMLElement>('.transcript, .page')]
   return [...pref, ...root.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? (turns ? root.querySelector<HTMLElement>('.transcript') : null) // short chat: no scroller, still flash/step messages
@@ -31,47 +30,21 @@ function navItems(chat: boolean): HTMLElement[] {
 }
 const shown = (el: Element | null): el is HTMLElement => !!el && (el as HTMLElement).offsetParent !== null
 const ITEM = '[data-nav-item]'
-/** Visible regions left to right: 'rail', 'tile:<bot>' (or 'chat'), 'panel'. */
+/** Visible regions left to right: the rail, then the chat. (The Stage has its own keys: ⌘[ ⌘] and Ctrl+Tab.) */
 function regions(): string[] {
   const box = (id: string, el: Element | null) => { const r = el && shown(el) ? el.getBoundingClientRect() : null; return r ? [{ id, x: r.left, y: r.top }] : [] }
-  const tiles = [...document.querySelectorAll<HTMLElement>('.tile[data-tab]')]
-  return orderRegions([
-    ...box('rail', document.querySelector('.rail')),
-    ...(tiles.length ? tiles.flatMap((t) => box(`tile:${t.dataset.tab}`, t)) : box('chat', document.querySelector('.chat-layout'))),
-    ...box('panel', document.querySelector('.right-pane')),
-  ])
+  return orderRegions([...box('rail', document.querySelector('.rail')), ...box('chat', document.querySelector('.cs-chat'))])
 }
-/** The region focus is in; outside the rail and panel it is the focused tile (or the single chat), only when a chat shows. */
+/** The region focus is in: the rail, else the chat when one shows. */
 function regionOf(t: EventTarget | null, ids: string[]): string | null {
-  const el = t as Element | null
-  if (el?.closest?.('.rail')) return 'rail'
-  if (el?.closest?.('.right-pane')) return 'panel'
-  const tile = el?.closest?.('.tile[data-tab]')?.getAttribute('data-tab')
-  const c = tile ? `tile:${tile}` : ids.includes('chat') ? 'chat' : `tile:${wbGet().focus}`
-  return ids.includes(c) ? c : null
+  if ((t as Element | null)?.closest?.('.rail')) return 'rail'
+  return ids.includes('chat') ? 'chat' : null
 }
 function enter(id: string) {
   if (id === 'rail') {
     const l = [...document.querySelectorAll<HTMLElement>(`.rail ${ITEM}`)].filter(shown)
     ;(l.find((x) => x.getAttribute('aria-current')) ?? l[0])?.focus()
-  } else if (id === 'panel') {
-    const t = [...document.querySelectorAll<HTMLElement>('.right-pane [role="tab"]')]
-    ;(t.find((x) => x.getAttribute('aria-selected') === 'true') ?? t[0])?.focus()
   } else if (id === 'chat') emit('focus-composer')
-  else {
-    const tab = id.slice(5)
-    wbDispatch({ t: 'focus', id: tab })
-    setTimeout(() => document.querySelector<HTMLElement>(`.tile[data-tab="${CSS.escape(tab)}"] textarea[aria-label="Message"]`)?.focus(), 0)
-  }
-}
-/** Switch the panel's tab (wrapping) by clicking it, as RightPane's own tab strip does. */
-function panelTab(dir: 1 | -1): boolean {
-  const t = [...document.querySelectorAll<HTMLElement>('.right-pane [role="tab"][id^="pane-tab-"]')]
-  if (!t.length) return false
-  const i = t.findIndex((x) => x.getAttribute('aria-selected') === 'true')
-  const n = t[((i < 0 ? t.findIndex((x) => x.tabIndex === 0) : i) + dir + t.length) % t.length]!
-  n.click(); n.focus()
-  return true
 }
 const navCur = new WeakMap<HTMLElement, string>()
 const fmt = (k: string, mac: boolean) => k.replace(/\bMod\b/g, mac ? '⌘' : 'Ctrl').replace(/\bOpt\b/g, mac ? '⌥' : 'Alt').replace(/\bShift\b/g, mac ? '⇧' : 'Shift')
@@ -95,11 +68,10 @@ export function KeyNav() {
     const region = (e: KeyboardEvent): boolean => {
       const ids = regions()
       const cur = regionOf(e.target, ids)
-      const zone = !cur ? null : cur === 'rail' || cur === 'panel' ? cur : 'chat'
-      const tabs = !!(e.target as Element | null)?.closest?.('.right-pane [role="tablist"]')
-      const r = regionKey(e, mac, { zone, tabs }, !!document.querySelector(MODAL))
+      const zone = !cur ? null : cur === 'rail' ? cur : 'chat'
+      const r = regionKey(e, mac, { zone, tabs: false }, !!document.querySelector(MODAL))
       if (!r || !cur) return false
-      if (r.t === 'tab') { clearTimeout(moveTimer); return panelTab(r.dir) }
+      if (r.t === 'tab') return false // the Stage has no tab strip to switch
       if (r.t === 'move') {
         clearTimeout(moveTimer) // a pending open-on-move must not swap the Bot after focus entered the chat
         const to = stepRegion(ids, cur, r.dir)
@@ -107,9 +79,7 @@ export function KeyNav() {
         enter(to)
         return true
       }
-      const root = document.querySelector(cur === 'rail' ? '.rail' : '.right-pane')
-      let l = [...(root?.querySelectorAll<HTMLElement>(cur === 'rail' ? ITEM : `#pane-body ${ITEM}`) ?? [])].filter(shown)
-      if (!l.length && cur === 'panel') l = [...(root?.querySelectorAll<HTMLElement>('#pane-body button:not(:disabled), #pane-body a[href]') ?? [])].filter(shown)
+      const l = [...document.querySelectorAll<HTMLElement>(`.rail ${ITEM}`)].filter(shown)
       const i = itemIndex(l.indexOf(document.activeElement as HTMLElement), l.length, r.to)
       const el = l[i]
       if (!el) return false
@@ -175,7 +145,6 @@ export function KeyNav() {
           .then((f) => st.current.openInLibrary({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, to.id)).catch(notifyError)
       }
       else if (a === 'agent-prev' || a === 'agent-next') {
-        if (document.querySelector('.tiles')) return false // split screen: its own ⌘⌥arrows move between tiles
         const ids = [...new Set([...document.querySelectorAll<HTMLElement>('.rail [data-id]')].map((x) => x.dataset.id ?? ''))].filter(known)
         const id = stepId(ids, selectedId, a === 'agent-next' ? 1 : -1)
         if (!id) return false

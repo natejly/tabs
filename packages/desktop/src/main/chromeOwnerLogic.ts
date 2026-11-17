@@ -199,6 +199,15 @@ export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: 
   return { rows, ...(inline ? { inline } : {}) }
 }
 
+/** What the Open box shows before anything is typed: the first bookmarks as favorites, and the latest distinct visited pages. Empty when nothing is imported. */
+export function homeSites(store: Pick<OwnerStore, 'bookmarks' | 'history'>, favorites = 8, recent = 6): { favorites: OwnerSite[]; recent: OwnerSite[] } {
+  const seen = new Set<string>()
+  const pick = (s: OwnerSite): OwnerSite => ({ kind: s.kind, title: s.title, url: s.url, at: s.at })
+  const fav = store.bookmarks.filter((s) => isWebUrl(s.url)).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, favorites).map(pick)
+  const rec = [...store.history].filter((s) => isWebUrl(s.url)).sort((a, b) => b.at - a.at).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, recent).map(pick)
+  return { favorites: fav, recent: rec }
+}
+
 /** Bookmarks and visited pages for a typed query (the ⌘T / ⌘K rows). */
 export const searchSites = (store: Pick<OwnerStore, 'bookmarks' | 'history'>, query: string, limit = 5, nowMs = Date.now()): OwnerSite[] => rankSites(store, query, nowMs, limit)
 

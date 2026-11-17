@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { shotPath } from '../shot'
 import { openSettingsPage } from '../settingsNav'
+import { PANE, openStagePanel, panelNames, showChat } from '../stage'
 
 // Sessions, the transcript, the widget action route, diff, terminal and Inbox are STUBBED at fetch (no real claude, no PTY, no git, no gh).
 // Electron file:// fetches are not seen by page.route, so the stub is an init script driven by localStorage (inert unless a test sets it).
@@ -97,7 +98,7 @@ async function load(page: Page, env: { throwaway: string; url: string; token: st
 }
 const acts = (page: Page) => page.evaluate(() => (window as any).__acts as { id: string; body: Record<string, unknown> }[])
 const wg = (page: Page, title: string) => page.locator('.wg').filter({ hasText: title })
-const more = async (c: Locator) => { await c.locator('.cc-more > summary').click() }
+const more = async (c: Locator) => { await showChat(c.page()); await c.locator('.cc-more > summary').click() }
 const opened = (env: { app: { evaluate: (f: () => unknown) => Promise<unknown> } }) => env.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened) as Promise<string[]>
 async function stubOpen(env: { app: { evaluate: (f: (a: { shell: { openExternal: (u: string) => Promise<void> } }) => void) => Promise<unknown> } }) {
   await env.app.evaluate(({ shell }) => {
@@ -258,12 +259,12 @@ test('card actions: approve and deny post their action, Stop, Resume, steer, ref
 test('Diff and Log open on demand in the side viewer; the diff is read-only per-file patches', async ({ page, env, theme, size }) => {
   await load(page, env, { cards: CARDS })
   await expect(page.locator('.wg')).toHaveCount(CARDS.length, { timeout: 20_000 })
-  await expect(page.locator('.side-panel')).toHaveCount(0)
+  await expect(page.locator('.stage-item[data-kind="viewer"]:not(.kept)')).toHaveCount(0)
   const br = wg(page, 'Refactor the paging code')
   await br.getByRole('button', { name: 'Open diff', exact: true }).click()
-  const panel = page.locator('.side-panel')
+  const panel = page.locator('.stage-item[data-kind="viewer"]:not(.kept)')
   await expect(panel).toBeVisible()
-  await expect(page.getByRole('tab', { name: /Diff · Refactor the paging code/ })).toBeVisible()
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /Diff · Refactor the paging code/)
   await expect(panel.getByLabel('Diff')).toContainText('3 files against origin/main')
   await expect(panel.locator('.cd-path')).toHaveText(['src/hello.ts', 'src/main.ts', 'assets/logo.png'])
   await expect(panel.locator('.cd-file').first().locator('.cd-count')).toHaveText('+3 −0')
@@ -277,19 +278,20 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   // Log: the existing terminal view for the session (the pty or the event log).
   await more(wg(page, 'Refactor the paging code'))
   await wg(page, 'Refactor the paging code').getByRole('button', { name: 'Log', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /Log · Refactor the paging code/ })).toBeVisible()
-  await expect(page.locator('.side-panel').getByTestId('code-term')).toBeVisible()
-  await expect.poll(() => page.locator('.side-panel .xterm').count()).toBeGreaterThan(0)
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /Log · Refactor the paging code/)
+  await expect(page.locator('.stage-item[data-kind="viewer"]:not(.kept)').getByTestId('code-term')).toBeVisible()
+  await expect.poll(() => page.locator('.stage-item[data-kind="viewer"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
   await page.waitForTimeout(600)
-  await snap(page.locator('.side-panel'), 'viewer-log', theme, size)
+  await snap(page.locator('.stage-item[data-kind="viewer"]:not(.kept)'), 'viewer-log', theme, size)
 
   // A terminal prompt's Answer goes to the Log; a PR card's overflow Diff opens that task's diff.
+  await showChat(page)
   await wg(page, 'Trust the folder').getByRole('button', { name: 'Answer', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /Log · Trust the folder/ })).toBeVisible()
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /Log · Trust the folder/)
   const pr = wg(page, 'Ship the theme tokens')
   await more(pr)
   await pr.getByRole('button', { name: 'Diff', exact: true }).click()
-  await expect(page.getByRole('tab', { name: /Diff · Ship the theme tokens/ })).toBeVisible()
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /Diff · Ship the theme tokens/)
 })
 
 for (const dev of [false, true]) {
@@ -298,18 +300,17 @@ for (const dev of [false, true]) {
     if (dev) await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await load(page, env, { cards: CARDS.slice(0, 1), tasks: [task] })
     await expect(page.locator('.wg')).toHaveCount(1, { timeout: 20_000 })
-    await page.getByRole('button', { name: 'Show side panel' }).click()
-    const pane = page.getByRole('complementary', { name: 'Bot panel' })
-    await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
+    await openStagePanel(page, 'Details')
+    const pane = page.locator(PANE)
     await page.waitForTimeout(1500) // past the old sessions poll
-    await expect(pane.getByRole('tab', { name: /Coding/ })).toHaveCount(0)
+    const names = await panelNames(page)
+    expect(names).not.toContain('Coding')
+    expect(names).toEqual(dev ? ['Computer', 'Details', 'Library', 'Context'] : ['Computer', 'Details', 'Library'])
     await expect(pane.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
     await expect(pane.locator('.session-card').filter({ hasText: 'Add hello route' })).toHaveCount(0)
     await expect(pane.getByText('Add hello route')).toHaveCount(0)
-    await pane.getByRole('tab', { name: 'Computer' }).click()
-    await expect(pane.getByTestId('coding-terminals')).toHaveCount(0)
-    await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
-    await expect(pane.getByRole('tab')).toHaveText(dev ? ['Details', 'Library', 'Computer', 'Context'] : ['Details', 'Library', 'Computer'])
+    const computer = await openStagePanel(page, 'Computer')
+    await expect(computer.getByTestId('coding-terminals')).toHaveCount(0)
   })
 }
 

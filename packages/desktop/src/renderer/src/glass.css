@@ -12,7 +12,7 @@
  */
 
 /* ---------- materials ---------- */
-.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .pane-tabs {
+.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float {
   background: var(--glass-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
@@ -49,8 +49,6 @@
 .viewer-head.float { border-radius: var(--radius-full); }
 .chat-float .btn { border-radius: var(--radius-md); } /* a plain header icon button, not a detached circle */
 .viewer-head.float .btn { border-radius: var(--radius-full); }
-.pane-tabs { border-width: 0 0 1px; border-radius: 0; box-shadow: none; background: var(--glass-bg-strong); }
-.pane-tabs [role='tab'] { border-radius: var(--radius-full); }
 
 .modal-head, .modal-foot { background: transparent; }
 
@@ -67,7 +65,7 @@ html.vibrant .rail { background: var(--glass-rail-bg); }
 
 /* ---------- controls ---------- */
 .btn, .chip, .seg, .badge { border-radius: var(--radius-full); }
-.btn.sm, .btn.small, .btn.icon.pane-close, .tile-close { border-radius: var(--radius-full); }
+.btn.sm, .btn.small, .tile-close { border-radius: var(--radius-full); }
 .btn {
   border-color: var(--glass-border); background-color: var(--glass-bg); box-shadow: var(--glass-highlight);
   transition: background-color var(--dur-hover) var(--ease-out), background-image var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy), scale var(--dur-btn-release) var(--spring-snappy);
@@ -124,7 +122,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
-  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .pane-tabs, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop {
+  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .modal, .palette, .toast, .tip, .bar-pop, .slash-pop, .ctx-pop, .ctx-menu, .combo-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }

@@ -3,14 +3,14 @@ import { Favicon } from './Favicon'
 import { Icon } from './icons'
 import { hostOf, pageCharsText, type PageContext } from '../lib/pageContext'
 
-/** The compact "Browser tab attached" chip: icon, label, site, and an optional x. One look for the composer (a button that opens its options) and the sent bubble (a link back to the page). */
+/** The compact "Page attached" chip: icon, label, site, and an optional x. One look for the composer (a button that opens its options) and the sent bubble (a link back to the page). */
 export function PageChip({ url, onClick, onRemove, expanded, title }: { url: string; onClick?: () => void; onRemove?: () => void; expanded?: boolean; title?: string }) {
   const host = hostOf(url)
   return (
     <span className="page-chip">
       <button type="button" className="page-chip-main" title={title ?? url} aria-haspopup={onRemove ? 'dialog' : undefined} aria-expanded={onRemove ? !!expanded : undefined} onClick={onClick}>
         <Favicon url={url} size={14} />
-        <span className="page-chip-label">Browser tab attached</span>
+        <span className="page-chip-label">Page attached</span>
         {host && <span className="page-chip-host truncate">{host}</span>}
       </button>
       {onRemove && <button type="button" className="page-chip-x" aria-label="Remove page context" onClick={onRemove}><Icon name="x" size={10} /></button>}

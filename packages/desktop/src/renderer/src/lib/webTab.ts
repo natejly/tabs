@@ -1,7 +1,6 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
-import { devModeOn } from './devMode'
-import { openTab, replaceTab, tabId, type OpenTab } from './workbench'
+import { itemId, openItem, replaceItem, type OpenItem } from './stage'
 
 /**
  * Browser tabs (kind `web`). A tab's `ref` is a unique id, not its address: the page can navigate, and two tabs can show one site. The address
@@ -59,19 +58,17 @@ export const lastWebBot = (ids: string[], fallback: string, st?: Store): string 
 export const rememberWebBot = (id: string, st?: Store): void => write(BOT, id, st)
 
 let n = 0
-/** A new Browser tab (unique ref) that starts on `url`, or blank. */
-export function newWebTab(botId: string, url?: string): OpenTab {
+/** A new browser page (unique ref) that starts on `url`, or blank. */
+export function newWebTab(botId: string, url?: string): OpenItem {
   const ref = `${Date.now().toString(36)}${n++}`
   if (url) setWebUrl(ref, url)
-  return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New tab' }
+  return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }
 }
-/** Open a page beside the focused tab: the owner Browser tab in Dev mode, otherwise the Bot's own browser. */
-export const openWebBeside = (botId: string, url: string): void => openTab(devModeOn() ? newWebTab(botId, url) : botBrowserTab(botId, url), { beside: true })
-/** A blank tab (or a New tab page) becomes a Browser tab in place. */
-export const replaceWithWeb = (tabId: string, botId: string, url?: string): void => replaceTab(tabId, newWebTab(botId, url))
+/** Open a page beside the current Stage item, in the owner's browser. */
+export const openWebBeside = (botId: string, url: string): void => openItem(newWebTab(botId, url), { beside: true })
 
 /** The tab for the Bot's own browser opened on `url` (Hand to <Bot>). */
-export const botBrowserTab = (botId: string, url: string): OpenTab => ({ id: tabId('browser', url, botId), kind: 'browser', ref: url, botId, title: 'Browser' })
+export const botBrowserTab = (botId: string, url: string): OpenItem => ({ id: itemId('browser', url, botId), kind: 'browser', ref: url, botId, title: 'Browser' })
 
 /** Whose browser, and so whose logins, a browser surface uses. */
 export const browserWho = (who: 'bot' | 'you' | 'chrome', bot = 'The Bot'): string =>

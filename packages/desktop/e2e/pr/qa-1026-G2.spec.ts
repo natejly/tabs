@@ -1,8 +1,9 @@
 import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openLibraryFileFull } from '../library'
+import { openStagePanel, panelNames } from '../stage'
 
-const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'wb-strip'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'stage-bar', 'spacer'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
 const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
@@ -82,14 +83,8 @@ test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
   const botName = await firstBot.getAttribute('aria-label')
   await firstBot.click()
   if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
-  await page.keyboard.press('ControlOrMeta+i')
-  const tab = page.getByRole('tab', { name: 'Context', exact: true })
-  await expect(tab).toBeVisible({ timeout: 5000 })
-  // Visible is not enough at 900 px: the tab must sit inside the pane, not scrolled out of the tab strip.
-  const [t, strip] = await Promise.all([tab.boundingBox(), page.locator('.pane-tabs').boundingBox()])
-  expect(t!.x, 'Context tab starts inside the strip').toBeGreaterThanOrEqual(strip!.x - 1)
-  expect(t!.x + t!.width, 'Context tab ends inside the strip').toBeLessThanOrEqual(strip!.x + strip!.width - 32 + 1) // minus the pinned close button
-  await tab.click()
+  expect(await panelNames(page)).toContain('Context') // the switcher's Panels group, inside the Stage bar
+  await openStagePanel(page, 'Context')
   await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
 })
 

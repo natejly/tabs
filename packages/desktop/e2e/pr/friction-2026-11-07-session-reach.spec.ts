@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { PANE, openStagePanel } from '../stage'
 
 // Coding sessions are STUBBED at fetch (no real claude, no PTY): /api/claude-code/{sessions,config}, /api/tasks and the transcript line.
 // REACH_SHOTS=<dir> saves screenshots.
@@ -69,8 +70,7 @@ const openBot = async (page: Page, id: string) => {
   await page.locator(`.rail [data-id="${id}"]`).click()
   const botName = await page.locator(`.rail [data-id="${id}"]`).first().getAttribute('aria-label')
   if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): the side-panel toggle below must be this Bot's
-  const show = page.getByRole('button', { name: 'Show side panel' })
-  if (await show.isVisible().catch(() => false)) await show.click()
+  await openStagePanel(page, 'Details')
 }
 const shot = async (page: Page, name: string, theme: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
 const codingTab = (page: Page) => page.getByRole('tab', { name: 'Coding' })
@@ -78,11 +78,9 @@ const codingTab = (page: Page) => page.getByRole('tab', { name: 'Coding' })
 test('a Bot that never coded, or not lately, keeps the quiet pane', async ({ page, env }) => {
   await load(page, { sessions: [], tasks: [] })
   await openBot(page, env.throwaway)
-  await expect(page.getByRole('tab', { name: 'Library' })).toBeVisible()
   await page.waitForTimeout(1500) // past a poll
   await expect(codingTab(page)).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Details' }).click()
-  await expect(page.locator('#pane-body')).toHaveText(/Nothing running/) // an idle Bot's Details tab shows only its empty state (under the "This thread" section, 98febe61)
+  await expect(page.locator(PANE)).toHaveText(/Nothing running/) // an idle Bot's Details tab shows only its empty state (under the "This thread" section, 98febe61)
   await load(page, { sessions: [session(env.throwaway, { createdAt: Date.now() - 30 * DAY, endedAt: Date.now() - 30 * DAY + 60_000 })], tasks: [] })
   await openBot(page, env.throwaway)
   await page.waitForTimeout(1500)

@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 test('phone pairing works without Dev mode; Chrome import needs it; memory is listed in plain mode', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -32,8 +33,8 @@ test('phone pairing works without Dev mode; Chrome import needs it; memory is li
   await expect(page.getByText('likes coffee')).toHaveCount(0)
 
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await page.getByRole('tab', { name: 'Computer' }).click()
+  await openStagePanel(page, 'Details')
+  await openStagePanel(page, 'Computer')
   await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toBeVisible()
   await page.getByRole('button', { name: 'Import from Chrome…' }).click()
   await expect(page.getByRole('dialog', { name: 'Import from Chrome' })).toBeVisible()

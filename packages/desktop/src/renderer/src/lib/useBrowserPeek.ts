@@ -5,7 +5,7 @@ import { bearerProtocol, wsUrl } from '../plugins/computer/screen'
 import type { BrowserState } from './browserTab'
 import { browserTabFor, createPeekHub, PEEK_FRAME_MS, throttle } from './browserPeek'
 import type { Frame } from './browserFeed'
-import { focusedTab, openTab, wbDispatch, wbGet } from './workbench'
+import { currentItem, openItem, stageDispatch, stageGet } from './stage'
 
 /** Read-only socket (`/peek`): receives only. The server ignores anything sent on it, and this file has no send. Reconnects with backoff. */
 const hub = createPeekHub((agentId, onMsg) => {
@@ -38,9 +38,9 @@ export function useBrowserPeek(agentId: string, on: boolean): { frame?: Frame; s
   return { frame, state }
 }
 
-/** Focus the Bot's browser tab in the workbench (opening the Browser tab when it has none). Read-only until the owner presses Take over there. */
+/** Focus the Bot's browser tab on the Stage (opening the Browser tab when it has none). Read-only until the owner presses Take over there. */
 export function showBotBrowser(botId: string): void {
-  const s = wbGet()
-  const hit = browserTabFor(s.tabs, botId, focusedTab(s)?.id ?? null)
-  if ('id' in hit) wbDispatch({ t: 'focus', id: hit.id }); else openTab(hit.open)
+  const s = stageGet()
+  const hit = browserTabFor(s.items, botId, currentItem(s)?.id ?? null)
+  if ('id' in hit) stageDispatch({ t: 'focus', id: hit.id }); else openItem(hit.open)
 }

@@ -2,33 +2,33 @@ import { createElement, useEffect, useRef, useState } from 'react'
 import { botPartition } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
 import { addBotWeb, botWebSlot, hasBotWeb, removeBotWeb, useBotWeb, type BotWebEntry } from '../lib/botWeb'
-import { openTab, tabId, useWorkbench, wbDispatch } from '../lib/workbench'
+import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import './botweb.css'
 
 interface Webview extends HTMLElement { getURL(): string; getTitle(): string; getWebContentsId(): number }
 const OFF = { left: 0, top: 0, width: 1280, height: 800, opacity: 0 } // not shown: full size and in the viewport at opacity 0 so it keeps painting (display:none and visibility:hidden both stop it, and a screenshot or click then never answers)
 
-/** One Bot page. Mounted while its tab exists; moved over its pane's stage when shown, parked full-size and invisible otherwise. */
+/** One Bot page. Mounted while its tab exists; moved over its pane when shown, parked full-size and invisible otherwise. */
 function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null }) {
   const wv = useRef<Webview | null>(null)
   const { held } = useBotWeb()
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
-  const id = tabId('botweb', e.key)
+  const id = itemId('botweb', e.key)
   useEffect(() => {
     const el = wv.current
     if (!el) return
     const ready = () => { try { void window.desktop.botweb?.ready(e.key, el.getWebContentsId()) } catch { /* not attached */ } }
-    const title = () => { try { const t = el.getTitle(); wbDispatch({ t: 'patch', id, patch: { title: t || webLabel(el.getURL()) } }) } catch { /* gone */ } }
+    const title = () => { try { const t = el.getTitle(); stageDispatch({ t: 'patch', id, patch: { title: t || webLabel(el.getURL()) } }) } catch { /* gone */ } }
     el.addEventListener('dom-ready', ready, { once: true })
     for (const n of ['page-title-updated', 'did-navigate', 'did-stop-loading']) el.addEventListener(n, title)
     return () => { el.removeEventListener('dom-ready', ready); for (const n of ['page-title-updated', 'did-navigate', 'did-stop-loading']) el.removeEventListener(n, title) }
   }, [e.key, id])
-  // Follow the pane's stage (it moves when tiles change, so poll the frame; two rect reads per frame at most).
+  // Follow the pane's stage (it moves with the Stage's divider and split, so poll the frame; two rect reads per frame at most).
   useEffect(() => {
     let raf = 0
     const tick = () => {
       const slot = botWebSlot(e.key)
-      if (!slot || !layer) setBox((b) => (b ? null : b))
+      if (!slot || !layer || slot.closest('.kept, .stage.off')) setBox((b) => (b ? null : b)) // parked: a held page stays mounted while its item is not on show
       else {
         const s = slot.getBoundingClientRect(), l = layer.getBoundingClientRect()
         const b = { left: Math.round(s.left - l.left), top: Math.round(s.top - l.top), width: Math.round(s.width), height: Math.round(s.height) }
@@ -54,7 +54,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
  */
 export function BotWebHost() {
   const { entries } = useBotWeb()
-  const wb = useWorkbench()
+  const wb = useStage()
   const layer = useRef<HTMLDivElement>(null)
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   useEffect(() => setEl(layer.current), [])
@@ -62,16 +62,16 @@ export function BotWebHost() {
     const d = window.desktop.botweb
     if (!d) return
     const offs = [
-      d.onOpen((m) => { addBotWeb(m); openTab({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }),
-      d.onClose((m) => { removeBotWeb(m.key); wbDispatch({ t: 'close', id: tabId('botweb', m.key) }) }),
-      d.onReveal((m) => wbDispatch({ t: 'focus', id: tabId('botweb', m.key) })),
+      d.onOpen((m) => { addBotWeb(m); openItem({ kind: 'botweb', ref: m.key, botId: m.agentId, title: webLabel(m.url) || 'Bot browser' }, { focus: false }) }),
+      d.onClose((m) => { removeBotWeb(m.key); stageDispatch({ t: 'close', id: itemId('botweb', m.key) }) }),
+      d.onReveal((m) => stageDispatch({ t: 'focus', id: itemId('botweb', m.key) })),
     ]
     return () => offs.forEach((f) => f())
   }, [])
-  // The strip is the truth: a tab the owner closed ends its page (main is told), and a restored tab with no page behind it goes.
+  // The Stage is the truth: an item the owner closed ends its page (main is told), and a restored item with no page behind it goes.
   useEffect(() => {
-    for (const e of entries) if (!wb.tabs.some((t) => t.id === tabId('botweb', e.key))) { removeBotWeb(e.key); void window.desktop.botweb?.closed(e.key) }
-    for (const t of wb.tabs) if (t.kind === 'botweb' && !hasBotWeb(t.ref)) wbDispatch({ t: 'close', id: t.id })
-  }, [wb.tabs, entries])
+    for (const e of entries) if (!wb.items.some((t) => t.id === itemId('botweb', e.key))) { removeBotWeb(e.key); void window.desktop.botweb?.closed(e.key) }
+    for (const t of wb.items) if (t.kind === 'botweb' && !hasBotWeb(t.ref)) stageDispatch({ t: 'close', id: t.id })
+  }, [wb.items, entries])
   return <div ref={layer} className="bw-layer" aria-hidden={entries.length ? undefined : true}>{entries.map((e) => <BotWebview key={e.key} e={e} layer={el} />)}</div>
 }

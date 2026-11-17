@@ -3,6 +3,9 @@
 export const KEEP_KINDS: ReadonlySet<string> = new Set(['web'])
 export const WEB_CAP = 12
 
+/** Items to keep mounted while hidden although they are not a kept kind: a Bot page the owner took over (Take over). Unmounting it would release the hold and the Bot would silently resume. */
+export const heldIds = (items: readonly { id: string; kind: string; ref: string }[], held: Readonly<Record<string, boolean>>): string[] => items.filter((i) => i.kind === 'botweb' && held[i.ref]).map((i) => i.id)
+
 /** Most recently viewed first: what is shown now leads, the rest keep their order. Capped so it never grows with every tab ever opened. */
 export const touchMru = (mru: readonly string[], shown: readonly string[], limit = 64): string[] => [...shown, ...mru.filter((id) => !shown.includes(id))].slice(0, limit)
 

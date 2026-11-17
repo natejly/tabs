@@ -1,6 +1,6 @@
 import { emit } from './bus'
 import { pluginCommands } from './pluginCommands'
-import type { PaneTab } from './paneTabs'
+import type { PanelName as PaneTab } from './stage'
 export type { PaneTab }
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
