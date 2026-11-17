@@ -12,7 +12,7 @@ import { emit } from '../../lib/bus'
 import { addrParts, allowChip, typedUrl } from '../../lib/browserTab'
 import { foldSteps, wantsFromStep } from '../../lib/browserTabs'
 import { useBrowserFeed } from '../../lib/browserFeed'
-import { botWebCtl, botWebSlot, setBotWebHeld, setBotWebHover, setBotWebSlot, useBotWeb } from '../../lib/botWeb'
+import { botWebCtl, claimBotWebSlot, setBotWebHeld, setBotWebHover, useBotWeb } from '../../lib/botWeb'
 import { LayerPortal } from '../../components/BotWebHost'
 import { openAppNext } from '../../lib/tour'
 import { useEvents } from '../../useEvents'
@@ -147,8 +147,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   useEffect(() => {
     const el = stage.current
     if (!pageKey || !el) return
-    setBotWebSlot(pageKey, el)
-    return () => { if (botWebSlot(pageKey) === el) setBotWebSlot(pageKey, null) }
+    return claimBotWebSlot(pageKey, el) // one owner per slot: unmounting releases only this view's claim
   }, [pageKey])
   useEffect(() => { if (!pageKey) return; setBotWebHeld(pageKey, held); return () => setBotWebHeld(pageKey, false) }, [pageKey, held])
   useEffect(() => () => { if (pageKey) setBotWebHover(pageKey, false) }, [pageKey])

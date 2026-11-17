@@ -18,7 +18,7 @@ const slots = new Map<string, HTMLElement>()
 
 export const addBotWeb = (e: BotWebEntry): void => { if (!state.entries.some((x) => x.key === e.key)) set({ ...state, entries: [...state.entries, e] }) }
 const without = <T,>(m: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(m).filter(([k]) => k !== key))
-export const removeBotWeb = (key: string): void => { slots.delete(key); ctls.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key) }) }
+export const removeBotWeb = (key: string): void => { slots.delete(key); claims.delete(key); ctls.delete(key); set({ entries: state.entries.filter((x) => x.key !== key), held: without(state.held, key), pages: without(state.pages, key), acts: without(state.acts, key), hover: without(state.hover, key) }) }
 export function setBotWebPage(key: string, p: BotWebPage): void { const o = state.pages[key]; if (!o || o.url !== p.url || o.title !== p.title || o.canBack !== p.canBack || o.canForward !== p.canForward) set({ ...state, pages: { ...state.pages, [key]: p } }) }
 export function setBotWebAct(key: string, a: Pick<BotWebAct, 'kind' | 'rect'>): void { set({ ...state, acts: { ...state.acts, [key]: { ...a, at: Date.now(), n: (state.acts[key]?.n ?? 0) + 1 } } }) }
 /** The pointer is over the page's (view-only) stage: the "You're watching" hint shows. */
@@ -41,8 +41,19 @@ export const botWebHeld = (key: string): boolean => !!state.held[key]
 export const hasBotWeb = (key: string): boolean => state.entries.some((x) => x.key === key)
 /** The owner holds this tab (Take over): its page takes pointer and keys. Otherwise the page is view-only. */
 export const setBotWebHeld = (key: string, held: boolean): void => { if (!!state.held[key] !== held) set({ ...state, held: { ...state.held, [key]: held } }) }
-/** The pane's empty stage element: the page is drawn over it. Null when the tab's pane is not showing. */
-export function setBotWebSlot(key: string, el: HTMLElement | null): void { if (el) slots.set(key, el); else slots.delete(key); subs.forEach((f) => f()) }
+/**
+ * A page's stage claims its slot, and only its own claim is ever released: two views of one page can be mounted at once (a Take over reveals the page's own tab while
+ * the Bot's followed view is still up), and the one that unmounts must not take the slot from the one that stays. The latest claim shows; releasing hands the slot to the one before.
+ */
+const claims = new Map<string, HTMLElement[]>()
+export function claimBotWebSlot(key: string, el: HTMLElement): () => void {
+  claims.set(key, [...(claims.get(key) ?? []), el]); slots.set(key, el); subs.forEach((f) => f())
+  return () => {
+    const rest = (claims.get(key) ?? []).filter((x) => x !== el)
+    if (rest.length) { claims.set(key, rest); slots.set(key, rest[rest.length - 1]!) } else { claims.delete(key); if (slots.get(key) === el) slots.delete(key) }
+    subs.forEach((f) => f())
+  }
+}
 export const botWebSlot = (key: string): HTMLElement | undefined => slots.get(key)
 
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
