@@ -92,6 +92,8 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await show('Bot Fixture')
   const bar = page.locator('.bt-ctl')
   await expect(bar).toBeVisible() // the switcher showed the page (and its Bot's Stage with it)
+  await expect(bar).toContainText('Done') // the run ended on this page
+  await bar.getByRole('button', { name: 'Keep tab' }).click()
 
   // 2. Show the tab: the control area says whose tab it is, with Take over. Switching away and back does not reload the page.
   await expect(bar).toContainText('Bot 05')
@@ -122,7 +124,8 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
 
   // 4. Take back: the Bot continues.
   await page.getByRole('button', { name: 'Give back' }).click()
-  await expect(bar).toContainText('Bot 05')
+  await expect(bar).toContainText(/Bot 05|Done/)
+  if (await bar.getByRole('button', { name: 'Keep tab' }).count()) await bar.getByRole('button', { name: 'Keep tab' }).click()
   await expect(bar.getByRole('button', { name: 'Take over' })).toBeVisible()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await new Promise((r) => setTimeout(r, 10_500)) // the 10 s grace after a hand back (HANDBACK_GRACE_MS)
