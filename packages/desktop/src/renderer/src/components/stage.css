@@ -1,18 +1,11 @@
 /* The Stage: the chat with one thing (or two) beside it (Stage.tsx). Item colours come from .bot-scope on each item. */
-.chat-stage { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+.chat-stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.chat-stage[data-side='left'] .cs-body { flex-direction: row-reverse; } /* Panel side: left: Bot rail, Stage, chat */
+.chat-stage[data-side='left'] .stage { border-left: 0; border-right: 1px solid var(--border); }
+.chat-stage[data-side='left'] .stage.off { right: auto; left: 0; }
+.cs-body { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .cs-chat { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .cs-chat[hidden] { display: none; }
-/* With the Stage hidden, Open and the switcher float at the chat's top-right; the Bot's hover actions step left of them. */
-.cs-float { position: absolute; z-index: 6; top: var(--s-1); right: 76px; /* left of the ⋯ menu and the ⌘I button, which stay in the corner */ display: flex; align-items: center; gap: var(--s-2); -webkit-app-region: no-drag; }
-/* With the Stage open, the ⌘I button is the last control of its bar. */
-.chat-stage[data-stage='on'] .chat-float [data-shortcut='details'] { display: none; }
-.stage-seg { flex: none; }
-.stage-seg button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); }
-/* The bar never scrolls: as the Stage narrows, segment labels go to icons (with tooltips), then Open to an icon, then the switcher to its count. */
-@container stage (max-width: 660px) { .stage-seg .seg-lbl { display: none; } .stage-seg button { min-width: 32px; padding-inline: var(--s-2); } }
-@container stage (max-width: 520px) { .stage-bar .stage-open span { display: none; } .stage-bar .stage-open { padding: 0; width: 32px; justify-content: center; } .stage-bar .sw-title { max-width: 64px; } .stage-bar .sw-count { display: none; } }
-@container stage (max-width: 430px) { .stage-bar .sw-title { display: none; } .stage-bar .sw-count { display: inline; } .stage-bar { gap: var(--s-1); } }
-.stage-seg-body { position: absolute; inset: 0; overflow: auto; background: var(--bg); }
 .stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); padding: var(--s-6); }
 .stage-divider { flex: none; width: var(--s-2); margin: 0 -4px; position: relative; z-index: 5; cursor: col-resize; touch-action: none; -webkit-app-region: no-drag; }
 .stage-divider::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--text-3); opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
@@ -22,10 +15,6 @@
 .chat-stage[data-narrow] .stage { flex: 1; border-left: 0; }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
-.stage-bar { flex: none; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); -webkit-app-region: drag; }
-.stage-bar > * { -webkit-app-region: no-drag; }
-.stage-bar > .spacer { -webkit-app-region: drag; }
-.stage-back { display: flex; transform: rotate(180deg); }
 .stage-open { height: 32px; padding: 0 var(--s-3); gap: var(--s-1); border-radius: var(--radius-sm); font-weight: 600; }
 .stage-body { flex: 1; min-height: 0; position: relative; }
 .stage-item { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -46,7 +35,6 @@
 .sw-face { position: relative; flex: none; display: inline-flex; }
 .sw-needs { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: #f4c64e; border: 2px solid var(--surface); box-sizing: content-box; } /* amber: needs you */
 .sw-menu { position: absolute; z-index: 30; top: calc(100% + var(--s-1)); left: 0; width: 320px; max-width: calc(100vw - 32px); max-height: min(520px, 70vh); overflow-y: auto; padding: var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); box-sizing: border-box; }
-.cs-float .sw-menu, .stage-bar .sw-menu { left: auto; right: 0; }
 .sw-head { padding: var(--s-1) var(--s-2); font-size: var(--fs-0); font-weight: 600; color: var(--text-2); }
 .sw-row { display: flex; align-items: center; gap: var(--s-1); border-radius: var(--radius-sm); }
 .sw-row:hover, .sw-row.on { background: var(--surface-hover); }
@@ -183,17 +171,14 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .web-addr.web-addr input, .web-addr.web-addr input:hover:not(:disabled), .web-addr.web-addr input:focus-visible { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; height: 100%; min-height: 0; }
 
 /* Radius scale: controls on the Stage are 8, never pills. */
-.stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .cs-float .btn, .stage-toast .btn { border-radius: var(--radius-sm); }
+.stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .top-rail .btn, .stage-toast .btn { border-radius: var(--radius-sm); }
 .btn.stage-open { border-radius: var(--radius-sm); }
 
 /* A page's icon dragged over a Bot in the rail. */
 .rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
 
-/* Focus page: the Stage fills the window; the chat is a 48px strip, and a drawer slides it back over the page. */
-.cs-strip { position: absolute; z-index: 3; top: var(--s-2); left: var(--s-2); width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
-.cs-strip:hover { background: var(--surface-hover); }
-.cs-strip:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
-.cs-chat.strip { flex: none; width: 48px; border-right: 1px solid var(--border); overflow: visible; z-index: 30; }
+/* Full view: the Stage fills the window and the chat is the rail's first tab; it slides over the page as a drawer. */
+.cs-chat.strip { flex: none; width: 0; overflow: visible; z-index: 30; }
 .cs-chat.strip .cs-chat-in { position: absolute; top: 0; bottom: 0; left: 0; width: min(640px, calc(100vw - 160px)); overflow: hidden; background: var(--bg); box-shadow: var(--shadow-2); border-right: 1px solid var(--border-strong); transform: translateX(-102%); visibility: hidden; transition: transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2); }
 .cs-chat.strip.drawer .cs-chat-in { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
 .cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }

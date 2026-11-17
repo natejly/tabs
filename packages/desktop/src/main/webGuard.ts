@@ -23,9 +23,9 @@ export const isWebPartition = (p?: string): boolean => p === WEB_PARTITION || bo
 /** window.open / target=_blank: a web address becomes a new Browser tab (the renderer opens it); anything else is dropped. Never an Electron popup. */
 export const webPopup = (url: string): { open: true; url: string } | { open: false } => (isWebUrl(url) ? { open: true, url } : { open: false })
 
-/** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
-const FORWARD = /^(t|n|w|l|r|f|[1-9])$/i
-export const forwardsToApp = (i: { key: string; code: string; shift: boolean }): boolean => FORWARD.test(i.key) || (i.shift && /^Bracket(Left|Right)$/.test(i.code))
+/** Only the browser chrome's keys (⌘T/N/W/L/R/F, ⌘1-9, ⌘⇧[ and ⌘⇧] to switch tabs, ⌘⇧B the layout, ⌘J the chat drawer, ⌘. stop) go to the app window while the page has focus; every other key, incl. ⌘C/⌘V/⌘A/⌘Z, Tab, Enter and the arrows, stays with the page. */
+const FORWARD = /^(t|n|w|l|r|f|j|\.|[1-9])$/i
+export const forwardsToApp = (i: { key: string; code: string; shift: boolean }): boolean => FORWARD.test(i.key) || (i.shift && (/^Bracket(Left|Right)$/.test(i.code) || /^b$/i.test(i.key))) // ⌘B alone is the page's (bold)
 
 /** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...). */
 export const webPermission = (_permission: string): boolean => false

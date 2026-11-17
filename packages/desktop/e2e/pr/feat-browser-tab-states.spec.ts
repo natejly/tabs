@@ -91,7 +91,7 @@ test('Bot tab states: Unread and Done after a run, Needs you with Deny and Allow
   await start('ts ask')
   const bar = page.getByRole('group', { name: 'Bot 08 needs you' })
   await expect(bar).toBeVisible({ timeout: 30_000 })
-  await expect(bar).toContainText('Bot 08 wants to')
+  await expect(bar).toContainText(/Bot 08 wants to click Add to cart on 127\.0\.0\.1/)
   await expect(botTab).toHaveAttribute('data-needs', 'true')
   await expect(botTab.locator('.bs-dot.needs')).toBeVisible()
   await expect(botTab.locator('.bs-under.needs')).toBeVisible()

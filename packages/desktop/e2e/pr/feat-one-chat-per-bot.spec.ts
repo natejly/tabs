@@ -37,7 +37,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await expect(box).toBeVisible()
   await expect(box.getByText(/new thread/i)).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await main.getByRole('button', { name: 'Chat menu' }).click()
+  await page.getByTestId('chat-identity').first().click() // the pill's menu
   await expect(page.getByRole('menuitem', { name: /new thread|new chat/i })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: 'Start fresh' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -50,7 +50,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await expect(main.locator('[data-testid="fresh-divider"]')).toHaveCount(0)
   await expect(main.locator('.composer textarea').first()).toBeEnabled()
   await expect.poll(async () => (await agentOf(bot.id)).status, { timeout: 20_000 }).toBe('idle')
-  await main.getByRole('button', { name: 'Chat menu' }).click()
+  await page.getByTestId('chat-identity').first().click() // the pill's menu
   await page.getByRole('menuitem', { name: 'Start fresh' }).click()
   const divider = main.locator('[data-testid="fresh-divider"]')
   await expect(divider).toBeVisible()
@@ -70,7 +70,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   db.close()
   await page.reload() // the app learns the list on load
   await expect(main).toBeVisible()
-  await main.getByRole('button', { name: 'Chat menu' }).click()
+  await page.getByTestId('chat-identity').first().click() // the pill's menu
   await page.getByRole('menuitem', { name: /Past threads/ }).click()
   await page.getByRole('menuitemcheckbox', { name: /Planning the offsite/ }).click()
   const old = page.locator('.stage-item[data-kind="history"]:not(.kept)')

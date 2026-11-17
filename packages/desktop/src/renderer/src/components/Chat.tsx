@@ -57,7 +57,7 @@ const TAIL = 30 // first paint of a chat draws only this many newest rows; the r
 /**
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle).
  */
-export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean }) {
+export function Chat({ header: crewHeader, readOnly = false, bare = false }: { header?: (toggle: React.ReactNode) => React.ReactNode; readOnly?: boolean; /** The top rail carries the name pill, its menu and the panel control: no header here. */ bare?: boolean }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
@@ -353,7 +353,7 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
   const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
   const identity = agent && (readOnly ? <ChatIdentity agent={agent} status={hdrStatus} label={chatName} /> : <BotPillMenu agent={agent} status={hdrStatus} label={chatName} sessionId={sessionId} onFresh={startFresh} />)
-  const header = crew ? crewHeader?.(toggle) : agent && (
+  const header = bare ? null : crew ? crewHeader?.(toggle) : agent && (
     <div className="chat-bar">
       {identity}
       <div className="chat-float">{menu}{toggle}</div>

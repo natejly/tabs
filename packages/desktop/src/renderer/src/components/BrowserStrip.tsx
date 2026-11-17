@@ -10,12 +10,12 @@ import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, stageDispatch, useStage, type StageItem } from '../lib/stage'
-import { tabTitle } from '../lib/tabKinds'
+import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar } from '../ui'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { useCloseItem } from './useCloseItem'
 import './browserstrip.css'
 
@@ -30,11 +30,13 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
 }
 
 const BS_MIME = 'application/x-boathouse-tab'
+/** The icon of a panel tab. */
+export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar', Subagents: 'sparkle' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
 function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: boolean; onDropTab(from: string, before: string): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
-  const bot = item.kind === 'web' ? undefined : agents.find((a) => a.id === item.botId)
+  const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
   const { state } = useBrowserFeed(item.botId, !!bot)
   const { entries, held } = useBotWeb()
   const entry = item.kind === 'botweb' ? entries.find((e) => e.key === item.ref) : undefined
@@ -54,7 +56,7 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from) { e.preventDefault(); onDropTab(from, item.id) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={() => stageDispatch({ t: 'focus', id: item.id })}>
-        <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' ? <Icon name={tabIcon(item)} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
