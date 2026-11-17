@@ -532,3 +532,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
       ))}
     </div>, document.body)
 }
+
+// The shared primitives (ui/, see THIRD_PARTY_NOTICES.md). Legacy names above (Switch, Combobox, Modal, ContextMenu, Tip, Segmented) keep their own implementations until
+// PR B migrates callers; the new equivalents are `Dialog`, `Tooltip`, `SegmentedControl` here and `Switch`, `Combobox`, `ContextMenu` from './ui/index'.
+export { Button, Tooltip, Popover, Menu, MenuTrigger, Dialog, SegmentedControl, Checkbox, RadioGroup, Select, ToastHost, toast, dismissToast } from './ui/index'
+export type { ButtonProps, TooltipProps, PopoverProps, MenuProps, MenuEntry, MenuGroup, DialogProps, SegmentOption, SelectOption, ToastItem, ToastOptions, ToastKind } from './ui/index'
