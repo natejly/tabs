@@ -129,7 +129,7 @@ export interface Settings {
   voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'system' | ThemeId
+  theme: 'dark' | 'light'
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | AccentId
@@ -1441,6 +1441,8 @@ export type RequestFrame =
   /** Put back what an `upload` replaced (its `undoId`). Same permission as the write itself. */
   | { type: 'restore'; requestId: string; undoId: string; authorizedBy: AuthorizedBy }
   | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
+  /** Read the owner's Mac through the pinned agent-desktop CLI (plugin `computer`). The daemon builds the argv itself and re-validates every field; `bin`/`helper` must be the pinned package's binaries. */
+  | { type: 'desktop'; requestId: string; op: DesktopOp; app?: string; session?: string; bin: string; helper: string; authorizedBy: AuthorizedBy }
   /** Chrome login import (plugin `chromeimport`). The owner's click is the approval, so `authorizedBy` must be 'approval'. `profile` is a Chrome profile folder (`Default`, `Profile 1`). */
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
   | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
@@ -1457,6 +1459,9 @@ export type ResponseFrame =
   | { type: 'refused'; requestId: string; reason: string }
   | { type: 'imsg'; requestId: string; ok: true; data: unknown }
   | { type: 'imsg'; requestId: string; ok: false; code: ImsgError; message: string }
+  /** The CLI's stdout (one JSON envelope, which may hold a screenshot) and exit code; `ok: false` = it never produced output (timeout, cancelled, would not start). */
+  | { type: 'desktop'; requestId: string; ok: true; exitCode: number | null; stdout: string }
+  | { type: 'desktop'; requestId: string; ok: false; message: string }
   /** Carries cookie VALUES when `cookies` is set: never log, audit or store it. */
   | { type: 'chrome'; requestId: string; profiles?: ChromeProfile[]; origins?: ChromeOrigin[]; cookies?: ChromeCookie[]; skipped?: Record<string, number> }
 
@@ -1484,6 +1489,7 @@ export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
 // ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
+export type DesktopOp = 'status' | 'snapshot' | 'screenshot'
 export type ImsgOp = 'status' | 'threads' | 'messages' | 'search' | 'contacts' | 'send'
 export type ImsgError = 'not_macos' | 'no_full_disk_access' | 'no_automation' | 'no_contacts_access' | 'not_found' | 'send_failed' | 'bad_args'
 /** `status` op result. `hostApp` is the app the owner grants the permissions to (the daemon's responsible parent). */
@@ -1715,7 +1721,7 @@ export const OPENAI_WPM_AT_1 = 145
 export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
-export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
+export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
 export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string }
@@ -1746,7 +1752,7 @@ export interface DesktopApi {
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS, 'cream' is light. */
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); the native chrome follows the theme's light/dark base. */
   setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
@@ -2059,6 +2065,7 @@ export interface PackagePreview {
   guide?: string
   skills: { name: string; description: string; body: string; files: string[] }[]
   mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
+  hooks?: { event: string; server: string; tool: string }[]
   files: { path: string; size: number }[]
 }
 export interface PackageDiff {

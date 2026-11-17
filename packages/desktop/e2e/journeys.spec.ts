@@ -259,6 +259,7 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await shot('general')
   // Agent tuning (the old Limits page) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
+  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
   await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.getByRole('tab', { name: 'General', exact: true }).click() // Message bubbles live on General, under More
   await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
@@ -270,12 +271,13 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.getByRole('tab', { name: 'Agent tuning' }).click()
   await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
   await shot('limits')
-  // Daily caps live in Usage › Daily limits (Agent loop does not duplicate them)
-  await page.getByRole('tab', { name: 'Usage' }).click()
-  const cap = page.getByLabel('All Bots, per day')
-  await cap.fill('5')
-  await page.getByRole('button', { name: 'Save limits' }).click()
+  // Daily caps live in Models › Spending (Agent loop does not duplicate them)
+  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  const cap = page.getByRole('combobox', { name: 'Daily limit, all Bots' })
+  await cap.selectOption('5')
+  await expect(cap).toHaveValue('5')
   await shot('limits-capped')
+  await openSettingsPage(page, 'Advanced')
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
@@ -289,9 +291,9 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
   await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
   await shot('google-permissions')
-  // Backups live under Approvals & privacy (the Backup app card points there)
+  // Backups live under Safety (the Backup app card points there)
   await page.locator('.back', { hasText: 'Apps' }).click()
-  await page.getByRole('tab', { name: 'Approvals & privacy', exact: true }).click()
+  await page.getByRole('tab', { name: 'Safety', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
   await shot('backup')
 })
@@ -299,8 +301,8 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
 test('journey 7: settings apps tab, plugins section, dev gates voice engines', async ({ page }, info) => {
   const shot = shooter(page, 'settings-apps', info)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
   const dev = page.getByRole('switch', { name: 'Dev mode' })
-  await page.getByRole('tab', { name: 'General' }).click()
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
@@ -312,32 +314,33 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
   const apps = page.getByRole('region', { name: 'Apps', exact: true })
-  const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
   await expect(apps).toBeVisible()
-  await expect(plugins).toBeVisible()
-  await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & Macs
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
   await shot('apps-tab')
+  // Dev mode on: Built-in features, the Voice engines, the Background model on Advanced, and the catalog all on Engines & Macs
+  await openSettingsPage(page, 'Advanced')
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
+  await dev.click()
+  await openSettingsPage(page, 'Engines & Macs')
+  const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
+  await expect(plugins).toBeVisible()
+  await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()
   // a card opens its own settings, and Back returns to the grid
   await plugins.getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Meetings on for the whole app' })).toBeVisible()
   await shot('plugin-settings')
-  await page.locator('.back', { hasText: 'Apps' }).click()
+  await page.locator('.back').first().click()
   await expect(plugins).toBeVisible()
-  // Dev mode on: the Voice engines page, the Models extras under More, and the catalog under Engines & plugins
-  await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
-  await page.getByRole('tab', { name: 'Models & accounts', exact: true }).click()
-  await page.locator('.settings-page .more-toggle').click()
+  await expect(page.getByLabel('Dictation')).toBeVisible() // the Voice engines block
+  await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
+  await openSettingsPage(page, 'Advanced')
   await expect(page.getByLabel('Background model')).toBeVisible()
   await shot('models-voice')
-  await page.getByRole('tab', { name: 'Voice engines', exact: true }).click()
-  await expect(page.getByLabel('Dictation')).toBeVisible()
-  await openSettingsPage(page, 'voice')
+    await openSettingsPage(page, 'voice')
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()
-  await page.getByRole('tab', { name: 'Engines & plugins', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await openSettingsPage(page, 'Advanced')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
   await dev.click()
 })

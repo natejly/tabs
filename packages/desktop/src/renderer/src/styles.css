@@ -30,19 +30,19 @@
  */
 
 :root, [data-theme='dark'] {
-  --bg: #111117; /* the panel; the frame behind it is --glass-rail-bg #0b0b10 */
-  --surface: #17171f; /* raised: cards, owner bubble, composer */
-  --surface-2: #1d1d27; /* overlays */
-  --surface-hover: #1f1f29;
-  --border: #24242f;
-  --border-strong: #3a3a4a;
-  --control-border: #74727b; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
-  --text: #ededf3;
-  --text-2: #c4c4d2;
-  --text-3: #9b9bb0;
-  --accent: #ececf2; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
+  --bg: #171717; /* the panel; the frame behind it is --glass-rail-bg #101010 */
+  --surface: #1e1e1e; /* raised: cards, owner bubble, composer */
+  --surface-2: #252525; /* overlays */
+  --surface-hover: #282828;
+  --border: #2a2a2a;
+  --border-strong: #3d3d3d;
+  --control-border: #727272; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
+  --text: #ececec;
+  --text-2: #c6c6c6;
+  --text-3: #a8a8a8;
+  --accent: #ececec; /* near-white ink: primary buttons, checked controls. Colour is for the ring (--info), the selected row (--accent-soft) and status. */
   --accent-hover: #ffffff;
-  --accent-fg: #111117;
+  --accent-fg: #171717;
   --bad-fg: #0b0d18;
   --accent-soft: rgba(255, 255, 255, 0.07); /* selected row: neutral overlay */
   --ok: #4cc38a;
@@ -70,7 +70,7 @@
   /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
-  --glass-rail-bg: #0b0b10; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
+  --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (structure.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: inset 0 0 0 0 transparent; /* no inner highlight (kept as a token for themes) */
@@ -1387,6 +1387,23 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: var(--t-11); line-height: var(--lh-0); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+/* Settings search: a pill over the page, results drop from it. */
+.set-divider { height: 1px; margin: var(--s-2) var(--s-3); background: var(--border); }
+.set-search { position: relative; display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface); color: var(--text-3); }
+.set-search:focus-within { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.settings .settings-page .set-search input[type='search'] { flex: 1; min-width: 0; min-height: 0; height: 24px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; color: var(--text); font-size: var(--t-13); }
+.set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; right: 0; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px #0004); }
+.set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; cursor: pointer; }
+.set-search-list button:hover { background: var(--surface-hover); }
+.set-search-gone { display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: 0 var(--s-3); font-size: var(--t-13); color: var(--text-2); }
+.set-search-none { padding: var(--s-2) var(--s-3); }
+/* Hit targets of at least 24px for the small controls, without changing how they look; checkbox corners on the 4px step. */
+.settings .switch { position: relative; }
+.settings .switch::before { content: ''; position: absolute; inset: -4px; }
+.settings .check { min-height: 24px; align-items: center; }
+.settings .swatch { width: 24px; height: 24px; }
+.settings input[type='checkbox']:not(.switch) { border-radius: 4px; }
+.set-hit { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: var(--radius-sm); }
 .settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-8) 0 var(--s-12); }
 .settings-page { max-width: 720px; display: flex; flex-direction: column; gap: var(--s-8); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }

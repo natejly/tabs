@@ -1,4 +1,4 @@
-import type { Agent, Settings } from '@boathouse/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
@@ -27,12 +27,8 @@ export function QuickEntry() {
     api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => (cur && a.some((x) => x.id === cur) ? cur : a[0]?.id)) }).catch(() => setDown(true))
   }, [])
   useEffect(() => {
-    // Follows the app's look (theme, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
-    const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    let look: Settings | null = null
-    const theme = () => { if (look) applyLook(look, dark.matches) } // no look yet: main's cached one (prepaint) stays
-    const sync = () => { api.settings().then((l) => { look = l; theme() }).catch(() => {}) }
-    theme(); dark.addEventListener('change', theme)
+    // Follows the app's look (theme, accent, font); until Settings loads, main's cached look.
+    const sync = () => { api.settings().then((l) => applyLook(l)).catch(() => {}) } // no look yet: main's cached one (prepaint) stays
     load(); sync()
     // The text survives a blur-hide only as a draft, and only for 60 s; it is never sent without Enter.
     const focus = () => { load(); sync(); setNote(null); setText(draft.restore()); area.current?.focus() }
@@ -42,7 +38,7 @@ export function QuickEntry() {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void vd().quickEntry.hide() }
     window.addEventListener('keydown', esc)
     area.current?.focus()
-    return () => { dark.removeEventListener('change', theme); window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
+    return () => { window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
   }, [load])
 
   // Window height follows the content (the row grows with the text; the note sits under it).

@@ -18,7 +18,20 @@ import { askConfirm, Field, Modal, Spinner, Switch } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
+import { MemoryPage } from '../plugins/memory/SettingsMemory'
+import { Jobs } from '../plugins/insight/settings'
+import { BotComputers } from '../plugins/computer/SettingsComputer'
+import { ProactiveCheckins } from '../plugins/routines/ScheduleSettings'
+import { AddRoutine } from './AddRoutine'
+import { RoutineList } from './Lists'
+import { RecoveryPanel } from './Recovery'
+import { Sec } from '../pages/common'
+import { formatUsd } from '../lib/format'
+import { groupPage } from '../lib/plugins'
+import type { BotTab } from '../lib/nav'
+import type { AppRow } from '@boathouse/protocol'
 
+const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer', context: 'Context' }
 const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
 /** The status word per mood; the preview card reads "Idle · Ready". */
 const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
@@ -108,8 +121,8 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <Field label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void setStep(e.target.value as typeof step)}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
-      <fieldset>
+      <Field setting="autonomy.skip-permissions" label="Permission level">{(id) => <select id={id} value={step} onChange={(e) => void setStep(e.target.value as typeof step)}>{PERMISSION_STEPS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>}</Field>
+      <fieldset data-setting="autonomy.standing">
         <legend>Always allowed</legend>
         {tools.length === 0 && <span className="hint">Nothing yet. Choose Always allow on an approval card to add one.</span>}
         {tools.map((t) => (
@@ -119,15 +132,52 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
           </div>
         ))}
       </fieldset>
+      <BotApps agentId={agent.id} />
     </>
   )
 }
 
+/** The apps this Bot may use: one switch each (was "Used by" on every app's page). */
+function BotApps({ agentId }: { agentId: string }) {
+  const [rows, setRows] = useState<AppRow[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const load = () => api.managePlugins().then(setRows).catch((e) => setErr(errText(e)))
+  useEffect(() => { void load() }, [])
+  const apps = groupPage(rows ?? [], '', false).apps.filter((r) => !r.alwaysOn)
+  const toggle = (r: AppRow, v: boolean) => api.setAppAgent(r.id, agentId, v).then(load).catch((e) => setErr(errText(e)))
+  return (
+    <fieldset data-setting="apps.used-by">
+      <legend>Apps this Bot can use</legend>
+      {err && <span className="error-text" role="alert">{err}</span>}
+      {rows && apps.length === 0 && <span className="hint">No apps connected.</span>}
+      {apps.map((r) => (
+        <label key={r.id} className="check"><input type="checkbox" checked={r.usedBy.includes(agentId)} onChange={(e) => void toggle(r, e.target.checked)} />{r.name}</label>
+      ))}
+    </fieldset>
+  )
+}
+
+/** This Bot's day: the daily limit that applies to it (set in Settings > Models), and what it has spent today. */
+function BotSpending({ agentId }: { agentId: string }) {
+  const { settings } = useApp()
+  const [today, setToday] = useState<number | null>(null)
+  useEffect(() => { api.usage(1).then((d) => setToday(d.today.perBot?.[agentId] ?? 0)).catch(() => {}) }, [agentId])
+  const cap = settings.budget.dailyUsdPerBot
+  return (
+    <div className="stack gap">
+      <div className="row gap"><span className="grow item-title">Today</span><span className="tnum">{today === null ? '' : formatUsd(today)}</span></div>
+      <div className="row gap">
+        <span className="grow stack"><span className="item-title">Daily limit</span><span className="hint">{cap > 0 ? `${formatUsd(cap)} a day for every Bot.` : 'No limit.'} It is the same for every Bot and is changed in Settings, Models.</span></span>
+      </div>
+    </div>
+  )
+}
+
 export function BotEditor() {
-  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>(editor?.tab ?? 'general')
+  const [tab, setTab] = useState<BotTab>(editor?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
@@ -358,9 +408,9 @@ export function BotEditor() {
     >
       <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
         <div className="tabs" role="tablist">
-          {(['general', 'proactivity', ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => (
+          {(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending'] as const) : []), ...(devMode && existing ? (['computer', 'context'] as const) : [])] as const).map((t) => (
             <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-              {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
+              {TAB_LABEL[t]}
             </button>
           ))}
         </div>
@@ -416,7 +466,7 @@ export function BotEditor() {
                 </div>
               </div>
             )}
-            <details className="ed-more" open={!existing}>
+            <details className="ed-more" open={!existing || !!editor?.more}>
               <summary>More</summary>
               <div className="ed-more-body">
                 <Field label="Role">
@@ -447,7 +497,7 @@ export function BotEditor() {
                     {Object.entries(BLADE_COLORS).map(([n, hex]) => <button key={n} type="button" role="radio" aria-checked={color.toLowerCase() === hex.toLowerCase()} aria-label={n} title={n} className={color.toLowerCase() === hex.toLowerCase() ? 'on' : ''} style={{ background: hex }} onClick={() => setColor(hex)} />)}
                   </div>
                 </fieldset>
-                <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
+                <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
                 <BrowserAgentFields agent={browserAgent} fallback={browserFallback} onAgent={setBrowserAgent} onFallback={setBrowserFallback} />
                 <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
@@ -517,6 +567,28 @@ export function BotEditor() {
 
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>
+      {/* outside the form: their buttons are their own, and must not submit the editor */}
+      <div className="stack gap-4 ed">
+        {tab === 'memory' && existing && <MemoryPage botId={existing.id} />}
+
+        {tab === 'routines' && existing && (
+          <>
+            <RecoveryPanel setting="routines.recovery" />
+            <Sec title="Routines" setting="routines.list">
+              <p className="hint">Things this Bot does on a schedule.</p>
+              <AddRoutine agentId={existing.id} setting="routines.add" />
+              <RoutineList routines={routines.filter((r) => r.agentId === existing.id)} tasks={tasks.filter((t) => t.agentId === existing.id)} />
+            </Sec>
+            <Jobs botId={existing.id} />
+            <Sec title="Check-ins"><p className="hint">This switch covers every Bot. The Proactivity tab sets this Bot's own heartbeat.</p><ProactiveCheckins saveSettings={patchSettings} /></Sec>
+          </>
+        )}
+
+        {tab === 'spending' && existing && <BotSpending agentId={existing.id} />}
+
+        {tab === 'computer' && existing && <BotComputers agentId={existing.id} />}
+
+      </div>
     </Modal>
   )
 }

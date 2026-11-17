@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures'
 import { shotPath } from '../shot'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 // Models page: three clear ways to connect (Claude plan, ChatGPT plan, API keys), then the main and background models, then More.
 const BADGES = ['Connected', 'Not connected', 'Sign-in expired', 'Needs attention', 'Not working']
@@ -46,23 +46,27 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await expect(s.getByText('Nothing is connected yet')).toHaveCount(0)
   await expect(s.getByText('Your main model is not connected')).toHaveCount(0)
   await expect(s.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
-  await expect(s.getByText('The model your Bots use to chat and do their work, unless a Bot has its own.')).toBeVisible()
-  await expect(s.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // the quick, safety and activity-line models are one Background model now
+  await expect(s.getByText('Used by every Bot that has no model of its own. A Bot can pick its own in its settings.')).toBeVisible()
+  await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toBeVisible()
 
-  // More: Backup model / Thinking effort; no Models on this Mac without Dev mode
-  await s.locator('.more-toggle[aria-expanded=false]').click()
-  for (const n of ['Backup model', 'Thinking effort']) await expect(s.getByLabel(n, { exact: true })).toBeVisible()
-  await expect(s.getByLabel('Quick check model')).toHaveCount(0)
+  // The Background model and Thinking effort are on Advanced now; the Backup model and Models on this Mac are Dev mode only
+  await expect(s.getByLabel('Backup model', { exact: true })).toHaveCount(0)
   await expect(s.getByLabel('Models on this Mac')).toHaveCount(0)
+  await openSettingsPage(page, 'Advanced')
+  await expect(s.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // the quick, safety and activity-line models are one Background model now
+  await expect(s.getByLabel('Thinking effort', { exact: true })).toBeVisible()
+  await expect(s.getByLabel('Backup model', { exact: true })).toHaveCount(0)
+  await expect(s.getByLabel('Quick check model')).toHaveCount(0)
+  await openSettingsPage(page, 'Models')
 
   await page.screenshot({ path: shotPath('provider-setup-routes', `models-${theme}-${size.width}.png`), fullPage: true })
   await s.evaluate((el) => { el.scrollTop = 0 })
   await s.screenshot({ path: shotPath('provider-setup-routes', `models-page-${theme}-${size.width}.png`) })
 })
 
-test('Dev mode adds Models on this Mac, under Engines & plugins', async ({ page }) => {
+test('Dev mode adds Models on this Mac, under Engines & Macs', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await enableDevMode(page)
   await openSettingsPage(page, 'advanced/engines')
   const s = page.locator('.settings-page')
   await expect(s.getByLabel('Models on this Mac')).toBeVisible()

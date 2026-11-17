@@ -40,8 +40,8 @@ test('every rowShown() call names a registry row', () => {
   for (const f of walk(R)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/rowShown\('([^']+)'/g)) assert.ok(settingsEntry(m[1]!), `${path.relative(R, f)}: ${m[1]}`)
 })
 
-test('registry sections are real pages and Dev-only pages hold only dev rows', () => {
-  for (const x of SETTINGS_REGISTRY) assert.ok((SETTINGS_PAGES as readonly string[]).includes(x.section), x.id)
+test('registry sections are real pages (or a Bot tab) and Dev-only pages hold only dev rows', () => {
+  for (const x of SETTINGS_REGISTRY) assert.ok((SETTINGS_PAGES as readonly string[]).includes(x.section) || /^bot\/(model|permissions|memory|routines|spending|computer)$/.test(x.section), x.id)
   for (const x of SETTINGS_REGISTRY.filter((y) => (ADVANCED_PAGES as readonly string[]).includes(y.section))) assert.equal(x.tier, 'dev', x.id)
   // a plain-mode page that has "More" rows can fold them; no Dev page does
   for (const x of SETTINGS_REGISTRY.filter((y) => y.tier === 'more')) assert.ok(!(ADVANCED_PAGES as readonly string[]).includes(x.section), x.id)
@@ -57,10 +57,10 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
     assert.equal(rowShown(x.id, false), x.tier !== 'dev', x.id)
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
-  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.tts-engine', 'voice.pause', 'routines.run-now', 'models.model-details']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
-  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'models.save-long-replies', 'general.timezone', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.notch', 'memory.corrections', 'models.reviewer', 'models.activity', 'autonomy.mode.host_shell', 'usage.by-source']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.tts-engine', 'voice.pause', 'routines.run-now', 'models.model-details', 'autonomy.override', 'autonomy.allow-rules', 'autonomy.block-rules', 'health.local-exec', 'memory.summaries', 'autonomy.mode.host_shell', 'health.checklist']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
+  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'voice.voice', 'voice.speed', 'voice.wake', 'voice.mic', 'voice.notch', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'voice.on-device', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
   // power settings fold under each page's "More" group
-  for (const id of ['models.effort', 'models.fallback', 'voice.model', 'voice.on-device', 'health.webhooks', 'autonomy.allow-rules', 'autonomy.block-rules', 'autonomy.skip-permissions', 'appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles']) assert.equal(settingsEntry(id)?.tier, 'more', id)
+  for (const id of ['appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles', 'models.fallback', 'voice.model']) assert.equal(settingsEntry(id), undefined, id) // deleted: only the control goes
   // retired rows are gone: the duplicate quick-check model, the Morning note select, the per-Bot schedule table, the Raw health link, the Activity link
   for (const id of ['models.quick-model', 'models.quick-checks', 'models.activity-model', 'autonomy.quick-model', 'routines.morning', 'routines.bot-schedules', 'health.raw-link', 'autonomy.activity-link', 'autonomy.corrections', 'autonomy.decide', 'autonomy.auto-review', 'autonomy.messages-link', 'autonomy.google-link', 'models.plan-only']) assert.equal(settingsEntry(id), undefined, id)
   assert.equal(rowShown('web-pages', true), false)
@@ -74,5 +74,5 @@ test('a row carries its registry id', () => {
 
 test('iOS marks match the Swift Settings views', () => {
   const ios = SETTINGS_REGISTRY.filter((x) => x.platforms.includes('ios')).map((x) => x.id).sort()
-  assert.deepEqual(ios, ['apps.list', 'autonomy.level', 'autonomy.standing', 'autonomy.trusted-domains', 'autonomy.waiting', 'general.logins', 'general.notifications'])
+  assert.deepEqual(ios, ['apps.list', 'autonomy.level', 'autonomy.standing', 'autonomy.trusted-domains', 'general.notifications'])
 })

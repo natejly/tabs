@@ -99,7 +99,7 @@ struct VoiceSettingsSection: View {
 /// Theme thumbnails and accent swatches; saved on this device and on the server, so the Mac follows.
 struct AppearanceSection: View {
     @Environment(AppState.self) private var state
-    @AppStorage(Appearance.themeKey) private var theme = ThemeSync.auto
+    @AppStorage(Appearance.themeKey) private var theme = ThemeSync.fallback
     @AppStorage(Appearance.accentKey) private var accent = "default"
     @AppStorage(PresencePref.key) private var presence = PresencePref.on
     @Environment(\.colorScheme) private var scheme
@@ -144,7 +144,7 @@ struct AppearanceSection: View {
     }
 }
 
-/// Mini window (sidebar + bubbles) in a theme's own palette and the chosen accent; Auto is split light / dark.
+/// Mini window (sidebar + bubbles) in a theme's own palette and the chosen accent.
 private struct ThemeThumb: View {
     let id: String
     let accent: String
@@ -161,10 +161,7 @@ private struct ThemeThumb: View {
     }
 
     var body: some View {
-        Group {
-            if let t = ThemeCatalog.theme(id) { window(t) }
-            else { window(ThemeCatalog.theme("light")!).overlay(window(ThemeCatalog.theme("dark")!).mask(HStack(spacing: 0) { Color.clear; Color.black })) }
-        }
+        window(ThemeCatalog.theme(id) ?? ThemeCatalog.theme("dark")!)
         .frame(height: 56).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }

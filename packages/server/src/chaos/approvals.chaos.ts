@@ -1,4 +1,4 @@
-// A pending approval card across a SIGKILL + restart: the gated tool must never run, and the card must say why.
+// A pending owner approval card across a SIGKILL + restart: the card comes back, allow-once runs the call exactly once, a second resolve is refused.
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,12 +13,12 @@ writeFileSync(script, JSON.stringify({ doc: { match: 'make the routine', tool: '
 const s = new ChaosServer({ fakeScript: script })
 after(() => s.cleanup())
 
-type Card = { kind: 'approval'; approvalId: string; status: string; reason?: string }
+type Card = { kind: 'approval'; approvalId: string; status: string }
 const entries = async (id: string) => (await s.api<{ entries: Entry[] }>('GET', `/api/agents/${id}/transcript?limit=500`)).body.entries
 const card = async (id: string) => (await entries(id)).map((e) => e.body).find((b): b is Entry['body'] & Card => b.kind === 'approval')
 const routines = async (id: string) => (await s.api<{ name: string }[]>('GET', `/api/routines?agentId=${id}`)).body
 
-test('pending approval + SIGKILL + restart: denied with a reason, tool never runs, old id is inert, agent not stuck', { timeout: 60_000 }, async () => {
+test('pending approval + SIGKILL + restart: card restored, allow-once runs the tool once, second resolve refused, agent not stuck', { timeout: 60_000 }, async () => {
   await s.start()
   // Production defaults let a model "decide" reversible calls (routine_create has an undo); turn that off so the owner is always asked.
   assert.equal((await s.api('PUT', '/api/settings', { autonomyOverride: true, assistant: { decide: false } })).status, 200)
@@ -33,20 +33,20 @@ test('pending approval + SIGKILL + restart: denied with a reason, tool never run
 
   await s.restart('SIGKILL')
 
-  const c = await card(id)
-  assert.equal(c?.status, 'denied')
-  assert.match(c?.reason ?? '', /restart/i)
-  assert.deepEqual((await s.api('GET', '/api/approvals')).body, [])
-  const tool = (await entries(id)).map((e) => e.body).find((b) => b.kind === 'tool_call')
-  assert.equal(tool && tool.kind === 'tool_call' && tool.status, 'cancelled')
+  // An owner-turn card is restored: same id, pending, tool not run yet.
+  const back = await waitUntil(async () => (await s.api<{ approvalId: string; actionHash: string }[]>('GET', '/api/approvals')).body.find((p) => p.approvalId === pending.approvalId), 15_000, 'card restored')
+  assert.equal(back.actionHash, pending.actionHash)
+  assert.equal((await card(id))?.status, 'pending')
+  assert.equal((await routines(id)).length, 0)
 
-  for (const resolution of ['allow-once', 'always', 'deny'] as const) {
-    const r = await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution, actionHash: pending.actionHash })
-    assert.equal(r.status, 404, `resolve(${resolution}) on a dead id must be refused`)
-  }
+  const ok = await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution: 'allow-once', actionHash: pending.actionHash })
+  assert.equal(ok.status, 200)
+  await waitUntil(async () => (await routines(id)).length === 1, 20_000, 'routine created once')
+  await waitUntil(async () => (await entries(id)).map((e) => e.body).some((b) => b.kind === 'tool_call' && b.status === 'done'), 20_000, 'tool done')
+  const again = await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution: 'allow-once', actionHash: pending.actionHash })
+  assert.equal(again.status, 404, 'a second resolve of the same id must be refused')
   await new Promise((r) => setTimeout(r, 1000))
-  assert.equal((await routines(id)).length, 0, 'the gated routine was never created')
-  assert.equal((await card(id))?.status, 'denied')
+  assert.equal((await routines(id)).length, 1, 'the gated routine ran exactly once')
 
   await waitUntil(async () => (await s.api<{ id: string; status: string }[]>('GET', '/api/agents')).body.find((a) => a.id === id)?.status === 'idle', 20_000, 'agent idle after restart')
   assert.equal((await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'm2', text: 'hello again' })).status, 200)

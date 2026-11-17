@@ -1,4 +1,4 @@
-import { DEFAULT_VOICE_SETTINGS, MAX_WPM, MIN_WPM, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_VOICE_SETTINGS, MAX_WPM, MIN_WPM, type LocalWhisperStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../../api'
 import { acceleratorFrom, prettyAccelerator } from '../../lib/accelerator'
@@ -15,7 +15,6 @@ import { SettingRow, rowShown } from '../../pages/settingRow'
 import { ShortcutField } from '../../pages/ShortcutField'
 import type { Save } from '../../pages/common'
 
-const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
 const NO_LOCAL: LocalWhisperStatus = { binary: null, brew: false, model: 'base.en', ready: false, models: [] }
@@ -31,16 +30,12 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
 export function VoiceSection() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
-  const [mic, setMic] = useState<MicStatus | null>(null)
   const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [wakeNote, setWakeNote] = useState<string | null>(null)
-  const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
 
   const refresh = useCallback(() => {
-    vd().pttMode?.().then(setPttMode).catch(() => {})
     voiceInfo().then(setInfo).catch(() => setInfo({ dictation: { available: false }, openaiVoices: [], transcriber: { chosen: 'openai', openaiReady: false }, local: NO_LOCAL, realtime: { available: false } }))
-    vd().micStatus().then(setMic).catch(() => {})
   }, [])
   useEffect(() => {
     refresh()
@@ -69,7 +64,6 @@ export function VoiceSection() {
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
       <SettingRow setting="voice.dictation-key" label="Dictate in a chat"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       <SettingRow setting="voice.sidebar-key" label="Hide the sidebar"><span className="hint">{sidebarKeyLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
-      <SettingRow setting="voice.thread-keys" label="Open box and close item"><span className="hint">{threadKeysLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow setting="voice.voice" label="Voice">
         {(id) => (
@@ -98,13 +92,6 @@ export function VoiceSection() {
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
-      <SettingRow setting="voice.mic" label="Microphone" desc={mic && mic !== 'granted' ? 'Voice needs permission to use the microphone.' : undefined}>
-        <>
-          {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
-          {mic === 'not-determined' && <button className="btn sm" onClick={() => void vd().askMic().then(refresh)}>Allow</button>}
-          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open Settings</button>}
-        </>
-      </SettingRow>
     </>
   )
 }
@@ -122,9 +109,6 @@ export function VoiceMore() {
   return (
     <>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow setting="voice.model" label="Spoken replies" desc={devModeHint(vs.voiceModel)}>
-        {(id) => <ModelPicker id={id} label="Spoken replies" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
-      </SettingRow>
       <SettingRow setting="voice.on-device" label="Keep my speech on this Mac" desc="Turns speech into text on this Mac instead of online.">
         <Switch checked={vs.transcriber === 'apple'} label="Keep my speech on this Mac" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
       </SettingRow>
