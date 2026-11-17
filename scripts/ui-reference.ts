@@ -1,13 +1,14 @@
 // Generates docs/ui/REFERENCE.md from ui.tsx (exports + JSDoc) and the CSS custom properties in styles.css.
 // `pnpm ui:ref` writes it; packages/desktop/src/test/uiReference.test.ts fails when the file is stale.
 // Components need a one-line JSDoc (the purpose); add `@example` for a real usage snippet.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const UI = 'packages/desktop/src/renderer/src/ui.tsx'
 const CSS = 'packages/desktop/src/renderer/src/styles.css'
+const PRIM = 'packages/desktop/src/renderer/src/ui'
 export const OUT = join(root, 'docs/ui/REFERENCE.md')
 
 const matchClose = (s: string, open: number): number => {
@@ -36,7 +37,7 @@ const splitTop = (s: string, seps: string): string[] => {
   return out.map((x) => x.trim()).filter(Boolean)
 }
 
-const docText = (c: string) => c.replace(/^\/\*\*|\*\/$/g, '').split('\n').map((l) => l.replace(/^\s*\*? ?/, '')).join('\n').trim()
+const docText = (c: string) => c.trim().replace(/^\/\*\*|\*\/$/g, '').split('\n').map((l) => l.replace(/^\s*\*? ?/, '')).join('\n').trim()
 const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ')
 
 type Prop = { name: string; type: string; optional: boolean; doc: string }
@@ -51,11 +52,31 @@ function parseProps(typeBody: string): Prop[] {
   return props
 }
 
-export function parseUi(src: string): Entry[] {
+
+/** Props of a forwardRef component: every `{ ... }` block in its props type, following named `type X = ...` aliases in the same file. */
+function propsFromType(typeText: string, src: string): Prop[] {
+  const seen = new Set<string>(), texts = [typeText]
+  for (let i = 0; i < texts.length; i++) for (const id of texts[i]!.match(/\b[A-Z]\w*/g) ?? []) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const m = src.match(new RegExp(`(?:^|\\n)(?:/\\*\\*[\\s\\S]*?\\*/\\s*)?(?:export )?type ${id}\\s*=([\\s\\S]*?)(?=\\n(?:/\\*\\*|export |type |const |function )|$)`))
+    if (m) texts.push(m[1]!)
+  }
+  const out = new Map<string, Prop>()
+  for (const t of texts) for (let i = 0; i < t.length; i++) if (t[i] === '{') {
+    const e = matchClose(t, i)
+    for (const p of parseProps(t.slice(i + 1, e))) if (!out.has(p.name)) out.set(p.name, p)
+    i = e
+  }
+  return [...out.values()]
+}
+
+export function parseUi(src: string, only?: Set<string>): Entry[] {
   const entries: Entry[] = []
-  const re = /(\/\*\*[\s\S]*?\*\/\s*)?^export (async )?(function|const|type) (\w+)/gm
+  const re = /(\/\*\*(?:(?!\/\*\*)[\s\S])*?\*\/\s*)?^export (async )?(function|const|type) (\w+)/gm
   for (const m of src.matchAll(re)) {
     const [, jsdoc, , kw, name] = m
+    if (only && !only.has(name!)) continue
     const start = m.index! + m[0].length
     const end = src.indexOf('\nexport ', start)
     const body = src.slice(start, end < 0 ? undefined : end)
@@ -65,6 +86,13 @@ export function parseUi(src: string): Entry[] {
     if (!purpose) throw new Error(`ui.tsx: export ${name} has no JSDoc purpose line; add one`)
     if (kw === 'type') {
       entries.push({ name, kind: 'type', purpose, props: [], source: `type ${name}${body}`.split('\n\n')[0].trim() })
+      continue
+    }
+    const fr = body.match(/^\s*=\s*forwardRef<[^,]+,\s*([\s\S]*?)>\(function/)
+    if (fr) {
+      const props = propsFromType(fr[1]!, src)
+      if (!ex) throw new Error(`ui: export ${name} has no @example; add one`)
+      entries.push({ name, kind: 'component', purpose, props, example: ex[1].trim() })
       continue
     }
     const open = body.indexOf('(')
@@ -78,6 +106,7 @@ export function parseUi(src: string): Entry[] {
       const aEnd = matchClose(paramsStr, a)
       const b = paramsStr.indexOf('{', aEnd)
       if (b > 0) props = parseProps(paramsStr.slice(b + 1, matchClose(paramsStr, b)))
+      else { const named = paramsStr.slice(aEnd + 1).match(/^\s*:\s*([A-Z]\w*)/); if (named) props = propsFromType(named[1]!, src) }
     } else params = splitTop(paramsStr, ',').join(', ')
     const component = /^[A-Z]/.test(name)
     entries.push({ name, kind: component ? 'component' : 'function', purpose, props, params, example: ex?.[1].trim() })
@@ -194,7 +223,10 @@ From the 2026-11-17 UX and unslop audits (\`design-review-1115/audit-1117.md\`, 
 export function generate(): string {
   const entries = parseUi(readFileSync(join(root, UI), 'utf8'))
   const css = readFileSync(join(root, CSS), 'utf8')
-  const comps = entries.map((e) => {
+  const barrel = readFileSync(join(root, PRIM, 'index.ts'), 'utf8')
+  const exported = new Set([...barrel.matchAll(/export \{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('type '))))
+  const prim = readdirSync(join(root, PRIM)).filter((f) => /\.tsx?$/.test(f) && f !== 'index.ts').sort().flatMap((f) => parseUi(readFileSync(join(root, PRIM, f), 'utf8'), exported))
+  const render = (e: Entry) => {
     const head = `### \`${e.name}\`${e.kind === 'type' ? ' (type)' : ''}\n\n${e.purpose}\n`
     if (e.kind === 'type') return `${head}\n\`\`\`ts\n${e.source}\n\`\`\`\n`
     const sig = !e.params ? '' : e.params.startsWith('alias of ') ? `\nAlias of \`${e.params.slice(9)}\`.\n` : `\nSignature: \`${e.name}(${e.params})\`\n`
@@ -202,7 +234,10 @@ export function generate(): string {
       ? `\n| Prop | Type | Notes |\n|---|---|---|\n${e.props.map((p) => `| \`${p.name}${p.optional ? '?' : ''}\` | \`${esc(p.type)}\` | ${esc(p.doc)} |`).join('\n')}\n`
       : ''
     return `${head}${sig}${table}\n\`\`\`tsx\n${snippet(e)}\n\`\`\`\n`
-  })
+  }
+  const comps = entries.map(render)
+  for (const e of prim) if (!e.example) throw new Error(`ui/: export ${e.name} has no @example; add one`)
+  const primitives = prim.map(render)
   return `# Boathouse UI reference
 
 Generated by \`pnpm ui:ref\` from \`${UI}\` and \`${CSS}\`. Do not edit by hand: change the source (a JSDoc line, an \`@example\`, a token) and regenerate. A unit test fails when this file is stale.
@@ -214,7 +249,12 @@ ${tokens(css)}
 ${dos}
 ## Components (\`${UI}\`)
 
-${comps.join('\n')}`.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
+${comps.join('\n')}
+## Primitives (\`${PRIM}/\`, ported from Astryx, MIT: see THIRD_PARTY_NOTICES.md)
+
+The design-review primitives. Prefer these for new UI; the legacy components above are migrating onto them. Import from \`ui/index\`.
+
+${primitives.join('\n')}`.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
