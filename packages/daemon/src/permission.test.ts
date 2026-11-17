@@ -39,3 +39,10 @@ test('messages actions: never refuses both; reads otherwise allowed; sends need 
     assert.equal(decide('send-message', b, { localToolPermission: p, localToolPermissionCeiling: c }).allow, eff !== 'never' && b === 'approval', `send ${p}/${c}/${b}`)
   }
 })
+
+test('read-desktop: allowed on Ask for any caller, refused only on Never (ceiling included)', () => {
+  for (const p of perms) for (const c of ceilings) for (const b of by) {
+    const eff = c && rank[c] < rank[p] ? c : p
+    assert.equal(decide('read-desktop', b, { localToolPermission: p, localToolPermissionCeiling: c }).allow, eff !== 'never', `${p}/${c}/${b}`)
+  }
+})
