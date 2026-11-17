@@ -16,7 +16,7 @@ import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
 import { PageChip } from '../PageChip'
 import { openWebBeside } from '../../lib/webTab'
-import { FileThumb } from '../FileThumb'
+import { AttachmentThumb, FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
@@ -262,7 +262,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               <div className="doc-cards">
                 {b.attachments.filter((a) => !a.web).map((a) => (
                   <DocCard key={a.id} name={displayName(a.name)} {...docCard('attachment', a.name, a.kind)} label={`${docCard('attachment', a.name, a.kind).label} · ${a.pages ? `${a.pages} p` : fmtSize(a.size)}`} onOpen={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}
-                    thumb={<FileThumb large type="attachment" id={a.id} kind={a.kind} title={a.name} />} />
+                    thumb={<AttachmentThumb id={a.id} name={a.name} kind={a.kind} />} />
                 ))}
               </div>
             )}
