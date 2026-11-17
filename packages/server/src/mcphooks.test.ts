@@ -159,8 +159,11 @@ test('validation: unknown server, bad type, unknown event are refused; the wrapp
 
 test('halted: with the kill switch on, a finished turn calls no hook', async () => {
   const s = await setup()
+  const fire = () => s.ctx.plugins.get('pkg:acme-research')!.runEvent!(s.ctx, { event: 'Stop', agentId: s.main.id, sessionId: s.sid(), turnId: 'abcd1234' })
   s.ctx.settings.setHalted(true)
-  await s.say()
-  await new Promise((r) => setTimeout(r, 200))
+  await fire()
   assert.equal(s.f.calls.length, 0)
+  s.ctx.settings.setHalted(false)
+  await fire()
+  assert.equal(s.f.calls.length, 1)
 })
