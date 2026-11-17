@@ -1,9 +1,10 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 test('Apps > Your Chrome: shows connection status and the extension install steps until connected', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Apps')
+  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
+  await openSettingsPage(page, 'Engines & Macs')
   await page.getByRole('button', { name: /Your Chrome/ }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Your Chrome' })).toBeVisible()
 

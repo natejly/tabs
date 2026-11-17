@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -9,6 +10,11 @@ import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
+/** macOS: is the OS appearance dark right now? (`defaults` prints "Dark" only in dark mode.) Elsewhere: dark, the default. */
+const osIsDark = (): boolean => {
+  if (process.platform !== 'darwin') return true
+  try { return /dark/i.test(execFileSync('defaults', ['read', '-g', 'AppleInterfaceStyle'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) } catch { return false } // key missing = light
+}
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
 const autonomyOf = (value: unknown): Autonomy => (AUTONOMY_LEVELS as readonly unknown[]).includes(value) ? value as Autonomy : 'high'
 const knownModelProvider = (model: string): boolean => {
@@ -49,7 +55,7 @@ const patchSchema = z
     effort: z.enum(['low', 'medium', 'high']),
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['system', ...THEME_IDS]),
+    theme: z.enum(THEME_IDS),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
@@ -133,7 +139,16 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
-  constructor(private db: DB) {
+  constructor(private db: DB, osDark: () => boolean = osIsDark) {
+    // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
+    if (!kvGet(db, 'settings_theme_two_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as { theme?: string }
+        if (s.theme !== undefined) kvSet(db, 'settings', JSON.stringify({ ...s, theme: migrateTheme(s.theme, s.theme === 'system' && osDark()) }))
+      }
+      kvSet(db, 'settings_theme_two_migrated', '1')
+    }
     // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
     if (!kvGet(db, 'settings_tz_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -303,6 +318,8 @@ export class SettingsStore {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it (or taskLocation) is accepted and ignored.
     const { halted: _halted, webPages: _webPages, taskLocation: _tl, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
+    if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()

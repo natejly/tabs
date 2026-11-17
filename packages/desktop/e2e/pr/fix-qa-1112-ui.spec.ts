@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openSettingsPage, openUsage } from '../settingsNav'
 import { PANE, openStagePanel } from '../stage'
 
 const TSX = `import { Section, Table } from 'boathouse/canvas'
@@ -22,7 +22,7 @@ test('Details pane shows an empty state instead of a blank body', async ({ page 
 })
 
 test('Usage: the chart data table is screen-reader only, not drawn or scrolling the page', async ({ page }) => {
-  await openSettingsPage(page, 'usage')
+  await openUsage(page)
   await expect(page.getByRole('heading', { name: 'Usage' }).first()).toBeVisible()
   const sr = page.locator('.sr-only table')
   await expect(sr).toHaveCount(1)

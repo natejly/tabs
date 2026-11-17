@@ -41,7 +41,7 @@ test('files: the Library has one search that filters the grid, and a file opens 
 
 test('settings models keeps long replies', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Memory') // sits with the memory lists now
+  await openSettingsPage(page, 'Advanced') // Files and backup on Advanced
   await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
 })
 

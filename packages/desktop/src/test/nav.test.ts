@@ -3,26 +3,31 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
-import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, ALIASES, AUTONOMY, SETTINGS_PAGES, VIEWS, autonomyOf, botTabOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
-  assert.equal(settingsPage('usage'), 'usage')
-  assert.equal(settingsPage('settings:usage'), 'usage')
+  assert.equal(settingsPage('usage'), 'models') // Usage folded into Models
+  assert.equal(settingsPage('settings:usage'), 'models')
   assert.equal(settingsPage('settings:voice'), 'voice')
   assert.equal(settingsPage('settings:providers'), null) // retired id, no longer aliased
-  assert.equal(settingsPage('activity'), 'privacy')
-  assert.equal(settingsPage('settings:health'), 'advanced/logs')
+  assert.equal(settingsPage('activity'), 'safety')
+  assert.equal(settingsPage('settings:health'), 'advanced/server')
   assert.equal(settingsPage(viewTarget('apps')), 'connections')
   assert.equal(settingsPage('settings:nope'), null)
   assert.equal(settingsPage('settings'), null)
   assert.equal(settingsPage('library'), null)
   assert.equal(settingsPage('server'), null)
-  assert.equal(settingsPage(viewTarget('routines')), 'bots')
-  assert.equal(settingsPage(viewTarget('tasks')), 'bots')
+  // routines, tasks, bots and memory belong to a Bot: they open its editor, not a page
+  assert.equal(settingsPage(viewTarget('routines')), null)
+  for (const t of ['routines', 'tasks', 'settings:bots']) assert.equal(botTabOf(viewTarget(t)), 'routines', t)
+  assert.equal(botTabOf('settings:memory'), 'memory')
+  assert.equal(botTabOf('bot:spending'), 'spending')
+  assert.equal(botTabOf('bot:nope'), null)
+  assert.equal(botTabOf('settings:models'), null)
 })
 
 test('the retired ids still aliased resolve to their new home; the rest were removed when nothing produced them', () => {
-  assert.deepEqual(ALIASES, { activity: 'privacy', health: 'advanced/logs' })
+  assert.deepEqual(ALIASES, { activity: 'safety', health: 'advanced/server', privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server' })
   for (const [old, now] of Object.entries(ALIASES)) {
     assert.equal(settingsPage(`settings:${old}`), now, old)
     assert.equal(resolvePage(old), now, old)
@@ -32,14 +37,13 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
   // no alias shadows a live page id
   for (const p of SETTINGS_PAGES) assert.equal(p in ALIASES, false, p)
   // pages that survived keep their own id
-  for (const p of ['general', 'models', 'bots', 'voice', 'usage', 'memory']) assert.equal(resolvePage(p), p)
+  for (const p of ['general', 'models', 'voice', 'safety', 'advanced']) assert.equal(resolvePage(p), p)
 })
 
-test('eight everyday sections, then the five Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage'])
-  assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs'])
+test('five everyday pages and Advanced, then the three Dev-only pages', () => {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'voice', 'advanced'])
+  assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
-  assert.ok(visibleSettingsPages(false).includes('memory'), 'Memory stays visible in plain mode')
 })
 
 test('autonomy is one mode, or mixed when surfaces disagree', () => {
@@ -78,13 +82,15 @@ test('connect links carry an optional (encoded) account id', () => {
   assert.deepEqual(parseConnect('google:'), { id: 'google' })
 })
 
-test('Memory is plain-listed; Dev pages fall back to General', () => {
+test('a stored page id from before the five pages still lands; Dev pages fall back to General', () => {
   const plain = visibleSettingsPages(false)
-  assert.ok(plain.includes('memory') && !plain.includes('advanced/computer'))
-  assert.equal(currentSettingsPage('privacy', plain), 'privacy')
+  assert.ok(plain.includes('advanced') && !plain.includes('advanced/server'))
+  assert.equal(currentSettingsPage('privacy', plain), 'safety')
+  assert.equal(currentSettingsPage('usage', plain), 'models')
   assert.equal(currentSettingsPage('advanced/context', plain), 'general')
   assert.equal(currentSettingsPage('nope', plain), 'general')
-  assert.equal(currentSettingsPage('advanced/logs', visibleSettingsPages(true)), 'advanced/logs')
+  assert.equal(currentSettingsPage('advanced/logs', plain), 'general')
+  assert.equal(currentSettingsPage('advanced/logs', visibleSettingsPages(true)), 'advanced/server')
 })
 
 test('iOS Parity.swift page lists mirror nav.ts', () => {
@@ -95,7 +101,7 @@ test('iOS Parity.swift page lists mirror nav.ts', () => {
   assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
   assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
   const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())
-  const asDesktop: Record<string, string> = { autonomy: 'privacy' } // the phone's Permissions page is the desktop's Privacy & Approvals
+  const asDesktop: Record<string, string> = { autonomy: 'safety' } // the phone's Permissions page is the desktop's Safety
   for (const c of phone) assert.ok(arr('desktopPages').includes(asDesktop[c] ?? c) || c === 'logins' || c === 'plugins', `phone page "${c}" is neither a desktop page nor phone-only (logins, plugins): ${fix}`)
 })
 
@@ -103,29 +109,32 @@ test('health links keep working whether the server points at settings:health, se
   for (const dev of [false, true]) {
     const listed = visibleSettingsPages(dev)
     assert.equal(currentSettingsPage(settingsPage('settings:general')!, listed), 'general')
-    assert.equal(currentSettingsPage(settingsPage('settings:advanced/logs')!, listed), dev ? 'advanced/logs' : 'general')
-    assert.equal(currentSettingsPage(settingsPage('settings:health')!, listed), dev ? 'advanced/logs' : 'general')
+    assert.equal(currentSettingsPage(settingsPage('settings:advanced/logs')!, listed), dev ? 'advanced/server' : 'general')
+    assert.equal(currentSettingsPage(settingsPage('settings:health')!, listed), dev ? 'advanced/server' : 'general')
   }
 })
 
 test('every settings: target a plugin, server string or screen emits opens the page that holds it', () => {
   // grep'd from packages/server (health digest, registry), renderer navigate() calls and palette/ctxpanel targets
   const EMITTED: Record<string, { dev: string; plain: string }> = {
-    'settings:health': { dev: 'advanced/logs', plain: 'general' }, // findings render on Logs; plain mode keeps the Setup checklist on General
+    'settings:health': { dev: 'advanced/server', plain: 'general' }, // findings render on Server & logs; plain mode shows Needs attention on General
     'settings:models': { dev: 'models', plain: 'models' },
-    'settings:usage': { dev: 'usage', plain: 'usage' },
+    'settings:usage': { dev: 'models', plain: 'models' },
     'settings:voice': { dev: 'voice', plain: 'voice' },
     'settings:advanced/engines': { dev: 'advanced/engines', plain: 'general' },
-    'settings:memory': { dev: 'memory', plain: 'memory' },
-    'settings:bots': { dev: 'bots', plain: 'bots' },
     'settings:general': { dev: 'general', plain: 'general' },
     'settings:connections': { dev: 'connections', plain: 'connections' },
     'settings:advanced/tuning': { dev: 'advanced/tuning', plain: 'general' },
-    'settings:privacy': { dev: 'privacy', plain: 'privacy' },
+    'settings:privacy': { dev: 'safety', plain: 'safety' },
+    'settings:safety': { dev: 'safety', plain: 'safety' },
+    'settings:advanced': { dev: 'advanced', plain: 'advanced' },
   }
   for (const [t, want] of Object.entries(EMITTED)) {
     const p = settingsPage(t)!
     assert.equal(currentSettingsPage(p, visibleSettingsPages(true)), want.dev, `${t} (Dev)`)
     assert.equal(currentSettingsPage(p, visibleSettingsPages(false)), want.plain, `${t} (plain)`)
   }
+  // memory and bots belong to a Bot: they open its editor, not a page
+  for (const t of ['settings:memory', 'settings:bots']) { assert.equal(settingsPage(t), null, t); assert.ok(botTabOf(t), t) }
 })
+

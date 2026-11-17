@@ -5,7 +5,7 @@ import SwiftUI
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.auto
+    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.fallback
 
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false

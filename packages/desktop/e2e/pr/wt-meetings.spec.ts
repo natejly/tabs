@@ -4,11 +4,11 @@ import { PANE, openStagePanel } from '../stage'
 
 test('meetings page renders, and idle bot panel hides activity panels', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'General')
+  await openSettingsPage(page, 'Advanced')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
-  await openSettingsPage(page, 'Apps')
-  await page.getByRole('region', { name: 'Plugins', exact: true }).getByRole('button', { name: /Meetings/ }).click()
+  await openSettingsPage(page, 'Engines & Macs')
+  await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start meeting' })).toBeVisible()
   await expect(page.getByLabel('Ask across meetings')).toHaveCount(0)
