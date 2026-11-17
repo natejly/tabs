@@ -28,7 +28,7 @@ test('typed text: what Enter does comes first (go to an address, or search)', ()
 })
 
 test('typed text also finds open pages, history and Library files', () => {
-  const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon guide' }, { id: 'web:w2', kind: 'web', botId: 'a', ref: 'w2', title: 'New tab' }], (r) => ({ w1: 'https://travel.test/lisbon', w2: '' }[r] ?? ''))
+  const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon guide' }, { id: 'web:w2', kind: 'web', botId: 'a', ref: 'w2', title: 'New page' }], (r) => ({ w1: 'https://travel.test/lisbon', w2: '' }[r] ?? ''))
   assert.equal(pages.length, 1) // a blank page is not a page
   const m = boxModel('lisbon', src({ pages, sites: [site('https://travel.test/lisbon/food', 'Lisbon food')], files: [{ item: { type: 'file', id: 'f1', title: 'Lisbon plan.md' }, botId: 'a', updatedAt: 5 }] }))
   assert.deepEqual(m.results.map((r) => r.group), ['Open', 'Pages open', 'History', 'Files'])

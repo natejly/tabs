@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, setMainSize, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 
 // The Stage replaces the tab strip: chat | Stage, hidden until something opens, the Open box (⌘T), the switcher, open beside, and 900px.
@@ -25,8 +25,17 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   expect(openBox.height).toBe(32)
   await toggle.click() // clickable while Open is visible: it shows the panel
   await expect(stage).toHaveAttribute('data-stage', 'on')
-  await expect(page.locator('.stage-bar [data-shortcut="details"]')).toBeVisible()
-  await page.locator('.stage-bar [data-shortcut="details"]').click()
+  // Stage open, nothing in it: the first-run card and the same corner. [switcher] [Open] [⌘I button]: visible, not overlapped, clickable.
+  const panelBtn = page.locator('.stage-bar [data-shortcut="details"]')
+  await expect(panelBtn).toBeVisible()
+  await expect(page.locator('.stage-bar .stage-open')).toBeVisible()
+  const ob = (await page.locator('.stage-bar .stage-open').boundingBox())!, pb = (await panelBtn.boundingBox())!
+  expect(ob.x + ob.width).toBeLessThanOrEqual(pb.x)
+  expect(ob.height).toBe(32)
+  await panelBtn.click({ trial: true }) // actionability: nothing covers it
+  await expect(page.locator('.stage-bar .btn[aria-label^="Close "]')).toHaveCount(0) // no stray close between the segments and the switcher
+  await shot('empty')
+  await panelBtn.click()
   await expect(stage).toHaveAttribute('data-stage', 'off')
 
   // ⌘T: the Open box. The three rows, no Chrome import yet so nothing under them and no error.
@@ -58,12 +67,13 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
 
   // The switcher lists everything, grouped, with a close ×; the count follows.
   const sw = page.locator('.stage .sw-btn')
+  await shot('split')
   await expect(sw).toContainText('3 open')
   await sw.click()
   const menu = page.getByRole('menu', { name: 'Open on the Stage' })
   await expect(menu.getByRole('group', { name: 'Yours' }).locator('.sw-row')).toHaveCount(3)
   await shot('switcher')
-  await menu.getByRole('button', { name: /Close New tab/ }).click()
+  await menu.getByRole('button', { name: /Close New page/ }).click()
   await expect(sw).toContainText('2 open')
   await page.keyboard.press('Escape') // the menu first
   await expect(menu).toHaveCount(0)
@@ -85,6 +95,10 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await segs.getByRole('button', { name: 'Details' }).click()
   await expect(page.locator('.stage-seg-body .stage-panel')).toBeVisible()
   await shot('details')
+  if (await segs.getByRole('button', { name: 'Computer' }).count()) { await segs.getByRole('button', { name: 'Computer' }).click(); await expect(page.locator('.stage-seg-body .stage-panel')).toBeVisible(); await shot('computer') }
+  await segs.getByRole('button', { name: 'Browser' }).click()
+  await shot('browser')
+  await segs.getByRole('button', { name: 'Details' }).click()
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.stage-seg').getByRole('button', { name: 'Details' })).toHaveAttribute('aria-pressed', 'true') // remembered per Bot
   await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
@@ -137,7 +151,7 @@ test('Stage at 900px: chat or Stage one at a time, with a back chevron', async (
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.cs-float .sw-btn')).toContainText('1 open') // the page is still open: the switcher brings it back
   await page.locator('.cs-float .sw-btn').click()
-  await page.getByRole('menuitem', { name: /New tab/ }).first().click()
+  await page.getByRole('menuitem', { name: /New page/ }).first().click()
   await expect(page.locator('.stage')).toBeVisible()
 })
 
@@ -147,10 +161,83 @@ test('Deep links open files on the Stage and old workbench state migrates', asyn
   const bot = agents.find((a) => a.name === 'Bot 01')!
   await page.evaluate(([id]) => {
     localStorage.removeItem('boathouse.stage')
-    localStorage.setItem('boathouse.workbench', JSON.stringify({ v: 2, tabs: [{ id: 'new:x', kind: 'new', ref: 'x', botId: id, title: 'New tab' }, { id: 'history:s1', kind: 'history', ref: 's1', botId: id, title: 'Old' }], focus: { kind: 'tab', tabId: 'history:s1' }, layout: null, last: {} }))
+    localStorage.setItem('boathouse.workbench', JSON.stringify({ v: 2, tabs: [{ id: 'new:x', kind: 'new', ref: 'x', botId: id, title: 'New page' }, { id: 'history:s1', kind: 'history', ref: 's1', botId: id, title: 'Old' }], focus: { kind: 'tab', tabId: 'history:s1' }, layout: null, last: {} }))
   }, [bot.id])
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
   expect(await page.evaluate(() => localStorage.getItem('boathouse.workbench'))).toBeNull() // read once, then replaced
   await expect(page.locator('.stage .sw-btn')).toContainText('1 open') // the "new" tab did not map and is gone
 })
+
+test('Details from a crew folder opens that crew\'s panel, not the open Bot\'s', async ({ page }) => {
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.keyboard.press(`${MOD}+Shift+t`) // crews are Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot').first().click()
+  await expect(page.locator('.cs-chat .chat-id').first()).not.toHaveAttribute('aria-label', /^Crew/)
+  await page.locator('.rail-folder').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Details', exact: true }).click()
+  await expect(page.locator('.cs-chat .chat-id').first()).toHaveAttribute('aria-label', /^Crew/) // the chat is the crew's
+  const body = page.locator('.stage-seg-body .stage-panel')
+  await expect(body.getByRole('heading', { name: 'Members' })).toBeVisible() // a crew panel, not the Bot's
+  await expect(page.locator('.stage-seg').getByRole('button', { name: 'Details' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.stage-seg').getByRole('button', { name: 'Computer' })).toHaveCount(0) // a crew has no computer
+})
+
+test('Library is a segment: a Bot shows its files and it is remembered; a crew shows its shared files', async ({ page, theme, size: vp }) => {
+  mkdirSync(SHOTS, { recursive: true })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
+  await page.keyboard.press(`${MOD}+i`)
+  const segs = page.locator('.stage-seg')
+  // order: Browser · Computer · Details · Library · Context
+  const names = await segs.getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  expect(names.indexOf('Library')).toBe(names.indexOf('Details') + 1)
+  await segs.getByRole('button', { name: 'Library' }).click()
+  const panel = page.locator('.stage-seg-body').getByRole('region', { name: 'Library', exact: true })
+  await expect(panel.getByText('notes.md').first()).toBeVisible() // the Bot's files
+  await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-library-${theme}.png` })
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.keyboard.press(`${MOD}+i`) // an empty Stage is not restored; the segment is
+  await expect(page.locator('.stage-seg').getByRole('button', { name: 'Library' })).toHaveAttribute('aria-pressed', 'true') // remembered per Bot
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('boathouse.pane:')).length)).toBeGreaterThan(0)
+
+  // a crew: its shared files
+  await page.keyboard.press(`${MOD}+Shift+t`) // crews are Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail-folder').first().click()
+  await page.keyboard.press(`${MOD}+i`)
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
+  await page.locator('.stage-seg').getByRole('button', { name: 'Library' }).click()
+  await expect(page.locator('.stage-seg-body').getByRole('heading', { name: 'Shared files' })).toBeVisible()
+})
+
+test('the segmented control fits at the Stage minimum and at 900px, never scrolling', async ({ page, env, size: vp }) => {
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.keyboard.press(`${MOD}+Shift+t`) // Dev mode: Context joins, five segments
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await page.keyboard.press(`${MOD}+t`)
+  await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /New browser page/ }).click()
+  const bar = page.locator('.stage-bar')
+  await expect(page.locator('.stage-seg button')).toHaveCount(5)
+  const fits = async () => bar.evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, kids: [...e.children].every((c) => { const r = c.getBoundingClientRect(), b = e.getBoundingClientRect(); return r.right <= b.right + 1 && r.left >= b.left - 1 }) }))
+  if (vp.width > 1000) await setMainSize(env.app, page, 1000, 700) // the narrowest two-pane window: the Stage at its 360px floor
+  if (vp.width > 1000) { // drag the divider as far right as it goes: the Stage at its 360px minimum
+    const d = (await page.locator('.stage-divider').boundingBox())!
+    await page.mouse.move(d.x + 4, d.y + 200); await page.mouse.down(); await page.mouse.move(vp.width, d.y + 200, { steps: 8 }); await page.mouse.up()
+    expect((await page.locator('aside.stage').boundingBox())!.width).toBeLessThanOrEqual(365) // the 360px floor
+    await expect(page.locator('.stage-seg .seg-lbl').first()).toBeHidden() // icons with tooltips at this width
+  }
+  const f = await fits()
+  expect(f.over, 'the bar does not scroll').toBeLessThanOrEqual(0)
+  expect(f.kids, 'every control sits inside the bar').toBe(true)
+  await expect(page.locator('.stage-bar .stage-open')).toBeVisible()
+  await expect(page.locator('.stage-bar [data-shortcut="details"]')).toBeVisible()
+})
+
+test.afterEach(async ({ page, env, size }) => { await setMainSize(env.app, page, size.width, size.height).catch(() => {}) }) // put the window back for the next spec

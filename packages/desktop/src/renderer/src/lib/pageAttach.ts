@@ -9,6 +9,8 @@ import { stageGet, type StageState } from './stage'
  * Attach an open Browser tab (or a Bot's browser tab) to any chat as a page chip. The title, address and selection always travel; the page text
  * only when the tab is showing (its page is loaded in a pane) and the owner leaves "Include page text" on. Text is read in main (main/web.ts).
  */
+/** A browser page dragged from the switcher onto a chat's composer attaches it (dataTransfer carries the Stage item id). */
+export const PAGE_MIME = 'application/x-boathouse-page'
 export interface OpenPage { tabId: string; kind: 'web' | 'browser'; botId: string; title: string; host: string; url: string }
 
 /** A showing Browser tab registers how to reach its page (the webview's id); background tabs have no page loaded, so they have none. */
@@ -25,7 +27,7 @@ export function openPages(s: StageState = stageGet(), st?: Parameters<typeof web
   for (const t of s.items) {
     if (t.kind === 'web') {
       const url = webUrlOf(t.ref, st)
-      if (url) out.push({ tabId: t.id, kind: 'web', botId: t.botId, title: t.title && t.title !== 'New tab' ? t.title : webLabel(url), host: hostOf(url), url })
+      if (url) out.push({ tabId: t.id, kind: 'web', botId: t.botId, title: t.title && t.title !== 'New page' ? t.title : webLabel(url), host: hostOf(url), url })
     } else if (t.kind === 'browser') out.push({ tabId: t.id, kind: 'browser', botId: t.botId, title: 'Browser', host: /^https?:\/\//i.test(t.ref) ? hostOf(t.ref) : '', url: /^https?:\/\//i.test(t.ref) ? t.ref : '' })
   }
   return out
@@ -33,7 +35,7 @@ export function openPages(s: StageState = stageGet(), st?: Parameters<typeof web
 /** "Title, host" for menus and chips. */
 export const pageLabel = (p: Pick<OpenPage, 'title' | 'host'>): string => (p.host && p.title !== p.host ? `${p.title} · ${p.host}` : p.title)
 
-const NOTE_HIDDEN = 'Page text is read while the tab is showing. Open it in a pane to include it.'
+const NOTE_HIDDEN = 'Page text is read while the page is showing. Open it on the Stage to include it.'
 
 /** Builds the chip for a tab: address, title, selection and (when asked and possible) text. Returns null when the tab has no address to share. */
 export async function pageFromTab(tabId: string, includeText = true): Promise<PageContext | null> {
@@ -47,7 +49,7 @@ export async function pageFromTab(tabId: string, includeText = true): Promise<Pa
   }
   if (tab.kind !== 'web') return null
   const known = webUrlOf(tab.ref)
-  const base: PageContext = { title: tab.title && tab.title !== 'New tab' ? tab.title : webLabel(known), url: known }
+  const base: PageContext = { title: tab.title && tab.title !== 'New page' ? tab.title : webLabel(known), url: known }
   if (!known) return null
   const guest = views.get(tabId)?.() ?? null
   if (guest === null) return { ...base, note: NOTE_HIDDEN }

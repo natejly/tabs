@@ -28,7 +28,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
     await expect(page.getByRole('search')).toBeVisible()
     await page.getByRole('button', { name: 'Close find' }).click()
     await page.getByRole('button', { name: /^Ask / }).click()
-    await expect(page.locator('.page-chip').first()).toContainText('Browser tab attached') // two chat panes can each show it
+    await expect(page.locator('.page-chip').first()).toContainText('Page attached') // two chat panes can each show it
     // (the sent message shows the same `.page-chip`, never the address as prose)
     if (await page.locator('.stage-item[data-kind="web"]:not(.kept)').count() === 0) { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: 'Fixture' }).click() } // below 1000px the chat replaced the page: return to the Browser page
     await page.getByRole('button', { name: /^Hand this tab to / }).click()

@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { openSettingsPage } from '../settingsNav'
-import { PANE } from '../stage'
+import { PANE, openStagePanel } from '../stage'
 
 const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
@@ -38,11 +38,14 @@ test('Mod+. stops the current run (interrupt request sent)', async ({ page }) =>
 
 test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/blurs composer', async ({ page }) => {
   const pane = page.locator(PANE)
-  const was = await pane.count()
+  await openStagePanel(page, 'Details') // the Stage is the ⌘I panel: it opens on the segment the Bot was last on
+  await expect(pane).toHaveCount(1)
   await page.keyboard.press(`${MOD}+i`)
-  await expect(pane).toHaveCount(was ? 0 : 1)
+  await expect(pane).toHaveCount(0)
   await page.keyboard.press(`${MOD}+i`)
-  await expect(pane).toHaveCount(was)
+  await expect(pane).toHaveCount(1)
+  await page.keyboard.press(`${MOD}+i`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
+  await expect(pane).toHaveCount(0)
   const rail = page.locator('nav.rail'); const w = await rail.evaluate((n) => n.classList.contains('wide'))
   await page.keyboard.press(`${MOD}+b`)
   await expect(rail).toHaveClass(w ? /^(?!.*\bwide\b)/ : /\bwide\b/)
@@ -105,7 +108,7 @@ test('? cheat sheet lists every documented group and closes with Esc', async ({ 
   await page.keyboard.press('Shift+?')
   const d = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await expect(d).toBeVisible()
-  for (const g of ['Go to', 'Create and act', 'Panels', 'Read and scroll', 'Lists', 'Split screen']) await expect(d).toContainText(g)
+  for (const g of ['Go to', 'Create and act', 'Panels', 'Read and scroll', 'Lists']) await expect(d).toContainText(g)
   await page.keyboard.press('Escape'); await expect(d).toHaveCount(0)
 })
 

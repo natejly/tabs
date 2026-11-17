@@ -16,7 +16,7 @@ import { PREVIEW_REFUSAL, parsePreviewUrl } from '../../../shared/previewUrl'
 import { isWidgetUrl, type AppRow, type OwnerSite, type SearchHit } from '@boathouse/protocol'
 import { botColorOf, botStyle } from '../lib/botColor'
 import { newWebTab } from '../lib/webTab'
-import { itemFor, currentItem, openItem, useStage, type OpenItem, type PanelName } from '../lib/stage'
+import { itemFor, itemId, currentItem, openItem, useStage, type OpenItem, type PanelName } from '../lib/stage'
 import { panelItemOf } from '../lib/library'
 import { FILTERS, buildRows, rowLabel, statusWord, type Filter, type OBot, type OCommand, type OItem, type OThread, type Row } from '../lib/omnibox'
 import { oldThreads, setThreads, threadsLoaded, threadsOf, useThreadsTick } from '../lib/threads'
@@ -152,7 +152,7 @@ export function Omnibox() {
     switch (r.k) {
       case 'thread': return { kind: 'history', ref: r.t.id, botId: r.t.botId, title: r.t.title }
       case 'item': return itemFor(r.i.item, r.i.botId)
-      case 'preview': return r.botId ? { kind: 'preview', ref: r.url, botId: r.botId, title: previewLabel(r.url) } : null
+      case 'preview': return r.botId ? itemFor({ type: 'preview', id: r.url, kind: 'url', title: previewLabel(r.url) }, r.botId) : null // the same item PreviewCard opens
       case 'browser': return { kind: 'browser', ref: r.url, botId: r.botId, title: previewLabel(r.url) }
       default: return null
     }
@@ -253,7 +253,7 @@ export function Omnibox() {
     if (r.k === 'hit') return r.h.detail ?? HIT_LABEL[r.h.kind] ?? ''
     return ''
   }
-  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.items.some((t) => t.id === `${tabOf(r)!.kind}:${tabOf(r)!.ref}`) ? 'Switch' : 'Open') : 'Open')
+  const verb = (r: Row) => (r.k === 'ask' || (r.k === 'bot' && r.message) ? 'Send' : r.k === 'external' ? 'Browser' : r.k === 'web' ? 'Open' : r.k === 'cmd' ? (r.c.create ? 'Create' : 'Run') : r.k === 'hit' ? 'Open' : r.k === 'thread' || r.k === 'item' || r.k === 'bot' || r.k === 'preview' || r.k === 'browser' ? (tabOf(r) && wb.items.some((t) => t.id === (tabOf(r)!.id ?? itemId(tabOf(r)!.kind, tabOf(r)!.ref, tabOf(r)!.botId))) ? 'Switch' : 'Open') : 'Open')
   const rowBot = (r: Row): string | undefined => (r.k === 'bot' ? r.bot.id : r.k === 'thread' ? r.t.botId : r.k === 'item' ? r.i.botId : r.k === 'ask' ? r.botId : undefined)
 
   return (

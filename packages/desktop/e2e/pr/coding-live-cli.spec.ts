@@ -52,7 +52,7 @@ test('typing into a live interactive Claude Code log sends input directly', asyn
   const card = page.locator('.wg').filter({ hasText: 'refactor' })
   await card.locator('.cc-more > summary').click()
   await card.getByRole('button', { name: 'Log', exact: true }).click()
-  await page.locator('.side-panel').getByTestId('code-term').click()
+  await page.locator('.stage-item[data-kind="viewer"]').getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })

@@ -27,7 +27,7 @@ interface Spec {
 
 const SPECS: Spec[] = [
   { name: 'sidebar rail', label: 'Resize sidebar', pane: '.rail', axis: 'x', grow: 1, snap: 150, open: async () => {} },
-  { name: 'Settings sidebar', label: 'Resize settings sidebar', pane: '.set-nav-wrap', axis: 'x', grow: 1, open: (p) => go(p, 'Settings') },
+  // The Settings sidebar has a fixed width (styles.css hides its handle), so only the rail resizes.
   // 'editor preview' (Resize preview) is gone: the file editor has no resizable preview pane since acf457e9, and its split view is a fixed Side by side.
 ]
 

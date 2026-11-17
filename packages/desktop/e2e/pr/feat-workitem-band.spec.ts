@@ -1,7 +1,7 @@
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { openStagePanel } from '../stage'
+import { openStagePanel, showChat } from '../stage'
 
 // WORKITEM_SHOTS=<dir> also saves screenshots of the ⌘I pane (dark + light, 1600 + 900).
 const SHOTS = process.env.WORKITEM_SHOTS
@@ -30,6 +30,7 @@ async function openBot(page: Page, name: string) {
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible({ timeout: 15_000 }) // the Bot's chat is open (the pane identity label may be a thread title)
 }
 async function send(page: Page, text: string) {
+  await showChat(page)
   await page.getByText('You were just created').first().waitFor({ timeout: 4000 }).catch(() => {}) // a new Bot's setup run swallows a message typed during it
   await expect(page.locator('.composer').getByRole('button', { name: /stop/i })).toHaveCount(0, { timeout: 20_000 })
   const box = page.getByRole('textbox', { name: 'Message' })

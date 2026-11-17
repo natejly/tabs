@@ -7,13 +7,18 @@
 /* With the Stage open, the ⌘I button is the last control of its bar. */
 .chat-stage[data-stage='on'] .chat-float [data-shortcut='details'] { display: none; }
 .stage-seg { flex: none; }
+.stage-seg button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1); }
+/* The bar never scrolls: as the Stage narrows, segment labels go to icons (with tooltips), then Open to an icon, then the switcher to its count. */
+@container stage (max-width: 660px) { .stage-seg .seg-lbl { display: none; } .stage-seg button { min-width: 32px; padding-inline: var(--s-2); } }
+@container stage (max-width: 520px) { .stage-bar .stage-open span { display: none; } .stage-bar .stage-open { padding: 0; width: 32px; justify-content: center; } .stage-bar .sw-title { max-width: 64px; } .stage-bar .sw-count { display: none; } }
+@container stage (max-width: 430px) { .stage-bar .sw-title { display: none; } .stage-bar .sw-count { display: inline; } .stage-bar { gap: var(--s-1); } }
 .stage-seg-body { position: absolute; inset: 0; overflow: auto; background: var(--bg); }
 .stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); padding: var(--s-6); }
 .stage-divider { flex: none; width: var(--s-2); margin: 0 -4px; position: relative; z-index: 5; cursor: col-resize; touch-action: none; -webkit-app-region: no-drag; }
 .stage-divider::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: var(--text-3); opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .stage-divider:hover::after, .stage-divider:focus-visible::after { opacity: .6; }
 .stage-divider:focus-visible { outline: none; }
-.stage { flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--bg); border-left: 1px solid var(--border); }
+.stage { container: stage / inline-size; flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--bg); border-left: 1px solid var(--border); }
 .chat-stage[data-narrow] .stage { flex: 1; border-left: 0; }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
