@@ -95,7 +95,7 @@ test('echoed unknown plugin entries do not 400 a save; changing them does', () =
   const s = fresh()
   kvSet(ctx.db, 'settings', JSON.stringify({ plugins: { gone: { old: 1 } } }))
   const all = s.get()
-  assert.equal(s.put({ ...all, theme: 'system' }).plugins?.gone?.old, 1)
+  assert.equal(s.put({ ...all, theme: 'dark' }).plugins?.gone?.old, 1)
   assert.throws(() => s.put({ plugins: { gone: { old: 2 } } }), (e: { status?: number }) => e.status === 400)
   cleanup()
 })

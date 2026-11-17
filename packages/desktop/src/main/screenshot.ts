@@ -10,7 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
-  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ${JSON.stringify({ system: 'Auto', ...Object.fromEntries(THEMES.map((x) => [x.id, x.label])) })}['${t}'])?.click()`)
+  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ${JSON.stringify({ ...Object.fromEntries(THEMES.map((x) => [x.id, x.label])) })}['${t}'])?.click()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
     await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
@@ -194,7 +194,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await sleep(2500)
   wc.send('desktop:navigate', 'settings:general')
   await sleep(1200)
-  const origTheme = await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); return sel?.value })()`)
+  const origTheme = await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'dark')); return sel?.value })()`)
   for (const theme of ['light', 'dark']) {
     wc.send('desktop:navigate', 'settings:general')
     await sleep(800)
