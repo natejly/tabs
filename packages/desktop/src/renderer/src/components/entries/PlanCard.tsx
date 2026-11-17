@@ -33,11 +33,11 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
     return (
       <div key={id} className={`plan-item plan-${state}${bad ? ' is-blocked' : ''}`} role="listitem">
         <span className="plan-ico" title={LABEL[state] ?? state}>
-          {state === 'in_progress' ? <span className="plan-spin" aria-hidden /> : state === 'completed' ? <Icon name="check" size={12} /> : bad ? <Icon name="x" size={12} /> : <span className="plan-ring" aria-hidden />}
+          {state === 'in_progress' ? <span className="plan-spin" aria-hidden /> : state === 'completed' ? <Icon name="check" size={14} /> : bad ? <Icon name="x" size={14} /> : <span className="plan-ring" aria-hidden />}
           <span className="sr-only">{LABEL[state] ?? state}</span>
         </span>
         <div className="plan-body">
-          <span className="plan-content">{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
+          <span className="plan-content" title={t.content}>{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
           {detail && state !== 'completed' && state !== 'in_progress' && <span className="plan-reason hint">{detail}</span>}
           {names.length > 0 && state !== 'completed' && <span className="plan-after">after: {names.join(', ')}</span>}
         </div>
