@@ -39,6 +39,14 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', down); window.removeEventListener('blur', onClose) }
   }, [onClose])
   if (!bot) return null
+  // A dialog traps focus: Tab and Shift+Tab wrap inside the sheet (Esc and Cancel are the ways out).
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !ref.current) return
+    const f = [...ref.current.querySelectorAll<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')]
+    const a = document.activeElement, first = f[0], last = f.at(-1)
+    if (!first || !last) return
+    if (e.shiftKey && a === first) { e.preventDefault(); last.focus() } else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus() } else if (!ref.current.contains(a)) { e.preventDefault(); first.focus() }
+  }
   const go = async () => {
     setBusy(true); setErr('')
     try {
@@ -48,7 +56,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   return (
-    <div ref={ref} className="hos bot-scope" style={botStyleOf(bot)} role="dialog" aria-label={HAND_TITLE(bot.name)}>
+    <div ref={ref} className="hos bot-scope" style={botStyleOf(bot)} role="dialog" aria-modal="true" aria-label={HAND_TITLE(bot.name)} onKeyDown={trap}>
       <div className="hos-head"><Avatar agent={bot} size={36} /><div><div className="hos-title">{HAND_TITLE(bot.name)}</div><div className="hos-page truncate">{page.title || site || page.url}</div></div></div>
       <label className="hos-field" htmlFor={ids.task}>{HAND_TASK_LABEL(bot.name)}</label>
       <input id={ids.task} className="hos-input" value={task} autoFocus onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) { e.preventDefault(); void go() } }} />

@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { activeOf, foldSteps, lit, moveTab, pickActive, presentTense, rememberActive, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import type { StageItem } from '../renderer/src/lib/stage'
+
+const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
+const mem = new Map<string, string>()
+;(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
+
+test('strip: pages only; yours plus this Bot; a followed browser item hides behind its Bot pages', () => {
+  const items = [it('w1', 'web', 'a'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('f', 'file', 'a'), it('br', 'browser', 'a'), it('br2', 'browser', 'b'), it('c', 'canvas', 'a')]
+  assert.deepEqual(stripTabs(items, new Set(['a'])).map((i) => i.id), ['w1', 'p1'])
+  assert.deepEqual(stripTabs(items, new Set(['b'])).map((i) => i.id), ['w1', 'p2'])
+  assert.deepEqual(stripTabs(items, new Set(['a']), (id) => id === 'br').map((i) => i.id), ['w1', 'p1', 'br'])
+  assert.deepEqual(stripTabs(items, new Set(['a', 'b'])).map((i) => i.id), ['w1', 'p1', 'p2'])
+  assert.equal(visibleFor(it('x', 'web', 'z'), new Set(['a'])), true)
+  assert.equal(visibleFor(it('x', 'file', 'z'), new Set(['a'])), false)
+  const tabs = stripTabs(items, new Set(['a']))
+  assert.equal(lit('br', items, tabs, () => undefined), 'p1')
+  assert.equal(lit('w1', items, tabs, () => undefined), 'w1')
+  assert.equal(lit('f', items, tabs, () => undefined), null, 'a file lights no page tab')
+})
+test('switching Bots: the owner keeps its own front item; none falls back, then restores', () => {
+  resetBrowserTabs()
+  const items = [it('w1', 'web', 'a'), it('p1', 'botweb', 'a'), it('p2', 'botweb', 'b'), it('f2', 'file', 'b')]
+  rememberActive('b', 'f2')
+  assert.equal(activeOf('b'), 'f2')
+  assert.equal(pickActive(items, new Set(['b']), 'p1', 'b'), 'f2', 'A page of Bot a is not in front for b: its remembered file is')
+  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'f2', 'your page in front does not hide what this Bot last had')
+  resetBrowserTabs()
+  assert.equal(pickActive(items, new Set(['b']), 'w1', 'b'), 'w1', 'nothing remembered: your page stays')
+  assert.equal(pickActive(items, new Set(['b']), 'p2', 'b'), 'p2', 'an item of this Bot already in front stays (a toast just opened it)')
+  assert.equal(pickActive(items, new Set(['a']), 'f2', 'a'), 'w1')
+  assert.equal(pickActive([it('p1', 'botweb', 'a')], new Set(['b']), 'p1', 'b'), undefined)
+})
+test('order, reorder, stepping and width', () => {
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b'])
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'a', null), ['b', 'c', 'a'])
+  assert.deepEqual(moveTab(['a', 'b', 'c'], 'a', 'a'), ['a', 'b', 'c'])
+  assert.deepEqual(sortByOrder([{ id: 'x' }, { id: 'y' }, { id: 'z' }], ['z', 'x']).map((t) => t.id), ['z', 'x', 'y'])
+  assert.equal(stepTab(['a', 'b', 'c'], 'c', 1), 'a'); assert.equal(stepTab(['a', 'b', 'c'], 'a', -1), 'c'); assert.equal(stepTab([], null, 1), undefined)
+})
+test('steps fold repeats and read in the present tense', () => {
+  const s = (id: string, text: string, state: 'done' | 'current' | 'error' = 'done') => ({ id, text, state })
+  assert.deepEqual(foldSteps([s('1', 'Opened a.com'), s('2', 'Reading a.com'), s('3', 'Reading a.com'), s('4', 'Reading a.com', 'current'), s('5', 'Clicked Buy')]).map((l) => [l.text, l.n, l.state]), [['Opened a.com', 1, 'done'], ['Reading a.com', 3, 'current'], ['Clicked Buy', 1, 'done']])
+  assert.equal(foldSteps([s('1', 'x', 'error'), s('2', 'x', 'error')]).length, 2)
+  assert.equal(presentTense('Clicked Add to cart'), 'Clicking Add to cart'); assert.equal(presentTense('Opened a.com in a new tab'), 'Opening a.com in a new tab'); assert.equal(presentTense('Typing into the page'), 'Typing into the page')
+})

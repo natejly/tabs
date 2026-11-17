@@ -68,15 +68,15 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await box.getByRole('option').filter({ hasText: 'extra-1.md' }).click({ modifiers: ['Shift'] })
   await expect(page.locator('.stage-item.split')).toHaveCount(2) // open beside: two at most
 
-  // The switcher lists everything, grouped, with a close ×; the count follows.
+  // The switcher lists what is not a tab of the strip (the page is a tab), grouped, with a close ×; the count follows.
   const sw = page.locator('.stage .sw-btn')
   await shot('split')
-  await expect(sw).toContainText('3 open')
+  await expect(sw).toContainText('2 open')
   await sw.click()
   const menu = page.getByRole('menu', { name: 'Open on the Stage' })
-  await expect(menu.getByRole('group', { name: 'Yours' }).locator('.sw-row')).toHaveCount(3)
+  await expect(menu.getByRole('group', { name: 'Yours' }).locator('.sw-row')).toHaveCount(2)
   await shot('switcher')
-  await menu.getByRole('button', { name: /Close New page/ }).click()
+  await page.getByRole('button', { name: /^Close tab New page/ }).click() // the page is a tab: its × closes it
   await expect(sw).toContainText('2 open')
   await page.keyboard.press('Escape') // the menu first
   await expect(menu).toHaveCount(0)
