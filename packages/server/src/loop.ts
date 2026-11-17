@@ -29,7 +29,7 @@ import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest }
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
-import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
+import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, setStopped, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
@@ -851,6 +851,8 @@ export class Loop {
     for (const a of auxed) a.abort()
     if (!runs.length) { if (!chat) kvSet(this.ctx.db, `queue:${agentId}`, '[]'); return auxed.length > 0 || sides.length > 0 || workers > 0 } // L6: nothing may replay after a restart
     for (const run of runs) {
+      setStopped(this.ctx.db, agentId, run.sid, true)
+      for (const m of this.ctx.plugins.list()) { try { m.onInterrupt?.(this.ctx, { agentId, sessionId: run.sid }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onInterrupt failed: ${errMsg(e)}`) } }
       run.queue.forEach((q) => this.unsteer(q))
       this.ctx.approvals.clearSteers(agentId, chat ? run.sid : undefined)
       // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
@@ -1135,7 +1137,8 @@ export class Loop {
       if (m) ctx.approvals.dropRevived(t.mSessionId, 'The owner sent a new message first.') // a restored card is declined by the next message, like a live one
       if (m || !ctx.approvals.replayFor(t.mSessionId)) ctx.msgs.repair(t.mSessionId, (id) => this.recorded(id), m ? undefined : 'Interrupted by restart') // an approved call is replayed by converse, not answered here
       if (m && t.mSessionId === t.agent.currentSessionId && !m.keepPlan) clearCheckpoint(ctx.db, t.agent.id)
-      else if (!m) {
+      else if (!m || m.keepPlan) setStopped(ctx.db, t.agent.id, t.mSessionId, false) // a resume or a retry/replan carries the plan on
+      if (!m) {
         const cp = loadCheckpoint(ctx.db, t.agent.id)
         if (cp && cp.sessionId === t.mSessionId && nextStep(cp.todos)) ctx.msgs.appendNote(t.mSessionId, resumeNote(cp))
         const memo = loadMemo(ctx.db, t.mSessionId)
