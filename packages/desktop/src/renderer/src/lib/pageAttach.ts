@@ -11,6 +11,8 @@ import { stageGet, type StageState } from './stage'
  */
 /** A browser page dragged from the switcher onto a chat's composer attaches it (dataTransfer carries the Stage item id). */
 export const PAGE_MIME = 'application/x-boathouse-page'
+/** The page's icon dragged onto a Bot in the rail opens the hand-off sheet for that Bot (dataTransfer carries the Stage item id). */
+export const HAND_MIME = 'application/x-boathouse-handpage'
 export interface OpenPage { tabId: string; kind: 'web' | 'browser'; botId: string; title: string; host: string; url: string }
 
 /** A showing Browser tab registers how to reach its page (the webview's id); background tabs have no page loaded, so they have none. */

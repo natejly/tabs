@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { gotoUrl, attachOpenPage } from '../stage'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
@@ -47,9 +48,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
     // 2. A Browser page: its own icon (fetched by main, shown as a data: image), not the globe.
     await page.keyboard.press('ControlOrMeta+t')
     await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
-    const addr = page.getByLabel('Address')
-    await addr.fill(url)
-    await addr.press('Enter')
+    await gotoUrl(page, url)
     await expect(page.locator('.sw-btn').first()).toContainText('Icon Fixture')
     await page.locator('.sw-btn').first().click() // the switcher rows carry the page's icon
     const tabIcon = page.locator('.sw-menu .sw-row img.favicon').first()
@@ -59,7 +58,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
     await page.keyboard.press('Escape')
 
     // 3. Ask the Bot: the chat opens beside the page with a compact chip; the text option lives in a popover.
-    await page.getByRole('button', { name: /^Ask / }).click()
+    await attachOpenPage(page, 'Icon Fixture')
     const chip = page.locator('.page-chip')
     await expect(chip).toContainText('Page attached')
     await expect(chip).toContainText(`127.0.0.1:${port}`)

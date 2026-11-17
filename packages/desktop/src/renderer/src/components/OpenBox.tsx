@@ -7,7 +7,7 @@ import { suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { boxModel, pagesOf, type BoxAct, type BoxRow, type LibFile } from '../lib/openBox'
 import { openItem, stageDispatch, useStage } from '../lib/stage'
-import { newWebTab, webUrlOf } from '../lib/webTab'
+import { navigateWeb, newWebTab, webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
@@ -34,14 +34,21 @@ export function OpenBox() {
   const [files, setFiles] = useState<LibFile[]>([])
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
-  useEffect(() => on('open-box', () => setOpen((o) => !o)), [])
+  // From a page's address (click or ⌘L) the box starts on that address and loads what is picked into that page; ⌘T starts empty.
+  const [target, setTarget] = useState<{ id: string; url: string } | null>(null)
+  useEffect(() => on('open-box', (d) => {
+    const t = d as { navigate?: string; url?: string } | undefined
+    setTarget(t?.navigate ? { id: t.navigate, url: t.url ?? '' } : null)
+    setOpen((o) => (t?.navigate ? true : !o))
+  }), [])
   // Pages and files belong to a Bot: the open chat's, or a crew's first member.
   const owner = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   useEffect(() => {
     if (!open) return
-    setText(''); setComp(''); setIdx(0); setFileMode(false); setSites({ q: '', rows: [] })
+    setText(target?.url ?? ''); setComp(''); setIdx(0); setFileMode(false); setSites({ q: '', rows: [] })
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
+    setTimeout(() => input.current?.select(), 0) // the address is selected: typing replaces it
     let dead = false
     // Favorites are the bookmarks bar (main); recent pages come from history. Nothing imported (or no desktop bridge): both stay empty.
     const o = window.desktop.chromeOwner
@@ -77,6 +84,7 @@ export function OpenBox() {
     close()
     if (act.do === 'switch') return void stageDispatch({ t: 'focus', id: act.id })
     if (act.do === 'item') return openItem(act.item, side)
+    if (target && act.url && mode === 'open' && navigateWeb(target.id, act.url)) return void stageDispatch({ t: 'focus', id: target.id }) // the address bar: this page goes there
     if (bot) openItem(newWebTab(bot, act.url), side)
   }
   const pick = (r: BoxRow | undefined, mode: Mode) => {

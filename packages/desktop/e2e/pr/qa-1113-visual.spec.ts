@@ -1,6 +1,7 @@
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { test, expect, setMainSize } from '../fixtures'
+import { gotoUrl } from '../stage'
 
 // Visual review capture (QA 1113): rail + chat, Open box (⌘T), ⌘N box, Browser toolbar + autocomplete, at 1280 and 1600. Local fixture only.
 const OUT = process.env.QA_SHOTS ?? '/Users/natejly/Desktop/personal-agent/qa-shots/qa-1113'
@@ -34,10 +35,10 @@ test('visual capture', async ({ page, env, theme, size }) => {
             await page.keyboard.press('ControlOrMeta+t')
       await page.screenshot({ path: `${OUT}/openbox-${tag}.png` })
       await page.getByRole('option', { name: /^New browser page/ }).click()
-      const addr = page.getByRole('combobox', { name: 'Address' }); await addr.fill(url); await addr.press('Enter')
+      await gotoUrl(page, url)
       await expect(page.locator('.sw-btn').first()).toContainText('Fixture')
       await page.screenshot({ path: `${OUT}/browser-${tag}.png` })
-      await page.locator('.web-addr-show').last().click(); await page.getByRole('combobox', { name: 'Address' }).last().fill('127')
+      await page.locator('.web-addr-show').last().click(); await page.getByRole('dialog', { name: 'Open' }).getByRole('combobox').fill('127')
       await page.waitForTimeout(500)
       await page.screenshot({ path: `${OUT}/autocomplete-${tag}.png` })
       await page.keyboard.press('Escape')

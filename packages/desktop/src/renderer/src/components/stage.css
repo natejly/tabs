@@ -90,17 +90,19 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 
 /* Browser tab (WebTab.tsx) */
 .wb-item.web { display: flex; flex-direction: column; min-height: 0; position: relative; }
-.web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 48px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
+.web-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 40px; box-sizing: border-box; border-bottom: 1px solid var(--border); container-type: inline-size; }
 .web-bar .btn { height: 32px; min-height: 32px; box-sizing: border-box; border-radius: 8px; }
 .web-bar .btn.icon { width: 32px; flex: none; }
 .web-slot { display: contents; }
 .web-flip { display: flex; transform: rotate(180deg); }
-.web-addr { flex: 1 1 240px; min-width: 240px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
+.web-addr { flex: 1 1 160px; min-width: 120px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); position: relative; box-sizing: border-box; }
 .web-addr:focus-within { border-color: var(--bot-strong, var(--border)); box-shadow: 0 0 0 3px var(--bot-ring, transparent); }
 .web-addr input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); }
 .web-lock { display: flex; color: var(--text-3); }
 .web-lock.ok { color: var(--text-2); }
-.web-addr-show { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-2); text-align: left; cursor: text; }
+.web-addr-show { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.web-addr-ph { color: var(--text-3); }
+.web-fav { flex: none; display: inline-flex; cursor: grab; border-radius: 4px; }
 .web-addr-show strong { color: var(--text); font-weight: 600; }
 .web-who { flex: none; color: var(--text-3); font-size: var(--fs-0); white-space: nowrap; }
 .web-share-wrap { position: relative; flex: none; }
@@ -121,11 +123,6 @@ html[data-rail-hidden] .chat-stage .chat-bar { padding-left: var(--s-2); }
 .web-bar .web-caret { width: 28px; height: 32px; box-sizing: border-box; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-strong); border-radius: 0 8px 8px 0; border-left-color: var(--border); background: transparent; color: var(--text-2); }
 .web-down { display: flex; transform: rotate(90deg); }
 .web-menu-wrap { position: relative; flex: none; }
-.web-sug { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
-.web-sug-row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--text); font-size: var(--fs-2); cursor: pointer; }
-.web-sug-row > svg { flex: none; color: var(--text-3); }
-.web-sug-row.sel { background: var(--surface-2); }
-.web-sug-sub { margin-left: auto; padding-left: 12px; max-width: 45%; font-size: 11.5px; color: var(--text-3); }
 .web-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; min-width: 180px; padding: 4px; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 12px 36px rgba(0, 0, 0, .3); box-sizing: border-box; }
 .web-menu-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
 .web-menu-item:hover, .web-menu-item:focus-visible { background: var(--surface-2); }
@@ -180,3 +177,29 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 
 /* Inner fields of a pill are bare text: the global input rules (glass.css) gave them their own border and fill, a pill inside the pill. Doubled class beats those selectors. */
 .web-addr.web-addr input, .web-addr.web-addr input:hover:not(:disabled), .web-addr.web-addr input:focus-visible { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; height: 100%; min-height: 0; }
+
+/* Radius scale: controls on the Stage are 8, never pills. */
+.stage .btn, .stage .btn.sm, .stage-panel .btn, .stage-panel .btn.sm, .cs-float .btn, .stage-toast .btn { border-radius: var(--radius-sm); }
+.btn.stage-open { border-radius: var(--radius-sm); }
+
+/* A page's icon dragged over a Bot in the rail. */
+.rail [data-hand-over] { outline: 2px solid var(--text-2); outline-offset: 2px; }
+
+/* Focus page: the Stage fills the window; the chat is a 48px strip, and a drawer slides it back over the page. */
+.cs-strip { position: absolute; z-index: 3; top: var(--s-2); left: var(--s-2); width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+.cs-strip:hover { background: var(--surface-hover); }
+.cs-strip:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.cs-chat.strip { flex: none; width: 48px; border-right: 1px solid var(--border); overflow: visible; z-index: 30; }
+.cs-chat.strip .cs-chat-in { position: absolute; top: 0; bottom: 0; left: 0; width: min(640px, calc(100vw - 160px)); overflow: hidden; background: var(--bg); box-shadow: var(--shadow-2); border-right: 1px solid var(--border-strong); transform: translateX(-102%); visibility: hidden; transition: transform var(--dur-2) var(--ease), visibility 0s linear var(--dur-2); }
+.cs-chat.strip.drawer .cs-chat-in { transform: none; visibility: visible; transition: transform var(--dur-2) var(--ease); }
+.cs-chat-in { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+.cs-scrim { position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, .18); }
+.chat-stage[data-full] .stage { flex: 1; border-left: 0; }
+@media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in { transition: none; } }
+
+/* Needs you: a compact toast at the Stage's bottom-left. */
+.stage-toast { position: absolute; z-index: 15; left: var(--s-3); bottom: var(--s-3); max-width: calc(100% - 24px); display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-left: 3px solid #f4c64e; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--fs-1); }
+.stage-toast-face { position: relative; flex: none; display: inline-flex; }
+.stage-toast-dot { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: #f4c64e; border: 2px solid var(--surface); box-sizing: content-box; }
+.stage-toast-text { min-width: 0; }
+.stage-toast-open { flex: none; height: 28px; font-weight: 600; }

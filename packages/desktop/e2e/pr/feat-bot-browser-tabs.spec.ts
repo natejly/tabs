@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { openStagePanel } from '../stage'
+import { openStagePanel, gotoUrl } from '../stage'
 
 // The Bot's browser as a real Boathouse tab (relay -> Electron webview in the Bot's own session). Local fixture pages only: never the internet,
 // never the owner's Chrome. Take over holds the Bot (its next action answers HELD), Take back releases it, and switching tabs never reloads a page.
@@ -131,9 +131,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   // 5. The owner's own Browser tab keeps its page when it is not shown (kept mounted, not reloaded).
   await page.keyboard.press('ControlOrMeta+t')
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
-  const addr = page.getByLabel('Address')
-  await addr.fill(`http://127.0.0.1:${port}/owner`)
-  await addr.press('Enter')
+  await gotoUrl(page, `http://127.0.0.1:${port}/owner`)
   await expect(page.locator('.sw-btn').first()).toContainText('Owner Fixture', { timeout: 20_000 })
   expect(loads['/owner']).toBe(1)
   await show('Bot Fixture')
