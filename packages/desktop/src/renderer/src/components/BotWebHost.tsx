@@ -1,7 +1,7 @@
 import { createElement, useEffect, useRef, useState } from 'react'
 import { botPartition } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
-import { addBotWeb, botWebSlot, hasBotWeb, removeBotWeb, useBotWeb, type BotWebEntry } from '../lib/botWeb'
+import { addBotWeb, botWebSlot, hasBotWeb, removeBotWeb, setBotWebGuest, useBotWeb, type BotWebEntry } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage } from '../lib/stage'
 import './botweb.css'
 
@@ -17,7 +17,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   useEffect(() => {
     const el = wv.current
     if (!el) return
-    const ready = () => { try { void window.desktop.botweb?.ready(e.key, el.getWebContentsId()) } catch { /* not attached */ } }
+    const ready = () => { try { const g = el.getWebContentsId(); setBotWebGuest(e.key, g); void window.desktop.botweb?.ready(e.key, g) } catch { /* not attached */ } }
     const title = () => { try { const t = el.getTitle(); stageDispatch({ t: 'patch', id, patch: { title: t || webLabel(el.getURL()) } }) } catch { /* gone */ } }
     el.addEventListener('dom-ready', ready, { once: true })
     for (const n of ['page-title-updated', 'did-navigate', 'did-stop-loading']) el.addEventListener(n, title)

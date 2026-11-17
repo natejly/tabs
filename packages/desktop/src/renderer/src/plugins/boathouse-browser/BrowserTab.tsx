@@ -100,9 +100,10 @@ export function BrowserTab({ agentId, openUrl, onTakeBack, onTitle }: { agentId:
   const stage = useRef<HTMLDivElement>(null)
   const held = !!state?.held
   // In the desktop app the Bot's page is a real webview (BotWebHost) in its own session, drawn over a slot: this page's stage is that slot, so the owner sees the live page here
-  // (no screencast: the webview is the page). The Bot's newest page; view-only (inert) until Take over, same as the page's own Stage item.
+  // (no screencast: the webview is the page). The tab the Bot last acted on; view-only (inert) until Take over, same as the page's own Stage item.
   const { entries } = useBotWeb()
-  const pageKey = state?.desktop ? entries.filter((e) => e.agentId === agentId).at(-1)?.key : undefined
+  const mine = entries.filter((e) => e.agentId === agentId)
+  const pageKey = state?.desktop ? (mine.find((e) => e.wc !== undefined && `t${e.wc}` === state.tabId) ?? mine.at(-1))?.key : undefined // the tab the Bot last acted on, else its newest
   useEffect(() => {
     const el = stage.current
     if (!pageKey || !el) return

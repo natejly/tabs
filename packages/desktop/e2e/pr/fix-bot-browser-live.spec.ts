@@ -86,3 +86,58 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await page.locator('.bt').getByRole('button', { name: /Hand back/ }).first().click()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
 })
+
+test('with two tabs open the Browser page shows the one the Bot last acted on, not the newest', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(240_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = `${process.env.SHOT_TAG ?? 'after'}-${vp.width > 1000 ? 'large' : 'small'}-${theme}`
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
+  const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 06').id
+  await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
+  const a = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id)
+  await call('PATCH', `/api/agents/${id}`, { plugins: [...new Set([...(a.plugins ?? []), 'boathouse-browser'])] })
+  const step = (input: Record<string, unknown>) => ({ tool: 'boathouse_browser', input })
+  const put = (extra: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), ...extra }))
+  put({ 'bl-a': { match: 'bl tab a', steps: [step({ action: 'tab_new', url: `http://127.0.0.1:${port}/` })] }, 'bl-b': { match: 'bl tab b', steps: [step({ action: 'tab_new', url: `http://127.0.0.1:${port}/two` })] } })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const run = async (text: string) => {
+    await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })
+    const t0 = Date.now()
+    for (;;) {
+      for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
+      const st = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status
+      if (st === 'idle' && Date.now() - t0 > 1500) break
+      if (Date.now() - t0 > 60_000) throw new Error('the run did not finish')
+      await new Promise((r) => setTimeout(r, 400))
+    }
+  }
+  const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await expect(page.locator('.bt')).toBeVisible()
+  await run('bl tab a')
+  await run('bl tab b')
+  const tabs = (await outputs()).map((o) => /tabId (t\d+)/.exec(o)?.[1])
+  expect(tabs.length).toBe(2)
+  const share = async (rgb: [number, number, number]) => {
+    const box = (await page.locator('.bt-stage').boundingBox())!
+    const png = (await page.screenshot({ clip: { x: box.x + 4, y: box.y + 4, width: Math.max(8, box.width - 8), height: Math.max(8, box.height - 8) } })).toString('base64')
+    return page.evaluate(async ([b64, want]) => {
+      const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode()
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0)
+      const d = g.getImageData(0, 0, c.width, c.height).data
+      let n = 0
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - want![0]!) < 24 && Math.abs(d[i + 1]! - want![1]!) < 24 && Math.abs(d[i + 2]! - want![2]!) < 24) n++
+      return n / (d.length / 4)
+    }, [png, rgb] as const)
+  }
+  // The Bot's last tab is the second (blue). Then it acts on the first: that one is shown, though the second is newer.
+  await expect.poll(() => share([0, 0, 255]), { timeout: 15_000, message: 'the tab the Bot is on (blue) is shown' }).toBeGreaterThan(0.5)
+  put({ 'bl-c': { match: 'bl back to first', steps: [step({ action: 'tab_switch', tabId: tabs[0] })] } })
+  await run('bl back to first')
+  await expect.poll(() => share([255, 0, 0]), { timeout: 15_000, message: 'the first tab (red), which the Bot last acted on, replaces the newest' }).toBeGreaterThan(0.5)
+  await page.screenshot({ path: `${SHOTS}/${tag}-two-tabs-first.png` })
+})
