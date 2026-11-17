@@ -15,8 +15,6 @@ const LH = [18, 20, 22, 24, 28]
 const KEBAB = (k: string): string => k.replace(/[A-Z0-9]/g, (c) => '-' + c.toLowerCase())
 const mix = (c: string, pct: number): string => `color-mix(in srgb, ${c} ${pct}%, transparent)`
 const WHITE = '#ffffff', INK = '#0b0d18'
-const LILAC = '#bec2ff'
-const SELECTED: Record<string, number> = { dark: 12, light: 30 }
 
 /** Theme color tokens as CSS vars, plus the soft variants; the stylesheet's :root/light blocks are only the pre-JS fallback. */
 export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<string, string> {
@@ -33,9 +31,9 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
   // The frame behind the inset panel: the mockup's ground for the stock themes, else the panel pushed darker (dark) or the hover tone (light)
   v['--glass-rail-bg'] = def.id === 'dark' ? '#0b0b10' : def.id === 'light' ? '#f6f5f2' : def.base === 'dark' ? `color-mix(in srgb, ${def.t.bg} 70%, #000)` : def.t.surfaceHover
   // 9% tint: strong enough to read, light enough that status/text3 keep 4.5:1 on it over every surface (themes.test.ts)
-  // Selected rows: the stock Dark/Light themes use lilac (oklch .832 .085 281.4) at 12% / 30%; a picked accent or another theme tints its own accent.
-  const sel = !a ? SELECTED[def.id] : undefined
-  v['--accent-soft'] = sel ? mix(LILAC, sel) : mix(v['--accent'], 9)
+  // Selected rows: the stock Dark/Light themes use a neutral 7% overlay (white on dark, black on light); a picked accent or another theme tints its own accent.
+  const stock = !a && (def.id === 'dark' || def.id === 'light')
+  v['--accent-soft'] = stock ? (def.base === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.07)') : mix(v['--accent'], 9)
   for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], 9)
   return v
 }

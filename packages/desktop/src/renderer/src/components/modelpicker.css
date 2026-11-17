@@ -6,16 +6,16 @@
 .mp-trigger .mp-name { min-width: 0; }
 .mp-effort { flex: none; color: var(--text-3); } /* dimmer than the model name, still the --text-3 contrast */
 @media (max-width: 520px) { .mp-effort { display: none; } }
-.mp-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); right: 0; display: flex; width: min(440px, calc(100vw - 2 * var(--s-4))); max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); overflow: hidden; }
+.mp-pop { position: fixed; z-index: 90; display: flex; width: min(420px, calc(100vw - 2 * var(--s-4))); height: min(360px, 60vh); background: var(--overlay-bg); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); box-shadow: var(--overlay-shadow); overflow: hidden; } /* fixed above the composer (inline bottom/right set by ComposerModel), bounded 420 x 360 */
 .mp-rail { display: flex; flex-direction: column; align-items: stretch; width: 128px; gap: var(--s-1); padding: var(--s-2); background: var(--bg); border-right: 1px solid var(--border); flex: none; overflow-y: auto; }
-.mp-route { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); text-align: left; font-size: var(--fs-1); border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--text-2); cursor: pointer; }
+.mp-route { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); text-align: left; font-size: var(--t-13); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer; }
 .mp-route-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-route:hover { background: var(--surface-hover); color: var(--text); }
 .mp-route.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
 .mp-main { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: var(--s-3) var(--s-3) 0; }
 .mp-head { display: flex; flex-direction: column; margin-bottom: var(--s-2); }
 .mp-sub { font-size: var(--fs-1); color: var(--text-3); }
-.mp-search { width: 100%; margin-bottom: var(--s-2); }
+.mp-search { width: 100%; margin-bottom: var(--s-2); border-radius: var(--radius-sm); }
 .mp-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--s-2); }
 .mp-opt { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--fs-2); color: var(--text); }
 .mp-opt.act { background: var(--surface-hover); }
