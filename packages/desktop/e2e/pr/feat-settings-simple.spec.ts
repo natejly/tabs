@@ -117,6 +117,25 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
   await setMainSize(env.app, page, size.width, size.height)
 })
 
+test('a removed row has no control, search says where it went, and its stored value still works', async ({ page, env }) => {
+  await openSettings(page)
+  for (const name of ['Corner radius', 'Chat width', 'Message bubbles', 'Show Bot edits in documents', 'Animated avatar', 'Show what the Bot is doing', 'Hide in full screen', 'Waiting on you', 'Describe your style']) {
+    for (const tabName of PLAIN) {
+      await page.locator('.set-nav').getByRole('tab', { name: tabName, exact: true }).click()
+      await expect(page.locator('.settings-page').getByText(name, { exact: true }), `${name} on ${tabName}`).toHaveCount(0)
+    }
+  }
+  const list = await search(page, 'radius')
+  await expect(list.getByRole('note').first()).toContainText('Removed: one fixed look')
+  await expect(list.getByRole('option')).toHaveCount(0)
+  // a value saved before the row went is still applied: the corner scale follows it
+  await fetch(`${env.url}/api/settings`, { method: 'PATCH', headers: headers(env), body: JSON.stringify({ radius: 'sharp' }) })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--radius-md').trim())).toBe('4px')
+  await fetch(`${env.url}/api/settings`, { method: 'PATCH', headers: headers(env), body: JSON.stringify({ radius: 'default' }) })
+})
+
 // Screenshots for review (not part of the gate): SETTINGS_SHOTS=<dir> pnpm exec playwright test ... -g screenshots
 test('screenshots of every page', async ({ page, env, theme }) => {
   const dir = process.env.SETTINGS_SHOTS
