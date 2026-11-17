@@ -10,7 +10,7 @@ test('Bot editor Ambition select defaults to High and persists', async ({ page, 
   await page.reload()
   await page.locator('.rail.wide').waitFor()
   await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByText('More', { exact: true }).click() // Ambition sits under More in the editor
   const sel = dlg.getByRole('combobox', { name: 'Ambition' })

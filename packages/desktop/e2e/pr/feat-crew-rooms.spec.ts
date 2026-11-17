@@ -52,6 +52,7 @@ test('a crew room is the Bot chat with several speakers and no options UI', asyn
 
   // the one place for members, rename and delete: the header
   await room.locator('.chat-bar .chat-id').click()
+  await page.getByRole('menuitem', { name: 'Crew settings' }).click()
   const dlg = page.getByRole('dialog', { name: 'Crew settings' })
   await expect(dlg).toBeVisible()
   await expect(dlg.getByText('Members')).toBeVisible()

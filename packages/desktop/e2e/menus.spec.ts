@@ -179,7 +179,7 @@ test.describe('select-like controls', () => {
     await expectInside(modal, page, 'Bot editor inside the window')
     await sweepSelects(page, modal)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
     await sweepSelects(page)
   })
 

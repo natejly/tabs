@@ -74,7 +74,7 @@ test('smoke voice: push-to-talk fills the composer and hands-free toggles (mocke
 
 test('smoke files: open a file in the Library, edit, save, and the server has the new text', async ({ page, env }) => {
   const id = await botId(env, 'Bot 01')
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()

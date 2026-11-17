@@ -42,7 +42,7 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
     await expect(page.locator('.assistant .md').filter({ hasText: 'Mock reply' }).last()).toBeVisible()
   })
   await screen('chat-empty', async () => { await openBot(page, 'Bot 10') })
-  await screen('files', async () => { await page.getByRole('button', { name: 'Files', exact: true }).click() })
+  await screen('files', async () => { await page.getByRole('button', { name: 'Library', exact: true }).click() })
   await screen('files-empty', async () => { await openBot(page, 'Bot 11'); await page.keyboard.press('ControlOrMeta+i') })
   await screen('routines', async () => { await settingsTab(page, 'Routines') })
   await screen('settings-general', async () => { await settingsTab(page, 'General') })
