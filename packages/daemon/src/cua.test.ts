@@ -11,6 +11,9 @@ const NAME = 'Boathouse Computer Use.app'
 const EXE = 'boathouse-computeruse'
 const PID = 4242
 const TEAM = 'ABCDE12345'
+const DEV_ID_DR = 'designated => identifier "com.natejly.boathouse" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = ' + `"${TEAM}"`
+const SELF_DR = 'designated => identifier "com.natejly.boathouse" and certificate leaf = H"0123456789abcdef0123456789abcdef01234567"'
+const ADHOC_DR = 'designated => cdhash H"aabbccddeeff00112233445566778899aabbccdd"'
 
 function makeApp(dir: string, version: string, body = 'x'): string {
   const app = join(dir, NAME)
@@ -22,7 +25,7 @@ function makeApp(dir: string, version: string, body = 'x'): string {
 }
 
 /** A fake Mac: a Node unix-socket server for the helper, and an exec that fakes codesign/ditto/open/ps. Nothing real is touched. */
-function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
+function rig(o: { hostDr?: string; sourceVersion?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cua-'))
   const srcDir = join(root, 'src'); mkdirSync(srcDir)
   const sockDir = join(root, 's'); mkdirSync(sockDir, { mode: 0o700 }); chmodSync(sockDir, 0o700)
@@ -31,7 +34,7 @@ function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
   makeApp(srcDir, o.sourceVersion ?? '1')
   const st = {
     calls: [] as string[], runs: [] as string[][], prompts: [] as string[], opens: 0, dittos: 0, closed: 0,
-    psComm: undefined as string | undefined, openOk: true, badVerify: new Set<string>(), badRequirement: false, healOnDitto: false,
+    pidBad: false, openOk: true, badVerify: new Set<string>(), badRequirement: false, healOnDitto: false,
     runReply: { ok: true, exitCode: 0, stdout: '{"ok":true}' } as Record<string, unknown> | 'hang' | 'drop',
     ping: { accessibility: true, screen: true, locked: false },
     server: undefined as net.Server | undefined, alive: new Set<number>(), clock: 1000, quitSeen: 0,
@@ -70,21 +73,21 @@ function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
     st.calls.push(`${file.split('/').pop()} ${args.join(' ')}`)
     const ok = (stdout = '', stderr = ''): ExecResult => ({ code: 0, stdout, stderr })
     if (file.endsWith('codesign')) {
-      if (args[0] === '-dv') return ok('', `TeamIdentifier=${TEAM}`)
+      if (args[0] === '-d') return ok('', `Executable=/x\n${o.hostDr ?? ''}`)
+      if (/^\d+$/.test(args.at(-1)!)) return st.pidBad ? { code: 1, stdout: '', stderr: 'does not satisfy' } : ok() // a live pid
       if (args[0] === '-dvvv') return ok('', `CDHash=${createHash('sha1').update(readFileSync(args[1]!)).digest('hex')}`)
       const path = args.at(-1)!
       if (st.badVerify.has(path) || [...st.badVerify].some((p) => path.startsWith(p + '/'))) return { code: 1, stdout: '', stderr: 'invalid signature' }
       if (args.some((a) => a.startsWith('-R=')) && st.badRequirement) return { code: 3, stdout: '', stderr: 'requirement failed' }
       return ok()
     }
-    if (file.endsWith('ditto')) { st.dittos++; if (st.healOnDitto) st.badVerify.delete(installed()); cpSync(args[0]!, args[1]!, { recursive: true }); return ok() }
+    if (file.endsWith('ditto')) { st.dittos++; if (st.healOnDitto) st.badVerify.delete(installed()); cpSync(args.at(-2)!, args.at(-1)!, { recursive: true }); return ok() }
     if (file.endsWith('open')) { st.opens++; if (!st.openOk) return { code: 1, stdout: '', stderr: 'launch denied' }; if (!st.alive.has(PID)) await startHelper(); return ok() } // LaunchServices does not start a second copy
-    if (file.endsWith('ps')) return ok(`${st.psComm ?? join(installed(), 'Contents/MacOS', EXE)}\n`)
     throw new Error(`unexpected exec ${file}`)
   }
   const deps: Partial<CuaDeps> = {
     exec, home: () => home, sockPath: () => sock, sourceApp: () => join(srcDir, NAME), uid: process.getuid?.(),
-    hostApp: () => (o.team ? '/Applications/Boathouse.app' : undefined),
+    hostApp: () => (o.hostDr ? '/Applications/Boathouse.app' : undefined),
     now: () => st.clock, sleep: async (ms) => { st.clock += ms; await new Promise((r) => setImmediate(r)) },
     alive: (p) => st.alive.has(p), kill: (p) => { st.alive.delete(p) },
   }
@@ -143,17 +146,17 @@ test('same CFBundleVersion but different code still updates (cdhash)', async () 
   } finally { r.cleanup() }
 })
 
-test('when Boathouse has a Team ID, a source that fails the designated requirement is refused and nothing is installed or launched', async () => {
-  const r = rig({ team: true })
+test('when Boathouse is Developer ID signed, a source that fails the derived requirement is refused and nothing is installed or launched', async () => {
+  const r = rig({ hostDr: DEV_ID_DR })
   try {
     r.st.badRequirement = true
     const res = await r.cua().request(['status'], live())
     assert.equal(res.ok, false)
-    assert.match((res as { message: string }).message, /same team/)
+    assert.match((res as { message: string }).message, /same signer/)
     assert.equal(r.st.opens, 0)
     assert.ok(!existsSync(r.installed()))
     const req = r.st.calls.find((c) => c.includes('-R='))!
-    assert.match(req, new RegExp(`-R=anchor apple generic and identifier "com.natejly.boathouse.computeruse" and certificate leaf\\[subject.OU\\] = "${TEAM}"`))
+    assert.ok(req.includes(`-R=identifier "com.natejly.boathouse.computeruse" and anchor apple generic`) && req.includes(`certificate leaf[subject.OU] = "${TEAM}"`) && !req.includes('"com.natejly.boathouse"'), req)
   } finally { r.cleanup() }
 })
 
@@ -184,7 +187,7 @@ test('a tampered installed copy is refused before launch', async () => {
 test('identity mismatch: a process that is not the installed executable gets no run', async () => {
   const r = rig()
   try {
-    r.st.psComm = '/tmp/evil'
+    r.st.pidBad = true // a process that only claims the installed path
     const res = await r.cua().request(['click', '@s1:e1'], live())
     assert.equal(res.ok, false)
     assert.match((res as { message: string }).message, /Refusing/)
@@ -302,5 +305,75 @@ test('a broken installed copy and a broken source: refused, nothing launched', a
     assert.match((res as { message: string }).message, /bundled Boathouse Computer Use is not validly signed/)
     assert.equal(r.st.dittos, 1)
     assert.equal(r.st.opens, 1)
+  } finally { r.cleanup() }
+})
+
+test('requirement is derived from the host DR for both shapes; ad-hoc and unsigned hosts pin nothing', async () => {
+  const { helperRequirement } = await import('./cua.js')
+  assert.equal(helperRequirement(SELF_DR), 'identifier "com.natejly.boathouse.computeruse" and certificate leaf = H"0123456789abcdef0123456789abcdef01234567"')
+  assert.ok(helperRequirement(DEV_ID_DR)!.startsWith('identifier "com.natejly.boathouse.computeruse" and anchor apple generic'))
+  assert.equal(helperRequirement(ADHOC_DR), undefined)
+  assert.equal(helperRequirement(undefined), undefined)
+  assert.equal(helperRequirement('code object is not signed at all'), undefined)
+  assert.equal(helperRequirement('designated => anchor apple generic'), 'identifier "com.natejly.boathouse.computeruse" and (anchor apple generic)') // no identifier clause: add one
+  for (const [name, dr] of [['self-signed', SELF_DR], ['ad-hoc', ADHOC_DR]] as const) {
+    const r = rig({ hostDr: dr })
+    try {
+      await r.cua().request(['status'], live())
+      const withR = r.st.calls.filter((c) => c.includes('-R=') && !/ \d+$/.test(c))
+      assert.equal(withR.length > 0, name === 'self-signed', name)
+      if (name === 'self-signed') assert.ok(withR.every((c) => c.includes('certificate leaf = H"0123')), name)
+    } finally { r.cleanup() }
+  }
+})
+
+test('the running helper is verified by codesign on its pid (requirement, else cdhash) after launch; the update path verifies before it quits anything', async () => {
+  const r = rig({ hostDr: SELF_DR })
+  const a = rig()
+  try {
+    await r.cua().request(['status'], live())
+    assert.ok(r.st.calls.some((c) => c === `codesign --verify -R=identifier "com.natejly.boathouse.computeruse" and certificate leaf = H"0123456789abcdef0123456789abcdef01234567" ${PID}`))
+    await a.cua().request(['status'], live())
+    assert.ok(a.st.calls.some((c) => new RegExp(`^codesign --verify -R=cdhash H"[0-9a-f]+" ${PID}$`).test(c)), 'ad-hoc host: pinned to the installed cdhash')
+    // update with a running helper that fails the check: nothing is quit or killed
+    makeApp(a.srcDir, '2', 'new')
+    a.st.pidBad = true
+    const res = await a.cua().request(['status'], live())
+    assert.equal(res.ok, false)
+    assert.match((res as { message: string }).message, /Refusing/)
+    assert.equal(a.st.quitSeen, 0)
+    assert.ok(a.st.alive.has(PID), 'never killed')
+    assert.equal(a.st.dittos, 1)
+  } finally { r.cleanup(); a.cleanup() }
+})
+
+test('packaged: BOATHOUSE_CUA_APP and BOATHOUSE_CUA_HOME are ignored', async () => {
+  const { sourceApp, cuaHome } = await import('./cua.js')
+  const dir = mkdtempSync(join(tmpdir(), 'cua-env-'))
+  try {
+    makeApp(dir, '1')
+    assert.equal(sourceApp({ BOATHOUSE_CUA_APP: join(dir, NAME) }), join(dir, NAME))
+    assert.equal(sourceApp({ BOATHOUSE_CUA_APP: join(dir, NAME), BOATHOUSE_RESOURCES: '/nonexistent' }), undefined)
+    assert.equal(cuaHome({ BOATHOUSE_CUA_HOME: '/x' }), '/x')
+    assert.match(cuaHome({ BOATHOUSE_CUA_HOME: '/x', BOATHOUSE_RESOURCES: '/r' }), /Library\/Application Support\/Boathouse\/ComputerUse$/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('unsigned and tampered why codes; tampered forces a reinstall on the next request; ditto drops quarantine', async () => {
+  const r = rig()
+  try {
+    const cua = r.cua()
+    r.st.runReply = { ok: false, why: 'unsigned' }
+    assert.deepEqual(await cua.request(['click', '@s1:e1'], live()), { ok: false, message: 'Boathouse Computer Use only runs from a signed Boathouse build (see docs/shipping.md).' })
+    assert.equal(r.st.dittos, 1)
+    assert.ok(r.st.calls.some((c) => c.startsWith('ditto --noqtn ')))
+    r.st.runReply = { ok: false, why: 'tampered' }
+    assert.deepEqual(await cua.request(['click', '@s1:e1'], live()), { ok: false, message: 'Boathouse Computer Use refused a modified agent-desktop binary; it will be reinstalled.' })
+    r.st.runReply = { ok: true, exitCode: 0, stdout: 'fine' }
+    assert.equal((await cua.request(['status'], live())).ok, true)
+    assert.equal(r.st.dittos, 2, 'reinstalled although version and executable matched')
+    assert.equal(r.st.quitSeen, 1)
+    assert.equal((await cua.request(['status'], live())).ok, true)
+    assert.equal(r.st.dittos, 2, 'only once')
   } finally { r.cleanup() }
 })
