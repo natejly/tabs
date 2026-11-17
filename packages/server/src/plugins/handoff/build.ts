@@ -14,6 +14,8 @@ export interface HandoffData {
   resume?: string
   /** The owner pressed Approve and resume; the next card of this chat updates this one. */
   resuming?: true
+  /** Nothing finished and a step failed (an approved write that errored): the card says so instead of "Partly done". */
+  failedOnly?: true
 }
 
 export interface HandoffInput {
@@ -22,7 +24,7 @@ export interface HandoffInput {
   files: HandoffFile[]
   todos: PlanItem[]
   /** Last failed call per tool name that the outcome counted. */
-  failed: { name: string; input: unknown }[]
+  failed: { name: string; input: unknown; /** Why it failed: the tool's own error, first line. */ reason?: string }[]
   asks: { status: string; title: string; by?: string }[]
 }
 
@@ -44,7 +46,7 @@ export function buildHandoff(i: HandoffInput): HandoffData {
   const done = i.todos.filter((t) => t.status === 'completed').map((t) => one(t.content))
   const notDone = [
     ...i.todos.filter(open).map((t) => one(t.content)),
-    ...i.failed.map((f) => `${one(toolLabel(f.name, f.input))} (failed)`),
+    ...i.failed.map((f) => `${one(toolLabel(f.name, f.input))} (failed${f.reason ? `: ${one(f.reason, 80)}` : ''})`),
     ...i.reasons.filter((r) => r in ENDS && i.outcome !== 'blocked').map((r) => ENDS[r]!),
   ]
   const expired = i.asks.filter((a) => a.status === 'expired')
@@ -55,8 +57,11 @@ export function buildHandoff(i: HandoffInput): HandoffData {
     ...(i.reasons.includes('question') ? ['your answer to the question above'] : []),
     ...(i.reasons.includes('denials_stop') && !expired.length && !denied.length ? ['an approval it could not get'] : []),
   ]
+  // A failed step with nothing else wrong reads as what it is, not as a half-finished job.
+  const failedOnly = status === 'partial' && i.failed.length > 0 && !done.length && notDone.length === i.failed.length && !needs.length
   return {
     status, files: i.files, done, notDone, needs,
+    ...(failedOnly ? { failedOnly: true as const } : {}),
     ...(expired[0] ? { resume: one(expired[0].title, 120) } : {}),
   }
 }
@@ -65,6 +70,8 @@ export function buildHandoff(i: HandoffInput): HandoffData {
 export const joinMax = (items: string[], max = 3): string => items.slice(0, max).join('; ') + (items.length > max ? ` +${items.length - max}` : '')
 
 export const STATUS_CHIP: Record<HandoffStatus, string> = { done: 'Done', partial: 'Partly done', needs: 'Needs you', unverified: 'Not verified' }
+/** The card's chip: a failure-only turn says so plainly. */
+export const chipOf = (d: Pick<HandoffData, 'status' | 'failedOnly'>): string => (d.failedOnly ? "Didn't finish" : STATUS_CHIP[d.status])
 
 /** The same lines for the card's text fallback and iOS. */
 export function lines(d: HandoffData): string[] {

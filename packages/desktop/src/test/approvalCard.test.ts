@@ -22,7 +22,8 @@ test('renders title, summary, items with secondary and meta, and the actions', (
 test('raw JSON is hidden outside Dev mode and collapsed inside it', () => {
   assert.ok(!html(mk(P)).includes('raw'))
   const t = html(mk(P), true)
-  assert.ok(t.includes('Technical details') && t.includes('&quot;raw&quot;'))
+  assert.ok(t.includes('<summary>Details</summary>') && t.includes('&quot;raw&quot;'), 'one Details disclosure holds the raw JSON')
+  assert.ok(!t.includes('Technical details'), 'no second disclosure')
   assert.ok(!/<details[^>]* open/.test(t))
 })
 
@@ -49,7 +50,7 @@ test('long lists and values offer show more', () => {
 
 test('no presentation falls back to the old card', () => {
   const h = html(mk(undefined, { detail: 'cmd: ls' }))
-  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && h.includes('Technical details') && h.includes('Old summary'))
+  assert.ok(h.includes('Server title') && h.includes('cmd: ls') && h.includes('<summary>Details</summary>') && h.includes('Old summary'))
   assert.ok(html(mk(undefined, { detail: '' })).includes('Old summary'))
 })
 
@@ -136,7 +137,7 @@ test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Al
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
   assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))
   assert.ok(!h.includes('(all chats)') && !h.includes('box_write_file'))
-  assert.ok(h.includes('Needs you'))
+  assert.ok(!h.includes('Needs you') && !h.includes('approval-eyebrow'), 'a pending card is a title and a summary line; the amber bar says it needs you')
 })
 
 test('⋯ menu: only when an item exists; Always allow and its visible hint live inside it, Allow for this chat outside', () => {
