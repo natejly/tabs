@@ -96,7 +96,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`)
       if (card && was) revealCard(card) // a taller draft grows the composer over a card that was in view: keep Approve clear of it
     }
-    const ro = new ResizeObserver(set)
+    const ro = new ResizeObserver(() => requestAnimationFrame(set))
     ro.observe(chat)
     if (form) ro.observe(form)
     const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)

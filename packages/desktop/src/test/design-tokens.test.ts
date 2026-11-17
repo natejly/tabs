@@ -103,11 +103,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel', () => {
+test('backdrop blur only on the Quick panel and the top rail', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail/, `${name}: ${d}`)
     }
 })
 

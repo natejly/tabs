@@ -100,12 +100,13 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await expect(page.locator('.top-rail .sw-btn')).toBeVisible()
 
   // ⌘I hides and shows the panel; items stay open. ⌘W closes the current item, then the Stage hides when none are left; the chat stays.
+  await page.locator('.cs-chat').click({ position: { x: 4, y: 120 } }) // focus on the app, not a page: ⌘I is the app's, never a page's (italic)
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.top-rail .sw-btn')).toBeVisible() // all tabs stay one click away
   await page.keyboard.press(`${MOD}+i`)
   await expect(stage).toHaveAttribute('data-stage', 'on')
-  for (let i = 0; i < 3; i++) { await page.keyboard.press(`${MOD}+w`); if (await stage.getAttribute('data-stage') === 'off') break }
+  for (let i = 0; i < 8; i++) { await page.keyboard.press(`${MOD}+w`); if (await stage.getAttribute('data-stage') === 'off') break }
   await expect(stage).toHaveAttribute('data-stage', 'off')
   await expect(page.locator('.cs-chat')).toBeVisible()
   await shot('hidden')

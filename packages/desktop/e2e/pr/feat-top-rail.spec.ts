@@ -55,7 +55,7 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
   await shot('split-tabs')
   // the pill opens the chat's menu
   await rail.locator('.chat-id').click()
-  const menu = page.locator('.ctx-menu')
+  const menu = page.getByRole('menu').first()
   for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
   await shot('pill-menu')
   await page.keyboard.press('Escape')
@@ -393,4 +393,29 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   expect(await layoutOf(page)).toBe('full')
   await key('B', ['mod', 'shift'])
   await expect.poll(() => layoutOf(page)).toBe('hidden')
+})
+
+test('liquid glass: the rail is translucent and blurs the chat scrolling under it; the active tab is a frosted raised layer', async ({ page, env, theme, size: vp }) => {
+  test.skip(vp.width < 1000, 'the chat is under the rail only beside the Stage')
+  test.setTimeout(150_000)
+  mkdirSync(SHOTS, { recursive: true })
+  await page.reload(); await page.locator('.rail').waitFor()
+  const id = await page.locator('.rail .rail-bot').nth(1).getAttribute('data-id')
+  await page.locator('.rail .rail-bot').nth(1).click()
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  for (let i = 0; i < 10; i++) await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: id, messageId: crypto.randomUUID(), text: `Glass check message ${i + 1}: a line long enough to wrap across the chat column so the transcript has real height.` }) })
+  await expect(page.getByText('Glass check message 10', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+  await newPage(page)
+  await stageOn(page)
+  const rail = page.locator('.top-rail')
+  const css = await rail.evaluate((e) => { const c = getComputedStyle(e); return { filter: c.backdropFilter || c.getPropertyValue('-webkit-backdrop-filter'), bg: c.backgroundColor, border: c.borderBottomWidth } })
+  expect(css.filter).toMatch(/blur\(20px\)/)
+  expect(css.bg).toMatch(/(, 0\.\d+\)|\/ 0\.\d+\))$/) // translucent (alpha below 1), not an opaque fill
+  expect(css.border).toBe('1px')
+  expect(await page.locator('.cs-chat').evaluate((e) => e.getBoundingClientRect().top)).toBeLessThanOrEqual((await rail.boundingBox())!.y + 1) // the chat runs under the rail
+  await page.locator('.cs-chat .transcript').evaluate((e) => { e.scrollTop = Math.max(0, e.scrollHeight / 3) })
+  const on = page.locator('.top-rail .bs-tab.on')
+  expect(await on.evaluate((e) => getComputedStyle(e).boxShadow)).not.toBe('none') // the frosted raised layer's highlight and soft shadow
+  expect(await page.locator('.top-rail .bs-tab:not(.on)').count()).toBe(0)
+  await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-glass-${theme}.png` })
 })
