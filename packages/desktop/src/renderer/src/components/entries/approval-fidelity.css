@@ -1,20 +1,44 @@
-/* Approval card per the mockup: 16px radius, Bot-colored border, 40px character + eyebrow/title/reason, 40px Approve (Bot fill) and Not now. Doubled selectors beat styles.css and structure.css regardless of import order. */
-:root:root .approval.approval:not(.resolved) { max-width: 520px; padding: 16px 18px; gap: 14px; border: 1px solid var(--bot-ring); border-radius: 16px; background: var(--surface-2); box-shadow: none; }
-.approval-head { display: flex; align-items: center; justify-content: flex-start; gap: 14px; }
+/* Needs-you card per decisions.md (Fix-NeedsYou): 720 wide, radius 12, a 3px amber bar, a title and one summary line, a 32px footer (Details and the chat-scope text button left, Not now and a neutral Approve right). Key hints show only while the card has focus. Resolved is one 13/20 line with Undo. Doubled selectors beat styles.css and structure.css regardless of import order. */
+:root:root .approval.approval:not(.resolved) { position: relative; width: 100%; max-width: var(--col-w, 720px); box-sizing: border-box; padding: 12px 16px 12px 19px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: none; }
+:root:root .approval.approval:not(.resolved)::before { content: ''; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 3px; border-radius: 12px 0 0 12px; background: var(--needs, var(--warn)); }
+.approval-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
 .approval-head > .crewmate, .approval-head > :first-child:not(.approval-head-text) { flex: none; }
 .approval-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.approval-eyebrow { font-size: 12px; font-weight: 500; color: var(--text-3); }
-.approval .approval-title { font-size: 17px; font-weight: 600; line-height: 1.3; }
-.approval .approval-intent { font-size: 14px; font-weight: 400; color: var(--text-3); }
-.approval-details > summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-3); width: max-content; }
+.approval-eyebrow { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); } /* sentence case, no tracking (fix/focus-copy) */
+.approval .approval-title { font-size: 17px; font-weight: 600; line-height: 24px; }
+.approval .approval-intent { font-size: 13px; line-height: 20px; font-weight: 400; color: var(--text-2); }
+.approval .approval-sub { font-size: 13px; line-height: 20px; color: var(--text-2); }
+.approval .approval-one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one summary line */
+.approval-details > summary { cursor: pointer; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-2); width: max-content; }
 .approval-details > summary:hover { color: var(--text); }
 .approval-details[open] { display: flex; flex-direction: column; gap: var(--s-2); }
-.approval-actions { gap: 10px; justify-content: flex-start; border-top: 0; padding-top: 0; }
-.approval-actions .btn { min-height: 40px; padding: 0 20px; border-radius: 12px; font-size: 14px; font-weight: 600; }
-.approval-actions .btn.primary { order: 1; background: var(--bot); border-color: var(--bot); color: var(--bot-contrast); }
-.approval-actions .btn.primary:hover:not(:disabled) { background: var(--bot); border-color: var(--bot); filter: brightness(1.08); }
-.approval-actions .btn:not(.primary):not(.ghost) { order: 2; background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
-.approval-actions .btn.ghost { order: 3; padding: 0 12px; font-weight: 500; color: var(--text-3); }
-.approval-more { order: 4; margin-left: auto; margin-right: 0; }
-.approval-actions .kbd { opacity: 0.7; }
-.approval-actions .btn.primary .kbd { background: transparent; color: var(--bot-contrast); }
+.approval-actions { gap: 8px; justify-content: flex-start; align-items: center; border-top: 0; padding-top: 0; margin-top: 4px; }
+.approval-actions .btn { min-height: 32px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+/* Approve is neutral and the same on every Bot (inverted ink), never the Bot colour */
+.approval-actions .btn.primary { order: 3; background: var(--text); border-color: var(--text); color: var(--bg); }
+.approval-actions .btn.primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); filter: brightness(1.1); }
+.approval-actions .btn:not(.primary):not(.ghost) { order: 2; margin-left: auto; background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
+.approval-actions .btn.ghost { order: 0; padding: 0 8px; font-weight: 500; color: var(--text-2); }
+.approval-actions .approval-scope-hint { order: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+.approval-more { order: 0; margin-left: 0; margin-right: 0; }
+/* key hints only while the card (which owns ⌘↵ and Esc) has focus */
+.approval-actions .kbd { display: none; opacity: 1; }
+.approval:focus-within .approval-actions .kbd { display: inline-flex; }
+.approval-actions .btn.primary .kbd { background: color-mix(in srgb, var(--bg) 18%, transparent); border-color: transparent; color: var(--bg); }
+/* resolved: one line, no card */
+.approval-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.approval.resolved.open > .approval-row { margin-left: 0; }
+.approval .approval-line { font-size: 13px; line-height: 20px; }
+.approval-undo { all: unset; box-sizing: border-box; flex: none; cursor: pointer; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.approval-undo:hover { color: var(--text-2); }
+.approval-undo:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: 4px; }
+/* inline preview of what will be sent, written or run: 4 lines, a fade and "Show all" when longer */
+.approval-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.approval-preview-text { margin: 0; width: 100%; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; background: var(--bg); color: var(--text); font: 13px/20px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-preview-text.mono { font-family: var(--mono); }
+.approval-preview-text.clamp { max-height: calc(4 * 20px + 16px); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
+.approval-preview-more { all: unset; box-sizing: border-box; cursor: pointer; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
+.approval-preview-more:hover { color: var(--text); }
+.approval-preview-more:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: 4px; }
+/* the card takes the focus ring only from the keyboard, never because it just appeared */
+.approval:focus:not(:focus-visible) { outline: none; }

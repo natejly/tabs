@@ -16,6 +16,34 @@ import { CALLS } from '../../lib/bean'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
+const PREVIEW_LABEL = /^(command|content|body|message|text|code|change|instructions)$/i
+const PREVIEW_MONO = /^(command|content|code|change)$/i
+const PREVIEW_LINES = 4
+
+/** What the owner is about to send, write or run, shown without opening anything: the first 4 lines (monospace for commands and files), a fade and "Show all" when there is more. Null for an approval with no content (open a site). */
+export function previewOf(p: Approval['presentation']): { label: string; text: string; mono: boolean; long: boolean } | null {
+  const f = p?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
+  if (!f) return null
+  const text = f.value.replace(/\s+$/, '')
+  return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
+}
+
+/** The summary line with its target: the recipients or the path, unless the line already says them. */
+export function summaryLine(p: Approval['presentation'], summary: string): string {
+  const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
+  return target && !summary.includes(target) ? (summary ? `${summary} \u00b7 ${target}` : target) : summary
+}
+
+function Preview({ view }: { view: NonNullable<ReturnType<typeof previewOf>> }) {
+  const [all, setAll] = useState(false)
+  return (
+    <div className="approval-preview">
+      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${view.long && !all ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      {view.long && <button type="button" className="approval-preview-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? 'Show less' : 'Show all'}</button>}
+    </div>
+  )
+}
+
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
     case 'pending': return APPROVAL_WAITING
@@ -147,6 +175,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface }, botName)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
+  const [undone, setUndone] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [rule, setRule] = useState<{ rule?: string } | null>(null)
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
@@ -176,6 +205,10 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const showRule = canRule && !rule
   const hasDetails = !!(approval.history?.length || (pending && approval.autoReason) || approval.note || approval.model || approval.edited?.length)
   const hasMore = showRemember || showAlways || showRule
+  // A pending card is a title and one summary line; everything else sits behind one Details disclosure. Editable previews and secret forms keep their fields.
+  const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
+  const oneLine = summaryLine(pres, (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim())
+  const preview = previewOf(pres)
 
   useEffect(() => {
     if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
@@ -243,18 +276,42 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       ref={ref} style={bot ? botStyleOf(bot) : undefined} className={`approval${bot ? ' bot-scope' : ''} ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}${settled ? ' settled' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>}
+      {resolved && (
+        <div className="approval-row">
+          <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{line}</button>
+          {/* Undo for a denial: the Bot asks again through the normal gate. An approved action already ran, so it has none. */}
+          {status === 'denied' && agentId && !undone && <button type="button" className="approval-undo" onClick={() => { setUndone(true); api.sendPrompt(agentId, `I changed my mind about "${title.replace(/\?+$/, '')}". Ask me to approve it again.`).catch((e) => { setUndone(false); setErr(approvalErr(e)) }) }}>Undo</button>}
+        </div>
+      )}
       {(!resolved || open) && <>
       <div className="approval-head">
-        <BotCrewmate agent={bot ?? { name: botName }} mood={pending ? 'waiting' : 'idle'} size={40} nudge={pending && !seen} />
+        {!pending && <BotCrewmate agent={bot ?? { name: botName }} mood="idle" size={40} />}
         <div className="approval-head-text">
-          <div className="approval-eyebrow">{pending ? CALLS.waiting : badgeText(approval, status)}</div>
+          {!pending && <div className="approval-eyebrow">{badgeText(approval, status)}</div>}
           <span className="approval-title">{title}</span>
-          {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+          {!compact && approval.intent && <div className="approval-intent">{approval.intent}</div>}
         </div>
         {touchid && <span className="badge warn"><Icon name="fingerprint" size={12} /> Touch ID</span>}
       </div>
-      {Review && approval.review ? (
+      {compact ? (
+        <>
+          {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {preview && <Preview view={preview} />}
+          {(pres || approval.detail || approval.intent || hasDetails) && (
+            <details className="approval-details">
+              <summary>Details</summary>
+              {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+              {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
+              {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
+              {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
+              {approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
+              {approval.note && <div className="approval-hint">{approval.note}</div>}
+              {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
+              {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
+            </details>
+          )}
+        </>
+      ) : Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
           <Review data={approval.review.data} pending={pending} onEdits={onEdits} />
@@ -265,9 +322,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {approval.detail && <TechnicalDetails detail={approval.detail} />}
         </>
       )}
-      {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
+      {!compact && (pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {/* Below what the card shows, so a closed disclosure is not read as the header of the fields above it. */}
-      {hasDetails && (
+      {!compact && hasDetails && (
         <details className="approval-details">
           <summary>Details</summary>
           {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
@@ -293,7 +350,10 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
                 Not now <Kbd>Esc</Kbd>
               </button>
               {approval.chatScope && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
+                <>
+                  <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
+                  <span className="approval-hint approval-scope-hint truncate">{chatScopeHint(approval)}</span>
+                </>
               )}
             </>
           )}
@@ -315,7 +375,6 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </div>
       )}
       {canRule && !rule && approval.rule && <div className="approval-hint">Rule to add: <strong>{approval.rule}</strong></div>}
-      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">{chatScopeHint(approval)}</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}

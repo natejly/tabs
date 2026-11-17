@@ -184,3 +184,15 @@ test('chat status pulses all use dot-pulse; shimmer text is static', () => {
   assert.equal([...strip('styles.css').matchAll(/@keyframes dot-pulse/g)].length, 1)
   assert.match(strip('styles.css'), /\.shimmer \{ color: var\(--text-2\); \}/)
 })
+
+// PR fix/cards-needs-you: the one approval card (measured by e2e/pr/fix-cards-needs-you.spec.ts).
+const approvalCss = strip('components/entries/approval-fidelity.css')
+test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Approve, hints only on focus', () => {
+  assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: 12px/)
+  assert.match(approvalCss, /::before \{[^}]*width: 3px;[^}]*var\(--needs, var\(--warn\)\)/)
+  assert.match(approvalCss, /\.approval-actions \.btn \{ min-height: 32px; height: 32px;/)
+  assert.match(approvalCss, /\.approval-actions \.btn\.primary \{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
+  assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
+  assert.match(approvalCss, /\.approval-actions \.kbd \{ display: none;/)
+  assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)
+})

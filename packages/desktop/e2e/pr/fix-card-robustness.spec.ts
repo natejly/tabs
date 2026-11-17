@@ -99,7 +99,7 @@ test('approval with no presentation: plain words up front, raw detail one click 
   await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
   await expect(card.getByRole('button', { name: /^Not now/ })).toBeVisible()
   await shot(card, 'approval', theme)
-  await card.getByText('Technical details').click()
+  await card.locator('.approval-details > summary').click() // one Details disclosure holds the raw detail
   await expect(card.getByText('RAW-DETAIL-MARKER')).toBeVisible()
   await shot(card, 'approval-open', theme)
 })
