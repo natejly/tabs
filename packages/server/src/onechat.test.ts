@@ -46,7 +46,7 @@ test('Start fresh: the next turn sees nothing from above the divider; the transc
   const marker = startFresh(s.ctx, s.ann.id)
   assert.equal(s.ctx.agents.get(s.ann.id)!.currentSessionId, sid, 'the same chat: no new session')
   assert.deepEqual([marker.body.kind, marker.sessionId], ['notice', sid])
-  assert.ok(marker.body.kind === 'notice' && marker.body.fresh && /New topic · Ann starts with a clean slate, history stays above/.test(marker.body.text))
+  assert.ok(marker.body.kind === 'notice' && marker.body.fresh && /New topic · Ann starts with a clean slate. Earlier messages are hidden; show them any time/.test(marker.body.text))
   await s.send('m3', 'something else')
   assert.doesNotMatch(s.lastRequest(), /ZEBRAFACT|about zebras/)
   assert.match(s.lastRequest(), /something else/)
