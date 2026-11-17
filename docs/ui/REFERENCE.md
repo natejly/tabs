@@ -277,21 +277,6 @@ Centered empty view: optional icon, a title, a short description and one action.
 <EmptyState title="No files yet" desc="Ask your Bot to create one." />
 ```
 
-### `Switch`
-
-On/off toggle for a boolean setting. Needs an accessible `label`.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `checked` | `boolean` |  |
-| `onChange` | `(v: boolean) => void` |  |
-| `label` | `string` |  |
-| `disabled?` | `boolean` |  |
-
-```tsx
-<Switch checked={on} onChange={setOn} label="Notifications" />
-```
-
 ### `Kbd`
 
 Keyboard key cap for shortcut hints.
@@ -316,22 +301,6 @@ Indeterminate loading spinner with an accessible label.
 <Spinner />
 ```
 
-### `Segmented`
-
-Pick-one control for 2 to 5 short options (radio group). Replaces ad-hoc `.seg`, `.stage-seg` and tab-bar CSS.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `setting?` | `string` |  |
-| `value` | `T` |  |
-| `options` | `{ value: T; label: ReactNode }[] \| readonly T[]` |  |
-| `onChange` | `(v: T) => void` |  |
-| `label` | `string` |  |
-
-```tsx
-<Segmented label="Theme" value={theme} options={['light', 'dark']} onChange={setTheme} />
-```
-
 ### `Field`
 
 Label + control + error stack. `children` may be a function receiving the control id.
@@ -347,47 +316,14 @@ Label + control + error stack. `children` may be a function receiving the contro
 <Field label="Name" error={err}>{(id) => <input id={id} value={v} onChange={onChange} />}</Field>
 ```
 
-### `Combobox`
-
-Searchable pick-one from a fixed list; the value can only ever be one of `options` (never free text). A stored value outside the list shows as "Unknown (<value>)".
-
-| Prop | Type | Notes |
-|---|---|---|
-| `id?` | `string` |  |
-| `value` | `string` |  |
-| `options` | `string[]` |  |
-| `label?` | `string` |  |
-
-```tsx
-<Combobox label="Model" value={model} options={models} onChange={setModel} />
-```
-
 ### `modalOpen`
 
-True while any `Modal` is open (used to suppress global shortcuts).
+True while any dialog, menu or popover is open (used to suppress global shortcuts).
+
+Alias of `hasOpenLayer`.
 
 ```tsx
-modalOpen()
-```
-
-### `Modal`
-
-Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `title?` | `ReactNode` |  |
-| `onClose` | `() => void` |  |
-| `children` | `ReactNode` |  |
-| `footer?` | `ReactNode` |  |
-| `size?` | `'sm' \| 'lg' \| 'xl'` |  |
-| `label?` | `string` |  |
-| `dismissable?` | `boolean` |  |
-
-```tsx
-<Modal title="Rename" size="sm" onClose={close} footer={<button className="btn primary" onClick={save}>Save</button>}>
-  <Field label="Name">{(id) => <input id={id} />}</Field>
-</Modal>
+modalOpen(alias of hasOpenLayer)
 ```
 
 ### `PageFallback`
@@ -454,51 +390,6 @@ Alias of `useNow`.
 
 ```tsx
 useTimer(alias of useNow)
-```
-
-### `Tip`
-
-Shared tooltip for icon-only controls: fixed-position + portaled (never clipped), shows on hover and keyboard focus. Keep aria-label on the child.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `label` | `ReactNode` |  |
-| `side?` | `'right' \| 'bottom' \| 'top'` |  |
-| `children` | `ReactElement` |  |
-
-```tsx
-<Tip label="Close"><button className="btn sm ghost icon" aria-label="Close"><Icon name="x" size={14} /></button></Tip>
-```
-
-### `MenuLeaf` (type)
-
-One selectable menu row; `danger` renders it red, `checked` shows a check mark.
-
-```ts
-type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
-/** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
-```
-
-### `MenuItem` (type)
-
-`sub` makes it a group that expands in place (Move to ▸, Color ▸).
-
-```ts
-type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
-```
-
-### `ContextMenu`
-
-Right-click menu at (x,y): arrows/Enter/Esc, closes on outside click or focus loss. Reusable for any item list.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `x` | `number` |  |
-| `y` | `number` |  |
-| `items` | `MenuItem[]` |  |
-
-```tsx
-<ContextMenu x={pt.x} y={pt.y} onClose={() => setPt(null)} items={[{ label: 'Rename', icon: 'edit', onSelect: rename }, 'sep', { label: 'Delete', danger: true, onSelect: del }]} />
 ```
 
 ## Primitives (`packages/desktop/src/renderer/src/ui/`, notices: THIRD_PARTY_NOTICES.md)

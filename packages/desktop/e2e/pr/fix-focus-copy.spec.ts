@@ -33,7 +33,7 @@ test('labels are sentence case 12px/500; the primary button is 500; menu copy is
   expect(head).toEqual({ tt: 'none', fs: '12px', fw: '500', ls: 'normal' })
   expect(await page.evaluate(() => { const b = Object.assign(document.createElement('button'), { className: 'btn primary', textContent: 'x' }); document.body.append(b); return getComputedStyle(b).fontWeight })).toBe('500')
   await page.locator('.rail-bot').nth(1).click({ button: 'right' })
-  const menu = page.locator('.ctx-menu')
+  const menu = page.getByRole('menu').first()
   await expect(menu.getByRole('menuitem', { name: 'Archive Bot…' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Merge into another Bot…' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /^(Archive|Replace)…$/ })).toHaveCount(0)

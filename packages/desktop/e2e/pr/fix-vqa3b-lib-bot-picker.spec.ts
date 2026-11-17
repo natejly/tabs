@@ -5,7 +5,7 @@ const SHOT = process.env.SHOT_PREFIX ?? 'after'
 test('Library Bot picker: list is as wide as the search field and the selected ring is not clipped', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
   await page.locator('.lib-upload').click()
-  const dlg = page.locator('.modal')
+  const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   await page.waitForTimeout(600)
   const search = (await dlg.getByRole('searchbox', { name: 'Search Bots' }).boundingBox())!
