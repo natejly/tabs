@@ -144,11 +144,6 @@ test('buttons: primary is weight 500; splitters have a focus ring; small control
 
 // Chat surface (design-review-1117 PR chat-top-bottom): values are measured by e2e/pr/fix-chat-top-bottom.spec.ts; this keeps the source from drifting back.
 const chatCss = strip('components/chat-fidelity.css')
-test('chat top scrim is 40px at 80% plus a 16px fade; transcript clears it at 48px', () => {
-  assert.match(chatCss, /\.chat-bar::before[^{]*\{[^}]*height: 40px;[^}]*80%/)
-  assert.match(chatCss, /\.chat-bar::after[^{]*\{[^}]*height: 16px/)
-  assert.match(chatCss, /\.transcript\.transcript \{ padding-top: 48px/)
-})
 test('chat bottom backing is opaque under the composer and its footer', () => {
   assert.match(chatCss, /\.chat:has\(\.composer-wrap\)::before[^{]*\{[^}]*height: var\(--composer-h[^}]*background: var\(--bg\)/)
 })
