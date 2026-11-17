@@ -30,7 +30,7 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
       <SettingRow setting="routines.proactive" label="Check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in its chat when something needs you. It never sends or books anything.">
         <Switch checked={cfg.enabled} label="Check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
-      <SettingRow setting="routines.proactive-every" label="Check every" desc="How often it looks.">
+      <SettingRow label="Check every" desc="How often it looks.">
         {(id) => (
           <select id={id} aria-label="Check every" value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
             {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}

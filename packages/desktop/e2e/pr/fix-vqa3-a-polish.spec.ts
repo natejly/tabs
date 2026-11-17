@@ -21,6 +21,8 @@ test('long composer placeholder is cut with an ellipsis, routine switch uses the
   await shot(page, `composer-${theme}`)
   expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message .{1,36}…$/)
   // routine switch uses the theme accent like every other switch
+  const main = ((await call(e, 'GET', '/api/agents')) as { id: string; isMain?: boolean }[]).find((a) => a.isMain)! // routines are on the Bot editor now: the main Bot has the Daily brief
+  await page.locator(`.rail-bot[data-id="${main.id}"]`).click()
   await openSettingsPage(page, 'Routines')
   const sw = page.locator('.routine-item .switch[aria-checked="true"]').first()
   await sw.waitFor()

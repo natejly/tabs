@@ -24,7 +24,7 @@ test('core owns every Settings page label; plugins only join pages that exist', 
   const plug = pluginBlocks()
   for (const [plugin, pages] of Object.entries(plug)) for (const p of pages) assert.ok((SETTINGS_PAGES as readonly string[]).includes(p), `${plugin} -> ${p}`)
   assert.deepEqual({ memory: plug.memory, computer: plug.computer, devices: plug.devices, routines: plug.routines }, {
-    memory: ['memory'], computer: ['advanced/computer'], devices: ['connections', 'advanced/server'], routines: ['bots', 'bots'],
+    memory: ['advanced'], computer: ['advanced/engines'], devices: ['connections', 'advanced', 'advanced/server'], routines: [],
   })
 })
 
@@ -33,6 +33,6 @@ test('old shim paths are gone and Settings has no hardcoded plugin pages', () =>
     assert.ok(!fs.existsSync(path.join(R, `${f}.tsx`)) && !fs.existsSync(path.join(R, `${f}.ts`)), f)
   }
   const s = read('pages/Settings.tsx')
-  for (const n of ['MemoryPage', 'ComputerSettings', 'DevicesPage', 'PhoneAccess', 'Routines', 'ProactiveSec']) assert.equal(s.includes(n), false, n)
+  for (const n of ['ComputerSettings', 'DevicesPage', 'PhoneAccess', 'Routines', 'ProactiveSec']) assert.equal(s.includes(n), false, n)
   assert.match(s, /import\.meta\.glob[^)]*plugins\/\*\/settings\.tsx/)
 })

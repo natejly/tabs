@@ -97,7 +97,7 @@ export function Activity() {
 
   return (
     <>
-    <Sec title="Bot messages" setting="activity.bot-messages"><BotMessages /></Sec>
+    <Sec title="Bot messages"><BotMessages /></Sec>
     <section className="sec" data-setting="activity.feed">
       <div className="page-head">
         <h2 className="sec-title">Activity</h2>

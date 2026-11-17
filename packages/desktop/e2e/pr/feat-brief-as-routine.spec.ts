@@ -1,5 +1,5 @@
 import { test, expect, openBotChat } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 import { openStagePanel } from '../stage'
 
 // The daily brief is a seeded routine on the main Bot only: one row there, none on other Bots, same controls as any routine.
@@ -21,10 +21,13 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   const row = page.locator(`#routine-${mine.find((r) => r.name === 'Daily brief')!.id}`)
   await expect(row).toBeVisible()
   await expect(row).toContainText('Daily brief')
-  await expect(row).toContainText(main.name)
   await expect(row.getByRole('switch', { name: 'Pause Daily brief' })).toBeVisible()
   await expect(page.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
-  // The briefings section on the Bots page keeps only the meeting cards; the old morning-briefing card is gone.
+  // The briefings section (Meetings app detail, Dev mode > Engines & Macs > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
+  await page.keyboard.press('Escape') // close the Bot editor
+  await enableDevMode(page)
+  await openSettingsPage(page, 'Engines & Macs')
+  await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toHaveCount(0)
 })
