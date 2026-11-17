@@ -361,7 +361,7 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
   const body = (
     <>
       {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
-      {agent && !crew && <PluginPanels slot="chat-top" agentId={agent.id} thread={{ entries, sessionId, busy }} />}
+      {agent && !crew && <PluginPanels slot="chat-top" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} /> /* a plan from before the Start fresh divider stays hidden with the messages it belongs to */}
       <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>

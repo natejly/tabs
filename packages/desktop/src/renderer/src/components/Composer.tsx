@@ -2,6 +2,7 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
+import { cardInView, revealCard } from '../lib/talk/scroll'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
@@ -87,7 +88,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const w = wrap.current, chat = w?.closest<HTMLElement>('.chat')
     if (!w || !chat) return
     const form = w.querySelector('form.composer')
-    const set = () => { const f = w.querySelector('form.composer'); if (f) chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`) }
+    const set = () => {
+      const f = w.querySelector('form.composer')
+      if (!f) return
+      const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
+      const was = !!card && cardInView(card)
+      chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`)
+      if (card && was) revealCard(card) // a taller draft grows the composer over a card that was in view: keep Approve clear of it
+    }
     const ro = new ResizeObserver(set)
     ro.observe(chat)
     if (form) ro.observe(form)
