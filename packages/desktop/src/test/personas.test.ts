@@ -2,17 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { findCommand, matchCommands } from '../renderer/src/lib/commands'
 import { helpLine } from '../renderer/src/lib/helpme'
-import { settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { botTabOf, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN } from '../renderer/src/lib/plain'
 import { STARTER_CARDS } from '../renderer/src/lib/starterCards'
 import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
 
 test('everyday: settings lists the task pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage'])
-  assert.equal(visibleSettingsPages(false).includes('advanced/computer'), false)
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'voice', 'advanced'])
+  assert.equal(visibleSettingsPages(false).includes('advanced/engines'), false)
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'memory', 'connections', 'models', 'bots', 'voice', 'usage', 'privacy', 'advanced/computer', 'advanced/tuning', 'advanced/engines', 'advanced/server', 'advanced/logs'] as const) {
+  for (const id of ['general', 'connections', 'models', 'voice', 'safety', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
@@ -23,10 +23,9 @@ test('everyday: settings lists the task pages', () => {
   assert.equal(findCommand('code', false), undefined)
 })
 
-test('productivity: Routines live under Bots in both modes', () => {
-  assert.equal(visibleSettingsPages(true).includes('bots'), true)
-  assert.equal(visibleSettingsPages(false).includes('bots'), true)
-  assert.equal(settingsPage(viewTarget('routines')), 'bots')
+test('productivity: Routines live on the Bot in both modes', () => {
+  assert.equal(settingsPage(viewTarget('routines')), null)
+  assert.equal(botTabOf(viewTarget('routines')), 'routines')
 })
 
 test('research: six starter cards and the Files help line', () => {

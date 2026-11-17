@@ -36,7 +36,7 @@ test('composer: permissions are set in Settings; Plan remains its own toggle but
 })
 
 test('Bot editor: permission level offers the complete Settings scale', () => {
-  assert.match(editor, /<Field label="Permission level">/)
+  assert.match(editor, /<Field setting="autonomy.skip-permissions" label="Permission level">/)
   assert.match(editor, /PERMISSION_STEPS\.map/)
   assert.match(editor, /chatStepPatch/)
 })

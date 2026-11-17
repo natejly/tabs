@@ -4,8 +4,8 @@ import type { SearchHit } from '@boathouse/protocol'
 import { hitTarget, settingsEntries } from '../renderer/src/lib/palette'
 
 test('settingsEntries: every page listed, Dev mode pages gated', () => {
-  assert.ok(settingsEntries(false).some((s) => s.id === 'bots'))
-  assert.ok(settingsEntries(false).some((s) => s.id === 'privacy'))
+  assert.ok(settingsEntries(false).some((s) => s.id === 'safety'))
+  assert.ok(settingsEntries(false).some((s) => s.id === 'advanced'))
   assert.ok(!settingsEntries(false).some((s) => s.id === 'advanced/tuning'))
   assert.ok(settingsEntries(true).some((s) => s.id === 'advanced/tuning'))
 })

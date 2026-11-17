@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contrast } from './botid.js'
-import { ACCENTS, BAD_FG, THEMES, controlBorder, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
+import { ACCENTS, BAD_FG, THEMES, controlBorder, migrateTheme, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
 const atLeast = (what: string, a: string, b: string, min: number): void => assert.ok(contrast(a, b) >= min, `${what}: ${a} on ${b} = ${contrast(a, b).toFixed(2)} < ${min}`)
 
 test('every theme has every token as a hex and a unique id', () => {
   assert.equal(new Set(THEME_IDS).size, THEMES.length)
-  for (const id of ['dark', 'light', 'cream', 'midnight', 'solarized-light', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'catppuccin-latte', 'high-contrast']) assert.ok(THEME_IDS.includes(id), id)
+  assert.deepEqual(THEME_IDS, ['dark', 'light'], 'Light and Dark are the only themes')
   for (const th of THEMES) for (const k of THEME_TOKENS) assert.match(th.t[k], HEX, `${th.id}.${k}`)
   assert.equal(themeById('nope').id, 'dark')
 })
@@ -78,8 +78,24 @@ test('every preset is coherent: layered surfaces, quiet-but-visible borders, dis
   }
 })
 
-test('the default presets are the redesign mockup palette', () => {
+test('the default presets: Codex-style neutral graphite dark, warm light', () => {
   const d = themeById('dark').t, l = themeById('light').t
-  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#111117', '#17171f', '#24242f', '#ededf3', '#9b9bb0'])
+  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#171717', '#1e1e1e', '#2a2a2a', '#ececec', '#a8a8a8'])
   assert.deepEqual([l.bg, l.surface, l.border, l.text, l.text3], ['#ffffff', '#f0eee9', '#e4e2dc', '#1a1a22', '#5c5c6e'])
+})
+
+test('migrateTheme: dark-based -> dark, light-based -> light, system -> the OS, unknown -> dark', () => {
+  for (const id of ['dark', 'midnight', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(migrateTheme(id, false), 'dark', id)
+  for (const id of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(migrateTheme(id, true), 'light', id)
+  assert.equal(migrateTheme('system', true), 'dark')
+  assert.equal(migrateTheme('system', false), 'light')
+  for (const v of [undefined, null, 'neon', 7]) assert.equal(migrateTheme(v, false), 'dark')
+})
+
+test('dark surfaces are neutral graphite: no channel spread above 2', () => {
+  const d = themeById('dark').t
+  for (const k of ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'text', 'text2', 'text3'] as const) {
+    const ch = [1, 3, 5].map((i) => parseInt(d[k].slice(i, i + 2), 16))
+    assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${d[k]} is tinted`)
+  }
 })

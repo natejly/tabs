@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; on brings them back', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
@@ -8,8 +8,9 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Voice')
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
-  await openSettingsPage(page, 'Apps')
-  const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
+  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
+  await openSettingsPage(page, 'Engines & Macs')
+  const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
   await plugins.getByRole('button', { name: /Voice/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Voice' })).toBeVisible()
   const sw = page.getByRole('switch', { name: 'Voice on for the whole app' })
@@ -29,7 +30,7 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await page.locator('.composer textarea').fill('')
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Apps')
+  await openSettingsPage(page, 'Engines & Macs')
   await plugins.getByRole('button', { name: /Voice/ }).click()
   await page.getByRole('switch', { name: 'Voice on for the whole app' }).click()
   await expect(page.getByRole('switch', { name: 'Voice on for the whole app' })).toHaveAttribute('aria-checked', 'true')

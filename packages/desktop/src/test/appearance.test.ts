@@ -27,8 +27,8 @@ test('look settings map to css vars', () => {
 test('a chosen accent uses the variant for the theme base, with a readable fg', () => {
   assert.equal(themeVars(light, 'blue')['--accent'], ACCENTS.blue.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent'], ACCENTS.blue.d[0])
-  assert.equal(themeVars(themeById('nord'), 'pink')['--accent'], ACCENTS.pink.d[0])
-  assert.equal(themeVars(themeById('catppuccin-latte'), 'pink')['--accent'], ACCENTS.pink.l[0])
+  assert.equal(themeVars(dark, 'pink')['--accent'], ACCENTS.pink.d[0])
+  assert.equal(themeVars(light, 'pink')['--accent'], ACCENTS.pink.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent-fg'], '#0b0d18')
   assert.equal(themeVars(light, 'blue')['--accent-fg'], '#ffffff')
   assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 9%`))
@@ -42,10 +42,15 @@ test('every theme emits every token var', () => {
   }
 })
 
-test('html gets the base as data-theme and the exact id; system follows the OS', () => {
-  assert.deepEqual(themeAttrs('cream', true), { theme: 'light', id: 'cream' })
-  assert.deepEqual(themeAttrs('nord', false), { theme: 'dark', id: 'nord' })
-  assert.deepEqual(themeAttrs('system', true), { theme: 'dark', id: 'dark' })
-  assert.deepEqual(themeAttrs('system', false), { theme: 'light', id: 'light' })
-  assert.deepEqual(themeAttrs('light', true), { theme: 'light', id: 'light' })
+test('html gets the base as data-theme and the exact id; only light and dark exist', () => {
+  assert.deepEqual(themeAttrs('dark'), { theme: 'dark', id: 'dark' })
+  assert.deepEqual(themeAttrs('light'), { theme: 'light', id: 'light' })
+  assert.deepEqual(themeAttrs('nord' as never), { theme: 'dark', id: 'dark' }) // a stale value paints dark
+})
+
+test('frame and selected-row tints: neutral graphite dark, unchanged light', () => {
+  assert.equal(themeVars(dark)['--glass-rail-bg'], '#101010')
+  assert.equal(themeVars(light)['--glass-rail-bg'], '#f6f5f2')
+  assert.equal(themeVars(dark)['--accent-soft'], 'rgba(255, 255, 255, 0.07)')
+  assert.equal(themeVars(light)['--accent-soft'], 'rgba(0, 0, 0, 0.07)')
 })

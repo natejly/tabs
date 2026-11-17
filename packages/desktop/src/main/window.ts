@@ -34,7 +34,7 @@ export function lockDownSession(): void {
 }
 
 /** Matches --bg in styles.css. */
-const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#0e0f11' : '#ffffff')
+const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff')
 
 export const webPreferences = () => ({
   preload: join(__dirname, '../preload/index.cjs'),
