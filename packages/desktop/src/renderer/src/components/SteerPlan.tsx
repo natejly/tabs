@@ -40,6 +40,8 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
   const curId = (rows.find((r) => r.status === 'running' || r.status === 'needs') ?? rows.find((r) => r.status === 'next'))?.id
   useEffect(() => { list.current?.querySelector(`[data-step="${curId}"]`)?.scrollIntoView({ block: 'nearest' }) }, [curId, collapsed]) // keep the current step in view inside the card's own scroll
   if (!plan || !showCard(rows, plan.replan)) return null
+  // Stopped by the owner: one quiet line, not a pinned "Ready" card with steps.
+  if (plan.stopped && !busy && !plan.replan) { const p = progress(rows); return <div className="sp-stopped tnum" role="status">Stopped · {p.done} of {p.total} done</div> }
   const bot = agents.find((a) => a.id === agentId) ?? { id: agentId, name: 'Bot' }
   const paused = !!plan.pause
   const head = planHead(rows, plan.pause, agents.find((a) => a.id === agentId)?.status, busy)

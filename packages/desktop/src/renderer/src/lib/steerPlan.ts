@@ -22,10 +22,10 @@ export interface StepRow {
 
 /** The chat's newest plan card. */
 export type Replan = NonNullable<Extract<Entry['body'], { kind: 'plan' }>['replan']>
-export function latestPlan(entries: Entry[]): { entryId: string; todos: PlanItem[]; pause?: 'next' | 'held'; replan?: Replan } | undefined {
+export function latestPlan(entries: Entry[]): { entryId: string; todos: PlanItem[]; stopped?: boolean; pause?: 'next' | 'held'; replan?: Replan } | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]!
-    if (e.body.kind === 'plan') return { entryId: e.entryId, todos: e.body.todos, ...(e.body.pause ? { pause: e.body.pause } : {}), ...(e.body.replan ? { replan: e.body.replan } : {}) }
+    if (e.body.kind === 'plan') return { entryId: e.entryId, todos: e.body.todos, ...(e.body.stopped ? { stopped: true } : {}), ...(e.body.pause ? { pause: e.body.pause } : {}), ...(e.body.replan ? { replan: e.body.replan } : {}) }
   }
   return undefined
 }
