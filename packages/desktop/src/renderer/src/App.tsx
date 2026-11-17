@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { ChatStage } from './components/Stage'
 import { OpenBox } from './components/OpenBox'
+import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { RecoveryBanner } from './components/Recovery'
@@ -89,6 +90,7 @@ function Shell() {
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Omnibox />
       <OpenBox />
+      <NewTabHarness />
       <PluginPanels slot="overlay" />
       <ShortcutHints />
       <KeyNav />
