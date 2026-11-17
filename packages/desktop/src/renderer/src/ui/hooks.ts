@@ -62,9 +62,10 @@ export function useDismiss(o: { active: boolean; onDismiss: () => void; inside: 
 /** Traps are stacked too: only the newest one answers Tab. */
 const traps: symbol[] = []
 
-/** Where focus lands on open: `[data-autofocus]`, else the first text field, else the first Tab stop, else the container. */
+/** Where focus lands on open: `[data-autofocus]` or `[autofocus]`, else the first text field, else the first Tab stop that is not `[data-skip-initial]` (a dialog's Close button), else the container. */
 export function initialTarget(el: HTMLElement): HTMLElement {
-  return el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled])') ?? getFocusable(el)[0] ?? el
+  const stops = getFocusable(el)
+  return el.querySelector<HTMLElement>('[data-autofocus],[autofocus]') ?? el.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled])') ?? stops.find((x) => !x.closest('[data-skip-initial]')) ?? stops[0] ?? el
 }
 
 /**

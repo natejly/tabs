@@ -25,14 +25,14 @@ test('modal-like surfaces are opaque and share one scrim', async ({ page, theme 
   // New Bot editor (blocking dialog) + scrim
   await page.locator('.palette input').fill('New bot')
   await page.getByRole('option', { name: /New bot/i }).first().click()
-  await surface(page, 'bot-editor', '.modal', theme)
-  const scrim = await page.locator('.modal-backdrop').evaluate((e) => getComputedStyle(e).backgroundColor)
+  await surface(page, 'bot-editor', '.ui-dialog', theme)
+  const scrim = await page.locator('.ui-scrim').evaluate((e) => getComputedStyle(e).backgroundColor)
   expect.soft(alpha(scrim), `scrim ${scrim} dims the page`).toBeGreaterThanOrEqual(0.25)
   await esc()
   // Bot context menu, New crew dialog
   const bot = page.locator('.rail-bot').first()
   await bot.click({ button: 'right' })
-  await surface(page, 'ctx-menu', '.ctx-menu', theme)
+  await surface(page, 'ctx-menu', '.ui-menu', theme)
   await esc()
   // composer: slash popup, model picker
   await bot.click()

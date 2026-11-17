@@ -54,24 +54,23 @@ test('dialog 16 / 24 / widths, menu 16 / 8 / 32 / 8, control radius 8, segmented
   await expect(dlg).toBeVisible()
   await page.waitForTimeout(300)
   const d = await dlg.evaluate((e) => {
-    const g = (s: string) => getComputedStyle(e.querySelector(s)!)
-    const btn = e.querySelector('.modal-foot .btn')!
+        const btn = e.querySelector('.ui-dialog-foot button')!
     const inp = e.querySelector('input[type=text], input:not([type])') as HTMLElement | null
     return {
       radius: getComputedStyle(e).borderTopLeftRadius, width: Math.round(e.getBoundingClientRect().width),
-      head: g('.modal-head').paddingLeft, foot: g('.modal-foot').paddingLeft, footTop: g('.modal-foot').paddingTop,
+      pad: getComputedStyle(e).paddingLeft, padTop: getComputedStyle(e).paddingTop,
       btnH: btn.getBoundingClientRect().height, btnR: getComputedStyle(btn).borderTopLeftRadius, inpR: inp ? getComputedStyle(inp).borderTopLeftRadius : '8px',
     }
   })
-  expect(d).toMatchObject({ radius: '16px', head: '24px', foot: '24px', footTop: '24px', btnH: 32, btnR: '8px', inpR: '8px' })
+  expect(d).toMatchObject({ radius: '16px', pad: '24px', padTop: '24px', btnH: 32, btnR: '8px', inpR: '8px' })
   expect([400, 520, 720]).toContain(d.width)
   await page.keyboard.press('Escape')
   // menu: rail context menu
   await page.locator('.rail-bot').first().click({ button: 'right' })
-  await expect(page.locator('.ctx-menu')).toBeVisible()
+  await expect(page.getByRole('menu').first()).toBeVisible()
   await page.waitForTimeout(300)
-  const m = await page.locator('.ctx-menu').evaluate((e) => {
-    const c = getComputedStyle(e); const it = e.querySelector('.ctx-item')!; const ic = getComputedStyle(it)
+  const m = await page.getByRole('menu').first().evaluate((e) => {
+    const c = getComputedStyle(e); const it = e.querySelector('[role=menuitem]')!; const ic = getComputedStyle(it)
     return { radius: c.borderTopLeftRadius, pad: c.paddingLeft, itemH: it.getBoundingClientRect().height, itemR: ic.borderTopLeftRadius, bf: c.backdropFilter }
   })
   expect(m).toEqual({ radius: '16px', pad: '8px', itemH: 32, itemR: '8px', bf: 'none' })

@@ -50,7 +50,7 @@
 
 /* Overlays. Scale stays on the container. */
 .modal-backdrop { animation: fade var(--dur-snap) var(--ease-out); }
-.modal, .palette { animation: pop-in var(--dur-spring) var(--spring-snappy); }
+.palette { animation: pop-in var(--dur-spring) var(--spring-snappy); }
 
 /* Messages that arrived with this view. History is not .enter, so opening a chat does not replay it. */
 .transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
@@ -72,9 +72,6 @@
 .btn.send:active:not(:disabled) svg { translate: 0 -2px; transition-duration: var(--dur-btn-press); transition-timing-function: var(--ease-out); }
 .btn.send svg.launch { animation: send-launch var(--dur-btn-launch) var(--spring-snappy); }
 
-/* Switch knob travels on the spring. Geometry stays the existing translate. */
-.switch, input[type='checkbox'].switch { transition: background var(--dur-snap) var(--ease-out), border-color var(--dur-snap) var(--ease-out); }
-.switch::after, input[type='checkbox'].switch::after { transition: transform var(--dur-spring) var(--spring-snappy), background var(--dur-snap) var(--ease-out); }
 
 .chev { transition: transform var(--dur-snap) var(--spring-snappy); }
 
@@ -88,15 +85,15 @@
  * html[data-input] (lib/inputMode.ts) is how the owner last acted: keyboard-opened surfaces never animate. */
 
 /* 1. Keyboard-opened surfaces and keyboard navigation (⌘N, ⌘, shortcuts, Enter on a button): instant. */
-html[data-input='key'] :is(.chat, .page, .modal, .modal-backdrop, .palette) { animation: none !important; }
+html[data-input='key'] :is(.chat, .page, .modal-backdrop, .palette) { animation: none !important; }
 
 /* 2. Pointer-opened popovers scale out of their trigger. Entry only (they unmount on close); a transition, so a quick re-open retargets. */
-.thread-menu, .ctx-menu { transform-origin: top left; }
+.thread-menu { transform-origin: top left; }
 .bar-pop { transform-origin: top right; }
 .mp-pop, .ctx-pop, .approval-more > .bar-pop { transform-origin: bottom right; }
-html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-menu) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
+html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { transition: opacity var(--dur-pop) var(--ease-out), scale var(--dur-pop) var(--ease-out); }
 @starting-style {
-  html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-menu) { opacity: 0; scale: 0.96; }
+  html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { opacity: 0; scale: 0.96; }
 }
 
 /* 3. Toast: slides up from its own edge and leaves the same way. A transition, so a second toast reverses it from where it is. */
@@ -130,7 +127,7 @@ html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-m
 .greet-list > li:nth-child(n + 5) .greet-opt { animation-delay: 196ms; }
 
 @media (prefers-reduced-motion: reduce) {
-  @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop, .ctx-menu) { scale: none; } }
+  @starting-style { html[data-input='pointer'] :is(.thread-menu, .mp-pop, .ctx-pop, .bar-pop) { scale: none; } }
   @starting-style { .toast { translate: none; } }
   .toast.leaving { translate: none; }
   .approval.settled .approval-line { animation-name: fade; }

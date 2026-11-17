@@ -38,11 +38,11 @@ export const Checkbox = forwardRef<HTMLInputElement, Native & { checked: boolean
 export const Switch = forwardRef<HTMLInputElement, Native & { checked: boolean; onChange: (checked: boolean) => void; /** Accessible name. */ label: string; /** Draw the label in a 32px row beside the switch. */ showLabel?: boolean }>(function Switch({ checked, onChange, label, showLabel, className, disabled, ...rest }, ref) {
   const sw = (
     <span className="ui-hit sw">
-      <input {...rest} ref={ref} type="checkbox" role="switch" aria-label={showLabel ? undefined : label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input {...rest} ref={ref} type="checkbox" role="switch" aria-checked={checked} aria-label={showLabel ? undefined : label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="ui-box ui-track" aria-hidden="true"><i /></span>
     </span>
   )
-  return showLabel ? <label className={cx('ui-row', className)} data-disabled={disabled || undefined}>{sw}<span className="ui-row-label">{label}</span></label> : <span className={className} data-disabled={disabled || undefined}>{sw}</span>
+  return showLabel ? <label className={cx('ui-row ui-switch', className)} data-disabled={disabled || undefined}>{sw}<span className="ui-row-label">{label}</span></label> : <span className={cx('ui-switch', className)} data-disabled={disabled || undefined}>{sw}</span>
 })
 
 /**

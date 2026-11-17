@@ -111,7 +111,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 
 /* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
 @keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
-.modal, .palette { animation: dialog-in 200ms var(--ease-out); }
+.palette { animation: dialog-in 200ms var(--ease-out); }
 .modal-backdrop { animation: fade 160ms var(--ease-out); }
 .transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
 .approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
@@ -120,7 +120,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* Reduced motion keeps the fades and drops the movement. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes fade-only { from { opacity: 0; } }
-  .modal, .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
+  .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
   .tool-row.status-running .tool-head { animation: none !important; }
 }
 
