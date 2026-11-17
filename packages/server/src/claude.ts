@@ -4,7 +4,7 @@ import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
-import { PlanStop } from './plugins/chatgpt/pay.js'
+import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
 import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
@@ -592,5 +592,6 @@ export function describeApiError(e: unknown): { message: string; code?: string }
 /** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */
 export function isImageError(e: unknown): boolean {
   const x = e as { status?: number; message?: string }
+  if (e instanceof PlanImageRejected) return true
   return x?.status === 400 && /image\.source|image dimensions|image exceeds|could not process image/i.test(x.message ?? '')
 }
