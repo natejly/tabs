@@ -136,8 +136,8 @@ export function Settings() {
             <Placed title="Browser" place="browser" setting="general.browser" />
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
-              <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
-                <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
+              <SettingRow setting="general.setup" label="Setup" desc="Walk through connecting a model, importing your browser and meeting your first Bot again.">
+                <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</button>
               </SettingRow>
             </Sec>
             {!devMode && <NeedsAttention />}

@@ -1,11 +1,9 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 
 export type Route = 'claude' | 'chatgpt' | 'key'
-export type Phase = 'idle' | 'connecting' | 'connected' | 'failed'
 export const KEY_MIN = 8
 export const keyOk = (k: string): boolean => k.trim().length >= KEY_MIN
 
-export const ACT: Record<Route, string> = { claude: 'Use Claude plan', chatgpt: 'Sign in with ChatGPT', key: 'Save key' }
 export const OK: Record<Route, string> = { claude: 'Connected through your Claude plan.', chatgpt: 'Signed in with ChatGPT.', key: 'Key saved on this Mac.' }
 export const FAIL: Record<Route, string> = {
   claude: 'I could not reach Claude Code. Open it once, sign in, then try again.',
@@ -13,9 +11,6 @@ export const FAIL: Record<Route, string> = {
   key: 'That key did not work. Check you copied all of it, then try again.',
 }
 export const NOT_INSTALLED = 'I could not find Claude Code on this Mac. Install it, sign in, then try again.'
-
-/** Pebble's mood while the owner works through a route. */
-export const phaseMood = (p: Phase): 'idle' | 'thinking' | 'happy' | 'sad' => (p === 'connecting' ? 'thinking' : p === 'connected' ? 'happy' : p === 'failed' ? 'sad' : 'idle')
 
 /** What the Claude card says about this Mac, from the plan plugin's own check (`claude auth status`, never a token). null status = the check itself could not run. */
 export function claudeFound(st: ClaudePlanStatus | null): { text: string; ok: boolean } {

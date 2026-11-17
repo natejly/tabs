@@ -28,6 +28,10 @@ const defaultKeychain = async (): Promise<string> => {
   try { return (await run('/usr/bin/security', ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome'])).replace(/\n$/, '') } catch { throw new Error(KEYCHAIN_DENIED) }
 }
 
+/** BOATHOUSE_CHROME_ROOT names another Chrome folder. Under BOATHOUSE_E2E=1 the real one is never used: with no override the root is an empty temp path. undefined = the real default. */
+export const resolveChromeRoot = (env: NodeJS.ProcessEnv = process.env): string | undefined =>
+  env.BOATHOUSE_CHROME_ROOT || (env.BOATHOUSE_E2E === '1' ? join(tmpdir(), 'boathouse-e2e-no-chrome') : undefined)
+
 export const readProfiles = (root = chromeRoot()): OwnerProfile[] => {
   try { return profilesOf(readFileSync(join(root, 'Local State'), 'utf8')) } catch { return profilesOf('') }
 }

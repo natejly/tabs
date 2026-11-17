@@ -12,29 +12,6 @@ import { isBlockedIp, webSearchTool } from '../plugins/web/tools.js'
 
 const named = (list: { name: string }[], name: string) => list.some((t) => t.name === name)
 
-test('everyday: Got it finishes setup from the first card', async () => {
-  const m = makeCtx(new FakeClaude([]))
-  const app = createApp(m.ctx, 'tok')
-  const h = { authorization: 'Bearer tok', 'content-type': 'application/json' }
-  try {
-    const start = await app.request('/api/onboarding/start', { method: 'POST', headers: h, body: '{}' })
-    assert.equal(start.status, 200)
-    const card = await start.json() as { done: boolean; entryId: string; step: string }
-    assert.equal(card.done, false)
-    assert.equal(card.step, 'gmail')
-    const act = await app.request(`/api/widgets/${card.entryId}/action`, {
-      method: 'POST', headers: h, body: JSON.stringify({ action: 'finish' }),
-    })
-    const body = await act.json() as { entry: { body: { state: string; note?: string } } }
-    assert.equal(act.status, 200)
-    assert.equal(body.entry.body.state, 'done')
-    assert.equal(body.entry.body.note, 'Setup complete')
-    const after = await (await app.request('/api/onboarding', { headers: h })).json() as { done: boolean; show: boolean }
-    assert.equal(after.done, true)
-    assert.equal(after.show, false)
-  } finally { m.cleanup() }
-})
-
 test('productivity: a reminder from chat is stored on that Bot', () => {
   const now = Date.now()
   const intent = routineIntent('remind me to call the bank at 3pm', now, 'UTC')

@@ -42,16 +42,16 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
-/** First-run wizard steps, in order. Server persists the current one; the desktop decides which to show. */
-export const ONBOARDING_STEPS = ['welcome', 'models', 'apps', 'permissions', 'phone', 'bot', 'tour'] as const
+/** First-run steps, in order. Server persists the current one; the desktop draws them. */
+export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
-/** What GET /api/onboarding found already set up, so the wizard can skip those steps. */
-export interface OnboardingDetected { models: boolean; google: boolean; phone: boolean; bot: boolean }
+/** What GET /api/onboarding found already set up (the Model step shows it). */
+export interface OnboardingDetected { models: boolean }
 export interface OnboardingStatus {
-  show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean
-  wizardStep?: OnboardingStep; wizardSkipped?: OnboardingStep[]; wizardStarted?: boolean
-  detected?: OnboardingDetected
-  templates?: { id: string; label: string; description: string }[]
+  /** True on a fresh data root until the owner finishes or skips, and again after "Run setup again". Never true for an existing install. */
+  show: boolean; done: boolean; phoneDone?: boolean
+  wizardStep: OnboardingStep; wizardSkipped: OnboardingStep[]
+  detected: OnboardingDetected
 }
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']

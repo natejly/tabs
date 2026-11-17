@@ -1,0 +1,61 @@
+import type { Agent } from '@boathouse/protocol'
+import { useState } from 'react'
+import { api, errText } from '../../api'
+import { Icon } from '../icons'
+import { Crewmate } from '../crewmate'
+import { StarterCards } from '../StarterCards'
+import { botPatch, faceOf, faceOfAgent, FACES, nameAfterPick, nameOk, NAME_MAX } from './faces'
+
+/**
+ * Step 4: name and face for the first Bot, then its empty chat. A starter card only fills the box; nothing is sent until Send.
+ * `done` saves nothing it did not change, finishes setup and lands in the chat; `text` (the sent message) is passed on.
+ */
+export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Promise<void> | void }) {
+  const [face, setFace] = useState(() => faceOfAgent(bot).k)
+  const [name, setName] = useState(bot.name)
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const cur = faceOf(face)
+  const shown = name.trim() || 'Bot'
+  const go = async (text?: string) => {
+    if (busy) return
+    setBusy(true); setErr('')
+    try {
+      const p = botPatch(bot, name, cur)
+      if (Object.keys(p).length) await api.updateAgent(bot.id, p)
+      await onDone(text)
+    } catch (e) { setErr(errText(e)); setBusy(false) }
+  }
+  const send = () => { const t = draft.trim(); if (t && nameOk(name)) void go(t) }
+  return (
+    <div className="setup-col setup-bot" style={{ width: 640 }}>
+      <div className="setup-who">
+        <Crewmate shape={cur.shape} color={cur.color} mood="idle" size={64} seed={cur.seed} label={`${shown}, your first Bot`} />
+        <div className="setup-who-text">
+          <div className="setup-name">
+            <label htmlFor="setup-name">Your first Bot</label>
+            <input id="setup-name" type="text" aria-label="Bot name" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="setup-faces" role="group" aria-label="Pick a face">
+            {FACES.map((f) => (
+              <button key={f.k} type="button" aria-label={f.name} aria-pressed={f.k === face} onClick={() => { setName((n) => nameAfterPick(n, cur, f)); setFace(f.k) }}>
+                <Crewmate shape={f.shape} color={f.color} mood="idle" size={28} seed={f.seed} still />
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <StarterCards picked={draft} onPick={setDraft} />
+      <div className="setup-composer">
+        <input type="text" aria-label={`Message ${shown}`} placeholder={`Message ${shown}`} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
+        <button type="button" className="setup-send" aria-label="Send" disabled={!draft.trim() || !nameOk(name) || busy} onClick={send}><Icon name="send" size={14} /></button>
+      </div>
+      {err && <p className="setup-bad" role="alert">{err}</p>}
+      <div className="setup-nav">
+        <span className="setup-note">You can change the name and face any time.</span>
+        <button type="button" className="setup-quiet" disabled={busy || !nameOk(name)} onClick={() => void go()}>Skip, start with an empty chat</button>
+      </div>
+    </div>
+  )
+}
