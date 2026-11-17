@@ -36,6 +36,8 @@ async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
     await expect(s, `select "${name}" took its last option`).toHaveValue(last) // saves are async: the value settles after the round trip
     // Some engines can't be picked again once left (Transcription: "Local (whisper.cpp) - not set up" turns disabled): the control is right to refuse, so there is nothing to restore.
     if (await s.locator('option').evaluateAll((os, v) => os.some((o) => (o as HTMLOptionElement).value === v && (o as HTMLOptionElement).disabled), orig)) continue
+    // A limit that is not one of the presets (the fixture's 20) is only listed while it is the value; picking another preset removes it, so there is nothing to restore.
+    if (!(await s.locator('option').evaluateAll((os, v) => os.some((o) => (o as HTMLOptionElement).value === v), orig))) continue
     await s.selectOption(orig, { timeout: 3000 }).catch(() => { throw new Error(`select "${name}" lost its original option ${orig} after changing`) })
     await expect(s).toHaveValue(orig)
   }
@@ -144,6 +146,7 @@ test.describe('select-like controls', () => {
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
+    await openSettingsPage(page, 'Advanced') // Timezone is on Advanced
     const combo = page.locator('.settings-body input[role=combobox]').first()
     await combo.scrollIntoViewIfNeeded()
     await combo.click()
@@ -169,7 +172,7 @@ test.describe('select-like controls', () => {
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     await openSettingsPage(page, 'Models')
-    const model = page.locator('.settings-body').getByRole('combobox', { name: 'Main model', exact: true }) // not .first() of the optgroup selects: Quick check model renders before the provider list loads and has 4 options
+    const model = page.locator('.settings-body').getByRole('combobox', { name: 'Default model', exact: true }) // not .first() of the optgroup selects: the Background model renders before the provider list loads and has 4 options
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)
     await sweepSelects(page, page.locator('.settings-body'))

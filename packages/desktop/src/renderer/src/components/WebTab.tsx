@@ -223,7 +223,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
                       <button type="button" className="btn sm" onClick={() => void stopSharing(g)}>Stop sharing</button>
                     </div>
                   ))}
-                  <button type="button" className="web-pop-link" onClick={() => { setPop(false); navigate('settings:privacy') }}>Manage in Settings, Logins</button>
+                  <button type="button" className="web-pop-link" onClick={() => { setPop(false); navigate('settings:general') }}>Manage in Settings, Browser</button>
                 </div>
               )}
             </div>

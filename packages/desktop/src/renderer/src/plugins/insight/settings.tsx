@@ -36,7 +36,7 @@ function JobRow({ job, reload, fail }: { job: InsightJob; reload(): void; fail(e
 }
 
 /** Saved jobs: prompts the owner kept from finished replies, with how many of the last ten runs finished. */
-function Jobs() {
+export function Jobs({ botId }: { botId?: string } = {}) {
   const [jobs, setJobs] = useState<InsightJob[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const reload = useCallback(() => { insightApi.jobs().then((j) => { setJobs(j); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
@@ -44,12 +44,10 @@ function Jobs() {
   return (
     <Sec title="Saved jobs" setting="insight.jobs">
       <p className="hint">A saved job is a message you can run again. In a chat, type /job save and a name.</p>
-      {jobs?.map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
+      {jobs?.filter((j) => !botId || j.botId === botId).map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
       {err && <p className="error-text" role="alert">{err}</p>}
     </Sec>
   )
 }
 
-export const settingsPages: Record<string, SettingsBlock> = {
-  insight: { page: 'bots', order: 1, Page: () => <Jobs /> },
-}
+export const settingsPages: Record<string, SettingsBlock> = {}

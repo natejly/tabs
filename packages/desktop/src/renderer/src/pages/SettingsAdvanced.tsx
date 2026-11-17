@@ -18,9 +18,9 @@ import { Sec, type Save } from './common'
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Main and Background model. Every model choice comes from the server's provider list. */
+/** Default model. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
+  const { settings } = useApp()
   const { list } = useProviders()
   const usable = list ? modelOptions(list) : []
   const cur = settings.model.includes(':') ? settings.model : `anthropic:${settings.model}`
@@ -31,47 +31,23 @@ export function ModelDefaults({ save }: { save: Save }) {
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
-      <SettingRow setting="models.default" label="Main model" desc="The model your Bots use to chat and do their work, unless a Bot has its own.">
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.default" label="Default model" desc="Used by every Bot that has no model of its own. A Bot can pick its own in its settings.">
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Default model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      <SettingRow setting="models.reviewer" label="Background model" desc="Used for quick behind-the-scenes jobs: titles, activity summaries, memory, quick checks, auto-approval, routing, background workers.">
-        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (the Bot's cheapest model)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
-      </SettingRow>
-      <LocalFallbackHint feature="background" />
     </Sec>
   )
 }
 
-/** Read-only list of the Bots that have their own model; the model is chosen in the Bot editor (Edit). */
-export function BotOverrides() {
-  const { agents, setEditor } = useApp()
-  const { list } = useProviders()
-  const over = agents.filter((a) => a.kind === 'bot' && a.model)
-  return (
-    <Sec title="Bot models" setting="models.per-bot">
-      {over.length === 0 && <p className="hint">Every Bot uses the main model.</p>}
-      {over.map((a) => (
-        <SettingRow key={a.id} label={a.name}>
-          <span className="row gap">
-            <span>{list ? modelName(list)(a.model!) ?? a.model : a.model}</span>
-            <button type="button" className="btn sm ghost" aria-label={`Edit ${a.name}`} onClick={() => setEditor({ agent: a })}>Edit</button>
-          </span>
-        </SettingRow>
-      ))}
-      <p className="hint">To give a Bot its own model, open the Bot and choose a model there. Schedules and check-ins are set in the Bot too.</p>
-    </Sec>
-  )
-}
-
-/** Rows for the Models & accounts "More" group: backup model and thinking effort. */
-export function ModelsMore({ save }: { save: Save }) {
+/** Advanced: the background model (titles, activity summaries, safety checks) and thinking effort. */
+export function ModelsAdvanced({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   const { list } = useProviders()
   return (
     <>
-      <SettingRow setting="models.fallback" label="Backup model" desc="Used once if the main model is down.">
-        {(id) => (list ? <ModelPicker id={id} label="Backup model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (the Bot's cheapest model)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <LocalFallbackHint feature="background" />
       <SettingRow setting="models.effort" label="Thinking effort" desc="Higher thinks longer and costs more.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
@@ -80,6 +56,17 @@ export function ModelsMore({ save }: { save: Save }) {
         )}
       </SettingRow>
     </>
+  )
+}
+
+/** Dev mode, Engines & Macs: the backup model (still chosen here until the automatic one lands). */
+export function FallbackModel({ save }: { save: Save }) {
+  const { settings, devMode } = useApp()
+  const { list } = useProviders()
+  return (
+    <SettingRow setting="models.fallback" label="Backup model" desc="Used once if the main model is down.">
+      {(id) => (list ? <ModelPicker id={id} label="Backup model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, devMode)} nameOf={modelName(list)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
+    </SettingRow>
   )
 }
 

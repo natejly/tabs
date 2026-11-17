@@ -3,20 +3,21 @@ import { PERMISSION_STEPS, SURFACES, autonomyPatch, type Autonomy, type Mode, ty
 export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-/** Eight everyday sections, then five Dev-only pages (friction/settings-ia-1112.md). */
-export const SETTINGS_PAGES = ['general', 'models', 'bots', 'voice', 'memory', 'connections', 'privacy', 'usage', 'advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs'] as const
+/** Five everyday pages and one Advanced page, then three Dev-only pages (design-review-1115/settings-simplify.md). */
+export const SETTINGS_PAGES = ['general', 'models', 'safety', 'connections', 'voice', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
-/** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/computer', 'advanced/server', 'advanced/logs']
+/** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
   return SETTINGS_PAGES.filter((p) => advanced || !ADVANCED_PAGES.includes(p))
 }
 
-/** Page to render: a listed page, else General. */
+/** Page to render: a listed page (a retired id from a stored selection counts as its new page), else General. */
 export function currentSettingsPage(page: string, listed: readonly string[]): SettingsPage {
-  return listed.includes(page) && isPage(page) ? page : 'general'
+  const p = resolvePage(page)
+  return p && listed.includes(p) ? p : 'general'
 }
 
 /** Per-surface modes (Dev mode only): the three scale labels from PERMISSION_STEPS, plus Blocked. */
@@ -34,7 +35,17 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
 
 /** Retired page ids that something outside this repo's current code can still send or hold: `health` (the server's old digest link, stored in notification rows) and `activity` (the retired top-level target old links use). Every other legacy id was removed once nothing produced it; a stale stored page falls back to General. */
 export const ALIASES: Record<string, SettingsPage> = {
-  activity: 'privacy', health: 'advanced/logs',
+  activity: 'safety', health: 'advanced/server',
+  // pages from before the five-page Settings; stored page ids and old links still land somewhere
+  privacy: 'safety', usage: 'models', 'advanced/computer': 'advanced/engines', 'advanced/logs': 'advanced/server',
+}
+/** Bot editor tab a retired Settings page now lives on: bots and memory (and the routine and task links) belong to the Bot. */
+const BOT_TABS: Record<string, BotTab> = { bots: 'routines', routines: 'routines', tasks: 'routines', memory: 'memory' }
+export type BotTab = 'general' | 'proactivity' | 'context' | 'memory' | 'routines' | 'spending' | 'computer'
+/** The Bot editor tab a navigate target opens (`settings:bots`, `settings:memory`, `routines`, `tasks`, or `bot:<tab>`), or null. */
+export const botTabOf = (target: string): BotTab | null => {
+  if (target.startsWith('bot:')) { const t = target.slice(4); return ['general', 'proactivity', 'context', 'memory', 'routines', 'spending', 'computer'].includes(t) ? (t as BotTab) : null }
+  return BOT_TABS[target.startsWith('settings:') ? target.slice(9) : target] ?? null
 }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
@@ -51,7 +62,6 @@ export const settingsPage = (target: string): SettingsPage | null => {
 export const viewTarget = (target: string): string =>
   target === 'inbox' || target.startsWith('inbox/') ? 'chat' // the Inbox is gone: an old phone link opens the main Bot's chat
   : target === 'apps' ? 'settings:connections'
-  : target === 'tasks' || target === 'routines' ? 'settings:bots'
   : target
 
 /** `connect:<app>[:<account id>]` (without the prefix → pass the rest): the app, and the account to reconnect when the link names one. */
@@ -63,7 +73,7 @@ export function parseConnect(rest: string): { id: string; account?: string } {
   return { id: rest.slice(0, i), ...(account ? { account } : {}) }
 }
 
-/** The level shown on Settings > Privacy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
+/** The level shown on Settings > Safety: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
 export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {
   if (!s.autonomyOverride) return s.autonomy
   const p = autonomyPatch(s.autonomy)
