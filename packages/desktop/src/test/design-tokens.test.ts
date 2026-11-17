@@ -171,7 +171,7 @@ test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 butto
   assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
   assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
   assert.match(composerCss, /\.btn\.btn\.icon \{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
-  assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow/)
+  assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
   assert.doesNotMatch(composerCss, /bot-ring/)
 })
 test('bubbles: owner 14% Bot tint, Bot raised with no border, radius 16, 2px runs', () => {
