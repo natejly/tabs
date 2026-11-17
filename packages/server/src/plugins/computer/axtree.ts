@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto'
+
 // agent-desktop trees -> stable refs, compact text, and "what changed" diffs. Pure: no I/O.
 // agent-desktop refs (@<snapshot_id>:eN) renumber on every snapshot; the Bot sees `eN` refs that stay put while the element exists.
 
@@ -46,7 +48,10 @@ function line(n: AxNode, ref?: string): string {
 
 interface AppSnap { nodes: Map<string, AxNode>; refs: Map<string, string> }
 interface Bot { n: number; apps: Map<string, AppSnap>; table: Map<string, AxRef> }
-const bots = new Map<string, Bot>()
+const bots = new Map<string, Bot>() // keyed by `${agentId}:${chat session}`: a diff only makes sense against what THIS chat saw
+// Random counter base: after a server restart an old ref from the chat history is almost surely unknown, never another element.
+let base = (): number => randomInt(100_000, 1_000_000)
+export const seedWith = (f?: () => number): void => { base = f ?? (() => randomInt(100_000, 1_000_000)) } // tests only
 
 /** The ref table of this Bot's newest snapshot (any app). Anything else is unknown and must fail closed. */
 export const lookup = (botId: string, ref: string): AxRef | undefined => bots.get(botId)?.table.get(ref)
@@ -55,7 +60,7 @@ export const forget = (botId?: string): void => (botId === undefined ? bots.clea
 /** Record a snapshot and return the text the Bot reads: the whole tree the first time, then only what changed. */
 export function ingest(botId: string, app: string, data: { tree?: unknown; complete?: unknown }, o: { full?: boolean } = {}): string {
   let bot = bots.get(botId)
-  if (!bot) bots.set(botId, (bot = { n: 0, apps: new Map(), table: new Map() }))
+  if (!bot) bots.set(botId, (bot = { n: base(), apps: new Map(), table: new Map() }))
   const prev = bot.apps.get(app)
   const nodes = flatten(data.tree)
   const cur = new Map(nodes.map((n) => [n.key, n]))
