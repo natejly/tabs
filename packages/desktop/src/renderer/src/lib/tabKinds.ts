@@ -23,7 +23,7 @@ export interface TabViewProps {
   setDirty(dirty: boolean): void
 }
 export interface TabCloseEnv {
-  agents: { id: string; currentSessionId: string }[]
+  agents: { id: string; currentSessionId: string; name?: string; status?: string }[]
   toast(msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }): void }
 export interface TabKind {
   kind: string

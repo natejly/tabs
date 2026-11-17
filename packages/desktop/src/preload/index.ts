@@ -44,6 +44,7 @@ const api: DesktopApi = {
     onOpen: (cb) => sub('botweb:open', cb),
     onClose: (cb) => sub('botweb:close', cb),
     onReveal: (cb) => sub('botweb:reveal', cb),
+    onAct: (cb) => sub('botweb:act', cb),
     ready: (key, guestId) => ipcRenderer.invoke('desktop:botwebReady', key, guestId),
     closed: (key) => ipcRenderer.invoke('desktop:botwebClosed', key),
   },

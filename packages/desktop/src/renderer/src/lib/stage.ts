@@ -48,7 +48,7 @@ export const itemId = (kind: string, ref: string, botId?: string): string => (wi
 export type StageAction =
   | { t: 'open'; item: OpenItem; beside?: boolean; focus?: boolean }
   | { t: 'replace'; id: string; item: OpenItem }
-  | { t: 'focus'; id: string }
+  | { t: 'focus'; id: string; /** Put it in front without showing a hidden Stage (switching Bots). */ quiet?: boolean }
   | { t: 'close'; id: string }
   | { t: 'show' }
   | { t: 'hide' }
@@ -99,7 +99,7 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       const swap = (x: string) => (x === a.id ? id : x)
       return show({ ...s, items, current: s.current && swap(s.current), split: s.split && (s.split.map(swap) as [string, string]), mru: s.mru.map(swap) }, id)
     }
-    case 'focus': return show(s, a.id)
+    case 'focus': return a.quiet && !s.shown ? (has(s, a.id) && s.current !== a.id ? { ...s, current: a.id, mru: touch(s.mru, a.id) } : s) : show(s, a.id)
     case 'close': {
       if (!has(s, a.id)) return s
       const items = s.items.filter((i) => i.id !== a.id)

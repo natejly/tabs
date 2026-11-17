@@ -42,6 +42,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     },
     closeTab(_agentId, wc) { const key = keyOf.get(wc.id); if (key) { win().webContents.send('botweb:close', { key }); keyOf.delete(wc.id); wcOf.delete(key) } },
     reveal(_agentId, wc) { const key = keyOf.get(wc.id), w = win(); if (!key) return; if (!w.isVisible()) w.show(); w.webContents.send('botweb:reveal', { key }) },
+    act(_agentId, wc, a) { const key = keyOf.get(wc.id); if (key) try { win().webContents.send('botweb:act', { key, kind: a.kind, rect: a.rect }) } catch { /* the window is closing */ } },
     async checkUrl(url) { if (await botRequestBlocked(url, lookupAll)) throw new Error('Blocked: that address is private, local or a cloud-metadata endpoint') },
     cookies: {
       all: async (agentId) => (await ses(agentId).cookies.get({})).map(toCdpCookie),

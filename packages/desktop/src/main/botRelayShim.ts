@@ -13,6 +13,15 @@ export interface BotWc {
   debugger: { isAttached(): boolean; attach(version?: string): void; sendCommand(method: string, params?: object): Promise<unknown> }
 }
 export interface CdpCookie { name: string; value: string; domain?: string; path?: string; expires?: number; size?: number; httpOnly?: boolean; secure?: boolean; session?: boolean; sameSite?: string; url?: string }
+export interface ActEvent { kind: 'click' | 'type'; rect: { x: number; y: number; w: number; h: number } }
+interface Rect { x: number; y: number; w: number; h: number }
+/** Bounding box of a CDP quad (8 numbers), or null when it is not one. */
+export function quadRect(q: unknown): Rect | null {
+  if (!Array.isArray(q) || q.length < 8 || q.slice(0, 8).some((n) => typeof n !== 'number' || !Number.isFinite(n))) return null
+  const xs = [q[0], q[2], q[4], q[6]] as number[], ys = [q[1], q[3], q[5], q[7]] as number[]
+  const x = Math.min(...xs), y = Math.min(...ys)
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+}
 export interface ShimHost {
   /** The Electron session of `persist:bot-<agentId>`. Every tab and every command is checked against it. */
   sessionOf(agentId: string): unknown
@@ -23,11 +32,13 @@ export interface ShimHost {
   /** Throws for an address a Bot may not open (private, loopback, metadata, not http(s)). */
   checkUrl(url: string): Promise<void>
   cookies: { all(agentId: string): Promise<CdpCookie[]>; set(agentId: string, c: CdpCookie): Promise<void> }
+  /** The Bot clicked or typed: `rect` is the element's box in page CSS pixels. Numbers only. Best effort: never blocks the command. */
+  act?(agentId: string, wc: BotWc, a: ActEvent): void
   /** Audit-free hook for tests and logging: never receives page data. */
   note?(event: string, agentId: string): void
 }
 
-interface Target { agentId: string; wc: BotWc }
+interface Target { agentId: string; wc: BotWc; rect?: Rect }
 
 export class BotShim {
   private targets = new Map<string, Target>()
@@ -110,7 +121,26 @@ export class BotShim {
     const t = this.ownSid(agentId, req.sessionId)
     if (method === 'Page.bringToFront') return {}
     if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3') // the debugger detached (DevTools, a crash): re-attach, never fail silently
-    return await t.wc.debugger.sendCommand(method, p)
+    const out = await t.wc.debugger.sendCommand(method, p)
+    await this.noteAct(agentId, t, method, p, out)
+    return out
+  }
+
+  /** Where the Bot is acting, for the ring on the page: the quads the click resolved, the box of the field it focused. Never throws. */
+  private async noteAct(agentId: string, t: Target, method: string, p: Record<string, unknown>, out: unknown): Promise<void> {
+    if (!this.host.act) return
+    try {
+      if (method === 'DOM.getContentQuads') { t.rect = quadRect((out as { quads?: unknown[] } | undefined)?.quads?.[0]) ?? undefined; return }
+      if (method === 'Input.dispatchMouseEvent' && p.type === 'mousePressed') {
+        const x = Number(p.x), y = Number(p.y)
+        const r = t.rect && x >= t.rect.x - 1 && x <= t.rect.x + t.rect.w + 1 && y >= t.rect.y - 1 && y <= t.rect.y + t.rect.h + 1 ? t.rect : { x: x - 12, y: y - 12, w: 24, h: 24 }
+        this.host.act(agentId, t.wc, { kind: 'click', rect: r })
+      } else if (method === 'DOM.focus' && typeof p.backendNodeId === 'number') {
+        const q = await t.wc.debugger.sendCommand('DOM.getContentQuads', { backendNodeId: p.backendNodeId }) as { quads?: unknown[] }
+        const r = quadRect(q.quads?.[0])
+        if (r) this.host.act(agentId, t.wc, { kind: 'type', rect: r })
+      }
+    } catch { /* best effort: the ring is a courtesy */ }
   }
 }
 

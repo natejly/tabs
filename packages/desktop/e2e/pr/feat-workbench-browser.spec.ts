@@ -58,10 +58,12 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await page.getByRole('button', { name: 'Start browser' }).click()
   await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
   // In the desktop app the Bot's pages are real tabs in this window (feat-bot-browser-tabs covers Take over and typing); the Browser tab is the shell: address, chips, steps. The screencast frame is the non-desktop fallback.
-  await expect(page.getByText("browser is open as tabs in this window")).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.bw-view')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
-  await expect(page.locator('.bt-chip', { hasText: 'Asks first' })).toBeVisible() // not on the allowlist
-  await expect(page.locator('.sw-btn').first()).toContainText(/\d+ open/) // the Bot's page is a Stage item too
+  await page.getByRole('button', { name: 'About this browser' }).click() // "Asks first" is in the ⓘ popover, not a chip
+  await expect(page.getByRole('dialog', { name: 'About this browser' })).toContainText('Asks first.')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.bs-tab[data-kind="botweb"]')).toHaveCount(1) // the Bot's page is a tab of the strip too
   await page.screenshot({ path: `${SHOTS}/${size}-driving-${theme}.png` })
   void typed; void clickAt
 
@@ -72,24 +74,24 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card).toContainText(/needs you/i)
   await expect(card).toContainText(/always ask/i)
-  await expect(page.locator('.bt-sub')).toHaveText('Needs you')
   await page.screenshot({ path: `${SHOTS}/${size}-approval-${theme}.png` })
   await card.getByRole('button', { name: /Approve/ }).click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
   const drawer = page.locator('.bt-drawer')
-  if (!(await drawer.count())) await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
+  await expect(drawer).toHaveCount(0, { timeout: 10_000 }) // the pending card owns the drawer until it is answered
+  await page.locator('.bt').getByRole('button', { name: /^Steps/ }).click()
   await expect(drawer).toBeVisible()
   await expect(page.locator('.bt-steps')).toContainText('Pressed a key')
   await page.screenshot({ path: `${SHOTS}/${size}-steps-${theme}.png` })
-  await page.locator('.bt').getByRole('button', { name: 'Side panel' }).click()
+  await page.locator('.bt').getByRole('button', { name: /^Steps/ }).click()
   await expect(drawer).toHaveCount(0)
   // Closing the tab while holding hands the browser back.
   await page.locator('.bt').getByRole('button', { name: /^Take over/ }).click()
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held).toBe(true)
   await page.mouse.move(1, 1)
   await page.keyboard.press('ControlOrMeta+w')
-  await expect(page.locator('.bt')).toHaveCount(0)
-  await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0].held, { timeout: 15_000 }).toBe(false)
+  await expect(page.locator('.bs-tab[data-kind="botweb"]')).toHaveCount(0)
+  await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0]?.held ?? false, { timeout: 15_000 }).toBe(false)
   // The omnibox offers "Open in <Bot>'s browser" for a web address once the kind is registered, and it opens this tab.
   await page.keyboard.press('ControlOrMeta+n')
   const omni = page.getByRole('dialog', { name: 'Open anything' })
