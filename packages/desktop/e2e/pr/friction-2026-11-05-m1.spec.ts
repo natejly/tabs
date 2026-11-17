@@ -264,7 +264,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           await page.mouse.move(2, 2)
         }
       }
-      if (panel) await page.getByRole('button', { name: 'Hide details' }).click({ timeout: 1000 }).catch(() => {})
+      if (panel) if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
     }
   } finally { await resize(env, page, size.width, size.height).catch(() => {}); restore() }
 })
@@ -335,7 +335,7 @@ test('shared .md: file viewer (beside chat and expanded), crew chat, full-width 
     await shot(page, 'viewer', theme)
     await page.keyboard.press('Escape')
     await pane.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('button', { name: 'Hide details' }).click({ timeout: 1000 }).catch(() => {})
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
 
     // crew chat
     await openBot(page, 'Crew')

@@ -7,6 +7,7 @@ import { ViewerLoading } from './viewer/ViewerStates'
 import type { ViewerHost } from './viewer/ViewerHeader'
 
 const CodeLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => ({ default: m.CodeLog })))
+const TerminalLog = lazy(() => import('../plugins/claude-code/CodeLog').then((m) => ({ default: m.TerminalLog })))
 const CodeDiff = lazy(() => import('../plugins/claude-code/CodeDiff').then((m) => ({ default: m.CodeDiff })))
 const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
 const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
@@ -32,7 +33,7 @@ export function Viewer(props: ViewerProps) {
   const fb = loading(item)
   if (item.type === 'meeting') return <Suspense fallback={fb}><MeetingPage item={item} /></Suspense>
   if (item.type === 'code' && !codingOn) return null
-  if (item.type === 'code') return <Suspense fallback={fb}>{item.id.startsWith('diff:') ? <CodeDiff id={item.id.slice(5)} /> : <CodeLog id={item.id} />}</Suspense> // a task's Log (its terminal) or Diff, opened from its card
+  if (item.type === 'code') return <Suspense fallback={fb}>{item.id.startsWith('diff:') ? <CodeDiff id={item.id.slice(5)} /> : item.id.startsWith('term:') ? <TerminalLog id={item.id.slice(5)} /> : <CodeLog id={item.id} />}</Suspense> // a task's Log (its terminal) or Diff, opened from its card
   if (item.type === 'attachment') return <Suspense fallback={fb}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'preview') return <Suspense fallback={fb}><PreviewViewer {...props} /></Suspense>

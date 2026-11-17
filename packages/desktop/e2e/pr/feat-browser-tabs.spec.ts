@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { dismissAddress, gotoUrl } from '../stage'
+import { dismissAddress, gotoUrl, openStagePanel } from '../stage'
 import { devOn } from '../devMode'
 
 // The Browser segment as a tabbed browser: one strip for your pages and the Bot's, the live page filling the area under one toolbar, the Bot's action
@@ -153,7 +153,7 @@ test('Bot tabs: face, locked tab with a Bot underline while it drives, one toolb
   await expect(ctl).toContainText('Bot 05 is driving', { timeout: 20_000 })
   // the ring and its caption sit on the page itself, in the Bot's color (they show for about two seconds after each action)
   await expect(page.getByTestId('act-ring')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId('act-caption')).toContainText(/Clicking/)
+  await expect(page.getByTestId('act-caption')).toContainText('Clicking Add to cart')
   const ring = (await page.getByTestId('act-ring').boundingBox())!
   const stage = (await page.locator('.bt-stage').boundingBox())!
   expect(ring.x).toBeGreaterThanOrEqual(stage.x); expect(ring.y).toBeGreaterThanOrEqual(stage.y)
@@ -257,7 +257,7 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   const stage = page.locator('.chat-stage')
   const pressed = () => page.locator('.stage-seg [aria-pressed="true"]').innerText().then((t) => t.trim())
   const seg = (n: string) => page.locator('.stage-seg').getByRole('button', { name: n, exact: true })
-  const owner = () => page.locator('.stage-seg-body').getAttribute('data-bot')
+  const owner = () => page.locator('.stage-item[data-kind="pane"]:not(.kept)').getAttribute('data-bot')
 
   // A has a page of its own; B has none. Stage open, A in front.
   await rail(A.id).click()
@@ -272,7 +272,6 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await aTab.locator('.bs-body').click()
   await expect(page.locator('.bt-toolbar')).toBeVisible()
   await expect(page.locator('.stage-item[data-bot="' + A.id + '"][data-kind="botweb"]:not(.kept)')).toBeVisible()
-  await expect(seg('Browser')).toHaveAttribute('aria-pressed', 'true')
 
   // Switch to B: A's page leaves the strip and the Stage; the empty Browser state shows; A's page stays reachable under "Bots are using".
   await rail(B.id).click()
@@ -282,7 +281,7 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(page.locator('.stage-item[data-kind="botweb"]:not(.kept)')).toHaveCount(0)
   await expect(page.locator('.stage-empty')).toBeVisible()
   await expect(page.locator('.stage-empty')).toContainText('Nothing open')
-  await page.locator('.stage .sw-btn').click()
+  await page.locator('.top-rail .sw-btn').click()
   const menu = page.getByRole('menu', { name: 'Open on the Stage' })
   await expect(menu.getByRole('group', { name: 'Bots are using' })).toContainText('Fixture a')
   await page.keyboard.press('Escape')
@@ -297,21 +296,22 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await expect(tabs(page)).toHaveCount(1)
   await expect(tab(page, 'New page')).toHaveAttribute('data-tab-id', /web:/)
 
-  // Each segment follows the Bot: A on X, B on Y; switching shows that Bot's segment and that Bot's panel right away.
-  const segs = ['Details', 'Library', 'Computer', 'Context']
-  for (const [i, s] of segs.entries()) {
-    const t = segs[(i + 1) % segs.length]!
-    await rail(A.id).click(); await expect(seg(s)).toBeVisible()
-    await seg(s).click(); await expect.poll(owner).toBe(A.id)
+  // Each panel is a tab that stays with its Bot: A opens X, B opens Y; switching shows that Bot's front tab and that Bot's panel right away.
+  const panelOf = () => page.locator('.stage-item[data-kind="pane"]:not(.kept)')
+  const offered = ['Details', 'Library', 'Computer', 'Context']
+  for (const [i, s] of offered.entries()) {
+    const t = offered[(i + 1) % offered.length]!
+    await rail(A.id).click(); await openStagePanel(page, s as 'Details')
+    await expect(panelOf()).toHaveAttribute('data-bot', A.id)
     await rail(B.id).click()
-    await seg(t).click(); await expect.poll(owner).toBe(B.id)
+    await expect(panelOf().getByRole('region', { name: s, exact: true })).toHaveCount(0) // A's panel is not B's
+    await openStagePanel(page, t as 'Details')
+    await expect(panelOf()).toHaveAttribute('data-bot', B.id)
     await rail(A.id).click()
-    await expect.poll(pressed, { message: `A comes back on ${s}` }).toBe(s)
-    await expect.poll(owner).toBe(A.id)
-    await expect(page.locator('.stage-seg-body .stage-panel, .stage-seg-body [role="region"]').first()).toBeVisible()
+    await expect(panelOf().getByRole('region', { name: s, exact: true }), `A comes back on ${s}`).toBeVisible()
+    await expect(panelOf()).toHaveAttribute('data-bot', A.id)
     await rail(B.id).click()
-    await expect.poll(pressed, { message: `B is on ${t}` }).toBe(t)
-    await expect.poll(owner).toBe(B.id)
+    await expect(panelOf().getByRole('region', { name: t, exact: true }), `B is on ${t}`).toBeVisible()
   }
   // A hidden Stage stays hidden when you switch.
   await page.keyboard.press(`${MOD}+i`)
@@ -335,7 +335,7 @@ test('focus stays in the Open box and the hand-off sheet; the switcher never run
   await box.getByRole('combobox').fill('notes')
   await expect(box.getByRole('option').first()).toContainText('notes')
   await page.keyboard.press('Enter')
-  const sw = page.locator('.stage .sw-btn'), open = page.locator('.stage-bar .stage-open')
+  const sw = page.locator('.top-rail .sw-btn'), open = page.locator('.top-rail .stage-open')
   await expect(sw).toBeVisible()
   const a = (await sw.boundingBox())!, b = (await open.boundingBox())!
   expect(a.x + a.width).toBeLessThanOrEqual(b.x + 0.5)
