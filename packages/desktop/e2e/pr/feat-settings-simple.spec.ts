@@ -140,6 +140,7 @@ test('a removed row has no control, search says where it went, and its stored va
 test('screenshots of every page', async ({ page, env, theme }) => {
   const dir = process.env.SETTINGS_SHOTS
   test.skip(!dir, 'set SETTINGS_SHOTS to a folder')
+  test.setTimeout(240_000)
   mkdirSync(dir!, { recursive: true })
   await devOn(page)
   for (const width of [1440, 900]) {
@@ -151,5 +152,15 @@ test('screenshots of every page', async ({ page, env, theme }) => {
       await page.waitForTimeout(900)
       await page.screenshot({ path: join(dir!, `${label.toLowerCase().replace(/[^a-z]+/g, '-')}-${width}-${theme}.png`) })
     }
+  }
+  // the Bot editor: where the Bot's own settings went
+  await setMainSize(env.app, page, 1440, 900)
+  for (const tab of ['General', 'Memory', 'Routines', 'Spending']) {
+    await openSettings(page)
+    await (await search(page, 'search memories')).getByRole('option').filter({ hasText: 'On each Bot' }).click()
+    await page.locator('#bot-editor').getByRole('tab', { name: tab, exact: true }).click()
+    await page.waitForTimeout(900)
+    await page.screenshot({ path: join(dir!, `bot-editor-${tab.toLowerCase()}-1440-${theme}.png`) })
+    await page.getByRole('button', { name: 'Cancel' }).click()
   }
 })
