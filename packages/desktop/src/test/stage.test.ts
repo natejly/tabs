@@ -168,3 +168,25 @@ test('a held Bot page stays mounted while hidden; a free one does not', () => {
   assert.deepEqual(heldIds(items, { k1: true, k2: false }), ['botweb:k1'])
   assert.deepEqual(heldIds(items, {}), [])
 })
+
+test('Focus page: full toggles, shows the Stage, and ends when the Stage hides or the last item closes', () => {
+  let s = run([open(f('1')), { t: 'full' }])
+  assert.equal(s.full, true)
+  assert.equal(run([{ t: 'full' }], s).full, false)
+  assert.equal(run([{ t: 'full', on: true }], s), s) // already on: no change
+  assert.equal(run([{ t: 'hide' }], s).full, false)
+  s = run([{ t: 'close', id: 'file:1' }], s)
+  assert.equal(s.full, false)
+  assert.equal(s.shown, false)
+  const alone = run([{ t: 'full', on: true }]) // from nothing: the Stage opens (empty), the chat strips
+  assert.equal(alone.shown, true)
+  assert.equal(saveAndLoadFull(alone), false) // never persisted
+})
+
+function saveAndLoadFull(s: StageState): boolean {
+  const m: Record<string, string> = {}
+  const st = { getItem: (k: string) => m[k] ?? null, setItem: (k: string, v: string) => void (m[k] = v), removeItem: (k: string) => void delete m[k] }
+  saveState({ ...run([open(f('1'))]), full: true }, st)
+  void s
+  return loadState(st).full
+}

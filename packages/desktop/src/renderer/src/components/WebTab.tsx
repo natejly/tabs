@@ -1,22 +1,18 @@
-import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKey, type RefObject } from 'react'
-import type { ChromeWebShare, OwnerLoginInfo, OwnerSite } from '@boathouse/protocol'
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import type { ChromeWebShare, OwnerLoginInfo } from '@boathouse/protocol'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { emit } from '../lib/bus'
 import { botStyleOf } from '../lib/botColor'
-import { pageFromTab, registerWebView } from '../lib/pageAttach'
-import { setPageContext } from '../lib/pageContext'
+import { HAND_MIME, registerWebView } from '../lib/pageAttach'
 import { type TabViewProps } from '../lib/tabKinds'
 import { formatRelative } from '../lib/format'
-import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
+import { browserWho, botBrowserTab, lastWebBot, markHanded, openWebBeside, registerWebNav, rememberWebBot, setWebUrl, SHARE_NOTE, sharedLabel, webUrlOf } from '../lib/webTab'
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
-import { on } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { replaceItem, stageDispatch, useStage } from '../lib/stage'
-import { addrRows, engineLabel, stepRow, suffixOf, type AddrRow } from '../lib/addrSuggest'
-import { pagesOf } from '../lib/openBox'
 import { Avatar, Tip } from '../ui'
-import { siteOfUrl, webLabel, webTarget, WEB_PARTITION } from '../../../shared/webUrl'
+import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
 import { Icon } from './icons'
 
@@ -47,14 +43,12 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 /**
  * `web` tab: a normal browser page the owner drives, in an Electron <webview> on its own persistent session (main/web.ts hardens it).
- * "Ask <Bot>" opens that Bot's chat beside it with the address, title and selection as quoted data; "Hand to <Bot>" moves the address to the Bot's own browser.
+ * The address opens the Open box (⌘L); "Hand to <Bot>" moves the page to the Bot's own browser; "@ this page" in the composer sends it as data.
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const { agents, toast, navigate, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
-  const addr = useRef<HTMLInputElement>(null)
-  const addrShow = useRef<HTMLButtonElement>(null) // the resting pill: ⌘L clicks it to start editing
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
   const setTitleRef = useRef(setTitle) // The Stage passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
@@ -62,14 +56,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const pending = useRef<string | null>(null)
   const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [url, setUrl] = useState(start)
-  const [text, setText] = useState<string | null>(null) // the address while it is being edited
-  // Address-bar autocomplete (local history, bookmarks and open tabs; main matches, nothing goes to the network) and the inline completion.
-  const wb = useStage()
-  const [typing, setTyping] = useState(false) // the owner has typed since opening the field
-  const [comp, setComp] = useState('') // the selected inline completion after the typed text
-  const [sug, setSug] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
-  const [sel, setSel] = useState(-1)
-  const [drop, setDrop] = useState(true)
+  const openAddr = useCallback(() => emit('open-box', { navigate: tab.id, url }), [tab.id, url])
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
@@ -171,36 +158,22 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
-      if (k === 'l') { e.preventDefault(); if (addr.current) { addr.current.focus(); addr.current.select() } else addrShow.current?.click() }
+      if (k === 'l') { e.preventDefault(); openAddr() } // the address is the Open box
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
     }
     window.addEventListener('keydown', onKey, true) // capture: KeyNav also binds ⌘L (focus composer) and ⌘F (search) and skips events already handled
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [focused, loading, openFind])
-  useEffect(() => { if (focused && !start) addr.current?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focused, loading, openFind, openAddr])
+  useEffect(() => { if (focused && !start) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (sel >= 0 && rows[sel]) return pickRow(rows[sel]!)
-    const t = webTarget(shownText, settings.searchEngine)
-    if (!t) return
-    go(t.url); endEdit(); addr.current?.blur()
-  }
   const runFind = (q: string, forward = true, next = false) => {
     setFinding((f) => (f ? { ...f, q } : f))
     try { if (q) wv.current?.findInContents(q, { forward, findNext: next }); else wv.current?.stopFindInPage('clearSelection') } catch { /* not ready */ }
   }
 
-  const ask = async () => {
-    if (!bot) return
-    rememberWebBot(bot.id)
-    const page = await pageFromTab(tab.id) // title, address, selection and (switchable on the chip) the page text
-    setPageContext(bot.id, page ?? { title: title || webLabel(url), url })
-    select(bot.id) // a question to the Bot goes to its chat, beside the page
-    setTimeout(() => emit('focus-composer'), 60)
-  }
   const openHand = () => { setPop(false); setSheet(true) }
+  useEffect(() => on('hand-page', (d) => { const e = d as { botId: string; itemId: string }; if (e.itemId === tab.id && url) { pickBot(e.botId); openHand() } }), [tab.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // The sheet (HandOffSheet) shares the login and posts the task; this tab swaps itself for the Bot's view of the page.
   const moveToBot = (id: string, at: string) => {
     const next = botBrowserTab(id, at)
@@ -220,59 +193,23 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (e.url === url && tab.id === currentPage()?.key) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
   }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const label = sharedLabel(shared, bot?.id)
-
   const secure = url.startsWith('https:')
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
-  const editing = text !== null || !url
-  const beginEdit = () => { setText(url); setTimeout(() => { addr.current?.focus(); addr.current?.select() }, 0) }
-  const rows: AddrRow[] = typing && drop && text !== null ? addrRows(text, sug.q === text ? sug.rows : [], pagesOf(wb.items, webUrlOf), tab.id, settings.searchEngine) : []
-  const shownText = (text ?? url) + comp
-  useLayoutEffect(() => { if (comp && addr.current && text !== null) addr.current.setSelectionRange(text.length, text.length + comp.length) }, [comp, text])
-  const suggestFor = (v: string, deleting: boolean) => {
-    const o = window.desktop.chromeOwner
-    if (!v.trim() || !o) { setSug({ q: v, rows: [] }); return }
-    void o.suggest(v).then((r) => {
-      setSug({ q: v, rows: r.rows })
-      if (!deleting && addr.current?.value === v) setComp(suffixOf(v, r.inline)) // only while the field still holds what was asked about
-    }).catch(() => {})
-  }
-  const typeAddr = (e: ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value
-    setText(v); setComp(''); setSel(-1); setDrop(true); setTyping(true)
-    suggestFor(v, /^delete/.test((e.nativeEvent as InputEvent).inputType ?? ''))
-  }
-  const endEdit = () => { setText(null); setComp(''); setTyping(false); setSel(-1) }
-  const pickRow = (r: AddrRow) => {
-    endEdit(); addr.current?.blur()
-    if (r.k === 'tab') stageDispatch({ t: 'focus', id: r.p.tabId })
-    else go(r.k === 'site' ? r.s.url : r.url)
-  }
-  const addrKey = (e: ReactKey<HTMLInputElement>) => {
-    const el = e.currentTarget
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Tab' && rows.length)) && rows.length) {
-      e.preventDefault(); setComp(''); setSel(stepRow(sel, rows.length, e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1))
-    } else if ((e.key === 'ArrowRight' || e.key === 'End') && comp && text !== null) {
-      e.preventDefault(); el.setSelectionRange(el.value.length, el.value.length)
-      const v = text + comp; setText(v); setComp(''); suggestFor(v, true)
-    } else if (e.key === 'Escape' && (comp || (rows.length && drop))) {
-      e.preventDefault(); e.stopPropagation()
-      if (comp) setComp(''); else setDrop(false)
-    }
-  }
-  const lead = !url || (editing && !(text ?? url)) ? 'search' : secure ? 'lock' : url.startsWith('http:') ? 'info' : 'globe'
+  const full = useStage().full
+  useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
     <div className="wb-item web">
-      <div className="web-bar" role="toolbar" aria-label="Browser" title={browserWho('you')}>
+      <div className="web-bar" role="toolbar" aria-label="Browser" title={browserWho('you')} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button, input, a, [role="menu"], .web-fav')) stageDispatch({ t: 'full' }) }}>
         <Tip label="Back"><button type="button" className="btn ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span className="web-flip"><Icon name="chevron" size={14} /></span></button></Tip>
         <Tip label="Forward"><button type="button" className="btn ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
         <Tip label={loading ? 'Stop' : 'Reload'}><button type="button" className="btn ghost icon" aria-label={loading ? 'Stop' : 'Reload'} onClick={() => (loading ? wv.current?.stop() : wv.current?.reload())}><Icon name={loading ? 'x' : 'routines'} size={14} /></button></Tip>
-        <form className="web-addr" onSubmit={submit}>
-          <span className={`web-lock${secure ? ' ok' : ''}`} aria-hidden="true"><Icon name={lead} size={14} /></span>
-          {editing
-            ? <input ref={addr} aria-label="Address" placeholder={`Search ${engineLabel(settings.searchEngine)} or type a URL`} value={shownText} onFocus={(e) => e.currentTarget.select()} onChange={typeAddr} onKeyDown={addrKey} onBlur={endEdit} spellCheck={false} autoComplete="off"
-              role="combobox" aria-expanded={rows.length > 0} aria-controls="web-sug" aria-autocomplete="both" aria-activedescendant={sel >= 0 ? `web-sug-${sel}` : undefined} />
-            : <button ref={addrShow} type="button" className="web-addr-show truncate" aria-label={`Address: ${url}`} title={url} onClick={beginEdit}><strong>{shown.host}</strong><span>{shown.rest}</span></button>}
-          {label && !editing && (
+        <div className="web-addr">
+          <span className={`web-lock${secure ? ' ok' : ''}`} aria-hidden="true"><Icon name={url ? (secure ? 'lock' : url.startsWith('http:') ? 'info' : 'globe') : 'search'} size={14} /></span>
+          {url && <span className="web-fav" draggable title="Drag onto a Bot in the sidebar to hand this page over" aria-label="Page icon: drag onto a Bot to hand this page over" onDragStart={(e) => { e.dataTransfer.setData(HAND_MIME, tab.id); e.dataTransfer.effectAllowed = 'copy' }}><Favicon url={url} size={16} /></span>}
+          <button type="button" className="web-addr-show truncate" aria-label={url ? `Address: ${url}` : 'Address'} title={url || undefined} onClick={openAddr}>
+            {url ? <><strong>{shown.host}</strong><span>{shown.rest}</span></> : <span className="web-addr-ph">Type a web address, search, or a file name</span>}
+          </button>
+          {label && (
             <div className="web-share-wrap" ref={popRef}>
               <button type="button" className="web-share" aria-label={`${label}, details`} aria-expanded={pop} onClick={() => setPop((v) => !v)}>
                 <span className="web-share-dot" aria-hidden="true" />{label}
@@ -292,18 +229,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
             </div>
           )}
           <span className="web-who" title={browserWho('you')}>{browserWho('you')}</span>
-          {editing && rows.length > 0 && (
-            <ul id="web-sug" className="web-sug" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
-              {rows.map((r, i) => (
-                <li key={i} id={`web-sug-${i}`} role="option" aria-selected={i === sel} className={`web-sug-row${i === sel ? ' sel' : ''}`} onMouseMove={() => setSel(i)} onClick={() => pickRow(r)}>
-                  {r.k === 'search' ? <Icon name="search" size={14} /> : <Favicon url={r.k === 'site' ? r.s.url : r.k === 'tab' ? r.p.url : undefined} size={14} />}
-                  <span className="truncate">{r.k === 'site' ? r.s.title : r.k === 'tab' ? r.p.title : r.label}</span>
-                  {r.k !== 'search' && <span className="web-sug-sub truncate">{r.k === 'tab' ? 'Switch to tab' : `${r.s.kind === 'bookmark' ? 'Bookmark \u00b7 ' : ''}${webLabel(r.s.url)}`}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </form>
+        </div>
         {/* Slot for page actions that sit before the overflow menu: the saved-password key (lit only when Chrome-imported logins match this page). */}
         <div className="web-slot" data-slot="web-actions">
           {saved.length > 0 && (
@@ -329,9 +255,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         </div>
         {bot && (
           <div className="web-bot bot-scope" style={botStyleOf(bot)}>
-            <button type="button" className="btn web-ask" aria-label={`Ask ${name}`} onClick={() => void ask()}>Ask<span className="web-name">{name}</span></button>
             <div className="web-split" ref={botsRef}>
-              <Tip label={`Your logins on this page don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
+              <Tip label={`Your logins on this page don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this page to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
               {bots.length > 1 && (
                 <button type="button" className="btn web-caret" aria-label="Choose which Bot to work with" aria-haspopup="menu" aria-expanded={pickOpen} disabled={!url} onClick={() => setPickOpen((v) => !v)}><span className="web-down"><Icon name="chevron" size={12} /></span></button>
               )}
@@ -347,6 +272,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
             </div>
           </div>
         )}
+        <Tip label={full ? 'Leave focus page' : 'Focus page'}><button type="button" className={`btn ghost icon${full ? ' on' : ''}`} aria-label={full ? 'Leave focus page' : 'Focus page'} aria-pressed={full} onClick={() => stageDispatch({ t: 'full' })}><Icon name="expand" size={16} /></button></Tip>
       </div>
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
@@ -361,7 +287,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
       </div>
-      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); setTimeout(() => emit('focus-composer'), 60) }} />}
+      {sheet && bot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={bot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}
     </div>
   )
 }
