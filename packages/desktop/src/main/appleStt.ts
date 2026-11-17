@@ -22,7 +22,7 @@ export function bundleBins(name: 'stt' | 'act', missing: string, buildError: str
     exists: existsSync,
     hasSwiftc: async () => { try { await run(SWIFTC, ['--version'], { timeout: 10_000 }); return true } catch { return false } },
     compile: async (from, dest) => {
-      await run(SWIFTC, ['-O', '-swift-version', '5', from, '-o', dest], { timeout: 120_000 })
+      await run(SWIFTC, ['-O', '-swift-version', '5', ...(name === 'act' ? [join(dirname(from), 'common.swift')] : []), from, '-o', dest], { timeout: 120_000 })
       copyFileSync(join(dirname(from), 'Info.plist'), join(dirname(dest), '..', 'Info.plist'))
     },
     rename: renameSync,
