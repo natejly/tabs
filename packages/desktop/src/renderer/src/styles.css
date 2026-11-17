@@ -93,8 +93,8 @@
   --s-7: 28px; --s-8: 32px; --s-9: 36px; --s-10: 40px; --s-11: 44px; --s-12: 48px;
 
   /* 15px-base scale: 11.25 13.125 15 16.875 18.75 22.5 28.125 (18.75 and 28.125 are used literally by headings) */
-  --fs-0: 11.25px; --fs-00: 11.25px; --fs-1: 13.125px; --fs-2: 13.125px; --fs-3: 15px; --fs-4: 16.875px; --fs-5: 22.5px;
-  /* the design-review scale in whole px (decisions.md): 11/12/13/15/17/22/28; --fs-* above are the old fractional steps, still used by unmigrated surfaces */
+  --fs-0: 12px; --fs-00: 12px; --fs-1: 13px; --fs-2: 13px; --fs-3: 15px; --fs-4: 17px; --fs-5: 22px;
+  /* the design-review scale in whole px (decisions.md): 11/12/13/15/17/22/28; --fs-* above are now whole px too (12/13/15/17/22); both families stay until surfaces migrate */
   --t-11: 11px; --t-12: 12px; --t-13: 13px; --t-15: 15px; --t-17: 17px; --t-22: 22px; --t-28: 28px;
   --lh-0: 16px;
   --lh-1: 18px; --lh-2: 20px; --lh-3: 22px; --lh-4: 24px; --lh-5: 28px;
@@ -112,7 +112,7 @@
   --dur-hover: 120ms;
   --lift: 0px;
   --rail-w: 76px;
-  --col-w: 760px;
+  --col-w: 720px;
   --bot: #8e8cf8; --bot-contrast: #0b0b10; --bot-tint: color-mix(in srgb, var(--bot) 22%, transparent); --bot-ring: color-mix(in srgb, var(--bot) 40%, transparent); /* per-Bot color: lib/botColor.ts overrides these on .app; lavender until then */
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
@@ -627,10 +627,10 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
 .transcript-col > .empty-state { padding-top: 10vh; }
-.chat { container-type: inline-size; --chat-col: 1040px; } /* the pane is the container: column cap and side inset follow the PANE width (split panes, side panel), never the window */
-.chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-4); }
-@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-6); } }
-@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap { --chat-pad: var(--s-8); } }
+.chat { container-type: inline-size; --chat-col: var(--col-w); } /* the pane is the container: column cap and side inset follow the PANE width (split panes, side panel), never the window */
+.chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-4); }
+@container (min-width: 560px) { .chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-6); } }
+@container (min-width: 900px) { .chat .transcript, .chat .composer-wrap, .chat .steer-plan { --chat-pad: var(--s-8); } }
 .chat .transcript { padding-inline: var(--chat-pad); }
 .chat .composer-wrap { box-sizing: border-box; width: 100%; min-width: 0; max-width: calc(var(--chat-col) + 2 * var(--chat-pad)); padding-inline: var(--chat-pad); } /* border-box: width = min(1040, pane - 2 x pad) of content, never wider than the pane */
 .load-earlier { color: var(--text-3); }
@@ -752,15 +752,13 @@ button.sysline:hover { color: var(--text-2); }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2.2s linear infinite; }
-@keyframes shimmer-text { to { background-position: 0 0; } }
+.shimmer { color: var(--text-2); } /* live status is a static line: the Bot's face beside it carries the motion */
 /* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
-.status-flip { transform-origin: 50% 100%; animation: status-flip .2s ease-out, shimmer-text 2.2s linear infinite; }
+.status-flip { transform-origin: 50% 100%; animation: status-flip .12s ease-out; }
 @keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
-@media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 @media (prefers-reduced-motion: reduce) { .status-flip { animation: none; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }
@@ -1336,7 +1334,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */
 .modal-head, .modal-foot { border: 0; }
 .modal-foot { background: transparent; }
-.composer { border-color: var(--control-border); box-shadow: var(--shadow-2); }
+.composer { border-color: var(--control-border); }
 .tool-row.open { border: 0; }
 .tool-body pre { border: 0; background: var(--surface); }
 .tool-group-body { border-left: 0; }
@@ -1764,7 +1762,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .dock { position: fixed; right: var(--s-3); top: 50%; transform: translateY(-50%); z-index: 45; display: flex; flex-direction: column; gap: var(--s-2); }
 .dock-btn { position: relative; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 50%; box-shadow: var(--shadow-2); cursor: pointer; animation: rise var(--dur-2) var(--ease); }
 .dock-btn:hover, .dock-btn[aria-expanded="true"] { background: var(--surface-hover); }
-.dock-dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--surface-2); box-sizing: content-box; animation: dot-pulse 1.6s ease-in-out infinite; }
+.dock-dot { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--surface-2); box-sizing: content-box; animation: dot-pulse 1.4s ease-in-out infinite; }
 .dock-dot.rec { background: var(--bad); }
 .dock-dot.live { background: var(--st-working); }
 .dock-dot.busy { background: var(--warn); }
@@ -2462,7 +2460,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .thread-label { min-width: 0; }
 .thread-rename { width: 160px; padding-inline: var(--s-3); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
 .thread-state { flex: none; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--accent); }
-.thread-state.working { animation: dot-pulse 1.2s ease-in-out infinite; background: var(--bot); }
+.thread-state.working { animation: dot-pulse 1.4s ease-in-out infinite; background: var(--bot); }
 .thread-state.needs { background: var(--needs, var(--warn)); }
 .thread-state.idle { background: var(--text-3); opacity: .5; }
 .thread-new { display: inline-flex; align-items: center; gap: var(--s-1); padding-inline: var(--s-3); border: 1px dashed var(--border-strong); background: transparent; color: var(--text-2); cursor: pointer; white-space: nowrap; }
@@ -2609,7 +2607,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 
 /* Living pages: live status in the viewer header, the Pinned card on the canvas surface, pin badges (plugins/docs/CanvasLive.tsx). */
 .canvas-status { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 260px; font-size: var(--fs-1); white-space: nowrap; }
-.live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--st-working); animation: dot-pulse 1.8s ease-in-out infinite; }
+.live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--st-working); animation: dot-pulse 1.4s ease-in-out infinite; }
 .canvas-pinned { position: absolute; z-index: 2; top: var(--s-3); left: var(--s-3); width: 200px; max-width: 40%; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); animation: canvas-ctl-in var(--dur-hover) var(--ease) both; }
 .canvas-pinned-head { display: flex; align-items: center; gap: var(--s-1); width: 100%; padding: var(--s-1) var(--s-2); background: none; border: 0; color: var(--text-2); font-size: var(--fs-1); font-weight: 600; text-align: left; cursor: pointer; }
 .canvas-pinned-list { list-style: none; margin: 0; padding: 0 var(--s-1) var(--s-1); max-height: 40vh; overflow: auto; }

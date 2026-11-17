@@ -49,7 +49,7 @@
 .setup-composer { height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface); }
 .setup-shell .setup-composer input { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; box-shadow: none; flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; color: var(--text); font-size: 15px; outline: none; padding: 0; }
 .setup-composer input:focus-visible { outline: none; }
-.setup-composer:has(input:focus-visible) { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.setup-composer:focus-within { border-color: var(--text-2); } /* focus = the composer's own border, no outline or ring around it */
 .setup-send { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .setup-send:disabled { opacity: 0.4; cursor: default; }
 @media (max-width: 900px), (max-height: 700px) {

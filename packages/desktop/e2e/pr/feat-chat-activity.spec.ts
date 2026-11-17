@@ -53,14 +53,11 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
   })
 
   const line = page.locator('.typing-row .activity-line.shimmer')
-  await test.step('b. shimmer animation runs and the band moves', async () => {
-    const info = await line.evaluate((el) => ({ anims: el.getAnimations().map((a) => ({ n: (a as CSSAnimation).animationName, s: a.playState })), fill: getComputedStyle(el).webkitTextFillColor, img: getComputedStyle(el).backgroundImage }))
-    expect(info.anims).toContainEqual({ n: 'shimmer-text', s: 'running' })
-    expect(info.img).toContain('linear-gradient')
-    expect(info.fill).toBe('rgba(0, 0, 0, 0)')
-    const pos = async () => line.evaluate((el) => getComputedStyle(el).backgroundPositionX)
-    const a = await pos()
-    await expect.poll(pos, { message: 'background-position moves', timeout: 3000, intervals: [150] }).not.toBe(a) // polled: a relabel remounts the line at its start position
+  await test.step('b. the status line is static text (unslop: no gradient, no sweep); the Bot face carries the motion', async () => {
+    const info = await line.evaluate((el) => ({ anims: el.getAnimations().map((a) => (a as CSSAnimation).animationName).filter((n) => n === 'shimmer-text'), fill: getComputedStyle(el).webkitTextFillColor, img: getComputedStyle(el).backgroundImage }))
+    expect(info.anims).toEqual([])
+    expect(info.img).toBe('none')
+    expect(info.fill).not.toBe('rgba(0, 0, 0, 0)')
     const w = await line.evaluate((el) => ({ own: el.getBoundingClientRect().width, parent: el.parentElement!.getBoundingClientRect().width }))
     expect(w.own, 'the line hugs its text').toBeLessThan(260)
   })
@@ -129,7 +126,7 @@ test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stay
   await ourTurn(page)
 })
 
-test('g. the child-work status link keeps its shimmer (it once lost the gradient to a background shorthand)', async ({ page }) => {
+test('g. the child-work status link is a static line with no background (it once lost its styling to a background shorthand)', async ({ page }) => {
   await openBot(page, bot())
   const r = await page.evaluate(() => {
     const b = document.createElement('button'); b.className = 'activity-line shimmer status-link'; b.textContent = 'x'
@@ -137,7 +134,7 @@ test('g. the child-work status link keeps its shimmer (it once lost the gradient
     const cs = getComputedStyle(b), out = { img: cs.backgroundImage, fill: cs.webkitTextFillColor, bgc: cs.backgroundColor }
     host.remove(); return out
   })
-  expect(r.img).toContain('linear-gradient')
+  expect(r.img).toBe('none')
   expect(r.bgc).toBe('rgba(0, 0, 0, 0)')
 })
 

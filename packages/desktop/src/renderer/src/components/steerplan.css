@@ -10,9 +10,9 @@
 .sp-bar { flex: 1 1 80px; max-width: 200px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .sp-bar > i { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width 200ms var(--ease); }
 .sp-spacer { flex: 1; }
-.sp-chip { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border-strong); }
+.sp-chip { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border-strong); }
 .sp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
-.sp-chip.work .sp-dot { animation: sp-pulse 1.4s ease-in-out infinite; }
+.sp-chip.work .sp-dot { animation: dot-pulse 1.4s ease-in-out infinite; }
 .sp-chip.needs { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-soft); }
 .sp-chip.needs .sp-dot { background: var(--warn); }
 .sp-chip.paused .sp-dot { background: var(--text-3); }
@@ -25,14 +25,14 @@
 .sp-ico.bare { width: 24px; }
 .sp-ico.done { background: var(--ok); color: var(--bg); }
 .sp-ico.needs { border: 2px solid var(--warn); color: var(--warn); font-size: 13px; font-weight: 700; }
-.sp-ico.failed { border: 1.5px solid var(--bad); color: var(--bad); font-size: 14px; }
+.sp-ico.failed { border: 1.5px solid var(--bad); color: var(--bad); font-size: 13px; }
 .sp-ico.next { border: 1.5px solid var(--border-strong); color: var(--text); }
 .sp-ico.skipped { border: 1.5px dashed var(--border-strong); color: var(--text-3); }
 .sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sp-text { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.sp-text { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
 .sp-row.st-done .sp-text { color: var(--text-3); }
 .sp-row.st-skipped .sp-text { text-decoration: line-through; color: var(--text-3); }
-.sp-sub { font-size: 12.5px; line-height: 1.3; color: var(--text-3); }
+.sp-sub { font-size: 12px; line-height: 1.3; color: var(--text-3); }
 .sp-sub:empty { display: none; }
 .sp-row.st-running .sp-sub { color: var(--info); }
 .sp-row.st-needs .sp-sub { color: var(--warn); }
@@ -45,15 +45,14 @@
 .sp-ib:hover { background: var(--surface-hover); color: var(--text); }
 .sp-restore { height: 26px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 13px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .sp-restore:hover { background: var(--surface-hover); }
-.sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px; padding: 0 10px; outline: none; }
+.sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 15px; padding: 0 10px; outline: none; }
 .steer-plan[data-paused] .sp-bar > i { opacity: 0.5; }
-@keyframes sp-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot { animation: none; } .sp-chev, .sp-bar > i { transition: none; } }
 /* The chat bar floats over the top of the chat: start below it, and drop the transcript's own bar-sized top padding (the card already sits in that space). */
 .chat-bar + .steer-plan, .chat-head + .steer-plan { margin-top: 40px; } /* clears the compact pane identity */
 .steer-plan { margin-bottom: var(--s-2); }
 .chat:has(.steer-plan) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; } /* below the name scrim */
-.sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
+.sp-show { margin-left: 8px; border: 0; background: transparent; color: var(--warn); font: inherit; font-size: 12px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
 /* Edit, retry, add, move, replan. Icon buttons stay hidden until the row is hovered or focused; Retry is the one visible way back from a failed step. */
 .sp-chip.idle .sp-dot { background: var(--text-3); }
 .sp-quiet { opacity: 0.75; }
@@ -61,28 +60,30 @@
 .sp-retry { height: 26px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: 13px; background: transparent; color: var(--bad); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .sp-retry:hover:not(:disabled) { background: var(--surface-hover); }
 .sp-retry:disabled { opacity: 0.5; cursor: default; }
-.sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px var(--s-3) 8px 44px; font-size: 12.5px; color: var(--warn); }
+.sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px var(--s-3) 8px 44px; font-size: 12px; color: var(--warn); }
 .sp-confirm span { flex: 1 1 200px; }
 .sp-ask, .sp-addform { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px var(--s-3); }
 .sp-ask .sp-edit, .sp-addform .sp-edit { flex: 1 1 220px; width: auto; }
 .sp-addform { padding-left: 44px; }
-.sp-chain { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.sp-chain { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 .sp-foot { padding: 2px var(--s-3) 6px; flex: none; }
-.sp-add { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12.5px; padding: 6px 4px; border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
+.sp-add { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; padding: 6px 4px; border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
 .steer-plan:hover .sp-add, .sp-add:focus-visible { opacity: 1; }
 .sp-add:hover { color: var(--text); }
-.sp-note { padding: 8px var(--s-3); font-size: 12.5px; color: var(--info); }
+.sp-note { padding: 8px var(--s-3); font-size: 12px; color: var(--info); }
 .sp-diff { padding: var(--s-2) var(--s-3) var(--s-3); overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.sp-diff-title { font-size: 13.5px; font-weight: 600; }
+.sp-diff-title { font-size: 13px; font-weight: 600; }
 .sp-diff-ask { font-weight: 400; color: var(--text-3); }
 .sp-diff-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sp-diff-list li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.35; }
+.sp-diff-list li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; line-height: 1.35; }
 .sp-mark { width: 16px; flex: none; text-align: center; font-weight: 700; }
 .sp-diff-list .rm .sp-mark { color: var(--bad); }
 .sp-diff-list .rm .sp-text { text-decoration: line-through; color: var(--text-3); }
 .sp-diff-list .ch .sp-mark { color: var(--warn); }
 .sp-diff-list .ad .sp-mark { color: var(--ok); }
-.sp-was { display: block; font-size: 12.5px; color: var(--text-3); }
+.sp-was { display: block; font-size: 12px; color: var(--text-3); }
 .sp-diff-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.sp-stopped { padding: 6px var(--s-3); font-size: 12.5px; color: var(--muted, var(--info)); }
+.sp-stopped { padding: 6px var(--s-3); font-size: 12px; color: var(--muted, var(--info)); }
+/* one column: the plan card shares the bubbles' left edge and 720 width (F8) */
+.chat .steer-plan { box-sizing: border-box; width: calc(100% - 2 * var(--chat-pad)); max-width: var(--chat-col); margin-inline: auto; }

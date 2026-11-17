@@ -58,13 +58,13 @@ Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: `--s-5` 
 ### Type
 | Token | Value |
 |---|---|
-| `--fs-0` | `11.25px` |
-| `--fs-00` | `11.25px` |
-| `--fs-1` | `13.125px` |
-| `--fs-2` | `13.125px` |
+| `--fs-0` | `12px` |
+| `--fs-00` | `12px` |
+| `--fs-1` | `13px` |
+| `--fs-2` | `13px` |
 | `--fs-3` | `15px` |
-| `--fs-4` | `16.875px` |
-| `--fs-5` | `22.5px` |
+| `--fs-4` | `17px` |
+| `--fs-5` | `22px` |
 | `--t-11` | `11px` |
 | `--t-12` | `12px` |
 | `--t-13` | `13px` |
@@ -82,7 +82,7 @@ Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: `--s-5` 
 | `--font-display` | `'Space Grotesk', 'Inter', -apple-system, system-ui, sans-serif` |
 | `--mono` | `ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace` |
 
-Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 15/22, h3 17/24, h2 22/28, h1 28/36). `--fs-*` are the old fractional steps (`--fs-0`, `--fs-00`, `--fs-1`, `--fs-2`, `--fs-4`, `--fs-5`) kept for unmigrated surfaces. Weights 400, 500, 600.
+Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 15/22, h3 17/24, h2 22/28, h1 28/36). `--fs-*` are the old fractional steps () kept for unmigrated surfaces. Weights 400, 500, 600.
 
 ### Surfaces, text, status
 | Token | Dark | Light |

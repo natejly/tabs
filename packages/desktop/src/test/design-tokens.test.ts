@@ -158,3 +158,29 @@ test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () =>
   assert.match(chatCss, /\.chat-float \.btn, \.chat \.chat-float \.tile-close \{ width: 32px; height: 32px/)
   assert.match(chatCss, /\.slash-pop li:not\(\.pop-foot\) \{ height: 32px/)
 })
+
+// PR fix/bubbles-composer: composer, bubbles, column and type (measured by e2e/pr/fix-bubbles-composer.spec.ts).
+const composerCss = strip('components/composer-fidelity.css')
+const globalCss = strip('styles.css') + strip('glass.css') + strip('structure.css')
+test('type tokens are whole px and the column is 720', () => {
+  for (const [, n] of strip('styles.css').matchAll(/--fs-\d+:\s*([\d.]+)px/g)) assert.ok(Number.isInteger(Number(n)), `--fs ${n}`)
+  assert.match(strip('styles.css'), /--col-w:\s*720px/)
+  assert.match(strip('styles.css'), /--chat-col:\s*var\(--col-w\)/)
+})
+test('composer: 48px, radius 16, flat, neutral focus border, 32px radius-8 buttons', () => {
+  assert.match(composerCss, /\.composer\.composer \{ min-height: 48px; padding: 7px;[^}]*border-radius: 16px;[^}]*box-shadow: none/)
+  assert.match(composerCss, /\.composer\.composer:focus-within \{ border-color: var\(--text-2\); box-shadow: none; \}/)
+  assert.match(composerCss, /\.btn\.btn\.icon \{[^}]*width: 32px; height: 32px;[^}]*border-radius: 8px/)
+  assert.doesNotMatch(globalCss, /\.composer:focus-within\s*\{[^}]*box-shadow:\s+(?!none)/)
+  assert.doesNotMatch(composerCss, /bot-ring/)
+})
+test('bubbles: owner 14% Bot tint, Bot raised with no border, radius 16, 2px runs', () => {
+  assert.match(chatCss, /\.bubble\.user \{[^}]*border: 0; border-radius: 16px; background: color-mix\(in srgb, var\(--bot\) 14%, var\(--surface\)\)/)
+  assert.match(chatCss, /\.bub-agent \.assistant \{[^}]*border: 0; border-radius: 16px; background: var\(--surface\)/)
+  assert.match(chatCss, /margin-bottom: calc\(2px - var\(--chat-gap\)\)/)
+})
+test('chat status pulses all use dot-pulse; shimmer text is static', () => {
+  assert.equal([...globalCss.matchAll(/@keyframes (tool|wi|sp|mt|screen)-pulse/g)].length, 0)
+  assert.equal([...strip('styles.css').matchAll(/@keyframes dot-pulse/g)].length, 1)
+  assert.match(strip('styles.css'), /\.shimmer \{ color: var\(--text-2\); \}/)
+})
