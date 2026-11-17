@@ -155,12 +155,11 @@ test('screenshots of every page', async ({ page, env, theme }) => {
   }
   // the Bot editor: where the Bot's own settings went
   await setMainSize(env.app, page, 1440, 900)
+  await openSettings(page)
+  await (await search(page, 'search memories')).getByRole('option').filter({ hasText: 'On each Bot' }).click()
   for (const tab of ['General', 'Memory', 'Routines', 'Spending']) {
-    await openSettings(page)
-    await (await search(page, 'search memories')).getByRole('option').filter({ hasText: 'On each Bot' }).click()
     await page.locator('#bot-editor').getByRole('tab', { name: tab, exact: true }).click()
     await page.waitForTimeout(900)
     await page.screenshot({ path: join(dir!, `bot-editor-${tab.toLowerCase()}-1440-${theme}.png`) })
-    await page.getByRole('button', { name: 'Cancel' }).click()
   }
 })
