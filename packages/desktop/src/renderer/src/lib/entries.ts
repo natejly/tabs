@@ -46,3 +46,9 @@ export function unreadWatcher(startedAt: number) {
     },
   }
 }
+
+/** Display cut for Start fresh: the newest fresh divider and what follows it. `seq` is the divider's, 0 when there is none. Renderer only; the model-side cut lives on the server. */
+export function afterFreshDivider(entries: Entry[]): { entries: Entry[]; seq: number } {
+  const i = entries.findLastIndex((e) => e.body.kind === 'notice' && !!(e.body as { fresh?: boolean }).fresh)
+  return i < 0 ? { entries, seq: 0 } : { entries: entries.slice(i), seq: entries[i]!.seq }
+}

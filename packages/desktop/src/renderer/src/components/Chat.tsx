@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { cardInView, nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
-import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
+import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { emit, on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
@@ -254,7 +254,13 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
     return () => clearTimeout(t)
   }, [tail, loaded])
 
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode)))), [entries, devMode])
+  // Start fresh clears the screen, not the transcript: only the newest divider onward shows until the owner reveals the rest (re-hides at the next divider).
+  const [earlierSeq, setEarlierSeq] = useState(0)
+  useEffect(() => setEarlierSeq(0), [agentId, sessionId])
+  const cut = useMemo(() => afterFreshDivider(entries), [entries])
+  const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
+  const shownEntries = earlierHidden ? cut.entries : entries
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(shownEntries.filter((e) => visibleEntry(e, devMode)))), [shownEntries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const [pending, setPending] = useState(false)
   const inFlight = pending || (crew ? !!floor?.running : working) || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
@@ -360,7 +366,8 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
         <div className="transcript-col" ref={col}>
-          {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
+          {earlierHidden && <button className="btn sm ghost center load-earlier" data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }}>Show earlier messages</button>}
+          {hasMore && !earlierHidden && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {empty && (

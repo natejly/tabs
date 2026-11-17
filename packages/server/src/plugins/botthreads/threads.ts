@@ -150,7 +150,7 @@ export function startFresh(ctx: Ctx, agentId: string): Entry {
   clearLedger(ctx.db, agent.id)
   ctx.loop.forgetChat(agent.id, sid)
   ctx.agents.resetModes(agent.id)
-  const e = ctx.tx.add(agent.id, sid, { kind: 'notice', fresh: true, text: `New topic · ${agent.name} starts with a clean slate, history stays above` })
+  const e = ctx.tx.add(agent.id, sid, { kind: 'notice', fresh: true, text: `New topic · ${agent.name} starts with a clean slate. Earlier messages are hidden; show them any time` })
   push(ctx, agent.id)
   return e
 }
