@@ -17,7 +17,7 @@ const stageBody = z
   .object({ url: z.string().max(2000).optional(), catalogId: z.string().max(64).optional(), expectedSha256: hex.optional(), files: z.record(z.string()).optional(), name: z.string().max(200).optional() })
   .strict()
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw e instanceof PkgError ? new HttpError(400, e.message) : e } }
-const infoOf = (ctx: Ctx, r: Installed): PackageInfo => ({ origin: r.origin, sha256: r.sha256, installedAt: r.installedAt, ...(intact(ctx, r) ? {} : { needsReview: true }) })
+const infoOf = (ctx: Ctx, r: Installed): PackageInfo => ({ origin: r.origin, sha256: r.sha256, installedAt: r.installedAt, signed: !!r.signature, ...(intact(ctx, r) ? {} : { needsReview: true }) })
 const rowOf = (ctx: Ctx, id: string): Installed => installed(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such package') })()
 
 /** Fetch (owner-triggered) and stage a package from its origin. */
@@ -31,7 +31,7 @@ async function stageOrigin(ctx: Ctx, origin: PackageOrigin, mustBe?: string, exp
     url = e.url; expected = e.sha256; from = 'catalog'
   }
   const zip = await downloadZip(url)
-  return stage(ctx, { files: guard(() => unzip(zip)), origin, expectedSha256: expected, expectedFrom: from, mustBe })
+  return stage(ctx, { files: guard(() => unzip(zip, true)), origin, expectedSha256: expected, expectedFrom: from, mustBe })
 }
 
 function routes(app: Hono, ctx: Ctx): void {
@@ -70,10 +70,10 @@ function routes(app: Hono, ctx: Ctx): void {
     if ((c.req.header('content-type') ?? '').startsWith('application/zip')) {
       if (Number(c.req.header('content-length') ?? 0) > LIMITS.zip) throw new HttpError(400, 'The zip is larger than 5 MB.')
       const buf = Buffer.from(await c.req.arrayBuffer())
-      return c.json(stage(ctx, { files: guard(() => unzip(buf)), origin: { kind: 'local', value: (c.req.query('name') ?? 'zip').slice(0, 200) } }))
+      return c.json(stage(ctx, { files: guard(() => unzip(buf, true)), origin: { kind: 'local', value: (c.req.query('name') ?? 'zip').slice(0, 200) } }))
     }
     const b = stageBody.parse(await c.req.json())
-    if (b.files) return c.json(stage(ctx, { files: guard(() => fromFolder(b.files!)), origin: { kind: 'local', value: (b.name ?? 'folder').slice(0, 200) } }))
+    if (b.files) return c.json(stage(ctx, { files: guard(() => fromFolder(b.files!, true)), origin: { kind: 'local', value: (b.name ?? 'folder').slice(0, 200) } }))
     if (b.catalogId) return c.json(await stageOrigin(ctx, { kind: 'catalog', value: b.catalogId }))
     if (b.url) return c.json(await stageOrigin(ctx, { kind: 'url', value: b.url }, undefined, b.expectedSha256))
     throw new HttpError(400, 'Give a link, a catalog entry, a folder or a zip.')
