@@ -15,7 +15,7 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 .rail { border-right: 0; background: transparent; }
 .main {
   margin: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel);
-  background: var(--bg); overflow: hidden; box-shadow: 0 1px 2px rgba(20, 16, 40, 0.05);
+  background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
 .rail-tile.active, .rail-row.active { background: var(--accent-soft); box-shadow: none; }
@@ -30,7 +30,7 @@ html.vibrant .main { background: var(--bg); }
 a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
 a:not([class]):hover { text-decoration-color: currentColor; }
 :focus-visible { outline-color: var(--info); }
-input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 28%, transparent), inset 0 1px 2px rgba(0, 0, 0, 0.14); border-color: var(--info); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; outline: 2px solid var(--info); outline-offset: -1px; border-color: var(--info); } /* 2px outline, -1px offset on inputs: no ring glow */
 .composer:focus-within { box-shadow: var(--glass-highlight), var(--glass-shadow), 0 0 0 3px color-mix(in srgb, var(--info) 22%, transparent); }
 
 /* ---------- buttons: ink primary, flat ---------- */
@@ -114,7 +114,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 /* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
 @keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
 .modal, .palette { animation: dialog-in 200ms var(--ease-out); }
-.modal-backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); animation: fade 160ms var(--ease-out); }
+.modal-backdrop { animation: fade 160ms var(--ease-out); }
 .transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
 .approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
 .btn:active:not(:disabled) { translate: 0 1px; scale: none; }
