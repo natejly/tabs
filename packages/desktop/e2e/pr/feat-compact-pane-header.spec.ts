@@ -59,7 +59,7 @@ test('compact pane identity, compact page chip with options popover, site icon o
 
     // 3. Ask the Bot: the chat opens beside the page with a compact chip; the text option lives in a popover.
     await attachOpenPage(page, 'Icon Fixture')
-    const chip = page.locator('.page-chip')
+    const chip = page.locator('.composer .page-chip')
     await expect(chip).toContainText('Page attached')
     await expect(chip).toContainText(`127.0.0.1:${port}`)
     await expect(chip).not.toContainText('Include page text')
@@ -85,7 +85,6 @@ test('compact pane identity, compact page chip with options popover, site icon o
     // 4. Send: the bubble carries the same compact chip.
     await page.getByRole('textbox', { name: 'Message' }).fill('what is this page?')
     await page.keyboard.press('Enter')
-    await expect(chip.last()).toBeVisible()
     await expect(page.locator('.bubble.user .page-chip').last()).toContainText('Page attached')
     await shot('4-sent')
   } finally { srv.close() }
