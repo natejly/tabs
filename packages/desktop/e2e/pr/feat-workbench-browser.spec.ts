@@ -70,12 +70,11 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await page.waitForTimeout(11_000) // the Bot's grace period after a handback
   // The Bot presses Enter in a form: always asks, inline in the drawer.
   await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'browser press enter' }) // the browser is the active workspace tab: the composer is on the thread tab
-  const card = page.locator('.bt-chatcard')
+  const card = page.getByRole('group', { name: /needs you/i }) // the inline bar under the toolbar (the chat card resolves the same approval)
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card).toContainText(/needs you/i)
-  await expect(card).toContainText(/always ask/i)
+  await expect(card).toContainText(/wants to/i)
   await page.screenshot({ path: `${SHOTS}/${size}-approval-${theme}.png` })
-  await card.getByRole('button', { name: /Approve/ }).click()
+  await card.getByRole('button', { name: 'Allow' }).click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
   const drawer = page.locator('.bt-drawer')
   await expect(drawer).toHaveCount(0, { timeout: 10_000 }) // the pending card owns the drawer until it is answered
