@@ -7,9 +7,10 @@ export type AppView = ComponentType<{ plugin: AppRow; onChanged(): void; reconne
 /** Apps whose settings live in a Settings section of their own (one home); their detail page links there instead of repeating them. */
 export const MOVED_APP_VIEWS: Record<string, { page: string; label: string }> = {
   notify: { page: 'connections', label: 'Connections' },
-  briefings: { page: 'bots', label: 'Bots' },
-  backup: { page: 'privacy', label: 'Approvals & privacy' },
-  vault: { page: 'privacy', label: 'Approvals & privacy' },
+  briefings: { page: 'connections', label: 'Meetings' },
+  'boathouse-browser': { page: 'general', label: 'General' },
+  backup: { page: 'safety', label: 'Safety' },
+  vault: { page: 'safety', label: 'Safety' },
 }
 export type AppMod = { appView: AppView; showWhenNotReady?: boolean }
 

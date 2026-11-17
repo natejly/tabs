@@ -30,12 +30,10 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
     })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Notifications')
+  await openSettingsPage(page, 'Connections') // Phone alerts
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await openSettingsPage(page, 'Bots')
-  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click())) // webhooks sit under More
+  await openSettingsPage(page, 'Advanced') // 'Let other apps start routines' and the Background model are on Advanced
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
-  await openSettingsPage(page, 'Models')
   await expect(page.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // quick checks run on it; no separate switch
   await openSettingsPage(page, 'Voice')
   await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
@@ -48,18 +46,18 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Approvals & privacy') // the level select is on this page
+  await openSettingsPage(page, 'Safety') // the level is on this page
   await expect(page.getByRole('radiogroup', { name: 'Autonomy level' })).toBeVisible()
   await openSettingsPage(page, 'Agent tuning') // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await openSettingsPage(page, 'Engines & plugins') // Voice engines is a section there
+  await openSettingsPage(page, 'Engines & Macs') // Voice engines is a section there
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')
 
-  await openSettingsPage(page, 'Apps')
+  await openSettingsPage(page, 'Engines & Macs') // built-in features
   await page.getByRole('button', { name: /^Meetings/ }).click()
-  const trans = page.getByLabel('Transcription')
+  const trans = page.getByLabel('Transcription', { exact: true })
   await expect(trans).toBeVisible()
   await expect(trans.locator('option')).toHaveCount(2)
   await shot(page, 'transcription')

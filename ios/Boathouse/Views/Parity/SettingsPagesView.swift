@@ -34,7 +34,7 @@ struct SettingsPagesView: View {
                 .frame(width: 30, height: 30).background(Bean.color(e.tint), in: RoundedRectangle(cornerRadius: 8))
             Text(e.title).font(.system(size: 16)).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
-            if e.id == "privacy", state.approvalBadge > 0 {
+            if e.id == "safety", state.approvalBadge > 0 {
                 Text("\(state.approvalBadge)").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onMate)
                     .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Bean.color(e.tint), in: Capsule())
             } else if let n = detail(e.id) { Text(n).font(.system(size: 14)).foregroundStyle(Theme.text3) }
@@ -44,18 +44,17 @@ struct SettingsPagesView: View {
     }
 
     private func detail(_ id: String) -> String? {
-        id == "bots" ? "\(state.agents.filter { $0.kind == "bot" }.count)" : nil
+        nil
     }
 
     @ViewBuilder private func page(_ id: String, _ title: String) -> some View {
         switch id {
         case "general": GeneralSettingsView()
         case "bots": BotsSettingsView()
-        case "voice": Form { VoiceSettingsSection() }.parityChrome(title)
         case "memory": MemoryFilesSettingsView()
+        case "voice": Form { VoiceSettingsSection() }.parityChrome(title)
         case "connections": ConnectionsSettingsView()
-        case "privacy": AutonomySettingsView()
-        case "usage": UsageSettingsView()
+        case "safety": AutonomySettingsView()
         default: PlaceholderView(title: title)
         }
     }

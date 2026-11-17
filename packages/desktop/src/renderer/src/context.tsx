@@ -14,7 +14,7 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { parseHref } from './lib/href'
 import { isMock } from './lib/mock'
 import type { PanelItem } from './lib/panel'
-import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
+import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
@@ -27,7 +27,7 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 export type { View }
 /** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
 export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
-export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: 'general' | 'proactivity' | 'context' }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; /** Open the General tab's "More" group (a search result for the model or permissions row). */ more?: boolean }
 export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
 
 // Set by AppProvider so non-component code can `.catch(notifyError)`.
@@ -200,6 +200,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
   agentsRef.current = agents
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
   const viewRef = useRef({ view, selectedId })
   viewRef.current = { view, selectedId }
 
@@ -299,6 +301,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]
       return main ? select(main.id) : setView('chat')
+    }
+    const tab = botTabOf(target)
+    if (tab) { // Memory, routines and the rest of what belongs to one Bot live in its editor: the selected Bot's, else the main one
+      const a = agentsRef.current.filter((x) => x.kind === 'bot')
+      const bot = a.find((x) => x.id === selectedIdRef.current) ?? a.find((x) => x.isMain) ?? a[0]
+      return bot ? setEditor({ agent: bot, tab }) : undefined
     }
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }

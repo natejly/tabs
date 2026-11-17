@@ -56,7 +56,7 @@ export function ComputerSettings() {
           }}
         />
       )}
-      <BotComputers />
+      <UnusedStorage />
     </Sec>
   )
 }
@@ -80,7 +80,10 @@ function Preview({ agentId }: { agentId: string }) {
 }
 
 /** Settings › Computer › Bot computers: state, usage, memory limit, dock, snapshot, cleanup, update, reset. */
-function BotComputers() {
+export const BotComputers = ({ agentId }: { agentId: string }) => <Boxes agentId={agentId} />
+export const UnusedStorage = () => <Boxes orphans />
+
+function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: boolean }) {
   const [rows, setRows] = useState<BoxInfo[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -104,12 +107,11 @@ function BotComputers() {
   const orphan = armed?.id === '' && armed.kind === 'orphans'
   return (
     <>
-      <h3 className="item-title">Bot computers</h3>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {note && <p className="hint" role="status">{note}</p>}
-      {!rows ? null : rows.length === 0 ? <EmptyState title="No Bots yet" /> : (
+      {onlyOrphans ? null : !rows ? null : rows.filter((b) => !agentId || b.agentId === agentId).length === 0 ? <EmptyState title="No computer yet" /> : (
         <ul className="plain" data-setting="computer.boxes">
-          {rows.map((b) => {
+          {rows.filter((b) => !agentId || b.agentId === agentId).map((b) => {
             const on = b.state === 'running', mine = armed?.id === b.agentId ? armed.kind : null, off = busy !== null || b.state === 'unavailable'
             const reset = resetCopy(b.snapshotAt)
             return (
@@ -147,11 +149,11 @@ function BotComputers() {
           })}
         </ul>
       )}
-      <SettingRow setting="computer.unused-storage" label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
+      {!agentId && <SettingRow setting="computer.unused-storage" label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
         {orphan
           ? <><button className="btn sm danger" onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })}>Confirm clean up</button><button className="btn sm" onClick={() => setArmed(null)}>Cancel</button></>
           : <button className="btn sm" disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})}>Clean up unused storage</button>}
-      </SettingRow>
+      </SettingRow>}
     </>
   )
 }
