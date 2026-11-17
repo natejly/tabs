@@ -38,7 +38,7 @@ h2.gu-heading { font-size: var(--fs-5); } h3.gu-heading { font-size: var(--fs-4)
 .gu-accordion { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); }
 .gu-accordion > summary { cursor: pointer; font-weight: 500; } .gu-accordion[open] > summary { margin-bottom: var(--s-2); }
 .gu-ph { padding: var(--s-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-3); font-size: var(--fs-1); }
-.gu-skel { min-height: 16px; border-radius: var(--radius-sm); background: var(--surface-hover); animation: pulse 1.4s ease-in-out infinite; }
+.gu-skel { min-height: 16px; border-radius: var(--radius-sm); background: var(--surface-hover); animation: dot-pulse 1.4s ease-in-out infinite; }
 .gu-skel.tall { min-height: 96px; }
 .gu-heavy { padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-1); }
 
