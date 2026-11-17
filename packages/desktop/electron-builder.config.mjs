@@ -9,15 +9,19 @@ const bin = resolve(import.meta.dirname, '../../.stage/bin')
 const wakeBin = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'
 const sttBin = 'boathouse-stt.app/Contents/MacOS/boathouse-stt'
 const actBin = 'boathouse-act.app/Contents/MacOS/boathouse-act'
+// The Computer Use helper: its main executable and the two bundled agent-desktop Mach-Os are signed individually, then the bundle seals them (the daemon pins its designated requirement: docs/shipping.md).
+const cuaApp = 'Boathouse Computer Use.app'
+const cuaBins = [`${cuaApp}/Contents/MacOS/boathouse-computeruse`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-darwin-arm64`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-macos-helper-darwin-arm64`]
 const binaries = [
   'Contents/Resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app' && f !== 'boathouse-stt.app' && f !== 'boathouse-act.app').map((f) => `Contents/Resources/bin/${f}`) : []),
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app' && f !== 'boathouse-stt.app' && f !== 'boathouse-act.app' && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
   ...(existsSync(resolve(bin, wakeBin)) ? [`Contents/Resources/bin/${wakeBin}`] : []),
   ...(existsSync(resolve(bin, sttBin)) ? [`Contents/Resources/bin/${sttBin}`] : []),
   ...(existsSync(resolve(bin, actBin)) ? [`Contents/Resources/bin/${actBin}`] : []),
+  ...cuaBins.filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
 ]
 
 export default {

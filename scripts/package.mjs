@@ -51,9 +51,17 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-render', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app']) { // built by the desktop build; signed with the app via Resources/bin
+for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-render', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app', 'boathouse-act.app', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
+}
+// The dev-only "same user is enough" switch must never ship: strip it from the staged helper before electron-builder signs it, and fail if it is still there.
+const cuaPlist = `${stage}/bin/Boathouse Computer Use.app/Contents/Info.plist`
+if (existsSync(cuaPlist)) {
+  try { execFileSync('plutil', ['-remove', 'BHDevAllowSameUser', cuaPlist]) } catch { /* key absent */ }
+  let left = true
+  try { execFileSync('plutil', ['-extract', 'BHDevAllowSameUser', 'raw', '-o', '-', cuaPlist], { stdio: 'pipe' }) } catch { left = false } // exits non-zero when the key is gone
+  if (left) throw new Error('BHDevAllowSameUser is still in the staged Boathouse Computer Use Info.plist')
 }
 mkdirSync(`${stage}/canvas-kit`, { recursive: true })
 cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
