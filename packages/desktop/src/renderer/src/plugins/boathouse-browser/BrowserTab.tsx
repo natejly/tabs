@@ -1,9 +1,11 @@
-import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval, type Presentation } from '@boathouse/protocol'
+import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
 import { api, errText, req } from '../../api'
+import { pendingFor, draftEdits, draftOf, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
+import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
+import { useCloseItem } from '../../components/useCloseItem'
 import { Icon } from '../../components/icons'
 import { approvalErr } from '../../components/entries/ApprovalCardView'
-import { ApprovalCard } from '../../components/entries/ApprovalCard'
 import { useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { emit } from '../../lib/bus'
@@ -19,43 +21,58 @@ import './browsertab.css'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
-/** The pending always-asks card for this Bot's browser, plus the plain-words detail the transcript card carries (never invented here). */
-function useBrowserApproval(agentId: string) {
-  const [pend, setPend] = useState<PendingApproval | null>(null)
+/** The oldest approval this Bot has waiting, plus the transcript entry that carries its plain-words detail and any draft (never invented here). */
+function useApprovalBar(agentId: string) {
+  const pend = pendingFor(usePendingApprovals(), agentId)
   const [pres, setPres] = useState<Record<string, Approval | undefined>>({})
-  const load = useCallback(() => { api.pendingApprovals().then((l) => setPend(l.find((a) => a.agentId === agentId && a.toolName === 'boathouse_browser') ?? null)).catch(() => {}) }, [agentId])
-  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
+  const id = pend?.approvalId
+  useEffect(() => { // the entry may have arrived before this tab was open: read it from the transcript
+    if (!id) return
+    let dead = false
+    api.transcript(agentId, undefined, 40).then((r) => { if (dead) return; const e = r.entries.find((x) => x.body.kind === 'approval' && x.body.approvalId === id); if (e) setPres((p) => ({ ...p, [id]: e.body as Approval })) }).catch(() => {})
+    return () => { dead = true }
+  }, [id, agentId])
   useEvents({
     agentId,
     onMessage: (m) => {
       if (m.channel !== 'entry' || m.data.agentId !== agentId || m.data.body.kind !== 'approval') return
       const b = m.data.body
       setPres((p) => ({ ...p, [b.approvalId]: b }))
-      load()
+      refreshPending()
     },
   }, [agentId])
-  const body = pend ? pres[pend.approvalId] : undefined
-  return { pend, body, pres: body?.presentation, load }
+  return { pend, body: id ? pres[id] : undefined }
 }
 
-function ApprovalPanel({ a, body, pres, bot, done, agentId }: { a: PendingApproval; body?: Approval; pres?: Presentation; bot: string; done(): void; agentId: string }) {
-  // The same card the chat shows (Bot color, Esc/Enter, errors), when its transcript entry has arrived; the plain fallback only covers the moment before.
-  if (body?.status === 'pending') return <div className="bt-chatcard"><ApprovalCard approval={body} agentId={agentId} /></div>
+/**
+ * The inline bar under the toolbar while the Bot waits on you: "<Bot> wants to ..." with Deny / Allow, or, when the approval already carries a drafted message,
+ * the draft with Edit / Send. It resolves the same approval as the chat card; either place works.
+ */
+export function ApprovalBar({ name, pend, body }: { name: string; pend: PendingApproval; body?: Approval }) {
+  const draft = draftOf(body)
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(draft?.body ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const go = (r: 'allow-once' | 'deny') => { setBusy(true); setErr(null); api.resolveApproval(a.approvalId, r, a.actionHash).then(done).catch((e) => setErr(approvalErr(e))).finally(() => setBusy(false)) }
-  const rows = pres?.fields?.length ? pres.fields : [{ label: 'Action', value: a.summary }]
+  useEffect(() => { setText(draft?.body ?? ''); setEditing(false); setErr(null) }, [pend.approvalId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (r: 'allow-once' | 'deny') => {
+    setBusy(true); setErr(null)
+    const edits = r === 'allow-once' && draft && text !== draft.body ? draftEdits(draft, text) : undefined
+    api.resolveApproval(pend.approvalId, r, pend.actionHash, edits).then(refreshPending).catch((e) => setErr(approvalErr(e))).finally(() => setBusy(false))
+  }
+  const line = draft ? `${name} drafted a message${draft.to.length ? ` to ${draft.to.join(', ')}` : ''}` : `${name} wants to ${wantsTo(pend, body?.presentation?.title)}`
   return (
-    <div className="bt-approval" role="group" aria-label={`${bot} needs you`}>
-      <div className="bt-kicker warn">NEEDS YOU</div>
-      <div className="bt-approval-title">{pres?.title ?? a.title}</div>
-      <div className="bt-rows">{rows.map((r) => <div key={r.label} className="bt-row"><span>{r.label}</span><span className="truncate" title={r.value}>{r.value}</span></div>)}</div>
-      <div className="bt-note">{pres?.warning ?? 'Sends, payments and sign-ins always ask, even on Act on its own or on an allowed site.'}</div>
-      {err && <div className="bt-err" role="alert">{err}</div>}
-      <div className="bt-actions">
-        <button type="button" className="bt-btn warn" disabled={busy} onClick={() => go('allow-once')}>Approve</button>
-        <button type="button" className="bt-btn ghost" disabled={busy} onClick={() => go('deny')}>Not now</button>
+    <div className="bt-need" role="group" aria-label={`${name} needs you`} data-draft={draft ? '' : undefined}>
+      <div className="bt-need-t">
+        <span className="truncate">{line}</span>
+        {draft && !editing && <span className="bt-need-s truncate" title={draft.body}>{draft.subject ? `${draft.subject}: ` : ''}{draft.body.replace(/\s+/g, ' ')}</span>}
+        {draft && editing && <input className="bt-need-in" aria-label="Edit the draft" value={text} onChange={(e) => setText(e.target.value)} autoFocus />}
+        {err && <span className="bt-need-e" role="alert">{err}</span>}
       </div>
+      {draft
+        ? <button type="button" className="bt-btn" disabled={busy} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>Edit</button>
+        : <button type="button" className="bt-btn" disabled={busy} onClick={() => go('deny')}>Deny</button>}
+      <button type="button" className="bt-btn primary" disabled={busy} onClick={() => go('allow-once')}>{draft ? 'Send' : 'Allow'}</button>
     </div>
   )
 }
@@ -85,7 +102,7 @@ function AboutPop({ name, chip, onClose, anchor, desktop }: { name: string; chip
  * elsewhere frames arrive over the plugin's socket and the owner's mouse and keys go back only while "Take over" is on (the Bot's tool calls are held by the same
  * switch). `pageKey`: a specific Bot tab (kind `botweb`); without it, the tab the Bot last acted on (kind `browser`). Page text and addresses are page data: text only.
  */
-export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, onTitle }: { agentId: string; tabId?: string; /** A specific Bot tab to show (its BotWebHost key). */ pageKey?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string; /** Set for a tab that came from a Browser tab: replaces it with a Browser tab at the Bot's current address. */ onTakeBack?: (url: string) => void | Promise<void>; onTitle?: (title: string) => void }) {
+export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeBack, onTitle }: { agentId: string; /** The Stage item this page is, for its Done state. */ tabId?: string; /** A specific Bot tab to show (its BotWebHost key). */ pageKey?: string; /** Open this public address in the Bot's browser once, when the tab mounts. */ openUrl?: string; /** Set for a tab that came from a Browser tab: replaces it with a Browser tab at the Bot's current address. */ onTakeBack?: (url: string) => void | Promise<void>; onTitle?: (title: string) => void }) {
   const { agents, toast, navigate } = useApp()
   const bot: Agent | undefined = agents.find((a) => a.id === agentId)
   const name = bot?.name ?? 'the Bot'
@@ -99,7 +116,10 @@ export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, on
     opened.current = true
     req('POST', `/api/boathouse-browser/${encodeURIComponent(agentId)}/open`, { url: openUrl }).catch((e) => toast(errText(e)))
   }, [openUrl, enabled, agentId, toast])
-  const appr = useBrowserApproval(agentId)
+  const appr = useApprovalBar(agentId)
+  const { done } = useBrowserStates()
+  const close = useCloseItem()
+  const [tell, setTell] = useState('')
   const [steps, setSteps] = useState(false)
   const [info, setInfo] = useState(false)
   const bar = useRef<HTMLDivElement>(null)
@@ -125,7 +145,7 @@ export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, on
   const working = bot?.status === 'working' || bot?.status === 'thinking'
   const acted = !entry || entry.wc === undefined || !state?.tabId || `t${entry.wc}` === state.tabId // the tab the Bot last acted on
   const lines = useMemo(() => foldSteps(state?.steps ?? []), [state?.steps])
-  const drawer = steps || !!appr.pend
+  const drawer = steps
 
   const sizeRef = useRef(frame)
   sizeRef.current = frame
@@ -175,7 +195,9 @@ export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, on
   const addrP = addrParts(url)
   const chip = state ? allowChip(state) : null
   const canBack = state?.desktop ? !!page?.canBack : !!state?.canBack, canFwd = state?.desktop ? !!page?.canForward : !!state?.canForward
+  const needs = !!appr.pend && acted // the Bot waits on you in this tab
   const driving = working && !held && acted
+  const isDone = !!tabId && !!done[tabId] && !held && !working && !needs
   const face = bot ? <Avatar agent={bot} size={20} /> : null
   return (
     <div className={`bt bot-scope${onTakeBack ? ' handed' : ''}`} style={botStyleOf(bot)}>
@@ -190,21 +212,27 @@ export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, on
             : <span className="bt-addr-text truncate" title={url}>{url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running || state?.desktop ? 'Blank page' : 'Not open'}</span>}</span>}
         </form>
         {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
-        <div className={`bt-ctl${held ? ' you' : ''}`} role="group" aria-label="Control">
+        <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
           {held ? <>
             <span className="bt-ctl-t">You have control</span>
             <button type="button" className="bt-btn" onClick={() => send({ t: 'control', on: false })}>Give back</button>
+          </> : isDone ? <>
+            <span className="bt-done" role="img" aria-label="Done"><Icon name="check" size={10} /></span>
+            <span className="bt-ctl-t">Done</span><span className="bt-muted">·</span>
+            <button type="button" className="bt-btn" onClick={() => clearDone(tabId!)}>Keep tab</button>
+            <button type="button" className="bt-btn" onClick={() => close(tabId!)}>Close</button>
           </> : <>
-            {face}
-            <span className="bt-ctl-t">{state?.handoff ? `${name} needs you here` : driving ? `${name} is driving` : `${name}’s tab`}</span>
+            {needs ? <span className="bt-needs-dot" aria-hidden="true" /> : face}
+            <span className="bt-ctl-t">{needs || state?.handoff ? `${name} needs you${needs ? '' : ' here'}` : driving ? `${name} is driving` : `${name}’s tab`}</span>
             <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => send({ t: 'control', on: true })}>Take over</button>
-            {driving && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
+            {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
         </div>
         <button type="button" className={`bt-btn steps${drawer ? ' on' : ''}`} aria-expanded={drawer} onClick={() => setSteps((v) => !v)}>Steps{lines.length > 0 && <span className="bt-count">{lines.length}</span>}</button>
         <Tip label="About this browser"><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label="About this browser" aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
         {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} />}
       </div>
+      {needs && appr.pend && <ApprovalBar name={name} pend={appr.pend} body={appr.body} />}
       <div className="bt-body">
         <div className="bt-main">
           <div ref={stage} className={`bt-stage${held ? ' held' : ''}`} tabIndex={held ? 0 : -1} onKeyDown={key} onKeyUp={key} aria-label={held ? 'Page: you are driving' : 'Page: view only'}
@@ -225,12 +253,18 @@ export function BrowserTab({ agentId, pageKey: fixedKey, openUrl, onTakeBack, on
           <aside className="bt-drawer" aria-label="Steps">
             <div className="bt-dhead"><span className="bt-dt truncate">Steps · {name}</span><button type="button" className="bt-icon sm" aria-label="Close Steps" onClick={() => setSteps(false)}><Icon name="x" size={12} /></button></div>
             <div className="bt-dbody">
-              {appr.pend && <ApprovalPanel a={appr.pend} body={appr.body} pres={appr.pres} bot={name} done={appr.load} agentId={agentId} />}
               {lines.length === 0
                 ? <p className="bt-muted">No steps yet. They appear as {name} uses the browser.</p>
                 : <ol className="bt-steps">{lines.map((l) => <li key={l.id} className={`bt-step ${l.state === 'error' ? 'err' : l.state === 'current' ? (working && !held ? 'cur' : 'paused') : 'done'}`}><span className="bt-dot" /><span className="bt-step-t">{l.text}</span>{l.n > 1 && <span className="bt-rep">×{l.n}</span>}</li>)}</ol>}
             </div>
-            <div className="bt-dfoot"><div className="bt-muted">Repeated steps are folded into one line.</div></div>
+            <div className="bt-dfoot">
+              <div className="bt-muted">Repeated steps are folded into one line.</div>
+              {/* Steers the run from here: the same send the composer makes while a run is going, so the Bot is not stopped. */}
+              <form className="bt-tell" onSubmit={(e) => { e.preventDefault(); const t = tell.trim(); if (!t) return; setTell(''); api.sendPrompt(agentId, t).catch((err) => toast(errText(err))) }}>
+                <input value={tell} onChange={(e) => setTell(e.target.value)} placeholder={`Tell ${name}…`} aria-label={`Tell ${name}`} />
+                <button type="submit" className="bt-icon" aria-label={`Send to ${name}`} disabled={!tell.trim()}><Icon name="send" size={14} /></button>
+              </form>
+            </div>
           </aside>
         )}
       </div>
