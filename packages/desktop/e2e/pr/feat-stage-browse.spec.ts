@@ -9,7 +9,7 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/stage-browse'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
-  srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(req.url === '/two' ? '<title>Second page</title><p>two</p>' : '<title>Lisbon in 3 days</title><p style="font:20px sans-serif">travel guide</p>') })
+  srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(req.url === '/two' ? '<title>Second page</title><p>two</p>' : '<title>Lisbon in 3 days</title><body style="margin:0;font:20px sans-serif;background:linear-gradient(90deg,#cfe8ff,#ffd9b8)"><p style="margin:24px">travel guide</p><p style="position:absolute;right:48px;top:96px;font-size:48px">right edge</p>') })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`
 })
@@ -29,7 +29,7 @@ async function openPage(page: import('@playwright/test').Page, url = base + '/')
 
 test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Hand to <Bot> opens the sheet and its buttons are reachable', async ({ page, theme, size: vp }) => {
   mkdirSync(SHOTS, { recursive: true })
-  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` })
+  const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   await openPage(page)
   const bar = page.getByRole('toolbar', { name: 'Browser' })
   expect((await bar.boundingBox())!.height).toBe(40)
@@ -53,14 +53,23 @@ test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Ha
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
   await shot('hand-sheet')
+  // the sheet's fields follow the scale: radius 8, no glow ring, the 2px solid outline on focus; the copy is one helper and one note
+  for (const f of [sheet.getByLabel(/^What should .* do\?$/), sheet.getByLabel('Hand to')]) {
+    await f.focus()
+    const st = await f.evaluate((e) => { const c = getComputedStyle(e); return { r: c.borderRadius, shadow: c.boxShadow, ow: c.outlineWidth, os: c.outlineStyle } })
+    expect(st.r).toBe('8px'); expect(st.shadow).toBe('none'); expect(st.ow).toBe('2px'); expect(st.os).toBe('solid')
+  }
+  await expect(sheet.locator('.hos-note')).toHaveCount(1)
+  await expect(sheet.locator('.hos-note')).toContainText('uses its own browser and never sees your passwords. Take it back any time.')
+  await expect(sheet.locator('.hos-hint')).toHaveText('Copies only this site’s login. It stays on this Mac.')
   await sheet.getByRole('button', { name: 'Hand off' }).click({ trial: true })
   await sheet.getByRole('button', { name: 'Cancel' }).click()
   await expect(sheet).toHaveCount(0)
 })
 
-test('Focus page: the Stage fills the window, the chat is a 48px strip, ⌘. slides it over as a drawer, ⌘\\ hides the rail', async ({ page, theme, size: vp }) => {
+test('Focus page: the Stage fills the window, the chat is a 48px strip, ⌘J slides it over as a drawer, ⌘\\ hides the rail', async ({ page, theme, size: vp }) => {
   await openPage(page)
-  const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` })
+  const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   const stage = page.locator('.chat-stage')
   await page.getByRole('button', { name: 'Focus page' }).click()
   if (vp.width < 1000) { // 900px: the Stage already has the window, there is no strip to make
@@ -73,13 +82,13 @@ test('Focus page: the Stage fills the window, the chat is a 48px strip, ⌘. sli
   const st = (await page.locator('aside.stage').boundingBox())!, cs = (await stage.boundingBox())!
   expect(st.width).toBeGreaterThan(cs.width - 60)
   await shot('focus-page')
-  // ⌘. brings the chat over the page, again closes it
-  await page.keyboard.press(`${MOD}+.`)
+  // ⌘J brings the chat over the page, again closes it
+  await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.waitForTimeout(400) // the slide has finished
   await shot('focus-drawer')
-  await page.keyboard.press(`${MOD}+.`)
+  await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
   await page.locator('.cs-strip').click() // the strip opens it too; Esc closes it
   await expect(page.locator('.cs-chat.drawer')).toBeVisible()
@@ -162,6 +171,23 @@ test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toa
     await call(env, 'POST', '/api/approvals/deny-all').catch(() => {})
     await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), approvalModes: cfg.approvalModes, assistant: cfg.assistant, autonomyOverride: cfg.autonomyOverride }).catch(() => {})
   }
+})
+
+test('⌘. stops the run in Focus page, exactly as everywhere: it never opens the drawer', async ({ page, env }) => {
+  test.setTimeout(90_000)
+  const before = readFileSync(env.fakeScript, 'utf8')
+  try {
+    writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-hold': { match: 'sbrowse hold', tool: 'calendar_list', input: {}, holdMs: 25_000 } }, null, 2))
+    await openPage(page)
+    const id = (await page.locator('.rail .rail-bot').first().getAttribute('data-id'))!
+    await page.getByRole('button', { name: 'Focus page' }).click()
+    await call(env, 'POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sbrowse hold' })
+    const status = async () => ((await call(env, 'GET', '/api/agents')) as { id: string; status: string }[]).find((a) => a.id === id)!.status
+    await expect.poll(status, { timeout: 20_000 }).not.toBe('idle') // the run is going
+    await page.keyboard.press(`${MOD}+.`)
+    await expect.poll(status, { timeout: 20_000, message: '⌘. stopped the run' }).toBe('idle')
+    await expect(page.locator('.cs-chat.drawer')).toHaveCount(0) // and did not turn into "open the chat"
+  } finally { writeFileSync(env.fakeScript, before); await call(env, 'POST', '/api/approvals/deny-all').catch(() => {}) }
 })
 
 test('radius scale: Open and the Library Upload button are 8px controls, not pills', async ({ page, size: vp }) => {
