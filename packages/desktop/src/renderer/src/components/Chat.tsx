@@ -43,6 +43,7 @@ import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/status
 import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
+import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { appKey, inEditor } from '../lib/inEditor'
@@ -410,6 +411,7 @@ export function Chat({ header: crewHeader, readOnly = false }: { header?: (toggl
           }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {!readOnly && <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)!.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}
