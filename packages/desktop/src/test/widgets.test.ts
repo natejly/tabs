@@ -5,14 +5,13 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { isWidgetUrl } from '@boathouse/protocol'
-import { renderers as botintro, saveInput } from '../renderer/src/plugins/botintro/widgets'
 import { renderers as core } from '../renderer/src/plugins/core/widgets'
 import { renderers as google } from '../renderer/src/plugins/google/widgets'
 import { renderers as imessage } from '../renderer/src/plugins/imessage/widgets'
 import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
 import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
 
-const all = { ...botintro, ...core, ...google, ...imessage }
+const all = { ...core, ...google, ...imessage }
 const calls: string[] = []
 const act = async (a: string) => (calls.push(a), true)
 const html = (type: string, data: unknown, state: WidgetProps['state'] = 'active') =>
@@ -25,8 +24,6 @@ const email = (o: object = {}) => ({ id: 'a', threadId: 't', from: { name: 'Sam'
 const thr = (o: object = {}) => ({ id: 'c1', title: 'Sam', handles: ['+15550100'], isGroup: false, lastAt: Date.now(), unread: 1, last: 'see you at 5', ...o })
 const msg = (i: number, o: object = {}) => ({ id: i, thread: 'c1', fromMe: i % 2 === 0, sender: 'Sam', at: Date.UTC(2026, 9, 20 + (i >> 2), 14, i), text: `m${i}`, attachments: 0, ...o })
 const fixtures: Record<string, unknown[]> = {
-  'botintro.offer': [{ title: 'Set me up?' }, { title: long, body: long }, { title: evil + rtl, body: rtl }],
-  'botintro.summary': [{ role: 'r', tasks: '', scope: '' }, { role: long, tasks: long, scope: evil + rtl, checkInMinutes: 90 }],
   'imessage.threads': [{ threads: [] }, { threads: [thr(), thr({ title: long, last: long, unread: 0 }), thr({ title: evil + rtl, last: '<img src=x onerror=alert(1)>', handles: [] })], stale: true }, { threads: Array.from({ length: 200 }, (_, i) => thr({ id: `t${i}` })) }, { threads: [null, 5, 'x', { lastAt: 'bad' }] }],
   'imessage.thread': [
     { thread: thr(), messages: [] },
@@ -240,21 +237,4 @@ test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, col
 test('imessage threads: one row per thread with snippet and unread dot', () => {
   const out = html('imessage.threads', { threads: [thr(), thr({ id: 'c2', title: 'Ann', unread: 0 })] })
   assert.match(out, /Sam/); assert.match(out, /see you at 5/); assert.equal(out.match(/unread-dot/g)?.length, 1)
-})
-
-test('botintro: offer and summary register; summary shows editable fields only while active', () => {
-  assert.ok(botintro['botintro.offer'] && botintro['botintro.summary'])
-  const offer = html('botintro.offer', { title: 'Set me up?', body: 'A few questions' })
-  assert.match(offer, /Ask me/); assert.match(offer, /No thanks/)
-  assert.doesNotMatch(html('botintro.offer', { title: 'x' }, 'done'), /<button/)
-  const d = { role: 'Chief of staff', tasks: 'Triage mail', scope: 'No spending', checkInMinutes: 120 }
-  const out = html('botintro.summary', d)
-  assert.match(out, /maxLength="32"/i); assert.match(out, /<textarea/); assert.match(out, /Every 2 hours/); assert.match(out, /Don&#x27;t save/)
-  assert.match(html('botintro.summary', { ...d, checkInMinutes: 0 }), /No scheduled check-ins/)
-  const ro = html('botintro.summary', d, 'done')
-  assert.doesNotMatch(ro, /<textarea|<input|<button/); assert.match(ro, /Triage mail/)
-})
-
-test('botintro: save sends the edited values', () => {
-  assert.deepEqual(saveInput(' Editor ', 'a\nb', 'c'), { role: 'Editor', tasks: 'a\nb', scope: 'c' })
 })

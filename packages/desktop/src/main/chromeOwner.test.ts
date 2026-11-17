@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
 import { bookmarksOf, cookieToDetails, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
@@ -200,4 +201,14 @@ test('homeSites: first bookmarks and the latest distinct pages; nothing imported
   const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'Mail', url: 'https://mail.test/', at: 1 }], history: [h('https://mail.test/', 9), h('https://a.test/', 5), h('https://b.test/', 7)] })
   assert.deepEqual(r.favorites.map((x) => x.title), ['Mail'])
   assert.deepEqual(r.recent.map((x) => x.url), ['https://b.test/', 'https://a.test/']) // newest first, the bookmarked address is not repeated
+})
+
+test('under BOATHOUSE_E2E=1 the real Chrome folder is never used: no override means an empty temp root, an override wins', () => {
+  const real = join(process.env.HOME ?? '/', 'Library', 'Application Support', 'Google', 'Chrome')
+  const e2e = resolveChromeRoot({ BOATHOUSE_E2E: '1' })
+  assert.ok(e2e && e2e !== real && e2e.startsWith(tmpdir()))
+  assert.deepEqual(readProfiles(e2e).map((p) => p.dir), ['Default']) // the built-in empty fallback, not a real profile list
+  assert.equal(readProfiles(e2e)[0]?.email, undefined)
+  assert.equal(resolveChromeRoot({ BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: '/fixture' }), '/fixture')
+  assert.equal(resolveChromeRoot({}), undefined)
 })

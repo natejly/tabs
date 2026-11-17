@@ -10,7 +10,7 @@ Automated checks live in `packages/server/src/personas/scenarios.test.ts` and `p
 
 ### Day
 
-1. First open. A fresh install (`show` on `GET /api/onboarding`, `packages/server/src/plugins/onboarding/index.ts`) posts a setup card into the main Bot's chat (`Onboarding.tsx` starts that and does not open the tour). With Dev mode off the card is one screen: "Welcome", "Hold the microphone and say what you need.", "Got it" (`packages/desktop/src/renderer/src/widgets/onboarding/index.tsx`, copy in `lib/plain.ts`). Got it calls the `finish` action, which completes setup from whatever step the server is on, including the first one (`onboarding/index.ts`).
+1. First open. A fresh data root (`show` on `GET /api/onboarding`, `packages/server/src/plugins/onboarding/`) opens the four-screen first run (`components/onboarding/Onboarding.tsx`): Welcome, Connect a model, Bring your browser, Meet your first Bot. Every screen can be skipped, "Skip setup" is always visible, and quitting resumes at the same step. An existing install is never shown it; Settings, General, "Run setup again" reopens it.
 2. The chat is "Say hello to …". Typing "help me" or "what is this?" answers locally: hold fn, or tap the microphone (`lib/helpme.ts`). Enter sends. The microphone button is the large one (`Composer.tsx`).
 3. The left rail is Bots, Inbox, Files, Settings (`Sidebar.tsx`). Inbox is "things waiting for you." Files is saved notes and documents.
 4. Settings lists General, Appearance, Apps, and Devices, each with one plain line (`Settings.tsx`, `lib/plain.ts`). General is phone alerts and Dev mode. Memory, Quick checks, and the morning note are on General only while Dev mode is on.
@@ -109,7 +109,7 @@ Claude Code sessions, terminals, worktrees. Dev mode is on, so Coding, Computer,
 
 ### Day
 
-1. A Research starter Bot looks things up and writes a short summary (`onboarding/flow.ts` template: memory, web, retrieval, files, docs). Empty-chat chips are "Look this up and summarize it", "Compare two options", "What changed about this recently" (`lib/starters.ts`).
+1. Every empty chat shows "What can I do for you?" and six starter cards (`lib/starterCards.ts`). A card only fills the composer; nothing is sent until the owner presses send.
 2. `web_search` returns titles, links, and snippets. `web_fetch` is an http(s) GET that refuses private and loopback addresses (`plugins/web/tools.ts`).
 3. Files the Bot writes are real files under the Bot's folder. `file_search` finds text in them (`plugins/files/tools.ts`). Retrieval indexes files and memory for meaning search and has no tools of its own (`plugins/retrieval/index.ts`); `file_search` uses it when a provider is on.
 4. A longer report is `write_document`. Markdown becomes a Bot file named from the title; tsx becomes a canvas (`tools/documents.ts`). It opens beside the chat.

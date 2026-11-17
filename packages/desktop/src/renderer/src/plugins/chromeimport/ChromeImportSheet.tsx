@@ -9,11 +9,11 @@ import './chromeimport.css'
  * "Bring your Chrome into Boathouse": profile, what to bring, progress, then counts. The import runs in desktop main (window.desktop.chromeOwner);
  * nothing here sees a password or cookie value, and nothing talks to a Bot or a model. `onOpenFavorites` fires from the done state's "Open my favorites".
  */
-export function ChromeImportSheet({ onClose, onImported, onOpenFavorites }: { onClose(): void; onImported?(c: OwnerCounts): void; onOpenFavorites?(): void }) {
+export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline = false }: { onClose(): void; onImported?(c: OwnerCounts): void; onOpenFavorites?(): void; /** First-run step: the same body in the page instead of a Modal. Skip and Continue both call `onClose`. */ inline?: boolean }) {
   const api = window.desktop.chromeOwner
   const [profiles, setProfiles] = useState<OwnerProfile[]>([])
   const [profile, setProfile] = useState('Default')
-  const [want, setWant] = useState<OwnerWant>({ cookies: true, passwords: true, bookmarks: true, history: true })
+  const [want, setWant] = useState<OwnerWant>({ cookies: true, passwords: false, bookmarks: true, history: true })
   const [phase, setPhase] = useState<'pick' | 'run' | 'done'>('pick')
   const [at, setAt] = useState<keyof OwnerWant | null>(null)
   const [res, setRes] = useState<{ counts: OwnerCounts; skipped: number; want: OwnerWant } | null>(null)
@@ -32,11 +32,10 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites }: { on
     setRes({ counts: r.counts, skipped: r.skipped, want: { ...want } })
     setPhase('done'); onImported?.(r.counts)
   }
-  const title = phase === 'run' ? 'Importing from Chrome' : phase === 'done' ? 'Imported from Chrome' : 'Bring your Chrome into Boathouse'
-  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? 'Boathouse is ready to use as your browser.' : 'Pick a profile and what to bring over.'
+  const title = phase === 'run' ? 'Importing from Chrome' : phase === 'done' ? 'Imported from Chrome' : inline ? 'Bring your browser' : 'Bring your Chrome into Boathouse'
+  const sub = phase === 'run' ? 'This takes a few seconds.' : phase === 'done' ? (inline ? 'You are signed in where you were in Chrome.' : 'Boathouse is ready to use as your browser.') : inline ? 'Optional. Import from Chrome so you stay signed in. Boathouse is your browser too.' : 'Pick a profile and what to bring over.'
   const now = Math.max(0, steps.findIndex((s) => s.key === at))
-  return (
-    <Modal title={title} onClose={onClose} size="sm" dismissable={phase !== 'run'}>
+  const body = (
       <div className="cis">
         <p className="cis-sub">{sub}</p>
         {err && <Banner kind="error" onDismiss={() => setErr('')}>{err}</Banner>}
@@ -50,12 +49,12 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites }: { on
             </label>
             <div className="cis-wants">
               {WANTS.map((w) => (
-                <label key={w.key} className="cis-want"><input type="checkbox" checked={want[w.key]} onChange={(e) => setWant({ ...want, [w.key]: e.target.checked })} /><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></label>
+                <label key={w.key} className="cis-want check"><input type="checkbox" checked={want[w.key]} onChange={(e) => setWant({ ...want, [w.key]: e.target.checked })} /><span><strong>{w.title}</strong><span className="cis-s">{w.sub}</span></span></label>
               ))}
             </div>
             <p className="cis-note">{STAYS_LOCAL}</p>
             <p className="cis-note">{KEYCHAIN_NOTE}</p>
-            <div className="cis-act"><button type="button" className="btn sm" onClick={onClose}>Cancel</button><button type="button" className="btn sm primary" disabled={!steps.length} onClick={() => void go()}>Import</button></div>
+            <div className="cis-act"><button type="button" className="btn sm" onClick={onClose}>{inline ? 'Skip for now' : 'Cancel'}</button><button type="button" className="btn sm primary" disabled={!steps.length} onClick={() => void go()}>Import</button></div>
           </>
         )}
         {phase === 'run' && (
@@ -74,12 +73,13 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites }: { on
             {res.skipped > 0 && <p className="cis-note">{res.skipped.toLocaleString('en-US')} cookies could not be read.</p>}
             <p className="cis-note">Remove it any time in Settings, Browser. Your Chrome profile is not touched.</p>
             <div className="cis-act">
-              <button type="button" className="btn sm" onClick={onClose}>Done</button>
-              {res.want.bookmarks && <button type="button" className="btn sm primary" onClick={() => { onOpenFavorites?.(); onClose() }}>Open my favorites</button>}
+              <button type="button" className={inline ? 'btn sm primary' : 'btn sm'} onClick={onClose}>{inline ? 'Continue' : 'Done'}</button>
+              {!inline && res.want.bookmarks && <button type="button" className="btn sm primary" onClick={() => { onOpenFavorites?.(); onClose() }}>Open my favorites</button>}
             </div>
           </>
         )}
       </div>
-    </Modal>
   )
+  if (inline) return <section className="cis cis-inline" aria-label={title}><h2 className="cis-title">{title}</h2>{body}</section>
+  return <Modal title={title} onClose={onClose} size="sm" dismissable={phase !== 'run'}>{body}</Modal>
 }

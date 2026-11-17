@@ -5,7 +5,6 @@ import { test } from 'node:test'
 import { collectAppViews } from '../renderer/src/components/apps/viewsLib'
 import { pluginDesktops } from '../renderer/src/plugins/registry'
 import { renderers as coreNew } from '../renderer/src/plugins/core/widgets'
-import { renderers as botNew } from '../renderer/src/plugins/botintro/widgets'
 import { renderers as imNew } from '../renderer/src/plugins/imessage/widgets'
 import * as imMsgNew from '../renderer/src/plugins/imessage/messages'
 import * as devNew from '../renderer/src/plugins/devices/devices'
@@ -14,7 +13,7 @@ const R = path.join(import.meta.dirname, '../renderer/src')
 const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 const ids = (file: RegExp): string[] => fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.readdirSync(path.join(R, 'plugins', d.name)).some((f) => file.test(f))).map((d) => d.name).sort()
 
-const OLD_WIDGETS = ['ambition', 'botintro', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings', 'onboarding']
+const OLD_WIDGETS = ['ambition', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings']
 const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'meetings', 'backup', 'briefings', 'chromectl', 'boathouse-browser']
 
 test('every widget folder of the old registry has a plugins/<id>/widgets module', () => {
@@ -24,7 +23,7 @@ test('every widget folder of the old registry has a plugins/<id>/widgets module'
 
 test('old widget/lib shim files are gone and the plugin modules export values', () => {
   for (const f of ['widgets/core/index.tsx', 'widgets/botintro/index.tsx', 'widgets/imessage/index.ts', 'widgets/imessage/messages.tsx', 'lib/devices.ts']) assert.ok(!fs.existsSync(path.join(R, f)), f)
-  for (const r of [coreNew, botNew, imNew]) assert.ok(Object.keys(r).length > 0)
+  for (const r of [coreNew, imNew]) assert.ok(Object.keys(r).length > 0)
   for (const m of [devNew, imMsgNew]) assert.ok(Object.keys(m).length > 0)
 })
 
