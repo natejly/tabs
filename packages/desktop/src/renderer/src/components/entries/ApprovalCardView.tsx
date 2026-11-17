@@ -16,6 +16,34 @@ import { CALLS } from '../../lib/bean'
 
 type Approval = Extract<EntryBody, { kind: 'approval' }>
 
+const PREVIEW_LABEL = /^(command|content|body|message|text|code|change|instructions)$/i
+const PREVIEW_MONO = /^(command|content|code|change)$/i
+const PREVIEW_LINES = 4
+
+/** What the owner is about to send, write or run, shown without opening anything: the first 4 lines (monospace for commands and files), a fade and "Show all" when there is more. Null for an approval with no content (open a site). */
+export function previewOf(p: Approval['presentation']): { label: string; text: string; mono: boolean; long: boolean } | null {
+  const f = p?.fields?.find((x) => PREVIEW_LABEL.test(x.label) && x.value.trim())
+  if (!f) return null
+  const text = f.value.replace(/\s+$/, '')
+  return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
+}
+
+/** The summary line with its target: the recipients or the path, unless the line already says them. */
+export function summaryLine(p: Approval['presentation'], summary: string): string {
+  const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
+  return target && !summary.includes(target) ? (summary ? `${summary} \u00b7 ${target}` : target) : summary
+}
+
+function Preview({ view }: { view: NonNullable<ReturnType<typeof previewOf>> }) {
+  const [all, setAll] = useState(false)
+  return (
+    <div className="approval-preview">
+      <pre className={`approval-preview-text${view.mono ? ' mono' : ''}${view.long && !all ? ' clamp' : ''}`} aria-label={view.label}>{view.text}</pre>
+      {view.long && <button type="button" className="approval-preview-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? 'Show less' : 'Show all'}</button>}
+    </div>
+  )
+}
+
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
     case 'pending': return APPROVAL_WAITING
@@ -179,7 +207,8 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const hasMore = showRemember || showAlways || showRule
   // A pending card is a title and one summary line; everything else sits behind one Details disclosure. Editable previews and secret forms keep their fields.
   const compact = pending && !(approval.review && Object.hasOwn(reviews, approval.review.type)) && !request
-  const oneLine = (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim()
+  const oneLine = summaryLine(pres, (pres?.summary || approval.summary || '').replace(/\s+/g, ' ').trim())
+  const preview = previewOf(pres)
 
   useEffect(() => {
     if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
@@ -267,6 +296,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       {compact ? (
         <>
           {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {preview && <Preview view={preview} />}
           {(pres || approval.detail || approval.intent || hasDetails) && (
             <details className="approval-details">
               <summary>Details</summary>

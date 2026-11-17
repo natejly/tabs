@@ -16,6 +16,8 @@ const enc = encodeURIComponent
 const tz = (ctx: Ctx) => ctx.settings.timezone()
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
+/** The first lines of a message body, enough for the card's inline preview. */
+const bodyLines = (s: unknown) => String(s ?? '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(0, 6).join('\n')
 const firstLine = (s: unknown) => String(s ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 const field = (label: string, value: string | undefined) => (value ? [{ label, value }] : [])
@@ -68,7 +70,7 @@ const gmailModify: P = async (ctx, i, _o, a) => {
 
 const gmailSend = (verb: string): P => async (_ctx, i) => ({
   title: `${verb} to ${opt(i.to) ?? "(nobody)"}?`,
-  fields: [...field('To', opt(i.to)), ...field('Subject', opt(i.subject)), ...field('Body', firstLine(i.body)), ...field('Thread', opt(i.threadId))],
+  fields: [...field('To', opt(i.to)), ...field('Subject', opt(i.subject)), ...field('Body', bodyLines(i.body)), ...field('Thread', opt(i.threadId))],
 })
 
 // ---- Calendar ----

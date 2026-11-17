@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { previewOf, summaryLine, ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
 import { ApiError, errText } from '../renderer/src/api'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
@@ -45,7 +45,8 @@ test('long lists and values offer show more', () => {
   const items = Array.from({ length: 8 }, (_, i) => ({ icon: 'file', primary: `f${i}` }))
   const h = html(mk({ title: 'T', items, fields: [{ label: 'Command', value: Array.from({ length: 12 }, (_, i) => `l${i}`).join('\n') }] }))
   assert.ok(h.includes('f4') && !h.includes('f5') && h.includes('Show all 8'))
-  assert.ok(h.includes('Show 4 more lines') && !h.includes('l11'))
+  assert.ok(h.includes('Show 4 more lines'), 'the Details block still clamps at 8 lines')
+  assert.ok(/approval-preview-text[^"]*clamp/.test(h) && h.includes('Show all</button>'), 'the inline preview clamps at 4 lines with Show all')
 })
 
 test('no presentation falls back to the old card', () => {
@@ -176,4 +177,26 @@ test('approvalErr: 409 is an out-of-date card, 410 an expired one', () => {
   assert.match(approvalErr(new ApiError(409, 'x')), /out of date/)
   assert.match(approvalErr(new ApiError(410, 'x')), /expired/)
   assert.equal(approvalErr(new ApiError(500, 'boom')), errText(new ApiError(500, 'boom')))
+})
+
+test('inline preview: content, command, body and message fields; none for an approval with no content', () => {
+  assert.equal(previewOf(undefined), null)
+  assert.equal(previewOf({ title: 'Open a site?', items: [{ icon: 'globe', primary: 'example.com' }] }), null)
+  assert.deepEqual(previewOf({ title: 'T', fields: [{ label: 'Path', value: 'a.txt' }, { label: 'Content', value: 'hello' }] }), { label: 'Content', text: 'hello', mono: true, long: false })
+  assert.equal(previewOf({ title: 'T', fields: [{ label: 'Body', value: 'Hi Dana' }] })!.mono, false)
+  assert.equal(previewOf({ title: 'T', fields: [{ label: 'Command', value: 'a\nb\nc\nd\ne' }] })!.long, true)
+  assert.equal(previewOf({ title: 'T', fields: [{ label: 'Content', value: 'x'.repeat(400) }] })!.long, true)
+})
+
+test('summary line carries the recipients or the path once', () => {
+  assert.equal(summaryLine({ title: 'T', fields: [{ label: 'To', value: 'dana@x.com' }] }, 'Send an email'), 'Send an email · dana@x.com')
+  assert.equal(summaryLine({ title: 'T', fields: [{ label: 'Path', value: 'ux.txt' }] }, 'Write ux.txt'), 'Write ux.txt')
+  assert.equal(summaryLine({ title: 'T', items: [{ icon: 'globe', primary: 'a.com' }, { icon: 'globe', primary: 'b.com' }] }, ''), 'a.com, b.com')
+  assert.equal(summaryLine(undefined, 'Open example.com'), 'Open example.com')
+})
+
+test('a pending write shows its content inline and keeps the full table in Details', () => {
+  const h = html(mk({ title: 'T', fields: [{ label: 'Path', value: 'ux.txt' }, { label: 'Content', value: 'hello world' }] }))
+  assert.ok(h.includes('approval-preview-text') && h.includes('hello world'))
+  assert.ok(h.includes('<summary>Details</summary>') && h.includes('pres-field'))
 })
