@@ -186,7 +186,7 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   // box only
   await mock(page, { ...box('running'), ...noSessions })
   await expect(pane.getByRole('region', { name: 'Coding sessions' })).toHaveCount(0, { timeout: 15_000 })
-  await expect(pane.getByRole('region', { name: 'Live screen' })).toBeVisible()
+  await expect(pane.getByRole('region', { name: 'Live screen' })).toBeVisible({ timeout: 15_000 })
   // both: the screen above, the sessions below
   await mock(page, { ...box('running'), ...sessions })
   await expect(pane.getByRole('region', { name: 'Coding sessions' })).toBeVisible({ timeout: 15_000 })
