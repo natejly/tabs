@@ -19,6 +19,8 @@ export interface Checkpoint {
   source: Initiator
   /** Set only when the owner approved the plan card (Build). A model's own todo_write never waives a gate. */
   approvedBy?: 'owner'
+  /** The owner pressed Stop on this run: the plan stays for a resume, but nothing nudges the Bot to finish it. */
+  stopped?: true
   todos: DagStep[]
   /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
   effects: { key: string; result: string; /** The step that was running when it happened. */ step?: string }[]
@@ -57,7 +59,7 @@ export function nextStep(todos: DagStep[]): DagStep | undefined {
 
 /** Open steps of this session's plan, only while one of them can run now (a plan stuck on a failed dependency is the owner's to untangle). */
 export function openSteps(cp: Checkpoint | undefined, sessionId: string): DagStep[] {
-  return cp && cp.sessionId === sessionId && nextStep(cp.todos) ? cp.todos.filter(open) : []
+  return cp && !cp.stopped && cp.sessionId === sessionId && nextStep(cp.todos) ? cp.todos.filter(open) : []
 }
 
 /** Steps that wait on each other and nothing is ready. */
@@ -112,7 +114,7 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
   try {
     const c = JSON.parse(raw) as Checkpoint
     if (!c || c.sessionId === undefined || !Array.isArray(c.todos)) return undefined
-    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
+    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), ...(c.stopped ? { stopped: true as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
   } catch {
     return undefined
   }
@@ -155,6 +157,14 @@ export function forgetEffects(db: DB, agentId: string, sessionId: string, stepId
 
 /** What a checkpoint rebuilt from the card starts with: the ledger's effects. */
 export const ledgerEffects = (db: DB, agentId: string, sessionId: string): Checkpoint['effects'] => { const l = loadLedger(db, agentId); return l.sessionId === sessionId ? l.effects : [] }
+
+/** Owner Stop (or a resume, `stopped` false) on this chat's open plan. */
+export function setStopped(db: DB, agentId: string, sessionId: string, stopped: boolean): void {
+  const cp = loadCheckpoint(db, agentId)
+  if (!cp || cp.sessionId !== sessionId || !!cp.stopped === stopped) return
+  const { stopped: _, ...rest } = cp
+  kvSet(db, keyOf(agentId), JSON.stringify(stopped ? { ...rest, stopped: true } : rest))
+}
 
 export function clearCheckpoint(db: DB, agentId: string): void {
   kvSet(db, keyOf(agentId), '')

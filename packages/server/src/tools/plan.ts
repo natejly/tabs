@@ -80,7 +80,7 @@ export const planTools: ToolDef[] = [
       }
       const steps = stepsFrom(result.todos)
       if (!turn.quiet || t.sideSessionId) {
-        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos })
+        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos, ...(stored.body.stopped && !c.signal.aborted ? { stopped: false } : {}) }) // a live write after a resume un-stops the card; a stale one from an aborted run does not
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
       // Owner-approved when the Build click ran this (runOwnerTool); a model call keeps an earlier approval of this chat, never creates one.
