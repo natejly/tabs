@@ -12,17 +12,17 @@ const call = async (env: Env, method: string, path: string, body?: unknown, retr
 async function openMemory(page: any, env: Env, text: string) {
   const agents = (await call(env, 'GET', '/api/agents')) as { id: string; name: string }[]
   await call(env, 'POST', '/api/memories', { agentId: agents.find((a) => a.name === 'Bot 01')!.id, text })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Memory')
-  await page.locator('.settings-page').getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 01' })
+  // per-Bot memory is the Memory tab of the Bot editor now
+  await page.locator(`.rail-bot[data-id="${agents.find((a) => a.name === 'Bot 01')!.id}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('tab', { name: 'Memory', exact: true }).click()
   await expect(page.getByText(text)).toBeVisible()
 }
 
 test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', async ({ page, env }) => {
   await openMemory(page, env, 'likes tea')
   const del = page.getByRole('button', { name: 'Delete likes tea' })
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByRole('dialog', { name: 'Delete memory?' }) // the Bot editor is a dialog too
 
   await del.click()
   await expect(dlg).toBeVisible()
@@ -44,10 +44,9 @@ test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', as
 
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Usage') // the caps are its Daily limits
+  await openSettingsPage(page, 'Models') // the caps are in its Spending section
   const s = page.locator('.settings-page')
-  await expect(s.getByRole('heading', { name: 'Daily limits' })).toBeVisible()
+  await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
 
   const before = ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop as boolean

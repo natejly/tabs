@@ -46,7 +46,7 @@ test('Later hides the banner; autoResume select persists', async ({ page, boot }
   await banner.getByRole('button', { name: 'Later' }).click()
   await expect(banner).toHaveCount(0)
 
-  await openSettingsPage(page, 'Bots') // the setting sits on Bots, under Unfinished work
+  await openSettingsPage(page, 'Advanced') // Unfinished work is on Advanced
   const sel = page.getByRole('combobox', { name: 'Unfinished work' })
   await expect(sel).toHaveValue('ask')
   await sel.selectOption('auto')

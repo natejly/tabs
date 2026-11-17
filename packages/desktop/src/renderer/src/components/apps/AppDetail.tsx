@@ -167,15 +167,6 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </>
       ) : null}
 
-      <Sec title="Used by" setting="apps.used-by">
-        {row.alwaysOn ? <p className="hint">{row.partOfCore ? `Part of Core${row.coreSection ? ` (${row.coreSection})` : ''}. On for every Bot.` : 'On for every Bot.'}</p> : <ul className="list">
-          {bots.map((a) => (
-            <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
-              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
-          ))}
-        </ul>}
-      </Sec>
-
       <Sec title="What it can do" setting="apps.tools">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
           <ul className="list">

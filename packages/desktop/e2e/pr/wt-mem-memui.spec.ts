@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openBotEditor } from '../settingsNav'
 
 test('memory settings shows search, source, date, and read-only conflict and summary sections', async ({ page, env }) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; name: string; kind: string }[]
@@ -12,11 +12,8 @@ test('memory settings shows search, source, date, and read-only conflict and sum
   })
   if (!saved.ok) throw new Error(`memory: ${saved.status} ${await saved.text()}`)
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Memory')
-  const mem = page.getByRole('region', { name: 'Memory' })
-  await mem.getByLabel('Bot').selectOption({ label: 'Bot 01' })
+  await openBotEditor(page, bot.id, 'Memory') // per-Bot memory is the Memory tab of the Bot editor
+  const mem = page.getByRole('dialog', { name: 'Edit Bot' })
   const row = mem.getByRole('listitem').filter({ hasText: 'Prefers oat milk' })
   await expect(row).toBeVisible()
   await expect(row).toContainText(/\d{4}-\d{2}-\d{2}/)

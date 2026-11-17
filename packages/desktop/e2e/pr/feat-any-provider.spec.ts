@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test, expect } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 import { shotPath } from '../shot'
 
 /** A stub OpenAI-compatible endpoint: only /v1/models, which is all the settings UI needs. */
@@ -22,7 +22,7 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
   const api = (method: string, path: string, body?: unknown) => fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('switch', { name: 'Dev mode' }).click()
+    await enableDevMode(page)
     await openSettingsPage(page, 'Models')
     await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
 
@@ -55,19 +55,19 @@ test('add a provider against a stub, see its models in the pickers, set a fallba
     await page.getByRole('group', { name: 'Add another provider' }).getByRole('button', { name: 'Cancel' }).click()
 
     // the default-model select (and every other model select) offers its models
-    const dflt = page.getByRole('combobox', { name: 'Main model', exact: true }).first()
+    const dflt = page.getByRole('combobox', { name: 'Default model', exact: true }).first()
     await expect(dflt.locator('option', { hasText: 'chat-a' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'chat-b' })).toBeAttached()
     await expect(dflt.locator('option', { hasText: 'text-embedding-z' })).toHaveCount(0)
 
     // fallback model: pick it, reload, still there
+    await openSettingsPage(page, 'Engines & Macs') // the Backup model is Dev mode, on Engines & Macs
     await page.getByLabel('Backup model').selectOption('stub-lab:chat-b')
     await expect.poll(async () => ((await (await api('GET', '/api/settings')).json()) as { fallbackModel: string }).fallbackModel).toBe('stub-lab:chat-b')
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Models')
-    await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
+    await openSettingsPage(page, 'Engines & Macs')
     await expect(page.getByLabel('Backup model')).toHaveValue('stub-lab:chat-b')
 
     // Dev mode: Model details (under Engines & plugins) shows what was detected and saves an override
