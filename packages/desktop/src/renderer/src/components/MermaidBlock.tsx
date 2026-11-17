@@ -81,7 +81,7 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
       {showSource ? <pre tabIndex={0}><code>{code}</code></pre>
         : drawn ? <div className="mermaid-img"><img src={drawn.url} width={drawn.w} height={drawn.h} alt="Diagram" /></div>
         : <p className="hint mermaid-wait">Drawing diagram…</p>}
-      {big && drawn && <Modal title="Diagram" size="xl" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt="Diagram" /></div></Modal>}
+      {big && drawn && <Modal title="Diagram" size="lg" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt="Diagram" /></div></Modal>}
     </div>
   )
 }

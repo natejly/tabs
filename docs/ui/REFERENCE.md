@@ -28,9 +28,9 @@ Read from the CSS custom properties in `styles.css` (the `:root` dark block, lig
 | `--radius-sm` | `8px` |
 | `--radius-md` | `12px` |
 | `--radius-lg` | `16px` |
-| `--radius-xl` | `24px` |
-| `--radius-bubble` | `22px` |
-| `--radius-panel` | `18px` |
+| `--radius-xl` | `16px` |
+| `--radius-bubble` | `16px` |
+| `--radius-panel` | `16px` |
 | `--radius-full` | `999px` |
 | `--radius-icon` | `6px` |
 | `--r-inner` | `calc(var(--radius-xl) - var(--s-2))` |
@@ -117,14 +117,14 @@ No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outlin
 | `--backdrop` | `rgba(0, 0, 0, 0.45)` |
 | `--overlay-bg` | `var(--surface-2)` |
 | `--overlay-border` | `var(--border-strong)` |
-| `--overlay-shadow` | `0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px rgba(0, 0, 0, 0.36), 0 24px 56px rgba(0, 0, 0, 0.32)` |
+| `--overlay-shadow` | `0 8px 24px rgba(0, 0, 0, 0.36)` |
 | `--ease` | `cubic-bezier(0.2, 0, 0, 1)` |
 | `--dur-1` | `120ms` |
 
 Motion is 120ms or less with no overshoot.
 
 ### Off-scale radius tokens
-`--radius-xl` (24px), `--radius-bubble` (22px), `--radius-panel` (18px), `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
+`--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
 
 ## Do and don't
 

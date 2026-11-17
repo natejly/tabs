@@ -84,3 +84,36 @@ test('Settings type uses whole-px --t-* sizes, never fractional --fs-* or off-sc
 test('Settings text is never dimmed by opacity', () => {
   assert.equal(settingsRules.filter((r) => /\{ opacity\s*:\s*0?\.\d/.test(r) && /\.routine-item/.test(r)).length, 0)
 })
+
+// Chrome (fix/menus-dialogs): one radius scale, flat menus, no glass outside the Quick panel (design-review-1115/decisions.md, unslop-1117).
+const allCss = (await import('node:fs')).readdirSync(new URL('../renderer/src/', import.meta.url), { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile() && f.name.endsWith('.css')).map((f) => ({ name: f.name, css: strip(`${f.parentPath.split('renderer/src/')[1] ?? ''}/${f.name}`.replace(/^\//, '')) }))
+
+test('radius scale: xl and panel are 16, bubbles 16', () => {
+  assert.match(css, /--radius-xl:\s*16px/)
+  assert.match(css, /--radius-panel:\s*16px/)
+  assert.match(css, /--radius-bubble:\s*16px/)
+})
+
+test('glass: no highlight, one overlay shadow layer, neutral selected-row overlay', () => {
+  assert.equal(css.match(/--glass-highlight:\s*inset 0 0 0 0 transparent/g)?.length, 2)
+  assert.equal(css.match(/--overlay-shadow:\s*0 8px 24px [^;]*;/g)?.length, 2)
+  assert.match(css, /--accent-soft:\s*rgba\(255, 255, 255, 0\.07\)/)
+  assert.match(css, /--accent-soft:\s*rgba\(0, 0, 0, 0\.07\)/)
+  assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
+})
+
+test('backdrop blur only on the Quick panel', () => {
+  for (const { name, css: c } of allCss)
+    for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
+      const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
+      assert.match(rule, /quick-card/, `${name}: ${d}`)
+    }
+})
+
+test('controls are radius 8 (buttons, inputs), menus and dialogs 16', () => {
+  assert.match(css, /\.btn \{[^}]*border-radius: var\(--radius-sm\)/)
+  assert.match(css, /input:not\(\[type='checkbox'\]\)[^{]*\{[^}]*border-radius: var\(--radius-sm\)/)
+  assert.match(css, /\.modal-foot \.btn, \.modal-foot \.btn\.sm \{ height: 32px/)
+  assert.match(css, /\.modal\.xl \{ width: min\(720px/)
+})
