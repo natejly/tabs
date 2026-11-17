@@ -83,7 +83,7 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await page.locator('.bt').getByRole('button', { name: 'Take over' }).first().click()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
-  await page.locator('.bt').getByRole('button', { name: /Hand back/ }).first().click()
+  await page.locator('.bt').getByRole('button', { name: 'Give back' }).first().click()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
 })
 

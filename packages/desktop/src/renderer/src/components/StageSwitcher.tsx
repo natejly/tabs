@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context'
+import { isPage, visibleFor } from '../lib/browserTabs'
+import { useStageScope } from './useStageScope'
 import { botStyleOf } from '../lib/botColor'
 import { openItem, setSegment, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
@@ -15,11 +17,12 @@ const driven = (i: StageItem): boolean => i.kind === 'botweb' || i.kind === 'bro
 const urlOf = (i: StageItem): string | undefined => (i.kind === 'web' ? webUrlOf(i.ref) || undefined : i.kind === 'browser' && /^https?:\/\//i.test(i.ref) ? i.ref : undefined)
 
 /**
- * "<current title> ▾ · N open": everything open on the Stage, grouped "Yours" and "Bots are using", (Details, Computer and Context are segments of the panel).
+ * "<current title> ▾ · N open": everything open on the Stage that is not a tab of the strip, grouped "Yours" (this Bot's files and panels) and "Bots are using" (other Bots' items), (Details, Computer and Context are segments of the panel).
  * ponytail: rows show favicon + title, not page thumbnails (a snapshot per page costs a capture each); add when main can hand out cheap thumbnails.
  */
-export function StageSwitcher() {
-  const { agents, selectedId } = useApp()
+export function StageSwitcher({ all = false }: { /** The Stage is hidden: list every item (the strip is not showing). */ all?: boolean }) {
+  const { agents, select } = useApp()
+  const { owner, bots } = useStageScope()
   const st = useStage()
   const close = useCloseItem()
   const [open, setOpen] = useState(false)
@@ -37,13 +40,16 @@ export function StageSwitcher() {
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key, true); window.addEventListener('blur', away)
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', away) }
   }, [open])
-  const groups = useMemo(() => [{ label: 'Yours', rows: st.items.filter((i) => !driven(i)) }, { label: 'Bots are using', rows: st.items.filter(driven) }].filter((g) => g.rows.length), [st.items])
-  const n = st.items.length
-  const pick = (id: string) => { if (selectedId) setSegment(selectedId, 'Browser'); stageDispatch({ t: 'focus', id }); setOpen(false) }
+  // Pages of this view are tabs in the strip; everything else is listed here, other Bots' pages included.
+  const rows = useMemo(() => (all ? st.items : st.items.filter((i) => !(isPage(i) && visibleFor(i, bots)))), [st.items, bots, all])
+  const groups = useMemo(() => [{ label: 'Yours', rows: rows.filter((i) => visibleFor(i, bots)) }, { label: 'Bots are using', rows: rows.filter((i) => !visibleFor(i, bots)) }].filter((g) => g.rows.length), [rows, bots])
+  const n = rows.length
+  const pick = (id: string) => { const it = st.items.find((i) => i.id === id), other = !!it && !visibleFor(it, bots); if (other) select(it!.botId); const to = other ? it!.botId : owner; if (to) setSegment(to, 'Browser'); stageDispatch({ t: 'focus', id }); setOpen(false) } // another Bot's item: that Bot's Stage comes with it
   const status = (i: StageItem): string | null => {
     const b = bot(i.botId)
     return !driven(i) || !b ? null : b.status === 'waiting' ? 'Needs you' : 'Driving'
   }
+  if (!n && !needs.length) return null
   return (
     <div className="sw" ref={root}>
       <button type="button" className="sw-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`${cur ? tabTitle(cur) : 'Nothing current'}, ${n} open`} onClick={() => setOpen((o) => !o)}>
@@ -81,7 +87,7 @@ export function StageSwitcher() {
               })}
             </div>
           ))}
-          {!n && <div className="sw-none">Nothing is open.</div>}
+          {!n && <div className="sw-none">Nothing else is open.</div>}
         </div>
       )}
     </div>

@@ -24,7 +24,7 @@ async function openPage(page: import('@playwright/test').Page, url = base + '/')
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, url) // a blank page opens the Open box by itself
-  await expect(page.locator('.stage .sw-btn')).toContainText('Lisbon')
+  await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
 }
 
 test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Hand to <Bot> opens the sheet and its buttons are reachable', async ({ page, theme, size: vp }) => {
@@ -42,7 +42,7 @@ test('page toolbar: 40px, the address is the Open box (click and ⌘L), lock, Ha
   const box = page.getByRole('dialog', { name: 'Open' })
   await expect(box.getByRole('combobox')).toHaveValue(base + '/')
   await box.getByRole('combobox').fill(base + '/two'); await box.getByRole('combobox').press('Enter')
-  await expect(page.locator('.stage .sw-btn')).toContainText('Second page')
+  await expect(page.locator('.bs-tab', { hasText: 'Second page' })).toBeVisible()
   expect(await page.locator('.stage-item[data-kind="web"]:not(.kept)').count()).toBe(1) // loaded into this page, not a new one
   // ⌘L: the same box
   await page.keyboard.press(`${MOD}+l`)
@@ -130,17 +130,14 @@ test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with t
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-drag-handoff-${theme}.png` })
   await sheet.getByRole('button', { name: 'Hand off' }).click()
   await expect(sheet).toHaveCount(0)
-  // the page is now the Bot's: in "Bots are using", with "<Bot> is driving" and Take back
+  // the page is now the Bot's: a tab with the Bot's face (its Stage came with the hand-off), with the Bot's control area and Take back
   await showChat(page).catch(() => {})
-  await expect(page.locator('.stage-item[data-kind="browser"], .sw-btn').first()).toBeVisible()
-  await page.locator('.sw-btn').first().click()
-  await expect(page.getByRole('group', { name: 'Bots are using' }).locator('.sw-row').first()).toBeVisible() // (the Bot's own browser may list its page twice: screencast and window)
-  await page.keyboard.press('Escape')
-  await page.locator('.sw-btn').first().click()
-  await page.locator('.sw-menu .sw-row[data-item^="browser:"] .sw-pick').click() // the Bot's view of the page it was handed
-  await expect(page.getByText(/is driving/).first()).toBeVisible()
+  const handed = page.locator('.bs-tab[data-kind="browser"]')
+  await expect(handed).toBeVisible()
+  await handed.locator('.bs-body').click()
+  await expect(page.locator('.bt-ctl')).toContainText('Bot 05')
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-driving-${theme}.png` })
-  await page.getByRole('button', { name: 'Take back' }).click()
+  await page.getByRole('button', { name: 'Back to my browser' }).click()
   await expect(page.getByRole('toolbar', { name: 'Browser' })).toBeVisible() // the page is yours again
 })
 

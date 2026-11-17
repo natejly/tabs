@@ -90,22 +90,23 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await expect(page.locator(`.rail [data-id="${railId}"]`)).toHaveClass(/on|active|selected/, { timeout: 5000 }).catch(() => {}) // the app took the click (its selected look varies); the page counter below is the proof
   expect(loads['/clicked'] ?? 0, 'no real click reached the parked Bot page').toBe(0)
   await show('Bot Fixture')
-  await expect(page.locator('.bw-bar')).toBeVisible() // the switcher showed the page
+  const bar = page.locator('.bt-ctl')
+  await expect(bar).toBeVisible() // the switcher showed the page (and its Bot's Stage with it)
 
-  // 2. Show the tab: the driving banner and Take over. Switching away and back does not reload the page.
-  const bar = page.locator('.bw-bar')
-  await expect(bar).toContainText('is driving this tab')
+  // 2. Show the tab: the control area says whose tab it is, with Take over. Switching away and back does not reload the page.
+  await expect(bar).toContainText('Bot 05')
+  await expect(bar.getByRole('button', { name: 'Take over' })).toBeVisible()
   await expect(page.locator('.bw-view')).toBeVisible()
   await shot('driving-banner')
   await openStagePanel(page, 'Details') // another item, and back
-  await show('Bot Fixture')
+  await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
   await expect(bar).toBeVisible()
   expect(loads['/'], 'switching away and back did not reload the Bot page').toBe(1)
 
   // 3. Take over: the Bot's next action is held.
   await page.getByRole('button', { name: 'Take over' }).click()
-  await expect(bar).toContainText('You are driving')
-  await expect(page.locator('.bw')).toHaveAttribute('data-held', '')
+  await expect(bar).toContainText('You have control')
+  await expect(page.locator('.bt-stage.held')).toBeVisible()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '') // the page takes the owner's own mouse and keys now
   await shot('taken-over')
   // 3b. Leaving a held page (another segment, hiding the Stage) must not release the hold: the Bot stays paused until Take back.
@@ -113,15 +114,16 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.keyboard.press('ControlOrMeta+i')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press('ControlOrMeta+i')
-  await show('Bot Fixture')
-  await expect(bar).toContainText('You are driving')
-  await expect(page.locator('.bw')).toHaveAttribute('data-held', '')
+  await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
+  await expect(bar).toContainText('You have control')
+  await expect(page.locator('.bt-stage.held')).toBeVisible()
   await run('bt poke while held')
   expect((await outputs()).at(-1)).toContain('The owner is using the browser right now')
 
   // 4. Take back: the Bot continues.
-  await page.getByRole('button', { name: 'Take back' }).click()
-  await expect(bar).toContainText('is driving this tab')
+  await page.getByRole('button', { name: 'Give back' }).click()
+  await expect(bar).toContainText('Bot 05')
+  await expect(bar.getByRole('button', { name: 'Take over' })).toBeVisible()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await new Promise((r) => setTimeout(r, 10_500)) // the 10 s grace after a hand back (HANDBACK_GRACE_MS)
   await run('bt poke after take back')
@@ -132,12 +134,13 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.keyboard.press('ControlOrMeta+t')
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, `http://127.0.0.1:${port}/owner`)
-  await expect(page.locator('.sw-btn').first()).toContainText('Owner Fixture', { timeout: 20_000 })
+  const tab = (t: string) => page.locator('.bs-tab', { hasText: t }).locator('.bs-body')
+  await expect(tab('Owner Fixture')).toBeVisible({ timeout: 20_000 })
   expect(loads['/owner']).toBe(1)
-  await show('Bot Fixture')
+  await tab('Bot Fixture').click()
   await expect(bar).toBeVisible()
-  await show('Owner Fixture')
-  await expect(page.locator('.sw-btn').first()).toContainText('Owner Fixture')
+  await tab('Owner Fixture').click()
+  await expect(tab('Owner Fixture')).toHaveAttribute('aria-selected', 'true')
   await new Promise((r) => setTimeout(r, 800))
   expect(loads['/owner'], 'the owner tab did not reload after being hidden').toBe(1)
   await shot('owner-tab-kept')
