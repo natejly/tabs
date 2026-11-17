@@ -87,19 +87,19 @@ Use the whole-pixel `--t-*` scale (caption 11/16, meta 12/16, UI 13/20, reading 
 ### Surfaces, text, status
 | Token | Dark | Light |
 |---|---|---|
-| `--glass-rail-bg` | `#0b0b10` | `#f6f5f2` |
-| `--bg` | `#111117` | `#ffffff` |
-| `--surface` | `#17171f` | `#f0eee9` |
-| `--surface-2` | `#1d1d27` | `#f3f1ec` |
-| `--surface-hover` | `#1f1f29` | `#f3f1ec` |
-| `--border` | `#24242f` | `#e4e2dc` |
-| `--border-strong` | `#3a3a4a` | `#cfccc4` |
-| `--control-border` | `#74727b` | `#838388` |
-| `--text` | `#ededf3` | `#1a1a22` |
-| `--text-2` | `#c4c4d2` | `#44444f` |
-| `--text-3` | `#9b9bb0` | `#5c5c6e` |
-| `--accent` | `#ececf2` | `#1a1a22` |
-| `--accent-fg` | `#111117` | `#ffffff` |
+| `--glass-rail-bg` | `#101010` | `#f6f5f2` |
+| `--bg` | `#171717` | `#ffffff` |
+| `--surface` | `#1e1e1e` | `#f0eee9` |
+| `--surface-2` | `#252525` | `#f3f1ec` |
+| `--surface-hover` | `#282828` | `#f3f1ec` |
+| `--border` | `#2a2a2a` | `#e4e2dc` |
+| `--border-strong` | `#3d3d3d` | `#cfccc4` |
+| `--control-border` | `#727272` | `#838388` |
+| `--text` | `#ececec` | `#1a1a22` |
+| `--text-2` | `#c6c6c6` | `#44444f` |
+| `--text-3` | `#a8a8a8` | `#5c5c6e` |
+| `--accent` | `#ececec` | `#1a1a22` |
+| `--accent-fg` | `#171717` | `#ffffff` |
 | `--ok` | `#4cc38a` | `#13693f` |
 | `--warn` | `#e5a93d` | `#7d5200` |
 | `--bad` | `#f57a75` | `#b0242a` |

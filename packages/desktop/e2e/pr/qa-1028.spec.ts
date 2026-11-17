@@ -203,8 +203,8 @@ test.describe('appearance', () => {
       await page.getByRole('radio', { name: 'green', exact: true }).click()
       await expect.poll(accent).not.toBe(a0)
       await expect.poll(async () => (await call(env, 'GET', '/api/settings')).accent).toBe('green')
-      await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /Nord/ }).click()
-      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.themeId)).toBe('nord')
+      await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: before.theme === 'dark' ? 'Light' : 'Dark', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.themeId)).toBe(before.theme === 'dark' ? 'light' : 'dark')
     } finally { await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), theme: before.theme, accent: before.accent }) }
   })
 })
