@@ -42,7 +42,7 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await expect(page.getByRole('menuitem', { name: 'Start fresh' })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // talk a bit, then Start fresh: the same chat, a divider, history above
+  // talk a bit, then Start fresh: the same chat, a divider, earlier messages hidden
   const composer = main.getByRole('textbox', { name: 'Message' })
   await composer.fill('first topic: zebras')
   await composer.press('Enter')
@@ -54,8 +54,8 @@ test('one chat per Bot: Main chat, no new thread, Start fresh divider, old threa
   await page.getByRole('menuitem', { name: 'Start fresh' }).click()
   const divider = main.locator('[data-testid="fresh-divider"]')
   await expect(divider).toBeVisible()
-  await expect(divider).toContainText('New topic · Solo starts with a clean slate, history stays above')
-  await expect(main.getByText('first topic: zebras', { exact: true })).toBeVisible() // history stays above, scrollable
+  await expect(divider).toContainText('New topic · Solo starts with a clean slate. Earlier messages are hidden; show them any time')
+  await expect(main.getByText('first topic: zebras', { exact: true })).toHaveCount(0) // cleared from the screen, kept behind Show earlier messages
   expect((await agentOf(bot.id)).currentSessionId).toBe((await call('GET', `/api/agents/${bot.id}/threads`)).find((t: any) => t.main).id) // still the one chat
   await shot('divider')
 
