@@ -76,7 +76,7 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
   const h = { authorization: `Bearer ${env.token}` }
   const api = async (path: string) => (await fetch(env.url + path, { headers: h })).json() as Promise<any>
   const create = async (name: string, uncheck?: string) => {
-    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
     await page.getByRole('option', { name: 'New bot', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await dlg.getByRole('button', { name: /^Skip/ }).click()
@@ -100,7 +100,7 @@ test('a blank new Bot starts with computer, mac, code, python and self-improveme
 })
 
 test('More menu lists Memory and opens the Memory page', async ({ page }) => {
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.locator('.palette input').fill('Memory') // More opens the ⌘N box (#812), which lists plugin pages once you type
   await page.getByRole('option', { name: /^Memory\b/ }).first().click() // the row's name carries its shortcut or verb hint
   await expect(page.getByRole('heading', { name: 'Memory', exact: true }).first()).toBeVisible()

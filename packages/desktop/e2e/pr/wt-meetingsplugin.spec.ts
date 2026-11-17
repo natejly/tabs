@@ -15,7 +15,7 @@ async function setMeetings(page: Page, enabled: boolean) {
 
 /** The empty ⌘K palette lists only Bots, Memory and New bot/crew/routine (#126); other apps are found by typing their name. */
 async function openMore(page: Page, name: string) {
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.locator('.palette input').fill(name)
 }
 

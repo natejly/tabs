@@ -6,7 +6,7 @@ deleteBotsItCreates()
 test('a Library upload shows the tray from the overlay slot and finishes as Added', async ({ page, env }) => {
   const r = await fetch(env.url + '/api/agents', { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Tray Bot' }) })
   expect(r.ok).toBe(true)
-  await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
   await page.locator('.lib-rail .lib-row', { hasText: 'Tray Bot' }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.locator('.lib-upload').click()
