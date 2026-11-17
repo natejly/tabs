@@ -1,20 +1,10 @@
-import { memo, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { MATE_COLORS, type MateColor } from '@boathouse/protocol'
 import { createSim, step, type Mood, type Shape } from './geometry'
 import { register, type Cfg } from './ticker'
 
 const INK = '#111116'
 const EX = '#FF5A5A'
-
-// The app theme is data-theme on <html> (appearance.ts), not the OS setting.
-const themeSubs = new Set<() => void>()
-let themeObs: MutationObserver | undefined
-const isDark = () => typeof document === 'undefined' || document.documentElement.dataset.theme !== 'light'
-const subTheme = (f: () => void) => {
-  themeSubs.add(f)
-  if (!themeObs && typeof MutationObserver === 'function') { themeObs = new MutationObserver(() => themeSubs.forEach((s) => s())); themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }) }
-  return () => { themeSubs.delete(f) }
-}
 
 export interface CrewmateProps {
   shape: Shape; color: MateColor | string; mood?: Mood; size?: number
@@ -39,8 +29,7 @@ export interface CrewmateProps {
 
 /** An animated shape-with-eyes character. Renders its SVG once; the shared ticker (ticker.ts) writes d/transform/opacity directly, so a re-render never repaints per frame. */
 export const Crewmate = memo(function Crewmate({ shape, color, mood = 'idle', size = 48, variant = 'auto', track, seed = 1, label, talk = false, photo, nudge = false, still = false, dots, className }: CrewmateProps) {
-  const dark = useSyncExternalStore(subTheme, isDark, () => true)
-  const outline = variant === 'auto' ? dark : variant === 'outline'
+  const outline = variant === 'outline' // auto is solid in both themes
   const hex = (MATE_COLORS as Record<string, string>)[color] ?? color
   const cfg = useRef<Cfg>(null as unknown as Cfg)
   cfg.current = { shape, mood, size, track: track ?? size >= 32, talk, outline, photo: !!photo, nudge, dots }
