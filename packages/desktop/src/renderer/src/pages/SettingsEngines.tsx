@@ -4,12 +4,15 @@ import { api, ApiError } from '../api'
 import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { visibleSlots } from '../lib/capabilities'
-import { SkeletonList } from '../ui'
+import { SkeletonList, Switch } from '../ui'
+import { useApp } from '../context'
 import { ErrorBanner } from './common'
+import { SettingRow } from './settingRow'
 import { Catalog, Engines } from './SettingsPlugins'
 
 /** Advanced › Engines & plugins (Dev mode): which implementation runs each capability, the plugin catalog, install from a URL or file. */
 export function EnginesPage() {
+  const { settings, patchSettings } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [slots, setSlots] = useState<CapabilitySlot[]>([])
   const [err, setErr] = useState<unknown>(null)
@@ -29,6 +32,9 @@ export function EnginesPage() {
           {visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
           <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
             <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog(true)}>Install from URL or file…</button></div>
+            <SettingRow setting="apps.unsigned" label="Allow unsigned plugins" desc="Plugins not signed by Boathouse can add skills and MCP servers. Only turn this on for plugins you trust.">
+              <Switch checked={settings.allowUnsignedPlugins === true} label="Allow unsigned plugins" onChange={(v) => void patchSettings({ allowUnsignedPlugins: v }).catch(onError)} />
+            </SettingRow>
             <Catalog installed={rows} onStage={setReview} onError={onError} />
           </section>
         </div>

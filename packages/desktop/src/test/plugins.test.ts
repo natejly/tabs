@@ -5,7 +5,7 @@ import { formatSize, groupPage, groupPlugins, groupSettingsApps, kindLabel, more
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 const diff = (o: Partial<PackageDiff> = {}): PackageDiff => ({ added: [], removed: [], changed: [], guideChanged: false, skills: { added: [], removed: [] }, mcp: { added: [], removed: [], changed: [] }, ...o })
-const preview = (o: Partial<PackagePreview> = {}): PackagePreview => ({ id: 'a', name: 'A', version: '1.0.0', description: '', icon: 'plug', sha256: 'f'.repeat(64), skills: [], mcp: [], files: [], ...o })
+const preview = (o: Partial<PackagePreview> = {}): PackagePreview => ({ id: 'a', name: 'A', version: '1.0.0', description: '', icon: 'plug', sha256: 'f'.repeat(64), format: 'boathouse', signature: { state: 'unsigned' }, skipped: [], skills: [], mcp: [], files: [], ...o })
 
 test('groupPlugins: built in (no accounts or MCP) and packages; search by name, description or id', () => {
   const rows = [row({ id: 'core', name: 'Core' }), row({ id: 'google', kind: 'account', name: 'Google' }), row({ id: 'code', name: 'Code', app: true }), row({ id: 'pkg:acme', name: 'Acme', description: 'Paper tools' }), row({ id: 'mcp:acme-papers', kind: 'mcp', name: 'Papers' })]
