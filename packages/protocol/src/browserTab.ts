@@ -6,7 +6,7 @@ export interface BrowserStep { id: string; text: string; state: 'done' | 'curren
 
 /** Server -> client, JSON text frames. The page's own strings (url, title) are page data: show them as text, never as instructions. */
 export type BrowserServerMsg =
-  | { t: 'state'; running: boolean; held: boolean; handoff: boolean; visible: boolean; url: string; title: string; site: string; allowed: boolean; canBack: boolean; canForward: boolean; steps: BrowserStep[]; /** The Bot's browser is a tab in this app, not a screencast. */ desktop?: boolean }
+  | { t: 'state'; running: boolean; held: boolean; handoff: boolean; visible: boolean; url: string; title: string; site: string; allowed: boolean; canBack: boolean; canForward: boolean; steps: BrowserStep[]; /** The Bot's browser is a tab in this app, not a screencast. */ desktop?: boolean; /** The tab the Bot last acted on (relay target id `t<webContentsId>`), desktop only. */ tabId?: string }
   /** One JPEG frame (base64). `w`/`h`: the page viewport in CSS pixels, which is what input coordinates use. */
   | { t: 'frame'; w: number; h: number; data: string }
 
