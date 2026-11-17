@@ -13,7 +13,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 test('crews: plain mode creates, edits, deletes, and reorders a crew', async ({ page, env }) => {
   const name = 'Plain crew'
   try {
-    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
     await page.getByRole('option', { name: 'New crew', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'New crew' })
     await dialog.getByRole('textbox', { name: 'Name' }).fill(name)

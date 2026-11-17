@@ -4,7 +4,7 @@ import { viewerMenu } from '../viewerMenu'
 import { openSettingsPage } from '../settingsNav'
 
 test('files: the Library has one search that filters the grid, and a file opens full screen', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
   await expect(page.locator('h1.page-title', { hasText: 'Files' })).toHaveCount(0)
   await expect(page.getByText('Mine · Bots')).toHaveCount(0)
   await expect(page.getByText('Choose a file')).toHaveCount(0)
@@ -15,9 +15,9 @@ test('files: the Library has one search that filters the grid, and a file opens 
   const bb = await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'All files' }).boundingBox()
   const sb = await search.boundingBox()
   expect(sb && bb && sb.y < bb.y && sb.x < 400 && bb.x < 400).toBe(true) // the search sits above the Bot list, in the rail
-  const cards = page.getByRole('main', { name: 'Files' }).locator('.lib-card')
+  const cards = page.getByRole('main', { name: 'Library' }).locator('.lib-card')
   await search.fill('zzz-no-such-file')
-  await expect(page.getByRole('main', { name: 'Files' }).getByText('No matches')).toBeVisible()
+  await expect(page.getByRole('main', { name: 'Library' }).getByText('No matches')).toBeVisible()
   await search.fill('')
   await expect(cards.filter({ hasText: 'notes.md' }).first()).toBeVisible()
 

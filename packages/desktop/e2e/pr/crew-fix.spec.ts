@@ -11,7 +11,7 @@ test.afterEach(async ({ env }) => {
 test('New crew dialog creates a crew and ⌘I shows its members', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
   const dlg = page.getByRole('dialog', { name: 'New crew' })
   await expect(dlg).toBeVisible()
