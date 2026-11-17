@@ -11,3 +11,14 @@
 .stage-panel .pane-tile:hover .pane-row .hint, .stage-panel .pane-tile:focus-within .pane-row .hint { visibility: hidden; }
 .stage-panel .card { background: var(--surface-2); }
 .stage-panel .row.wrap { flex-wrap: wrap; }
+
+/* The Computer tab: the live screen on top (it collapses to a strip), the sessions below. */
+.cs-screen-bar { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-2) 0 var(--s-3); }
+.cs-screen-bar .grow { font-size: var(--t-13); font-weight: 600; }
+.cs-collapse { display: flex; transform: rotate(-90deg); transition: transform var(--dur-hover) var(--ease); }
+[aria-expanded='false'] > .cs-collapse { transform: rotate(90deg); }
+.cs-sessions { display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; }
+.cs-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); }
+.cs-dot.running, .cs-dot.queued { background: var(--ok); }
+.cs-dot.waiting { background: var(--warn); }
+.cs-dot.failed { background: var(--bad); }

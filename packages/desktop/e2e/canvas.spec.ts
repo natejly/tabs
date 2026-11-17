@@ -37,7 +37,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   }
   const closePanel = async () => {
     const on = page.locator('.chat-stage[data-stage="on"]')
-    if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.stage-bar').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) } // the viewer is a Stage item: close it from the Stage bar
+    if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.top-rail').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) } // the viewer is a Stage item: close it from the Stage bar
   }
   await boot()
   await open()

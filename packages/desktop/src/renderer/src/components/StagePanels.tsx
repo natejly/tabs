@@ -24,6 +24,10 @@ import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
+import { CodingSessions } from './CodingSessions'
+import { useCodingSessions } from '../lib/codingSessions'
+import { useBoxState } from './useBoxState'
+import { boxExists } from '../lib/stagePanes'
 import { ThreadSection } from './ThreadSection'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
@@ -39,6 +43,10 @@ const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
 
+// Was the last click a ⌘-click (Ctrl elsewhere)? Panel lists read it to open an item beside the front tab.
+let modClick = false
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { modClick = e.metaKey || e.ctrlKey }, true)
+
 /** A Bot's (or crew's) panel on the Stage: `tab.ref` is the panel name, `tab.botId` the owner. */
 export function StagePanel({ tab }: { tab: StageItem }) {
   const { agents, crews } = useApp()
@@ -49,7 +57,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
   const name = tab.ref as PanelName
   const ps = loadPaneState(id) // open folders, remembered per Bot/crew
   const fo: FolderState = { initialOpen: ps.open, onOpenChange: (open) => savePaneState(id, { ...loadPaneState(id), open }) }
-  const onView = (item: PanelItem) => openItem(itemFor(item, id))
+  const onView = (item: PanelItem) => openItem(itemFor(item, id), modClick ? { beside: true } : {}) // a list item opens as its own tab; ⌘-click opens it beside
   const onTab = (t: PanelName) => openPanel(id, t)
   let body
   if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} /> : null
@@ -58,7 +66,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
       : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
       : name === 'Meetings' ? <Meetings agent={agent} />
       : name === 'Subagents' ? <Subagents agent={agent} />
-      : name === 'Computer' ? <Computer agent={agent} />
+      : name === 'Computer' ? <ComputerTab agent={agent} />
       : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
       : null
   }
@@ -230,6 +238,29 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
           </li>
         ))}
       </ul>
+    </>
+  )
+}
+
+/** The pinned Computer tab: the live screen on top when the Bot has a box (it collapses to a strip), the coding and terminal sessions below. Either half stands alone. */
+function ComputerTab({ agent }: { agent: Agent }) {
+  const box = useBoxState(agent.id, true)
+  const sessions = useCodingSessions(agent.id)
+  const [shown, setShown] = useState(true)
+  const hasBox = boxExists(box.state) || box.loading
+  return (
+    <>
+      {hasBox && (
+        <section className="cs-screen" aria-label="Live screen">
+          <div className="cs-screen-bar">
+            <span className="grow">Screen</span>
+            <button type="button" className="btn ghost icon" aria-expanded={shown} aria-label={shown ? 'Collapse the screen' : 'Expand the screen'} onClick={() => setShown((v) => !v)}><span className="cs-collapse"><Icon name="chevron" size={16} /></span></button>
+          </div>
+          {shown && <Computer agent={agent} />}
+        </section>
+      )}
+      <CodingSessions agentId={agent.id} />
+      {!hasBox && !sessions.length && <EmptyState title="No computer or coding sessions yet." />}
     </>
   )
 }

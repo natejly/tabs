@@ -135,6 +135,8 @@ export interface Settings {
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
+  /** Which side of the chat the ⌘I Stage sits on (the Bot rail stays at the window's left). */
+  stageSide: 'right' | 'left'
   /** The Browser tab's search engine for words typed in the address bar, ⌘T and ⌘N. */
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
@@ -403,6 +405,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
+  stageSide: 'right',
   searchEngine: 'google',
   messageBubbles: 'on',
   docDiffs: true,

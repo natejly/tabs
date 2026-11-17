@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PendingApproval } from '@boathouse/protocol'
-import { browserStatesNow, busy, clearDone, clearUnread, draftEdits, draftOf, ended, markChanged, markFinished, pendingFor, resetBrowserStates, wantsTo } from '../renderer/src/lib/browserStates'
+import { actionOf, browserStatesNow, busy, refLabels, clearDone, clearUnread, draftEdits, draftOf, ended, markChanged, markFinished, pendingFor, resetBrowserStates, wantsTo } from '../renderer/src/lib/browserStates'
 
 const peek = (): { done: string[]; unread: string[] } => { const s = browserStatesNow(); return { done: Object.keys(s.done), unread: Object.keys(s.unread) } }
 const pend = (o: Partial<PendingApproval>): PendingApproval => ({ approvalId: 'a', agentId: 'k', botId: 'k', toolName: 'boathouse_browser', surface: 'browser' as never, title: 'Click Add to cart', summary: '', createdAt: 1, href: '', inline: true, actionHash: 'h', ...o })
@@ -26,6 +26,8 @@ test('the bar: the oldest approval of this Bot, "wants to ..." in plain words', 
   assert.equal(wantsTo(pend({ title: 'Click Add to cart' })), 'click Add to cart')
   assert.equal(wantsTo(pend({ intent: 'Sign in to the airline account.', title: 'x' })), 'sign in to the airline account')
   assert.equal(wantsTo(pend({ title: 'GitHub' })), 'GitHub', 'a name keeps its capital')
+  assert.equal(wantsTo(pend({ title: "Use the Bot's browser?" })), null, 'a bare question says nothing about the action')
+  assert.equal(wantsTo(pend({ title: "Use the Bot's browser?", intent: 'Click Add to cart on the shop.' })), 'click Add to cart on the shop')
 })
 test('a draft only where the approval already carries the text; edits are the changed body', () => {
   assert.equal(draftOf(undefined), null)
@@ -35,4 +37,13 @@ test('a draft only where the approval already carries the text; edits are the ch
   assert.deepEqual([d.to, d.subject, d.body], [['a@b.co'], 'Hi', 'Dear team'])
   assert.deepEqual(draftEdits(d, 'Dear team'), {})
   assert.deepEqual(draftEdits(d, 'Dear all'), { body: 'Dear all' })
+})
+
+test('the approval\'s own action row names the element it will click', () => {
+  const labels = refLabels('Shop\nhttp://x/\nsnapshotId: abc\n[e1] button "Add to cart"\n[e2] link "Back"')
+  assert.deepEqual(labels, { e1: 'Add to cart', e2: 'Back' })
+  assert.deepEqual(actionOf([{ label: 'Action', value: 'Click [e1]' }, { label: 'Site', value: '127.0.0.1' }], labels), { action: 'click Add to cart', site: '127.0.0.1' })
+  assert.equal(actionOf([{ label: 'Action', value: 'Click [e9]' }], labels), null, 'an element it cannot name says nothing')
+  assert.deepEqual(actionOf([{ label: 'Action', value: 'New tab' }]), { action: 'new tab' })
+  assert.equal(actionOf(undefined), null)
 })

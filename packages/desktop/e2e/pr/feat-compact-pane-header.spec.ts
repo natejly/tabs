@@ -23,33 +23,25 @@ test('compact pane identity, compact page chip with options popover, site icon o
   try {
     await page.locator('.rail').waitFor()
 
-    // 1. A Bot's chat has no header bar: ~28px identity centred on the pane, no status word, nothing full width, the transcript starts right below.
+    // 1. A Bot's chat has no header bar: the name pill is in the top rail, ~28px, centred over the chat, no status word, and the transcript starts at the top of the chat.
     await expect(page.getByTestId('chat-identity')).toBeVisible()
     const solo = await page.evaluate(() => {
       const id = document.querySelector('[data-testid="chat-identity"]')!.getBoundingClientRect()
-      const bar = document.querySelector('.chat-bar')!, b = bar.getBoundingClientRect(), cs = getComputedStyle(bar)
-      const chat = document.querySelector('.chat')!.getBoundingClientRect()
-      const tr = document.querySelector('.transcript')!
-      return { idH: id.height, idMid: id.left + id.width / 2 - chat.left, chatMid: chat.width / 2, status: document.querySelector('.chat-id-status') !== null, idTop: id.top - chat.top, barH: b.height, border: cs.borderBottomWidth, pad: parseFloat(getComputedStyle(tr).paddingTop), sbw: getComputedStyle(tr).scrollbarWidth }
+      const chat = document.querySelector('.cs-chat')!.getBoundingClientRect(), rail = document.querySelector('.top-rail')!.getBoundingClientRect()
+      return { idH: id.height, idMid: id.left + id.width / 2 - chat.left, chatMid: chat.width / 2, status: document.querySelector('.chat-id-status') !== null, inRail: id.top >= rail.top && id.bottom <= rail.bottom + 1, bar: document.querySelector('.chat-bar') !== null }
     })
     expect(solo.idH).toBeGreaterThanOrEqual(24); expect(solo.idH).toBeLessThanOrEqual(32)
-    expect(solo.barH, 'no header bar').toBeLessThanOrEqual(1)
-    expect(solo.border).toBe('0px')
-    expect(Math.abs(solo.idMid - solo.chatMid), 'identity centred on the pane').toBeLessThanOrEqual(2)
+    expect(solo.bar, 'no header bar in the chat').toBe(false)
+    expect(Math.abs(solo.idMid - solo.chatMid), 'identity centred over the chat').toBeLessThanOrEqual(4)
     expect(solo.status, 'no grey status word').toBe(false)
-    expect(solo.idTop + solo.idH).toBeLessThanOrEqual(40)
-    expect(solo.pad, 'transcript starts right below the identity').toBeLessThanOrEqual(52)
-    expect(solo.sbw, 'scrollbars hidden').toBe('none')
-    await page.locator('.chat').hover()
-    await expect(page.locator('.chat-float')).toHaveCSS('opacity', '1')
-    await page.mouse.move(2, 2)
+    expect(solo.inRail, 'the pill sits in the rail').toBe(true)
     await shot('1-solo')
 
     // 2. A Browser page: its own icon (fetched by main, shown as a data: image), not the globe.
     await page.keyboard.press('ControlOrMeta+t')
     await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
     await gotoUrl(page, url)
-    await expect(page.locator('.sw-btn').first()).toContainText('Icon Fixture')
+    await expect(page.locator('.bs-tab', { hasText: 'Icon Fixture' })).toBeVisible()
     await page.locator('.sw-btn').first().click() // the switcher rows carry the page's icon
     const tabIcon = page.locator('.sw-menu .sw-row img.favicon').first()
     await expect(tabIcon).toHaveCount(1, { timeout: 15_000 })

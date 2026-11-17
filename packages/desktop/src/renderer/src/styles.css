@@ -70,6 +70,7 @@
   /* Liquid Glass materials (glass.css). Fills derive from the theme's own surfaces, so every theme gets them. */
   --glass-bg: color-mix(in srgb, var(--surface-2) 72%, transparent);
   --glass-bg-strong: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  --bg-sunk: #101010; /* the rail and tab strip: darker than the panel */
   --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque, vibrancy opacity is applied on .rail (openbot.css) */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
   --glass-border: rgba(255, 255, 255, 0.12);
@@ -145,6 +146,8 @@
   --backdrop: rgba(20, 16, 40, 0.25);
   --overlay-bg: var(--surface);
   --overlay-shadow: 0 8px 24px rgba(20, 22, 26, 0.14);
+  --bg-sunk: #edebe6;
+  --bg-sunk: #edebe6;
   --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
   --shadow-1: none;
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);

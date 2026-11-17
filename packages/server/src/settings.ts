@@ -61,6 +61,7 @@ const patchSchema = z
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
+    stageSide: z.enum(['right', 'left']),
     searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     docDiffs: z.boolean(),
@@ -279,6 +280,7 @@ export class SettingsStore {
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
+      stageSide: s.stageSide === 'left' ? 'left' : 'right',
       searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
