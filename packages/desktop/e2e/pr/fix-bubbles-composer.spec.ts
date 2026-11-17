@@ -61,6 +61,21 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   await page.locator('.composer textarea').focus()
   const empty = await page.locator('.composer').evaluate((c) => { const t = c.querySelector('textarea')!; const s = getComputedStyle(t); return { shadow: getComputedStyle(c).boxShadow, ta: [s.outlineStyle, s.boxShadow, s.backgroundColor, s.borderTopWidth] } })
   expect(empty.shadow).toBe('none'); expect(empty.ta).toEqual(['none', 'none', 'rgba(0, 0, 0, 0)', '0px'])
+  expect(await page.locator('.composer textarea').evaluate((t) => t.matches(':focus-visible'))).toBe(true) // the global :focus-visible rule applies here, and the composer's field is exempt from it
   await shoot(page, e, 'empty', theme)
+
+  // the owner's rectangle: with the field focused, no outline, no coloured spread, the composer's own border is the only change (main chat, empty chat, crew chat)
+  const rect = () => page.locator('.composer').evaluate((c) => { const t = getComputedStyle(c.querySelector('textarea')!); const s = getComputedStyle(c); return { out: t.outlineStyle, tb: t.borderTopWidth, tshadow: t.boxShadow, cshadow: s.boxShadow, coutline: s.outlineStyle } })
+  expect(await rect()).toEqual({ out: 'none', tb: '0px', tshadow: 'none', cshadow: 'none', coutline: 'none' })
+  await page.locator('.rail').getByRole('button', { name: /^Crew/ }).first().click()
+  await page.locator('.composer textarea').focus()
+  expect(await rect()).toEqual({ out: 'none', tb: '0px', tshadow: 'none', cshadow: 'none', coutline: 'none' })
+  await shoot(page, e, 'crew', theme)
+
+  // the global focus outline still shows on keyboard focus of other controls
+  const plus = page.locator('.composer .btn.ghost.icon').first()
+  await page.locator('.composer textarea').focus()
+  await page.keyboard.press('Shift+Tab') // keyboard focus, so :focus-visible applies
+  expect(await plus.evaluate((b) => { const s = getComputedStyle(b); return [b.matches(':focus-visible'), s.outlineStyle, s.outlineWidth] })).toEqual([true, 'solid', '2px'])
   await call(e, 'DELETE', `/api/agents/${bot.id}`)
 })
