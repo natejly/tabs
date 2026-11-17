@@ -56,9 +56,12 @@ const run = (file: string, args: string[]): Promise<ExecResult> => new Promise((
 
 /** Packaged: Resources/bin. Dev: the repo's build output. BOATHOUSE_CUA_APP overrides (tests). A packaged daemon never falls back to the repo path. */
 export function sourceApp(env = process.env): string | undefined {
-  const p = env.BOATHOUSE_CUA_APP ?? (env.BOATHOUSE_RESOURCES ? join(env.BOATHOUSE_RESOURCES, 'bin', APP_NAME) : join(import.meta.dirname, '../../desktop/resources/native', APP_NAME))
+  // A packaged daemon ignores the overrides: `launchctl setenv` must not redirect the install.
+  const p = (env.BOATHOUSE_RESOURCES ? undefined : env.BOATHOUSE_CUA_APP) ?? (env.BOATHOUSE_RESOURCES ? join(env.BOATHOUSE_RESOURCES, 'bin', APP_NAME) : join(import.meta.dirname, '../../desktop/resources/native', APP_NAME))
   return existsSync(join(p, 'Contents/MacOS', EXE)) ? p : undefined
 }
+
+export const cuaHome = (env = process.env): string => (env.BOATHOUSE_RESOURCES ? undefined : env.BOATHOUSE_CUA_HOME) ?? join(homedir(), 'Library/Application Support/Boathouse/ComputerUse')
 
 export function defaultDeps(): CuaDeps {
   return {
@@ -69,14 +72,22 @@ export function defaultDeps(): CuaDeps {
     kill: (pid) => { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } },
     uid: process.getuid?.(),
     sourceApp: () => sourceApp(),
-    home: () => process.env.BOATHOUSE_CUA_HOME ?? join(homedir(), 'Library/Application Support/Boathouse/ComputerUse'),
+    home: () => cuaHome(),
     sockPath: () => join(userTempDir(), 'boathouse-cua', 'cua.sock'), // same cached getconf as the state dir
     hostApp: () => process.env.BOATHOUSE_RESOURCES ? /^(.*?\.app)\//.exec(process.execPath)?.[1] : undefined,
   }
 }
 
 const exePath = (app: string) => join(app, 'Contents/MacOS', EXE)
-const dr = (team: string) => `anchor apple generic and identifier "${BUNDLE_ID}" and certificate leaf[subject.OU] = "${team}"`
+/** The helper's requirement from the host app's own designated requirement (`codesign -d -r-`): same signer (leaf certificate for a self-signed identity, anchor + OU for Developer ID), helper's bundle id. Ad-hoc or unsigned host: undefined. */
+export function helperRequirement(hostDr: string | undefined): string | undefined {
+  const m = hostDr && /designated => (.+)/.exec(hostDr)
+  if (!m) return undefined
+  const req = m[1]!.trim()
+  if (!/\b(certificate|anchor)\b/.test(req)) return undefined // `cdhash H"..."` is ad-hoc: nothing stable to pin
+  const id = `identifier "${BUNDLE_ID}"`
+  return /\bidentifier\s+("[^"]*"|[^\s)]+)/.test(req) ? req.replace(/\bidentifier\s+("[^"]*"|[^\s)]+)/, id) : `${id} and (${req})`
+}
 
 interface Ident { version?: string; hash: string }
 interface Ping { ok: true; pid: number; version?: string; accessibility: boolean; screen: boolean; locked: boolean }
@@ -119,12 +130,15 @@ const WHY: Record<string, string> = {
   bad_argv: 'Boathouse Computer Use refused that command.',
   timeout: 'Boathouse Computer Use timed out.',
   spawn: 'Boathouse Computer Use could not start agent-desktop.',
+  unsigned: 'Boathouse Computer Use only runs from a signed Boathouse build (see docs/shipping.md).',
+  tampered: 'Boathouse Computer Use refused a modified agent-desktop binary; it will be reinstalled.',
 }
 
 export function createCua(over: Partial<CuaDeps> = {}): Cua {
   const d: CuaDeps = { ...defaultDeps(), ...over }
   let last: Ping | undefined
-  let team: string | undefined | null = null // null = not asked yet
+  let req: string | undefined | null = null // the pinned requirement; null = not asked yet
+  let heal = false // the helper reported a tampered agent-desktop: reinstall on the next request
   let installChecked = false
   let verifiedPid = 0
   let failures = 0
@@ -136,26 +150,22 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
   const app = () => join(d.home(), APP_NAME)
   const sock = () => d.sockPath()
 
-  async function teamId(): Promise<string | undefined> {
-    if (team !== null) return team
+  async function requirement(): Promise<string | undefined> {
+    if (req !== null) return req
+    req = undefined
     const host = d.hostApp()
-    team = undefined
-    if (host) {
-      const r = await d.exec('/usr/bin/codesign', ['-dv', host])
-      const m = /TeamIdentifier=([A-Z0-9]{10})/.exec(r.stdout + r.stderr)
-      team = m?.[1]
-    }
-    return team
+    if (host) { const r = await d.exec('/usr/bin/codesign', ['-d', '-r-', host]); req = helperRequirement(r.stdout + r.stderr) }
+    return req
   }
 
-  /** Strict, deep, and (when Boathouse itself has a Team ID) pinned to that team + bundle id. Never trusts a bundle that only claims a signature. */
+  /** Strict, deep, and (when Boathouse itself is signed) pinned to Boathouse's signer + the helper's bundle id. Never trusts a bundle that only claims a signature. */
   async function verify(path: string, what: string): Promise<void> {
     const v = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', path])
     if (v.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not validly signed (${(v.stderr || v.stdout).trim().slice(0, 200)}). Reinstall Boathouse.`)
-    const t = await teamId()
+    const t = await requirement()
     if (t) {
-      const r = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', `-R=${dr(t)}`, path])
-      if (r.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not signed by the same team as Boathouse. Reinstall Boathouse.`)
+      const r = await d.exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', `-R=${t}`, path])
+      if (r.code !== 0) throw new Error(`The ${what} Boathouse Computer Use is not signed by the same signer as Boathouse. Reinstall Boathouse.`)
     }
   }
 
@@ -177,9 +187,24 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     } catch { return undefined }
   }
 
+  /** Is this pid really our installed helper? `ps comm` is spoofable (exec -a); codesign asks the kernel about the live process. */
+  async function verifyPid(pid: number): Promise<void> {
+    if (verifiedPid === pid) return
+    let want = await requirement()
+    if (!want) {
+      const i = await ident(app())
+      if (!i?.hash.startsWith('cd:')) throw new Error('Refusing Computer Use helper: cannot verify the running process.')
+      want = `cdhash H"${i.hash.slice(3)}"`
+    }
+    const r = await d.exec('/usr/bin/codesign', ['--verify', `-R=${want}`, String(pid)])
+    if (r.code !== 0) throw new Error('Refusing Computer Use helper: the process answering is not the installed Boathouse Computer Use.')
+    verifiedPid = pid
+  }
+
   async function quitRunning(): Promise<void> {
     const p = await ping()
     if (!p) return
+    await verifyPid(p.pid) // before quit or kill: never signal a pid we have not verified
     await call(sock(), { op: 'quit' }, undefined, 2000).catch(() => {})
     const end = d.now() + QUIT_WAIT_MS
     while (d.alive(p.pid) && d.now() < end) await d.sleep(100)
@@ -198,7 +223,7 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     const dst = app()
     const [a, b] = [await ident(src), await ident(dst)]
     if (!a) throw new Error('Boathouse Computer Use is missing from this build.')
-    if (b && a.version === b.version && a.hash === b.hash) {
+    if (b && a.version === b.version && a.hash === b.hash && !heal) {
       // Same main executable does not mean an intact bundle (a nested resource may have changed): heal once by reinstalling from the verified source.
       const ok = await verify(dst, 'installed').then(() => true, () => false)
       if (ok) return
@@ -209,25 +234,23 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
     const staging = `${dst}.new-${tag}`
     const old = `${dst}.old-${tag}`
     try {
-      const r = await d.exec('/usr/bin/ditto', [src, staging])
+      const r = await d.exec('/usr/bin/ditto', ['--noqtn', src, staging]) // a quarantined copy would hit a hidden Gatekeeper prompt under `open -g -j`
       if (r.code !== 0) throw new Error(`Could not copy Boathouse Computer Use: ${r.stderr.trim().slice(0, 200)}`)
       await verify(staging, 'copied')
       const had = existsSync(dst)
       if (had) renameSync(dst, old)
       try { renameSync(staging, dst) } catch (e) { if (had) renameSync(old, dst); throw e }
       if (had) rmSync(old, { recursive: true, force: true })
+      heal = false
     } finally { rmSync(staging, { recursive: true, force: true }) } // never a half-copied bundle outside the final path
   }
 
-  /** The reported pid must be OUR installed executable, and the socket dir private to us. */
+  /** The reported pid must be OUR installed helper (checked by code signature), and the socket dir private to us. */
   async function identity(p: Ping): Promise<void> {
     const dir = dirname(sock())
     const st = lstatSync(dir, { throwIfNoEntry: false })
     if (!st || !st.isDirectory() || (st.mode & 0o777) !== 0o700 || (d.uid !== undefined && st.uid !== d.uid)) throw new Error('Refusing Computer Use helper: its socket folder is not a private folder of this user.')
-    if (verifiedPid === p.pid) return
-    const r = await d.exec('/bin/ps', ['-p', String(p.pid), '-o', 'comm='])
-    if (r.stdout.trim() !== exePath(app())) throw new Error('Refusing Computer Use helper: the process answering is not the installed Boathouse Computer Use.')
-    verifiedPid = p.pid
+    await verifyPid(p.pid)
   }
 
   async function launch(): Promise<void> {
@@ -254,7 +277,7 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
   }
 
   async function ensure(): Promise<Ping> {
-    let p = installChecked ? await ping() : undefined // first call of a daemon run re-checks the install: an app update must replace a running old helper
+    let p = installChecked && !heal ? await ping() : undefined // first call of a daemon run re-checks the install: an app update must replace a running old helper
     if (!p) {
       launching ??= launch().finally(() => { launching = undefined })
       await launching
@@ -290,6 +313,7 @@ export function createCua(over: Partial<CuaDeps> = {}): Cua {
       }
       const why = String(r.why ?? 'unknown')
       if (why === 'accessibility') await prompt('accessibility')
+      if (why === 'tampered') heal = true
       await ping() // refresh the state the status output shows
       return { ok: false, message: WHY[why] ?? `Boathouse Computer Use failed (${why}).` }
     },
