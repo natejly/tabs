@@ -34,11 +34,6 @@ func emit(_ id: Any?, _ o: [String: Any]) {
 }
 func fail(_ id: Any?, _ e: String) { emit(id, ["ok": false, "error": e]) }
 
-func screenLocked() -> Bool {
-  guard let d = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
-  return (d["CGSSessionScreenIsLocked"] as? Bool) == true || (d["CGSSessionScreenIsLocked"] as? Int) == 1
-}
-
 func listApps() -> [[String: String]] {
   let fm = FileManager.default
   let home = fm.homeDirectoryForCurrentUser.path
