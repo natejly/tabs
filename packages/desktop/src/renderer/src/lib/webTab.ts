@@ -62,7 +62,7 @@ let n = 0
 export function newWebTab(botId: string, url?: string): OpenItem {
   const ref = `${Date.now().toString(36)}${n++}`
   if (url) setWebUrl(ref, url)
-  return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New tab' }
+  return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }
 }
 /** Open a page beside the current Stage item, in the owner's browser. */
 export const openWebBeside = (botId: string, url: string): void => openItem(newWebTab(botId, url), { beside: true })

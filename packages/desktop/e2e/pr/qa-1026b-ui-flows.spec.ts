@@ -59,18 +59,18 @@ test('Mod+F inside a file editor does not hijack into the switcher', async ({ pa
   await page.keyboard.press('Escape')
 })
 
-test('details panel: opens on the Stage, other panels switch from the menu, Mod+I closes it', async ({ page }) => {
+test('details panel: the Stage shows it as a segment, other segments switch, Mod+I hides it', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
-  await page.keyboard.press(`${MOD}+i`)
-  const pane = page.locator(PANE)
-  await expect(pane).toHaveCount(1)
+  await openStagePanel(page, 'Details')
+  await expect(page.locator(PANE)).toHaveCount(1)
   await expect(page.locator('aside.stage')).toBeVisible()
   await openStagePanel(page, 'Computer')
-  await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toHaveCount(1) // the Stage is one pane at a time unless split
+  await expect(page.locator(PANE)).toHaveCount(1) // one segment at a time
   await openStagePanel(page, 'Details')
-  await page.keyboard.press(`${MOD}+w`) // closes the current item
-  await page.keyboard.press(`${MOD}+w`)
+  await page.keyboard.press(`${MOD}+i`) // hides the Stage
   await expect(page.locator(PANE)).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+i`) // and brings it back on the same segment
+  await expect(page.locator(PANE)).toHaveCount(1)
 })
 
 test('styled confirm replaces window.confirm (delete a Bot), Cancel keeps it', async ({ page, env }) => {

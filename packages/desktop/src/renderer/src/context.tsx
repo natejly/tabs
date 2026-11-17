@@ -169,7 +169,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [machines, setMachines] = useState<Machine[]>([])
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
+  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem('boathouse.selected') } catch { return null } })
+  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId) } catch { /* private mode */ } }, [selectedId])
   const [view, setView] = useState<View>('chat')
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
@@ -328,7 +330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘T new tab, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T Open box, ⌘N open anything, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)

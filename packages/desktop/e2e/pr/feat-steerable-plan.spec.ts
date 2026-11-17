@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openStagePanel, showChat } from '../stage'
 import type { Page } from '@playwright/test'
 import type { Box } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -60,8 +61,9 @@ async function ask(page: Page, text: string, name = bot()) {
 const card = (page: Page) => page.locator('.steer-plan')
 // The band pill and the plan chip share one status word (the chip may add " · step N"; the pill may add the elapsed time).
 const agree = async (page: Page, word: string) => {
-  if (!(await page.locator('.wi-pill').count())) await page.keyboard.press('ControlOrMeta+i') // "This thread" is in the details pane
+  if (!(await page.locator('.wi-pill').count())) await openStagePanel(page, 'Details') // "This thread" is in the details panel
   await expect.poll(() => page.evaluate(() => [document.querySelector('.wi-pill')?.textContent ?? '', document.querySelector('.sp-chip')?.textContent ?? ''].map((t) => t.split(' · ')[0]))).toEqual([word, word])
+  await showChat(page) // 900px: back to the chat, where the plan card is
 }
 const row = (page: Page, id: string) => card(page).locator(`[data-step="${id}"]`)
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); const v = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); await page.screenshot({ path: `${SHOTS}/${name}-${v ? `${v.width}x${v.height}-` : ''}${theme}.png` }) } }
@@ -79,7 +81,7 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
     await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
     await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
     await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)
-    await page.keyboard.press('ControlOrMeta+i')
+    await openStagePanel(page, 'Details')
     await expect.poll(() => page.evaluate(() => { const [a, b] = [document.querySelector('.wi-pill'), document.querySelector('.sp-chip')].map((e) => (e?.textContent ?? '').split(' · ')[0]); return a === b && ['Working', 'Thinking'].includes(a!) })).toBe(true)
     // not-started steps can be changed; a running one cannot
     await row(page, 's3').hover()

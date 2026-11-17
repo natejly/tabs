@@ -113,6 +113,10 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && t.kind !== 'cli')
   const showTasks = devMode && jobs.length > 0
+  // Meetings and Subagents are not segments: they show up here while there is something to open.
+  const rec = useRecorder()
+  const meetings = rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle' ? 1 : 0
+  const subagents = work.filter((t) => t.kind === 'subagent' && t.status === 'running').length
   return (
     <>
       {thread && <ThreadSection agent={agent} {...thread} />}
@@ -130,7 +134,13 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
         </section>
       )}
       <RoutineList routines={mine} pane />
-      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
+      {(meetings > 0 || subagents > 0) && (
+        <section className="pane-section" aria-label="More">
+          {meetings > 0 && <button type="button" className="pane-row" onClick={() => onTab?.('Meetings')}><span className="grow">Meetings · {meetings}</span><Icon name="chevron" size={14} /></button>}
+          {subagents > 0 && <button type="button" className="pane-row" onClick={() => onTab?.('Subagents')}><span className="grow">Subagents · {subagents}</span><Icon name="chevron" size={14} /></button>}
+        </section>
+      )}
+      {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings + subagents === 0 && <EmptyState title="Nothing running" desc="Plans, background work and routines for this Bot show up here." />}
     </>
   )
 }

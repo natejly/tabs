@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import type { Locator, Page } from '@playwright/test'
 import { shotPath } from '../shot'
 import { openSettingsPage } from '../settingsNav'
-import { PANE, openStagePanel, panelNames } from '../stage'
+import { PANE, openStagePanel, panelNames, showChat } from '../stage'
 
 // Sessions, the transcript, the widget action route, diff, terminal and Inbox are STUBBED at fetch (no real claude, no PTY, no git, no gh).
 // Electron file:// fetches are not seen by page.route, so the stub is an init script driven by localStorage (inert unless a test sets it).
@@ -98,7 +98,7 @@ async function load(page: Page, env: { throwaway: string; url: string; token: st
 }
 const acts = (page: Page) => page.evaluate(() => (window as any).__acts as { id: string; body: Record<string, unknown> }[])
 const wg = (page: Page, title: string) => page.locator('.wg').filter({ hasText: title })
-const more = async (c: Locator) => { await c.locator('.cc-more > summary').click() }
+const more = async (c: Locator) => { await showChat(c.page()); await c.locator('.cc-more > summary').click() }
 const opened = (env: { app: { evaluate: (f: () => unknown) => Promise<unknown> } }) => env.app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened) as Promise<string[]>
 async function stubOpen(env: { app: { evaluate: (f: (a: { shell: { openExternal: (u: string) => Promise<void> } }) => void) => Promise<unknown> } }) {
   await env.app.evaluate(({ shell }) => {
@@ -304,7 +304,7 @@ for (const dev of [false, true]) {
     await page.waitForTimeout(1500) // past the old sessions poll
     const names = await panelNames(page)
     expect(names).not.toContain('Coding')
-    expect(names).toEqual(dev ? ['Details', 'Computer', 'Context'] : ['Details', 'Computer'])
+    expect(names).toEqual(dev ? ['Computer', 'Details', 'Context'] : ['Computer', 'Details'])
     await expect(pane.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
     await expect(pane.locator('.session-card').filter({ hasText: 'Add hello route' })).toHaveCount(0)
     await expect(pane.getByText('Add hello route')).toHaveCount(0)

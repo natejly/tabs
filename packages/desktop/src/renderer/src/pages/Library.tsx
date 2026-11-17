@@ -146,7 +146,7 @@ export function Library() {
   }, [ql]) // eslint-disable-line react-hooks/exhaustive-deps
   const beside = (i: LibraryItem) => {
     const p = panelItemOf(i)
-    if (p) { setQl(null); openTab(p, i.agentId) } // the file on the Stage, beside its Bot's chat
+    if (p) { setQl(null); openTab(p, i.agentId, { beside: true }) } // open beside whatever the Stage shows
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: key(i), at: from }); else beside(i) }

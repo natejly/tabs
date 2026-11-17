@@ -331,7 +331,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <div className="web-bot bot-scope" style={botStyleOf(bot)}>
             <button type="button" className="btn web-ask" aria-label={`Ask ${name}`} onClick={() => void ask()}>Ask<span className="web-name">{name}</span></button>
             <div className="web-split" ref={botsRef}>
-              <Tip label={`Your logins in this tab don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
+              <Tip label={`Your logins on this page don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this tab to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
               {bots.length > 1 && (
                 <button type="button" className="btn web-caret" aria-label="Choose which Bot to work with" aria-haspopup="menu" aria-expanded={pickOpen} disabled={!url} onClick={() => setPickOpen((v) => !v)}><span className="web-down"><Icon name="chevron" size={12} /></span></button>
               )}

@@ -213,7 +213,8 @@ export function loadState(st: Store = localStorage): StageState {
     const old = st.getItem(OLD_KEY)
     if (!old) return stageInit
     const s = sanitizeState(JSON.parse(old))
-    st.removeItem(OLD_KEY)
+    saveState(s, st) // write the new key first: a quit before the next change must not lose the migrated state
+    if (!s.items.length || st.getItem(KEY)) st.removeItem(OLD_KEY) // only after the write took
     return s
   } catch { return stageInit }
 }
@@ -246,10 +247,10 @@ export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boole
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
-/** The Stage is the ⌘I right panel: Browser (the page view) plus these three Bot panels as segments. */
-export const SEGMENTS = ['Browser', 'Computer', 'Details', 'Context'] as const
+/** The Stage is the ⌘I right panel: Browser (the page view) plus these Bot panels as segments. */
+export const SEGMENTS = ['Browser', 'Computer', 'Details', 'Library', 'Context'] as const
 export type Segment = (typeof SEGMENTS)[number]
-/** Panels that are not segments (Library, Meetings, Subagents) open as items in the Browser segment's list. */
+/** Panels that are not segments (Meetings, Subagents: rows at the bottom of Details) open as items in the Browser segment's list. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Subagents', 'Computer', 'Context'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
 

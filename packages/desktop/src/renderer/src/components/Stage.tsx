@@ -4,19 +4,22 @@ import { Tip } from '../ui'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
 import { withMotion } from '../lib/motion'
-import { clampRatio, currentItem, setSegment, shownIds, stageDispatch, toggleStage, useSegment, useStage, SEGMENTS, type Segment, type StageItem } from '../lib/stage'
-import { KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
+import { clampRatio, setSegment, shownIds, stageDispatch, toggleStage, useSegment, useStage, SEGMENTS, type Segment, type StageItem } from '../lib/stage'
+import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
+import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
 import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { Chat } from './Chat'
 import { BotWebHost } from './BotWebHost'
-import { Icon } from './icons'
+import { Icon, type IconName } from './icons'
 import { StagePanel } from './StagePanels'
 import { StageSwitcher } from './StageSwitcher'
 import { BrowserFirstRunCard } from '../plugins/chromeimport/BrowserFirstRunCard'
 import { TileClose } from './TileClose'
 import { useCloseItem } from './useCloseItem'
+import { useBoxState } from './useBoxState'
+import { boxExists } from '../lib/stagePanes'
 import './tabKinds'
 import './stage.css'
 
@@ -24,6 +27,7 @@ const CrewView = lazy(() => import('./CrewView').then((m) => ({ default: m.CrewV
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** Below this width (a 900px window) the chat and the Stage take turns. */
 export const NARROW = 840
+const SEG_ICON: Record<Segment, IconName> = { Browser: 'globe', Computer: 'computer', Details: 'info', Library: 'library', Context: 'brain' }
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
 
@@ -47,19 +51,23 @@ export function ChatStage() {
   const [root, w] = useSize<HTMLDivElement>()
   const close = useCloseItem()
   const narrow = w > 0 && w < NARROW
+  const N = useRef(narrow); N.current = narrow
   const owner = selected?.id ?? selectedCrew?.id ?? null
   // Segments: Computer only when the Bot has a computer (a Bot, not a crew, with the plugin on), Context in Dev mode, Details always.
-  const avail = SEGMENTS.filter((g) => g === 'Browser' || g === 'Details' || (g === 'Computer' && selected?.kind === 'bot' && (!selected.plugins || selected.plugins.includes('computer'))) || (g === 'Context' && devMode && !!selected))
   const stored = useSegment(owner)
+  const hasComputerPlugin = selected?.kind === 'bot' && (!selected.plugins || selected.plugins.includes('computer'))
+  const box = useBoxState(hasComputerPlugin ? owner : null, st.shown)
+  const avail = SEGMENTS.filter((g) => g === 'Browser' || g === 'Details' || g === 'Library' || (g === 'Computer' && hasComputerPlugin && ((boxExists(box.state) && !box.loading) || (box.loading && stored === 'Computer'))) || (g === 'Context' && devMode && !!selected))
   const seg: Segment = avail.includes(stored) ? stored : 'Browser'
   const on_ = st.shown
+  // A stored segment that is not offered (a crew asked for Computer, the box is gone) falls back for good, not just on screen.
+  useEffect(() => { if (owner && stored !== seg && !(hasComputerPlugin && box.loading)) setSegment(owner, seg) }, [owner, stored, seg, hasComputerPlugin, box.loading])
   const G = useRef<Segment>('Browser')
   // Showing an item (switcher, a Bot's page revealed, a link) puts the panel on Browser.
   const seen = useRef(st.current)
   useEffect(() => { if (st.current !== seen.current && st.current && owner) setSegment(owner, 'Browser'); seen.current = st.current }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
   G.current = seg
   const ids = seg === 'Browser' ? shownIds(st) : [] // another segment: items stay open, web pages stay mounted behind it
-  const cur = currentItem(st)
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
   // Items of Bots or crews that no longer exist go.
@@ -89,14 +97,18 @@ export function ChatStage() {
     }
     window.addEventListener('keydown', onKey, true)
     const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; if (G.current !== 'Browser' || !s.current) stageDispatch({ t: 'hide' }); else close(s.current) }) // another segment: ⌘W hides the panel
-    return () => { window.removeEventListener('keydown', onKey, true); offClose() }
+    // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
+    const offFocus = on('focus-composer', () => { if (N.current && S.current.shown) { stageDispatch({ t: 'hide' }); setTimeout(() => emit('focus-composer'), 80) } })
+    return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
   }, [close])
 
   // Pages that are not shown stay mounted (never display:none), so a page keeps its state; the least recently viewed past the cap are discarded.
   const mru = useRef<string[]>([])
   const shownKey = ids.join('|')
   const kept = useMemo(() => { mru.current = touchMru(mru.current, ids); return keptTabs({ tabs: st.items, shown: ids, mru: mru.current }) }, [shownKey, st.items]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id)) // item order is stable: React never moves a mounted page's node (that would reload it)
+  const { held } = useBotWeb()
+  const hold = heldIds(st.items, held)
+  const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id)) // item order is stable: React never moves a mounted page's node (that would reload it)
 
   const divide = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -127,17 +139,16 @@ export function ChatStage() {
         <div className="stage-bar">
           {narrow && <button type="button" className="btn ghost icon" aria-label="Back to chat" onClick={() => stageDispatch({ t: 'hide' })}><span className="stage-back"><Icon name="chevron" size={16} /></span></button>}
           <div className="seg stage-seg" role="group" aria-label="Panel">
-            {avail.map((g) => <button key={g} type="button" aria-pressed={g === seg} onClick={() => owner && setSegment(owner, g)}>{g}</button>)}
+            {avail.map((g) => <button key={g} type="button" aria-pressed={g === seg} aria-label={g} title={g} onClick={() => owner && setSegment(owner, g)}><Icon name={SEG_ICON[g]} size={14} /><span className="seg-lbl">{g}</span></button>)}
           </div>
           <span className="spacer" />
-          {seg === 'Browser' && cur && <button type="button" className="btn ghost icon" aria-label={`Close ${tabTitle(cur)}`} onClick={() => close(cur.id)}><Icon name="x" size={14} /></button>}
           {st.items.length > 0 && <StageSwitcher />}
           <OpenButton />
           <Tip label={`Hide details · ${MAC ? '⌘' : 'Ctrl+'}I`} side="bottom"><button type="button" className="btn ghost icon on" data-shortcut="details" aria-label="Hide details" aria-pressed onClick={toggleStage}><Icon name="panel" /></button></Tip>
         </div>
         <div className="stage-body" data-panes={ids.length}>
           {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={st.current === i.id} />)}
-          {seg !== 'Browser' && owner && <div className="stage-seg-body"><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
+          {on_ && seg !== 'Browser' && owner && <div className="stage-seg-body"><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
           {seg === 'Browser' && ids.length === 0 && (
             <div className="stage-empty"><BrowserFirstRunCard onOpenFavorites={() => emit('open-box')} /><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
           )}

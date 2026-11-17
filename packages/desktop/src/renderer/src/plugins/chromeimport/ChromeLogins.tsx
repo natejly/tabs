@@ -25,7 +25,7 @@ export function ChromeLogins() {
   return (
     <div className="stack">
       <ErrorBanner error={err} onRetry={() => { setErr(null); void reload() }} onDismiss={() => setErr(null)} />
-      {rows && rows.length === 0 && <EmptyState title="No logins yet" desc="Import a site's login from a Bot's Computer tab." />}
+      {rows && rows.length === 0 && <EmptyState title="No logins yet" desc="Import a site's login from a Bot's Computer panel." />}
       {groupByBot(rows ?? []).map((g) => (
         <div key={g.agentId}>
           <strong>{g.agentName}</strong>
