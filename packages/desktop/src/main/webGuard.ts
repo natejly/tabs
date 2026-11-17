@@ -33,6 +33,14 @@ export const forwardsKey = (i: { type: string; key: string; code: string; shift:
 /** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...). */
 export const webPermission = (_permission: string): boolean => false
 
+/** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends (sites such as WhatsApp Web and Google sign-in refuse Electron). */
+export function chromeUA(ua: string, appName: string): string {
+  const name = appName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*')
+  let out = ua.replace(/\sElectron\/\S+/gi, '')
+  if (name) out = out.replace(new RegExp(`\\s${name}\\/\\S+`, 'gi'), '')
+  return out
+}
+
 /** Where a download lands: the Downloads folder, a name that cannot leave it, and never one that overwrites a file already there. */
 export function downloadName(suggested: string, taken: (name: string) => boolean): string {
   const base = suggested.replace(/[/\\\0]/g, '_').replace(/^\.+/, '').trim().slice(0, 180) || 'download'

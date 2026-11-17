@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsKey, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -109,4 +109,15 @@ test('page scrollbar CSS hides bars but never disables scrolling', () => {
   assert.match(NO_SCROLLBAR_CSS, /::-webkit-scrollbar[^}]*display: none/)
   assert.match(NO_SCROLLBAR_CSS, /scrollbar-width: none/)
   assert.doesNotMatch(NO_SCROLLBAR_CSS, /overflow/)
+})
+
+test('chromeUA: Electron and the app token are stripped, a plain Chrome UA stays', () => {
+  const base = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)'
+  const want = `${base} Chrome/130.0.6723.191 Safari/537.36`
+  assert.equal(chromeUA(`${base} Boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} boathouse/0.1.0 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} Boathouse/1.2 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(`${base} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`, 'Boathouse'), want)
+  assert.equal(chromeUA(want, 'Boathouse'), want) // idempotent
+  assert.equal(chromeUA(want, ''), want)
 })
