@@ -118,8 +118,9 @@ test('controls are radius 8 (buttons, inputs), menus and dialogs 16', () => {
   assert.match(css, /\.modal\.xl \{ width: min\(720px/)
 })
 
-test('rail: the active tile is a 3px bar, never a Bot-colour ring or glow', () => {
+test('rail: the active tile is a soft Bot-tinted square, never a ring, glow or bar', () => {
   const rail = strip('components/rail-fidelity.css')
   assert.doesNotMatch(rail, /box-shadow:\s*0 0 (0|18)px/)
-  assert.match(rail, /\.rail-tile\.rail-bot\.active:not\(\[data-drop\]\)::before \{[^}]*width: 3px/)
+  assert.doesNotMatch(rail, /\.rail-tile\.rail-bot\.active[^{]*::before/)
+  assert.match(rail, /\.rail-tile\.rail-bot\.active:not\(\[data-drop\]\) \{[^}]*color-mix\(in srgb, var\(--halo\) 14%, transparent\);[^}]*box-shadow: none/)
 })
