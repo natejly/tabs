@@ -93,7 +93,7 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .cg-ev.new.drag { cursor: grab; }
 .cg-ev.new.bad { border-color: var(--bad); background: var(--bad-soft); }
 .cg-ev.new:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
-.cg-new { font-size: var(--fs-0); font-weight: 500; text-transform: uppercase; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-fg); }
+.cg-new { font-size: var(--fs-0); font-weight: 500; padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-fg); }
 .cg-ev.new.bad .cg-new { background: var(--bad); color: var(--accent-fg); }
 .cg-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
 .cg-grip::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 16px; height: 2px; margin-left: -8px; border-radius: var(--radius-sm); background: var(--accent); opacity: 0.7; }
