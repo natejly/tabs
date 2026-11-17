@@ -47,7 +47,8 @@ final class ParityTests: XCTestCase {
 
     func testSettingsIAFollowsDesktopPages() {
         XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" })
-        XCTAssertEqual(SettingsIA.groups.map(\.count), [5])
+        XCTAssertEqual(SettingsIA.groups.map(\.count), [5, 2])
+        XCTAssertEqual(SettingsIA.phoneBotEntries.map(\.id), ["bots", "memory"])
     }
 
     func testUsageRangeDecodes() throws {

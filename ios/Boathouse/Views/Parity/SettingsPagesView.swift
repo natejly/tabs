@@ -50,6 +50,8 @@ struct SettingsPagesView: View {
     @ViewBuilder private func page(_ id: String, _ title: String) -> some View {
         switch id {
         case "general": GeneralSettingsView()
+        case "bots": BotsSettingsView()
+        case "memory": MemoryFilesSettingsView()
         case "voice": Form { VoiceSettingsSection() }.parityChrome(title)
         case "connections": ConnectionsSettingsView()
         case "safety": AutonomySettingsView()
