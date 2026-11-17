@@ -101,8 +101,8 @@ export function NotchSettings() {
   const save = (patch: Partial<NotchPrefs>) => { void window.desktop.notch?.setSettings(patch).then(setS) }
   return (
     <>
-      <SettingRow setting="voice.notch" label="Show Bots in the notch" desc="A small status strip at the top of your screen.">
-        <Switch checked={s.on} label="Show Bots in the notch" onChange={(v) => save({ on: v })} />
+      <SettingRow setting="voice.notch" label="Show Bots in the menu bar" desc="A small pill at the top of your screen shows who is working and who needs you.">
+        <Switch checked={s.on} label="Show Bots in the menu bar" onChange={(v) => save({ on: v })} />
       </SettingRow>
     </>
   )
