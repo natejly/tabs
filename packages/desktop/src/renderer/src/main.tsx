@@ -8,6 +8,7 @@ import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
 import './glass.css'
+import './ui/primitives.css'
 import './openbot.css'
 import './widgets/widgets.css'
 import './plugins/genui/genui.css'
@@ -19,6 +20,7 @@ const ImsgGallery = lazy(() => import('./components/ImsgGallery').then((m) => ({
 const CrewGallery = lazy(() => import('./components/crewmate/CrewGallery').then((m) => ({ default: m.CrewGallery })))
 const BotIdGallery = lazy(() => import('./components/BotIdGallery').then((m) => ({ default: m.BotIdGallery })))
 const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({ default: m.MarkGallery })))
+const PrimitivesGallery = lazy(() => import('./components/PrimitivesGallery').then((m) => ({ default: m.PrimitivesGallery })))
 const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
 const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
 
@@ -38,6 +40,7 @@ function Root() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
+  if (hash === '#primitives') return <Suspense fallback={null}><PrimitivesGallery /></Suspense>
   if (hash.startsWith('#approvals')) return <Suspense fallback={null}><ApprovalGallery /></Suspense>
   if (hash.startsWith('#mock-imessage-')) return <Suspense fallback={null}><ImsgGallery key={hash} hash={hash} /></Suspense>
   return hash.startsWith('#crew') ? <Suspense fallback={null}><CrewGallery perf={hash === '#crew-perf'} /></Suspense> : hash === '#calendar' ? <Suspense fallback={null}><CalendarGallery /></Suspense> : hash.startsWith('#botid') ? <Suspense fallback={null}><BotIdGallery /></Suspense> : hash === '#marks' ? <Suspense fallback={null}><MarkGallery /></Suspense> : <App />

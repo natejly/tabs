@@ -1,0 +1,86 @@
+import { useState } from 'react'
+import { Button, Checkbox, Combobox, ContextMenu, Dialog, Menu, MenuTrigger, Popover, RadioGroup, SegmentedControl, Select, Switch, ToastHost, Tooltip, toast } from '../ui/index'
+import type { MenuEntry } from '../ui/index'
+import { useRef } from 'react'
+
+const MODELS = ['Balanced', 'Fast', 'Deep']
+const ZONES = ['Berlin', 'Lisbon', 'London', 'Madrid', 'New York', 'Oslo', 'Paris', 'Rome', 'Tokyo', 'Vienna']
+
+/** `#primitives` dev gallery: every shared primitive mounted for the e2e spec and the screenshots. Reached only by hash. */
+export function PrimitivesGallery() {
+  const [seg, setSeg] = useState('chat')
+  const [model, setModel] = useState('Balanced')
+  const [zone, setZone] = useState('Lisbon')
+  const [all, setAll] = useState(false)
+  const [sw, setSw] = useState(true)
+  const [radio, setRadio] = useState('auto')
+  const [dlg, setDlg] = useState<null | 'sm' | 'md' | 'lg'>(null)
+  const [menu, setMenu] = useState(false)
+  const [pt, setPt] = useState<{ x: number; y: number } | null>(null)
+  const [pop, setPop] = useState(false)
+  const [last, setLast] = useState('')
+  const menuBtn = useRef<HTMLButtonElement>(null)
+  const popBtn = useRef<HTMLButtonElement>(null)
+  const items: MenuEntry[] = [
+    { label: 'Rename', icon: 'edit', shortcut: '⌘R', onSelect: () => setLast('Rename') },
+    { label: 'Duplicate', icon: 'copy', onSelect: () => setLast('Duplicate') },
+    { label: 'Move to', icon: 'folder', sub: [{ label: 'Pebble', onSelect: () => setLast('Pebble') }, { label: 'Kite', onSelect: () => setLast('Kite') }] },
+    { label: 'Pinned', icon: 'pin', checked: true, keepOpen: true, onSelect: () => setLast('Pinned') },
+    { label: 'Export', disabled: true, onSelect: () => {} },
+    'sep',
+    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setLast('Delete') },
+  ]
+  return (
+    <div id="prim" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 24, height: '100vh', overflowY: 'auto', background: 'var(--bg)', color: 'var(--text)' }}>
+      <section data-testid="p-buttons" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Button variant="primary" icon="check">Approve</Button>
+        <Button>Export</Button>
+        <Button variant="ghost">Not now</Button>
+        <Button variant="danger">Delete</Button>
+        <Button variant="primary" size="sm">Approve</Button>
+        <Button size="sm">Export</Button>
+        <Button loading>Saving</Button>
+        <Button disabled>Disabled</Button>
+        <Button variant="ghost" icon="edit" aria-label="Rename" tip="Rename" shortcut="⌘R" data-testid="p-icon-btn" />
+        <Button variant="ghost" size="sm" icon="x" aria-label="Close" />
+      </section>
+      <section style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Button ref={menuBtn} data-testid="p-menu-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>Open menu</Button>
+        {menu && <Menu anchor={menuBtn} items={items} label="Actions" onClose={() => setMenu(false)} />}
+        <MenuTrigger label="More" items={items}>{(p) => <Button {...p} variant="ghost" icon="plus" aria-label="More" data-testid="p-menutrigger" />}</MenuTrigger>
+        <div data-testid="p-ctx-area" onContextMenu={(e) => { e.preventDefault(); setPt({ x: e.clientX, y: e.clientY }) }} style={{ width: 240, height: 56, border: '1px dashed var(--border-strong)', borderRadius: 12, display: 'grid', placeItems: 'center' }}>Right-click here</div>
+        {pt && <ContextMenu x={pt.x} y={pt.y} items={items} onClose={() => setPt(null)} />}
+        <span data-testid="p-last">{last}</span>
+        <Button ref={popBtn} data-testid="p-pop-btn" onClick={() => setPop((v) => !v)}>Popover</Button>
+        {pop && <Popover anchor={popBtn} onClose={() => setPop(false)} label="Filters"><div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><Checkbox checked={all} onChange={setAll} label="Show archived" /><Button size="sm" onClick={() => setPop(false)}>Done</Button></div></Popover>}
+      </section>
+      <section style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+        <SegmentedControl label="View" value={seg} onChange={setSeg} options={[{ value: 'chat', label: 'Chat', icon: 'chat' }, { value: 'plan', label: 'Plan', icon: 'tasks' }, { value: 'files', label: 'Files', icon: 'file' }, { value: 'lib', label: 'Library', icon: 'library', disabled: true }]} />
+        <div style={{ width: 120 }}><SegmentedControl label="View narrow" icons="auto" value={seg} onChange={setSeg} options={[{ value: 'chat', label: 'Chat', icon: 'chat' }, { value: 'plan', label: 'Plan', icon: 'tasks' }, { value: 'files', label: 'Files', icon: 'file' }]} /></div>
+        <span data-testid="p-seg">{seg}</span>
+        <div style={{ width: 200 }}><Select label="Model" value={model} options={MODELS} onChange={setModel} /></div>
+        <div style={{ width: 200 }}><Combobox label="Timezone" value={zone} options={ZONES} onChange={setZone} /></div>
+        <div style={{ width: 200 }}><Combobox label="Stored" value="gpt-4o-old" options={ZONES} onChange={setZone} /></div>
+        <span data-testid="p-pick">{model}|{zone}</span>
+      </section>
+      <section style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
+        <Checkbox checked={all} indeterminate={!all && sw} onChange={setAll} label="Select all" />
+        <Switch checked={sw} onChange={setSw} label="Notifications" showLabel />
+        <RadioGroup label="Sync" value={radio} onChange={setRadio} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} />
+      </section>
+      <section style={{ display: 'flex', gap: 8 }}>
+        {(['sm', 'md', 'lg'] as const).map((s) => <Button key={s} data-testid={`p-dlg-${s}`} onClick={() => setDlg(s)}>Dialog {s}</Button>)}
+        <Button data-testid="p-toast" onClick={() => toast('Chat archived', { action: { label: 'Undo', onClick: () => setLast('Undo') } })}>Toast</Button>
+        <Button data-testid="p-toast-err" onClick={() => toast('Could not send', { kind: 'error', action: { label: 'Retry', onClick: () => setLast('Retry') } })}>Error toast</Button>
+        <Tooltip label="Hover or focus me" shortcut="⌘K"><Button data-testid="p-tip-btn" variant="ghost" icon="info" aria-label="Info" /></Tooltip>
+      </section>
+      {dlg && (
+        <Dialog title="Delete this chat?" size={dlg} onClose={() => setDlg(null)} footer={<><Button variant="ghost" onClick={() => setDlg(null)}>Cancel</Button><Button variant="danger" onClick={() => setDlg(null)}>Delete</Button></>}>
+          The chat and its files are removed from this Mac. This cannot be undone.
+          <Select label="Inside dialog" value={model} options={MODELS} onChange={setModel} />
+        </Dialog>
+      )}
+      <ToastHost />
+    </div>
+  )
+}
