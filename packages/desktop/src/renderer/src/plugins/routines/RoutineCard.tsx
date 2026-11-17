@@ -1,3 +1,4 @@
+import { plainRoutineText } from '../../lib/routineText'
 import type { Routine } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../api'
@@ -78,7 +79,7 @@ export function RoutineCard({ routine: r, now, agentName, editing, onEdit, onEdi
           </div>
         </form>
       ) : (
-        body && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => { stop(e); setOpen(!open) }}>{body}</button>
+        body && <button type="button" className={`routine-prompt${open ? ' open' : ''}`} aria-expanded={open} onClick={(e) => { stop(e); setOpen(!open) }}>{plainRoutineText(body)}</button>
       )}
       {children}
       <div className="routine-foot row" onClick={stop}>
