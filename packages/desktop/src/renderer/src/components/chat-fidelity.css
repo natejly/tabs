@@ -10,11 +10,14 @@
 .chat .chat-id-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .chat .chat-bar .chat-float, .chat .chat-head .chat-float { position: absolute; top: 4px; right: 8px; gap: 2px; pointer-events: auto; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
 .chat:is(:hover, :focus-within) .chat-float { opacity: 1; }
-.chat .chat-float .btn, .chat .chat-float .tile-close { width: 28px; height: 28px; background: transparent; }
+.chat .chat-float .btn, .chat .chat-float .tile-close { width: 32px; height: 32px; background: transparent; } /* 32px hit, 16px glyph (F20) */
+.chat .chat-float .btn svg { width: 16px; height: 16px; }
+.chat .chat-float .btn.ghost { color: var(--text-2); }
+.chat .chat-float .btn.ghost:hover { color: var(--text); }
 .chat .chat-float .btn.on { background: var(--surface-hover); }
 .chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover { background: var(--surface-hover); }
 /* the transcript starts under the identity: 36px + the column's own padding */
-.chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 44px; scroll-padding-top: 44px; }
+.chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; }
 @media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }
 
 /* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */
@@ -63,3 +66,19 @@
 .chat .typing-row { gap: 8px; margin: 0; min-height: 24px; }
 .chat .typing-row .activity-line { font-size: 14px; }
 
+
+/* ---- top scrim (F1): the pane-header rule, 40px band at 80% background plus a 16px fade, under the name pill, Open, the switcher and the panel button (all z 5/6). ---- */
+.chat .chat-bar::before, .chat .chat-head::before { content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 40px; background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.chat .chat-bar::after, .chat .chat-head::after { content: ''; position: absolute; z-index: -1; top: 40px; left: 0; right: 0; height: 16px; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 80%, transparent), transparent); }
+
+/* ---- bottom backing (F2): Composer.tsx sets --composer-h (form top to pane bottom). Opaque below the composer top, 24px fade above it, so scrolled text never shows through the composer or its footer row. ---- */
+.chat:has(.composer-wrap)::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: var(--composer-h, 0px); background: var(--bg); pointer-events: none; }
+.chat:has(.composer-wrap)::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: var(--composer-h, 0px); height: 24px; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
+
+/* ---- jump-to-latest sits on the column's right edge (F20), not the pane edge ---- */
+.chat .chat-jump { right: max(var(--s-4), calc((100cqw - var(--chat-col)) / 2)); }
+@container (max-width: 760px) { .chat .chat-jump { right: auto; left: 50%; translate: -50% 0; } }
+
+/* ---- slash menu (F22): 32px rows, 360px wide ---- */
+.chat .slash-pop { max-width: 360px; align-self: flex-start; }
+.chat .slash-pop li:not(.pop-foot) { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }

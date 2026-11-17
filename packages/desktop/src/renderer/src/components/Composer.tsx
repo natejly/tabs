@@ -81,6 +81,20 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [dragging, setDragging] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  // The wrap is height:0 and floats over the transcript; chat-fidelity.css paints an opaque backing as tall as the form plus its footer row.
+  useLayoutEffect(() => {
+    const w = wrap.current, chat = w?.closest<HTMLElement>('.chat')
+    if (!w || !chat) return
+    const form = w.querySelector('form.composer')
+    const set = () => { const f = w.querySelector('form.composer'); if (f) chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`) }
+    const ro = new ResizeObserver(set)
+    ro.observe(chat)
+    if (form) ro.observe(form)
+    const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
+    set()
+    return () => { ro.disconnect(); chat.style.removeProperty('--composer-h') }
+  }, [isCrew])
   const [idx, setIdx] = useState(0)
   const [closed, setClosed] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
@@ -346,7 +360,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const stoppedMsg = error && /^stopped\b/i.test(error.trim())
 
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" ref={wrap}>
       {above}
       {error && (
         <Banner

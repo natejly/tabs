@@ -143,3 +143,18 @@ test('buttons: primary is weight 500; splitters have a focus ring; small control
   assert.match(css, /\.reaction-bar button \{ min-width: 24px; min-height: 24px/)
   assert.match(css, /\.attachment button::after \{[^}]*inset: -6px/)
 })
+
+// Chat surface (design-review-1117 PR chat-top-bottom): values are measured by e2e/pr/fix-chat-top-bottom.spec.ts; this keeps the source from drifting back.
+const chatCss = strip('components/chat-fidelity.css')
+test('chat top scrim is 40px at 80% plus a 16px fade; transcript clears it at 48px', () => {
+  assert.match(chatCss, /\.chat-bar::before[^{]*\{[^}]*height: 40px;[^}]*80%/)
+  assert.match(chatCss, /\.chat-bar::after[^{]*\{[^}]*height: 16px/)
+  assert.match(chatCss, /\.transcript\.transcript \{ padding-top: 48px/)
+})
+test('chat bottom backing is opaque under the composer and its footer', () => {
+  assert.match(chatCss, /\.chat:has\(\.composer-wrap\)::before[^{]*\{[^}]*height: var\(--composer-h[^}]*background: var\(--bg\)/)
+})
+test('chat float buttons are 32px with a 16px glyph; slash rows are 32px', () => {
+  assert.match(chatCss, /\.chat-float \.btn, \.chat \.chat-float \.tile-close \{ width: 32px; height: 32px/)
+  assert.match(chatCss, /\.slash-pop li:not\(\.pop-foot\) \{ height: 32px/)
+})
