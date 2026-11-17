@@ -3,14 +3,13 @@
 .rail { --rail-ground: var(--glass-rail-bg, var(--surface)); }
 .rail-scroll { gap: 8px; }
 
-/* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = 14% Bot-colour fill and a 3px left bar at the rail edge; no ring, no glow. */
+/* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = a soft Bot-tinted rounded square (the light look the owner likes), same in dark; no outline, no glow, no bar. */
 .rail-tile.rail-bot, .rail-tile.rail-folder { border-radius: 16px; }
 .rail-tile.rail-bot.active:not([data-drop]) {
   --halo: var(--tile-bot, var(--bot, var(--accent)));
   background: color-mix(in srgb, var(--halo) 14%, transparent);
   box-shadow: none;
 }
-.rail-tile.rail-bot.active:not([data-drop])::before { content: ''; position: absolute; left: -12px; top: 14px; width: 3px; height: 24px; border-radius: 0 2px 2px 0; background: var(--halo); }
 
 /* Count bubble: approvals pending, or a plain dot for unread. Ink on the Bot color, ringed in the rail ground. */
 .rail-count {
