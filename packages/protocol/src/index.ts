@@ -162,6 +162,8 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
+  /** Install plugins that Boathouse did not sign. Off by default; a bad signature is refused either way. */
+  allowUnsignedPlugins: boolean
   /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
@@ -417,6 +419,7 @@ export const DEFAULT_SETTINGS: Settings = {
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
+  allowUnsignedPlugins: false,
   allowWebhooks: true,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
@@ -2036,7 +2039,7 @@ export interface AppRow {
   /** Present on `GET /api/plugins/manage` rows of installed packages. */
   package?: PackageInfo
 }
-export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean }
+export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean; signed: boolean }
 export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
 /** What the review dialog shows for a staged package (all text; nothing installed yet). */
 export interface PackagePreview {
@@ -2048,6 +2051,11 @@ export interface PackagePreview {
   author?: string
   homepage?: string
   sha256: string
+  /** `claude-code` = mapped from `.claude-plugin/plugin.json`. */
+  format: 'boathouse' | 'claude-code'
+  signature: { state: 'signed' | 'unsigned' | 'invalid'; keyId?: string; reason?: string }
+  /** Parts of a Claude Code plugin that are not loaded, and why. */
+  skipped: { path: string; reason: string }[]
   guide?: string
   skills: { name: string; description: string; body: string; files: string[] }[]
   mcp: { id: string; name: string; url: string; auth: 'none' | 'bearer' }[]
