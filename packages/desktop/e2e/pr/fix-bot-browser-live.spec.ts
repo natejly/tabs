@@ -83,6 +83,12 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await page.locator('.bt').getByRole('button', { name: 'Take over' }).first().click()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
+  // Take over reveals the page's own tab while the followed view is still up: the webview must stay on its stage (never parked off-screen), showing the live page.
+  const onStage = async () => { const v = await page.locator('.bw-view').boundingBox(), st = await page.locator('.bt-stage').boundingBox(); return !!v && !!st && Math.abs(v.x - st.x) < 3 && Math.abs(v.y - st.y) < 3 && v.width > 200 && v.height > 100 }
+  await expect.poll(onStage, { timeout: 10_000, message: 'the webview sits over the stage after Take over' }).toBe(true)
+  await expect.poll(() => share([0, 0, 255]), { timeout: 10_000, message: 'and shows the live page' }).toBeGreaterThan(0.5)
+  await page.waitForTimeout(1500) // a late reveal or unmount must not move it
+  expect(await onStage()).toBe(true)
   await page.locator('.bt').getByRole('button', { name: 'Give back' }).first().click()
   await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
 })
