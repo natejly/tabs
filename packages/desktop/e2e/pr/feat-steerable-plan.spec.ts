@@ -77,8 +77,8 @@ test('plan card: steps with their states, skip and restore, inline edit, Pause a
   await test.step('numbered steps; a running step carries the Bot character, the rest are Next', async () => {
     await expect(card(page).locator('.sp-row')).toHaveCount(5)
     await expect(row(page, 's1')).toHaveAttribute('data-status', 'running')
-    const b = await row(page, 's1').locator('.sp-ico.run').boundingBox() // a circle with dots, 20px
-    expect(b && b.width === 20 && b.height === 20).toBe(true)
+    const b = await row(page, 's1').locator('.sp-ico.run').boundingBox() // a 14px spinner in a 14x22 slot
+    expect(b && b.width === 14 && b.height === 22).toBe(true)
     await expect(row(page, 's2')).toHaveAttribute('data-status', 'next')
     await expect(card(page).locator('.sp-prog')).toHaveText('0 of 5 done')
     await expect(card(page).locator('.sp-chip')).toContainText(/Working|Thinking/)

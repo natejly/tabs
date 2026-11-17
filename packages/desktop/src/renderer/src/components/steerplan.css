@@ -1,4 +1,4 @@
-/* Plan card per the owner's reference (the Claude Code task list): one rounded card, no header bar. An optional muted line above it counts the run's workers; each step is a row with a 20px status icon and 14px text, rows 36px apart. Neutral greys, no glow. Steer controls (edit, skip, move, remove, add) show on row hover or focus; Pause, Resume and replan live in the card's quiet menu. Tokens only, so it follows light and dark. */
+/* Plan card per the owner's reference (the Claude Code task list): one rounded card, no header bar. An optional muted line above it counts the run's workers; each step is a row with a 14px status icon and 15px text, rows 28px apart. Neutral greys, no glow. Steer controls (edit, skip, move, remove, add) show on row hover or focus; Pause, Resume and replan live in the card's quiet menu. Tokens only, so it follows light and dark. */
 .steer-plan { flex: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; align-self: center; box-sizing: border-box; width: calc(100% - 2 * var(--s-4)); max-width: var(--col-w); margin: var(--s-2) var(--s-4) var(--s-2); }
 .sp-above { display: flex; align-items: baseline; gap: 12px; min-height: 20px; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--text-3); }
 .sp-above:not(.has) { display: contents; }
@@ -9,7 +9,7 @@
 .sp-chip.work .sp-dot { animation: dot-pulse 1.4s ease-in-out infinite; }
 .sp-chip.needs .sp-dot { background: var(--warn); }
 .sp-chip.paused .sp-dot { background: var(--text-3); }
-.sp-card { position: relative; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 16px 24px; }
+.sp-card { position: relative; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 14px 16px; }
 /* the quiet menu: shown on card hover or focus */
 .sp-more { position: absolute; top: 8px; right: 8px; z-index: 2; }
 .sp-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; color: var(--text-3); opacity: 0; }
@@ -22,23 +22,23 @@
 .sp-menu button:disabled { color: var(--text-3); cursor: default; }
 .sp-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: min(40vh, 420px); }
 .sp-row { padding: 0; }
-.sp-line { display: flex; align-items: flex-start; gap: 12px; min-height: 36px; padding: 4px 0; box-sizing: border-box; }
+.sp-line { display: flex; align-items: flex-start; gap: 10px; padding: 0; box-sizing: border-box; }
 /* 20px status icons: running = circle with dots, next and skipped = dashed circle, done = filled circle with a check */
-.sp-ico { width: 20px; height: 20px; flex: none; border-radius: 50%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; margin-top: 0; font-size: 13px; font-weight: 600; line-height: 1; }
+.sp-ico { width: 14px; height: 22px; margin: 3px 0 0; flex: none; border-radius: 50%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; line-height: 1; }
 .sp-ico svg { display: block; }
-.sp-ico.next, .sp-ico.skipped { border: 1.5px dashed var(--text-3); }
-.sp-ico.done { background: var(--text-3); color: var(--bg); }
-.sp-ico.run { border: 1.5px solid var(--text); color: var(--text); }
-.sp-ico.run circle { animation: dot-pulse 1.4s ease-in-out infinite; }
-.sp-ico.needs { border: 1.5px solid var(--warn); color: var(--warn); }
-.sp-ico.failed { border: 1.5px solid var(--bad); color: var(--bad); font-size: 14px; }
-.sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sp-text { font-size: 14px; line-height: 20px; color: var(--text-3); overflow-wrap: anywhere; }
+.sp-ico.next::before, .sp-ico.skipped::before { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--text-3); }
+.sp-ico.done { color: var(--ok); }
+.sp-ico.run svg { display: none; }
+.sp-ico.run::before { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
+.sp-ico.needs { color: var(--warn); font-size: 14px; }
+.sp-ico.failed { color: var(--bad); font-size: 16px; }
+.sp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 3px 0; }
+.sp-text { font-size: 15px; line-height: 22px; color: var(--text-3); overflow-wrap: anywhere; }
 .sp-row.st-running .sp-text, .sp-row.st-needs .sp-text, .sp-row.st-failed .sp-text { color: var(--text); }
 .sp-row.st-skipped .sp-text { text-decoration: line-through; }
-.sp-sub { padding-left: 16px; font-size: 13px; line-height: 20px; color: var(--text-3); }
+.sp-sub { font-size: 12px; line-height: 18px; color: var(--text-3); }
 .sp-sub:empty { display: none; }
-.sp-row.st-running .sp-sub { font-size: 14px; line-height: 20px; color: var(--text); }
+.sp-row.st-running .sp-sub { color: var(--text-2); }
 .sp-row.st-needs .sp-sub { color: var(--warn); }
 .sp-row.st-failed .sp-sub { color: var(--bad); }
 .sp-tag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-2); vertical-align: 1px; }
@@ -55,13 +55,13 @@
 .sp-retry:hover:not(:disabled) { background: var(--surface-hover); }
 .sp-retry:disabled { opacity: 0.5; cursor: default; }
 .sp-edit { width: 100%; box-sizing: border-box; height: 30px; border: 1px solid var(--info); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; outline: none; }
-.sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0 8px 32px; font-size: 12px; color: var(--warn); }
+.sp-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0 8px 24px; font-size: 12px; color: var(--warn); }
 .sp-confirm span { flex: 1 1 200px; }
 .sp-ask, .sp-addform { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; }
 .sp-ask .sp-edit, .sp-addform .sp-edit { flex: 1 1 220px; width: auto; }
-.sp-addform { padding-left: 32px; }
+.sp-addform { padding-left: 24px; }
 .sp-chain { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
-.sp-foot { padding: 2px 0 0 32px; flex: none; }
+.sp-foot { padding: 2px 0 0 24px; flex: none; }
 .sp-add { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; padding: 6px 4px; border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
 .sp-card:hover .sp-add, .sp-add:focus-visible { opacity: 1; }
 .sp-add:hover { color: var(--text); }
@@ -80,7 +80,7 @@
 .sp-diff-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sp-spacer { flex: 1; }
 .sp-stopped { padding: 6px var(--s-3); font-size: 12px; color: var(--muted, var(--info)); }
-@media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot, .sp-ico.run circle { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sp-chip.work .sp-dot, .sp-ico.run::before { animation: none; border-right-color: var(--text); } }
 /* The chat bar floats over the top of the chat: start below it, and drop the transcript's own bar-sized top padding (the card already sits in that space). */
 .chat-bar + .steer-plan, .chat-head + .steer-plan { margin-top: 40px; } /* clears the compact pane identity */
 .chat:has(.steer-plan) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; } /* below the name scrim */

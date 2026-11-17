@@ -662,23 +662,21 @@ button.sysline:hover { color: var(--text-2); }
 .notice-body { margin-top: var(--s-2); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
-.plan-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: plan-spin 0.8s linear infinite; }
+.plan-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
 @keyframes plan-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--accent); border-right-color: var(--accent); } }
-.wrap-any { overflow-wrap: anywhere; min-width: 0; }
-.plan-card { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; font-size: var(--fs-1); }
-.plan-item { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface); min-width: 0; }
-.plan-in_progress { border-color: var(--accent); background: var(--accent-soft); }
-.plan-completed { opacity: 0.6; }
-.plan-ico { flex: none; width: 16px; height: var(--lh-1); display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--text); border-right-color: var(--text); } }
+/* One card, borderless rows (the Claude desktop task list): 15/22 text, 14px icon, 10px gap, 28px row pitch. */
+.plan-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-3); line-height: var(--lh-3); }
+.plan-item { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.plan-ico { flex: none; width: 14px; height: var(--lh-3); display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+.plan-in_progress .plan-content { color: var(--text); }
 .plan-completed .plan-ico { color: var(--ok); }
 .plan-item.is-blocked .plan-ico { color: var(--bad); }
-.plan-ring { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid currentColor; }
-.plan-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.plan-content { overflow-wrap: anywhere; }
-.plan-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan-after { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--s-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-3); font-size: var(--fs-00); }
-.plan-done-toggle { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--text-3); font: inherit; cursor: pointer; }
+.plan-ring { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed currentColor; }
+.plan-body { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.plan-content { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-reason, .plan-after { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; color: var(--text-3); font-size: var(--fs-0); line-height: var(--lh-1); }
+.plan-done-toggle { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--text-3); font: inherit; line-height: var(--lh-3); cursor: pointer; }
 .plan-graph { margin: var(--s-1) 0 0; white-space: pre-wrap; font: 12px/1.4 var(--mono); color: var(--text-3); }
 .quiet-card { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-1); color: var(--text-2); min-width: 0; }
 .quiet-label { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-3); text-transform: capitalize; }
