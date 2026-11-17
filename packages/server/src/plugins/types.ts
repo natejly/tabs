@@ -206,6 +206,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
+  /** The owner pressed Stop on a running chat. Sync; errors are logged, never fatal. */
+  onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void

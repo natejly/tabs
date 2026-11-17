@@ -26,6 +26,11 @@ const steerplan: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   alwaysOn: true,
+  // Stop leaves the card pinned and ready to run: mark it so the chat shows one "Stopped" line.
+  onInterrupt(ctx, t) {
+    const card = latestCard(ctx, t.agentId, t.sessionId)
+    if (card && !card.body.stopped && card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) ctx.tx.update(card.entryId, { stopped: true })
+  },
   routes(app, ctx) {
     app.post('/api/steerplan/skip', async (c) => {
       const no = denyNonOwner(c); if (no) return no
