@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { flatten, forget, ingest, lookup } from './axtree.js'
+import { flatten, forget, ingest, lookup, seedWith } from './axtree.js'
+
+seedWith(() => 0) // refs count from e1 so expectations stay readable
 
 type T = { role: string; name?: string; value?: string; ref_id?: string; states?: string[]; available_actions?: string[]; native_id?: { kind: string; value: string }; children?: T[] }
 let snap = 0
@@ -175,4 +177,15 @@ test('at most 8 apps are remembered per Bot: the oldest loses its diff base', ()
   for (let i = 0; i < 9; i++) ingest(b, `App${i}`, data(win('w', [row('x', 2)])))
   assert.match(ingest(b, 'App0', data(win('w', [row('x', 2)]))), /full tree/)
   assert.match(ingest(b, 'App8', data(win('w', [row('x', 2)]))), /no changes/)
+})
+
+test('the ref counter starts at a random base, so refs from before a restart are not another element now', () => {
+  seedWith()
+  try {
+    const [x, y] = [bot(), bot()]
+    const first = (b: string) => Number(refOf(ingest(b, 'Finder', data(win('A', [row('One', 2)]))), 'One')!.slice(1))
+    const [a, b] = [first(x), first(y)]
+    assert.ok(a >= 100_001 && a <= 1_000_001 && b >= 100_001)
+    assert.ok(a < 1_000_000 + 3)
+  } finally { seedWith(() => 0) }
 })
