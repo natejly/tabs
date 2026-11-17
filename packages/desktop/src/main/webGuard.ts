@@ -30,6 +30,15 @@ export const forwardsToApp = (i: { key: string; code: string; shift: boolean }):
 /** A key press in a page that leaves for the app: the command key (⌘ on macOS, Ctrl elsewhere) is down, Alt is not, and the key is browser chrome. A plain `.` or `j` is the page's. */
 export const forwardsKey = (i: { type: string; key: string; code: string; shift: boolean; meta: boolean; control: boolean; alt: boolean }, mac: boolean): boolean => i.type === 'keyDown' && (mac ? i.meta : i.control) && !i.alt && forwardsToApp(i)
 
+/** Page zoom keys (the caller has already checked ⌘/Ctrl is down and Alt is not): `=`/`+` in, `-`/`_` out, `0` reset. Returns the new zoom level, or null when the key is not a zoom key.
+ *  Steps of 0.5 (Electron's factor is 1.2^level), clamped to Chrome's 25%..500% (-7.5..8.5 is 25.5%..471%); ⌘0 returns to 0. */
+export const ZOOM_MIN = -7.5, ZOOM_MAX = 8.5
+export function zoomedLevel(key: string, level: number): number | null {
+  if (key === '0') return 0
+  const d = key === '=' || key === '+' ? 0.5 : key === '-' || key === '_' ? -0.5 : 0
+  return d ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((level + d) * 2) / 2)) : null
+}
+
 /** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...). */
 export const webPermission = (_permission: string): boolean => false
 
