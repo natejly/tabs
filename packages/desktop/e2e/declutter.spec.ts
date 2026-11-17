@@ -64,7 +64,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
         await page.getByRole('button', { name: 'Hide details' }).click()
       })
       await soft('editor', async () => {
-        await page.getByRole('button', { name: 'More', exact: true }).click()
+        await page.getByRole('button', { name: 'Search', exact: true }).click()
         await page.getByRole('option', { name: 'New bot', exact: true }).click(); await settle()
         await shot('bot-editor')
         const dlg = page.locator('[role=dialog]').first()
@@ -75,7 +75,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
       })
 
       // Top-level destinations
-      for (const [name, via] of [['library', 'Files']] as const) {
+      for (const [name, via] of [['library', 'Library']] as const) {
         await soft(name, async () => {
           const tile = page.getByRole('button', { name: via, exact: true })
           if (await tile.count()) await tile.click(); else await go(name)

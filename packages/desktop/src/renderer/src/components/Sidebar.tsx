@@ -29,7 +29,7 @@ import { appKey } from '../lib/inEditor'
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
 const FOOT: { view: View; label: string; icon: 'library' | 'settings' }[] = [
-  { view: 'library', label: 'Files', icon: 'library' },
+  { view: 'library', label: 'Library', icon: 'library' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -313,7 +313,7 @@ export function Sidebar() {
   const head = (g: Group, count?: number) => (
     <Tip key={`h-${g}`} label={GROUP_LABEL[g]} side="right">
       <button className="rail-head" aria-expanded={isOpen(g)} onClick={() => toggle(g)} aria-label={`${GROUP_LABEL[g]}${count ? `, ${count}` : ''}`}>
-        <Icon name="chevron" size={9} />{GROUP_LABEL[g]}
+        <Icon name="chevron" size={9} />{GROUP_LABEL[g]}{!isOpen(g) && count ? <span className="rail-head-n tnum">{count}</span> : null}
       </button>
     </Tip>
   )
@@ -342,7 +342,7 @@ export function Sidebar() {
     const a = m.agent
     const isHome = a === home
     const newChat: MenuItem = { label: 'Start fresh', icon: 'newchat', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
-    const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
+    const edit: MenuItem = { label: 'Bot settings', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
     const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'bell', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
@@ -486,9 +486,9 @@ export function Sidebar() {
           </div>
         )}
         {model.crews.length > 0 && head('crews', model.crews.length)}
-        {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
+        {model.crews.filter((t) => isOpen('crews') || (view === 'chat' && selectedId === t.crew.id)).map((t) => crewTile(t.crew, t.memberIds))} {/* collapsing never hides the open chat's tile */}
         {!single && recentIds.length > 0 && head('recent', recentIds.length)}
-        {(single || isOpen('recent')) && recentIds.map((id) => item(id, 'rail'))}
+        {recentIds.filter((id) => single || isOpen('recent') || (view === 'chat' && selectedId === id)).map((id) => item(id, 'rail'))}
         {unlisted.length > 0 && (
           <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
             <span className="bench-n tnum">{unlisted.length}</span>
@@ -506,8 +506,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="new" className="rail-row rail-row-nav" aria-label="More" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="new" label="More" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="new" className="rail-row rail-row-nav" aria-label="Search" onClick={() => emit('omnibox')}><DuoIcon name="search" size={20} />Search</button></Tip>
+          : <Tile id="more" shortcut="new" label="Search" tip={`Search · ${kbd}`} onClick={() => emit('omnibox')}><DuoIcon name="search" /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}

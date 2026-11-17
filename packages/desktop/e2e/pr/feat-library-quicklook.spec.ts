@@ -35,7 +35,7 @@ async function open(page: Page, env: Env, name: string) {
   fd.set('file', new Blob([png()], { type: 'image/png' }), 'c-venue.png')
   await call(env, 'POST', '/api/files/upload', fd)
   await call(env, 'POST', '/api/files', { agentId: bot.id, name: 'd-notes.txt', text: 'Plain notes.\nSecond line.\n' })
-  await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
   await page.locator('.lib-rail .lib-row', { hasText: name }).click()
   await expect(page.locator('.lib-grid > .lib-card')).toHaveCount(4)
   return { bot, tile: (n: string) => page.locator('.lib-card-main', { hasText: n }).or(page.locator(`.lib-card-main[aria-label="${n}"]`)).first() }
@@ -106,7 +106,7 @@ test.describe('Library Quick Look', () => {
     await tile('a-brief').dblclick()
     await expect(dlg(page)).toHaveCount(0)
     await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /a-brief/) // the file opens on the Stage
-    await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
+    await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').focus()
     await page.keyboard.press('Enter')
@@ -120,7 +120,7 @@ test.describe('Library Quick Look', () => {
     await page.getByRole('button', { name: 'Open beside chat' }).click()
     await expect(dlg(page)).toHaveCount(0)
     await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /a-brief/)
-    await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
+    await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
     await page.locator('.lib-rail .lib-row', { hasText: bot.name }).click()
     await tile('d-notes').click()
     await shot(page, theme, '05-actions')

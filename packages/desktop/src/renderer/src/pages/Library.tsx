@@ -181,7 +181,7 @@ export function Library() {
           </ul>
           <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label="Choose files to add" onChange={(e) => { const id = upTo.current; if (id && e.target.files?.length) enqueueUploads(id, Array.from(e.target.files)); e.target.value = '' }} />
         </nav>
-        <main className="lib-main" aria-label="Files" {...dropZone.handlers}>
+        <main className="lib-main" aria-label="Library" {...dropZone.handlers}>
           <div className="lib-bar">
             {shown.length > 0 ? <div className="lib-chips" role="group" aria-label="Category">
               {(['all', ...shown] as const).map((c) => (

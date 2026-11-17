@@ -26,7 +26,7 @@ test('#258 title-bar strip drags on every main view; no stray drag regions', asy
   await expect(page.locator('.set-nav')).toBeVisible()
   expect(await page.locator('.main-drag').first().evaluate(region), 'settings strip').toBe('drag')
   expect(await strayDrag(page)).toEqual([])
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
   expect(await page.locator('.main-drag').first().evaluate(region), 'files strip').toBe('drag')
   expect(await strayDrag(page)).toEqual([])
 })
