@@ -221,7 +221,7 @@ export function ChatStage() {
       </section>
       {strip && drawer && <div className="cs-scrim" onPointerDown={() => setDrawer(false)} aria-hidden="true" />}
       {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
-      <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" aria-hidden={on_ ? undefined : true} {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
+      <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
         <div className="stage-bar">
           {narrow && <button type="button" className="btn ghost icon" aria-label="Back to chat" onClick={() => stageDispatch({ t: 'hide' })}><span className="stage-back"><Icon name="chevron" size={16} /></span></button>}
           <div className="seg stage-seg" role="group" aria-label="Panel">
@@ -279,7 +279,7 @@ const Item = memo(function Item({ item, slot, count, focused }: { item: StageIte
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
   return (
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-bot={item.botId} data-kind={item.kind}
-      role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} aria-hidden={hidden || undefined} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
+      role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && <span className="stage-item-x"><TileClose label={tabTitle(item)} onClose={() => close(item.id)} /></span>}
       {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><View {...props} /></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
