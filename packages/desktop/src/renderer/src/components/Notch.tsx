@@ -92,35 +92,17 @@ export function NotchHost() {
 /** General settings for the pill. The voice widget is a separate surface and is not changed here. */
 export function NotchSettings() {
   const [s, setS] = useState<NotchPrefs | null>(null)
-  const [displays, setDisplays] = useState<NotchDisplay[]>([])
   useEffect(() => {
     const n = window.desktop.notch
     if (!n) return
     n.getSettings().then(setS).catch(() => {})
-    n.displays().then(setDisplays).catch(() => {})
   }, [])
   if (!s) return null
   const save = (patch: Partial<NotchPrefs>) => { void window.desktop.notch?.setSettings(patch).then(setS) }
-  const known = displays.some((d) => d.id === s.display)
   return (
     <>
-      <SettingRow setting="voice.notch" label="Show Bots in the notch" desc="A small status strip at the top of your screen.">
-        <Switch checked={s.on} label="Show Bots in the notch" onChange={(v) => save({ on: v })} />
-      </SettingRow>
-      <SettingRow setting="voice.notch-fullscreen" label="Hide in full screen" desc="Hides it while an app is full screen.">
-        <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />
-      </SettingRow>
-      <SettingRow setting="voice.notch-other" label="Other displays" desc="Also show it on screens without a notch.">
-        <Switch checked={s.fallback} label="Show on displays without a notch" onChange={(v) => save({ fallback: v })} />
-      </SettingRow>
-      <SettingRow setting="voice.notch-display" label="Display" desc="Which screen shows it.">
-        {(id) => (
-          <select id={id} aria-label="Display" value={s.display} onChange={(e) => save({ display: e.target.value })}>
-            <option value="">Automatic</option>
-            {displays.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-            {s.display && !known && <option value={s.display}>Unknown</option>}
-          </select>
-        )}
+      <SettingRow setting="voice.notch" label="Show Bots in the menu bar" desc="A small pill at the top of your screen shows who is working and who needs you.">
+        <Switch checked={s.on} label="Show Bots in the menu bar" onChange={(v) => save({ on: v })} />
       </SettingRow>
     </>
   )
