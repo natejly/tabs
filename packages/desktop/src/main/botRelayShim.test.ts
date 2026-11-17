@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { botPartition } from '@boathouse/protocol'
 import { botRequestBlocked, isBlockedIp } from '../shared/netGuard'
-import { BotShim, fromCdpCookie, toCdpCookie, type BotWc, type ShimHost } from './botRelayShim'
+import { BotShim, fromCdpCookie, quadRect, toCdpCookie, type ActEvent, type BotWc, type ShimHost } from './botRelayShim'
 
 const sessions = new Map<string, object>()
 const sess = (id: string) => sessions.get(id) ?? sessions.set(id, { id }).get(id)!
@@ -17,15 +17,15 @@ function wc(session: unknown): FakeWc {
   return w
 }
 function mk(opts: { openIn?: (agent: string) => unknown } = {}) {
-  const opened: FakeWc[] = [], closed: unknown[] = [], urls: string[] = [], cookies: unknown[] = []
+  const opened: FakeWc[] = [], closed: unknown[] = [], urls: string[] = [], cookies: unknown[] = [], acts: ActEvent[] = []
   const host: ShimHost = {
     sessionOf: sess,
     async openTab(agent, url) { urls.push(url); const w = wc(opts.openIn ? opts.openIn(agent) : sess(agent)); opened.push(w); return w },
-    closeTab: (_a, w) => closed.push(w), reveal() {},
+    closeTab: (_a, w) => closed.push(w), reveal() {}, act: (_a, _w, a) => void acts.push(a),
     async checkUrl(u) { if (/169\.254|10\.0|127\.0|localhost/.test(u)) throw new Error('Blocked') },
     cookies: { all: async () => [], set: async (_a, c) => void cookies.push(c) },
   }
-  return { shim: new BotShim(host), opened, closed, urls, cookies }
+  return { shim: new BotShim(host), opened, closed, urls, cookies, acts }
 }
 const A = 'agentA', B = 'agentB'
 
@@ -124,4 +124,26 @@ test('SSRF guard: private, loopback, metadata and local names are blocked; publi
   assert.equal(await botRequestBlocked('http://rebind.example/', async () => ['93.184.216.34', '10.0.0.9']), true, 'any private answer blocks')
   assert.equal(await botRequestBlocked('http://nx.example/', async () => { throw new Error('ENOTFOUND') }), true)
   for (const u of ['https://example.com/a', 'http://example.com/', 'about:blank', 'blob:https://example.com/1', 'data:text/html,hi', 'wss://example.com/ws']) assert.equal(await botRequestBlocked(u, pub), false, u)
+})
+
+test('acts: a click reports the element box its quads resolved; a focus reports the field box; numbers only, and a failing lookup never blocks the command', async () => {
+  const t = mk()
+  const { targetId } = await t.shim.handle({ agentId: A, method: 'Target.createTarget' }) as { targetId: string }
+  const { sessionId } = await t.shim.handle({ agentId: A, method: 'Target.attachToTarget', params: { targetId } }) as { sessionId: string }
+  const w = t.opened[0]!
+  const answer = w.debugger.sendCommand
+  w.debugger.sendCommand = async (m: string, p?: object) => { w.sent.push([m, p]); return m === 'DOM.getContentQuads' ? { quads: [[10, 20, 110, 20, 110, 60, 10, 60]] } : { ran: m } }
+  await t.shim.handle({ agentId: A, method: 'DOM.getContentQuads', sessionId, params: { backendNodeId: 7 } })
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await t.shim.handle({ agentId: A, method: 'Input.dispatchMouseEvent', sessionId, params: { type, x: 60, y: 40 } })
+  assert.deepEqual(t.acts, [{ kind: 'click', rect: { x: 10, y: 20, w: 100, h: 40 } }], 'one act per click, with the element box')
+  await t.shim.handle({ agentId: A, method: 'DOM.focus', sessionId, params: { backendNodeId: 9 } })
+  assert.deepEqual(t.acts.at(-1), { kind: 'type', rect: { x: 10, y: 20, w: 100, h: 40 } })
+  await t.shim.handle({ agentId: A, method: 'Input.dispatchMouseEvent', sessionId, params: { type: 'mousePressed', x: 500, y: 500 } }) // a click outside the box it resolved: a small ring on the point
+  assert.deepEqual(t.acts.at(-1), { kind: 'click', rect: { x: 488, y: 488, w: 24, h: 24 } })
+  w.debugger.sendCommand = async (m: string, p?: object) => { w.sent.push([m, p]); if (m === 'DOM.getContentQuads') throw new Error('gone'); return { ran: m } }
+  const n = t.acts.length
+  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'DOM.focus', sessionId, params: { backendNodeId: 9 } }), { ran: 'DOM.focus' })
+  assert.equal(t.acts.length, n)
+  w.debugger.sendCommand = answer
+  assert.equal(quadRect([1, 2]), null); assert.equal(quadRect([0, 0, NaN, 0, 1, 1, 0, 1]), null)
 })

@@ -37,7 +37,8 @@ const boathouseBrowser: PluginManifest = {
     return () => { clearInterval(t); B.browsersOf(ctx).closeAll(); relayOf(ctx).close() }
   },
   halt: (ctx) => { clearGrants(); return B.browsersOf(ctx).closeAll() },
-  haltAgent: (ctx, id) => (B.browsersOf(ctx).close(id) ? 1 : 0),
+  // Stop on a Bot ends its run, not the pages: in the app they are tabs the owner sees and may take over (Stop leaves the tab yours). A headless Chromium has nothing to show, so it still closes.
+  haltAgent: (ctx, id) => (B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0),
   onAgentDelete: (ctx, id) => { disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id) },
   inbox: {
     async act(ctx, item, action) {

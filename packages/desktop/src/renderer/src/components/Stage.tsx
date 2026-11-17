@@ -7,7 +7,8 @@ import { HAND_MIME } from '../lib/pageAttach'
 import { botStyleOf } from '../lib/botColor'
 import { emit, on } from '../lib/bus'
 import { withMotion } from '../lib/motion'
-import { clampRatio, setSegment, shownIds, stageDispatch, toggleStage, useSegment, useStage, SEGMENTS, type Segment, type StageItem } from '../lib/stage'
+import { clampRatio, itemOf, setSegment, shownIds, stageDispatch, toggleStage, useSegment, useStage, SEGMENTS, type Segment, type StageItem } from '../lib/stage'
+import { pickActive, rememberActive, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
 import { tabKindOf, tabTitle, type TabViewProps } from '../lib/tabKinds'
@@ -18,6 +19,8 @@ import { BotWebHost } from './BotWebHost'
 import { Icon, type IconName } from './icons'
 import { StagePanel } from './StagePanels'
 import { StageSwitcher } from './StageSwitcher'
+import { BrowserStrip, useStripTabs } from './BrowserStrip'
+import { useStageScope } from './useStageScope'
 import { TileClose } from './TileClose'
 import { useCloseItem } from './useCloseItem'
 import { useBoxState } from './useBoxState'
@@ -48,7 +51,7 @@ function useSize<T extends HTMLElement>() {
 
 /** The chat with the Stage beside it. The chat is always home; the Stage shows one item (two when opened beside) and is hidden when nothing is open. State: lib/stage.ts. */
 export function ChatStage() {
-  const { agents, crews, selected, selectedCrew, devMode } = useApp()
+  const { agents, crews, selected, selectedCrew, devMode, select } = useApp()
   const st = useStage()
   const [root, w] = useSize<HTMLDivElement>()
   const close = useCloseItem()
@@ -61,7 +64,7 @@ export function ChatStage() {
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
   const shownAt = useRef(0)
   useEffect(() => { if (st.shown) shownAt.current = Date.now() }, [st.shown, st.current])
-  const owner = selected?.id ?? selectedCrew?.id ?? null
+  const { owner, bots } = useStageScope()
   // Segments: Computer only when the Bot has a computer (a Bot, not a crew, with the plugin on), Context in Dev mode, Details always.
   const stored = useSegment(owner)
   const hasComputerPlugin = selected?.kind === 'bot' && (!selected.plugins || selected.plugins.includes('computer'))
@@ -72,11 +75,35 @@ export function ChatStage() {
   // A stored segment that is not offered (a crew asked for Computer, the box is gone) falls back for good, not just on screen.
   useEffect(() => { if (owner && stored !== seg && !(hasComputerPlugin && box.loading)) setSegment(owner, seg) }, [owner, stored, seg, hasComputerPlugin, box.loading])
   const G = useRef<Segment>('Browser')
+  const S = useRef(st); S.current = st
   // Showing an item (switcher, a Bot's page revealed, a link) puts the panel on Browser.
   const seen = useRef(st.current)
-  useEffect(() => { if (st.current !== seen.current && st.current && owner) setSegment(owner, 'Browser'); seen.current = st.current }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
+  const restoring = useRef(false) // a Bot switch put its own item back in front: that is not a request to show the Browser segment
+  useEffect(() => { if (st.current !== seen.current && st.current && owner && !restoring.current) setSegment(owner, 'Browser'); restoring.current = false; seen.current = st.current }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
   G.current = seg
-  const ids = seg === 'Browser' ? shownIds(st) : [] // another segment: items stay open, web pages stay mounted behind it
+  const mine = (id: string) => { const i = itemOf(st, id); return !!i && visibleFor(i, bots) }
+  // The Stage is this Bot's (or crew's): your own pages and its items. Other Bots' items stay open but are not in front.
+  const ids = seg === 'Browser' ? shownIds(st).filter(mine) : [] // another segment: items stay open, web pages stay mounted behind it
+  const front = st.current && mine(st.current) ? st.current : null
+  const F = useRef(front); F.current = front
+  const { tabs: pageTabs, active: lit_ } = useStripTabs(bots)
+  const T = useRef(pageTabs); T.current = pageTabs
+  const L = useRef(lit_); L.current = lit_ // the tab lit in the strip: what ⌘W closes (a followed Bot page lights its Bot's tab)
+  // Something of another Bot put in front on purpose (a file from the Open box, a link): that Bot's chat comes with it, so it is not left hidden.
+  useEffect(() => {
+    const i = st.current ? itemOf(S.current, st.current) : undefined
+    if (i && S.current.shown && !visibleFor(i, bots) && i.botId !== owner) select(i.botId)
+  }, [st.current]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Switching Bots with the Stage open: what each Bot (or crew) last had in front comes back, else your page, else its first page. A hidden Stage stays hidden.
+  const seenOwner = useRef<string | null>(null) // the owner whose front item `st.current` is: right after a switch it is still the previous Bot's
+  useEffect(() => { if (owner && seenOwner.current === owner && st.current && mine(st.current)) rememberActive(owner, st.current) }, [owner, st.current, bots]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!owner) return
+    const want = pickActive(S.current.items, bots, S.current.current, owner)
+    seenOwner.current = owner
+    if (want && want !== S.current.current) { restoring.current = true; stageDispatch({ t: 'focus', id: want, quiet: true }) }
+    else if (want) rememberActive(owner, want)
+  }, [owner]) // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = Math.round(Math.min(Math.max(clampRatio(st.ratio) * w, SIDE_MIN), Math.max(SIDE_MIN, w - SIDE_MIN)))
 
   // Items of Bots or crews that no longer exist go.
@@ -86,7 +113,6 @@ export function ChatStage() {
   }, [agents, crews.crews, st.items])
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘[ ⌘] step through items, Ctrl+Tab goes to the most recent one, Esc leaves a split, ⌘W (close-focus) closes the current item.
-  const S = useRef(st); S.current = st
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
@@ -101,6 +127,10 @@ export function ChatStage() {
         e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
         return
       }
+      if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && G.current === 'Browser' && T.current.length > 1) { // Ctrl+Tab and Ctrl+Shift+Tab step through the tab strip
+        const to = stepTab(T.current.map((t) => t.id), F.current, e.shiftKey ? -1 : 1)
+        if (to) { e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'focus', id: to }); return }
+      }
       if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && s.items.length > 1) { // with a single item, Ctrl+Tab keeps cycling recent Bots (KeyNav)
         e.preventDefault(); e.stopImmediatePropagation(); stageDispatch({ t: 'recent' })
         return
@@ -110,7 +140,7 @@ export function ChatStage() {
       e.preventDefault(); stageDispatch({ t: 'step', dir: e.code === 'BracketLeft' ? -1 : 1 })
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; if (G.current !== 'Browser' || !s.current) stageDispatch({ t: 'hide' }); else close(s.current) }) // another segment: ⌘W hides the panel
+    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; const to = L.current ?? F.current; if (G.current !== 'Browser' || !to) stageDispatch({ t: 'hide' }); else close(to) }) // another segment: ⌘W hides the panel
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
@@ -183,7 +213,7 @@ export function ChatStage() {
         )}
         <div className="cs-chat-in" {...(strip && !drawer ? { inert: '' } : {})}>
           {chat}
-          {!on_ && <div className="cs-float">{st.items.length > 0 && <StageSwitcher />}<OpenButton /></div>}
+          {!on_ && <div className="cs-float">{st.items.length > 0 && <StageSwitcher all />}<OpenButton /></div>}
         </div>
       </section>
       {strip && drawer && <div className="cs-scrim" onPointerDown={() => setDrawer(false)} aria-hidden="true" />}
@@ -199,9 +229,10 @@ export function ChatStage() {
           <OpenButton />
           <Tip label={`Hide details · ${MAC ? '⌘' : 'Ctrl+'}I`} side="bottom"><button type="button" className="btn ghost icon on" data-shortcut="details" aria-label="Hide details" aria-pressed onClick={toggleStage}><Icon name="panel" /></button></Tip>
         </div>
+        {on_ && seg === 'Browser' && <BrowserStrip bots={bots} />}
         <div className="stage-body" data-panes={ids.length}>
-          {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={st.current === i.id} />)}
-          {on_ && seg !== 'Browser' && owner && <div className="stage-seg-body"><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
+          {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={front === i.id} />)}
+          {on_ && seg !== 'Browser' && owner && <div className="stage-seg-body" data-bot={owner}><StagePanel key={`${owner}:${seg}`} tab={{ id: `seg:${owner}:${seg}`, kind: 'pane', botId: owner, ref: seg, title: seg }} /></div>}
           {seg === 'Browser' && ids.length === 0 && (
             <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
           )}
