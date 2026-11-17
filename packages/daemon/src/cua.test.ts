@@ -73,7 +73,7 @@ function rig(o: { team?: boolean; sourceVersion?: string } = {}) {
       if (args[0] === '-dv') return ok('', `TeamIdentifier=${TEAM}`)
       if (args[0] === '-dvvv') return ok('', `CDHash=${createHash('sha1').update(readFileSync(args[1]!)).digest('hex')}`)
       const path = args.at(-1)!
-      if (st.badVerify.has(path) || [...st.badVerify].some((p) => path.startsWith(p))) return { code: 1, stdout: '', stderr: 'invalid signature' }
+      if (st.badVerify.has(path) || [...st.badVerify].some((p) => path.startsWith(p + '/'))) return { code: 1, stdout: '', stderr: 'invalid signature' }
       if (args.some((a) => a.startsWith('-R=')) && st.badRequirement) return { code: 3, stdout: '', stderr: 'requirement failed' }
       return ok()
     }
