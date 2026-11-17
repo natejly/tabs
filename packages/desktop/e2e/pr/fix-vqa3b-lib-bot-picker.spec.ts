@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures'
 const SHOT = process.env.SHOT_PREFIX ?? 'after'
 // The Library's "Add to which Bot's library?" list shared the @mention popup's .bot-picker class: 320px wide (narrower than its search field), padded and clipped.
 test('Library Bot picker: list is as wide as the search field and the selected ring is not clipped', async ({ page }) => {
-  await page.locator('.rail').getByRole('button', { name: 'Files', exact: true }).click()
+  await page.locator('.rail').getByRole('button', { name: 'Library', exact: true }).click()
   await page.locator('.lib-upload').click()
   const dlg = page.locator('.modal')
   await expect(dlg).toBeVisible()

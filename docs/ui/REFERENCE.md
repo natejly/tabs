@@ -200,6 +200,7 @@ Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mo
 | `agent` | `Parameters<typeof Avatar>[0]['agent']` |  |
 | `status?` | `AgentStatus` | This thread's state; defaults to the Bot's. */ |
 | `label?` | `string` | The chat's name; defaults to the Bot's. */ |
+| `open?` | `boolean` |  |
 
 ```tsx
 <ChatIdentity agent={…} />
@@ -207,7 +208,7 @@ Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mo
 
 ### `CrewAvatar`
 
-This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string }) { const s = status ?? agent.status ?? 'idle' const name = label || agent.name return ( <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={name === agent.name ? name : `${agent.name}: ${name}`}> <Avatar agent={{ ...agent, status: s }} size={24} /> <span className="chat-id-name truncate">{name}</span> </div> ) } /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon.
+This thread's state; defaults to the Bot's. */ status?: AgentStatus; /** The chat's name; defaults to the Bot's. */ label?: string; /** Makes the pill a button that opens the chat's menu. */ onOpen?(rect: DOMRect): void; open?: boolean }) { const s = status ?? agent.status ?? 'idle' const name = label || agent.name const body = (<><Avatar agent={{ ...agent, status: s }} size={24} /><span className="chat-id-name truncate">{name}</span></>) const title = name === agent.name ? name : `${agent.name}: ${name}` if (onOpen) return <button type="button" className="chat-id" data-testid="chat-identity" aria-label={name} aria-haspopup="menu" aria-expanded={!!open} title={title} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>{body}</button> return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={name} title={title}>{body}</div> } /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon.
 
 | Prop | Type | Notes |
 |---|---|---|

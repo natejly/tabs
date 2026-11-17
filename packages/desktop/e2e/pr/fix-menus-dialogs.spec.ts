@@ -48,7 +48,7 @@ test('dialog 16 / 24 / widths, menu 16 / 8 / 32 / 8, control radius 8, segmented
   // dialog: New crew (Modal, size md)
   await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
   const dlg = page.getByRole('dialog', { name: 'New crew' })
   await expect(dlg).toBeVisible()

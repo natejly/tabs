@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 test('Pop out opens a window rendering the file', async ({ page, env }) => {
   await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
   await page.getByRole('button', { name: 'notes.md', exact: true }).first().click()
   const full = page.getByRole('group', { name: /^Bot 01 (file|tile)$/ }).filter({ has: page.getByRole('textbox', { name: 'File name' }) }) // the file opens as a workbench tab pane (the Bot panel is gone)
   await page.getByRole('button', { name: 'Open beside chat' }).click()
