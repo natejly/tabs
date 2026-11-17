@@ -43,9 +43,9 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   expect(m.oneLine?.[0]).toBe('nowrap'); expect(m.oneLine?.[1]).toBeLessThanOrEqual(20)
   // Approve is the ink colour, not the Bot colour
   expect(m.apBg).toBe(await page.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--text)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c }))
+  await shoot(page, e, 'needs-you', theme) // at rest: no focus ring, no key hints
   await card.focus()
   await expect(card.locator('.approval-actions .kbd').first()).toBeVisible() // hints appear with focus
-  await shoot(page, e, 'needs-you', theme)
 
   // approve: the write fails (no box in the test server): the card says what failed, not "Done." next to "Partly done"
   await card.getByRole('button', { name: /^Approve/ }).click()
