@@ -9,11 +9,6 @@ const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const tab = (page: Page, name: string) => page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
-/** Open the page's collapsed "More" group. */
-const more = async (page: Page) => {
-  await page.locator('.settings-page .more-toggle').first().click()
-  return page.getByRole('region', { name: 'More', exact: true })
-}
 const setDev = async (page: Page, on: boolean) => {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)
   await page.reload()
@@ -51,9 +46,10 @@ test('six plain tabs, Dev adds its group of three, and every old page id still o
   await setDev(page, false)
 })
 
-test('General holds look and feel, the menu bar and the browser; timezone, setup and Dev mode are on Advanced; resume, phone alerts and check-ins live elsewhere', async ({ page }) => {
+test('General holds get started, look and feel, the menu bar and the browser; timezone and Dev mode are on Advanced; resume, phone alerts and check-ins live elsewhere', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'General')
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // Get started sits at the top of General (#961)
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible() // Appearance is the Look and feel card here
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveCount(0)
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toHaveCount(0)
@@ -67,7 +63,7 @@ test('General holds look and feel, the menu bar and the browser; timezone, setup
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Unfinished work' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toHaveCount(0) // moved to General
 })
 
 test('Connections holds one Phone alerts card; check-ins are on the Bot; the meeting cards and Run now are Dev mode', async ({ page }) => {
@@ -144,16 +140,16 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & Macs
   // A Bot with its own model shows it in its editor; choosing "Use default" there clears it.
   await tab(page, 'Models')
-  const opts = await page.getByRole('combobox', { name: 'Main model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
-  const own = opts.find((v) => v)!
+  const mainOpts = () => page.getByRole('combobox', { name: 'Main model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean))
+  await expect.poll(async () => (await mainOpts()).length, { message: 'the model list loads a beat after the page' }).toBeGreaterThan(0)
+  const own = (await mainOpts())[0]!
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bot = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((x) => x.name === 'Bot 01')!
   await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ model: own }) })
   await page.reload(); await page.locator('.rail').waitFor()
   await openBotEditor(page, bot.id, 'General')
   const editor = page.getByRole('dialog')
-  const moreRow = editor.getByText('More', { exact: true })
-  if (await moreRow.count()) await moreRow.click()
+  await editor.getByText('More', { exact: true }).click() // closed for an existing Bot; click waits for the editor (a count() check raced it)
   await expect(editor.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue(own)
   await editor.getByRole('combobox', { name: 'Model', exact: true }).selectOption('')
   await editor.getByRole('button', { name: 'Save', exact: true }).click()
@@ -219,20 +215,18 @@ test('Safety: Stop all, What Bots can do, Your data; Commands on this Mac and Yo
   await page.locator('.rail').waitFor()
   // Turning it off happens in the Bot editor.
   await openBotEditor(page, env.throwaway, 'General')
-  const moreRow = page.getByRole('dialog').getByText('More', { exact: true })
-  if (await moreRow.count()) await moreRow.click()
+  await page.getByRole('dialog').getByText('More', { exact: true }).click()
   await page.getByRole('dialog').getByLabel('Permission level').selectOption('ask') // Ask first clears skipPermissions
   await page.keyboard.press('Escape')
-  const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]
-  expect(agents.find((a) => a.id === env.throwaway)?.skipPermissions).toBeFalsy()
+  await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the select saves through the API a beat later' }).toBe(false)
 })
 
-test('plain mode shows your own controls: appearance extras under More, usage by Bot, helper text', async ({ page }) => {
+test('plain mode shows your own controls: no appearance extras, usage by Bot, helper text', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'General')
+  await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
+  await expect(page.locator('.settings-page .more-toggle')).toHaveCount(0) // no More group on General: radius, chat width and bubbles were removed (one fixed look)
   for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(page.getByLabel(n, { exact: true })).toHaveCount(0)
-  const m = await more(page)
-  for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(m.getByLabel(n, { exact: true })).toBeVisible()
   await tab(page, 'Models')
   await expect(page.getByText("Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.")).toBeVisible()
   await openUsage(page)
@@ -266,7 +260,7 @@ test('cheat sheet lists Stop all; the composer Model picker is visible in plain 
   await expect(page.locator('.cheat-row', { hasText: 'Stop all' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.locator('.rail-bot').first().click()
-  await expect(page.getByRole('group', { name: 'Model and plan' }).getByRole('button', { name: /^Model: / })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Model and mode' }).getByRole('button', { name: /^Model: / })).toBeVisible()
 })
 
 test('screenshots of the task pages in plain mode', async ({ page }) => {

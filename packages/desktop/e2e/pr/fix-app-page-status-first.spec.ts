@@ -73,7 +73,8 @@ test('a Connect footer sits inside its card on the Apps list', async ({ page }) 
   expect(await bg(cell.locator('> .app-card'))).toBe('rgba(0, 0, 0, 0)')
   await cell.locator('> .app-card').hover()
   expect(await bg(cell.locator('> .app-card')), 'inner card stays clear on hover').toBe('rgba(0, 0, 0, 0)')
-  expect(await bg(cell), 'the whole cell takes the hover colour').not.toBe(await bg(page.locator('.app-grid > .app-card').first()))
+  const rest = await bg(page.locator('.app-grid > .app-card').first())
+  await expect.poll(() => bg(cell), { message: 'the whole cell takes the hover colour' }).not.toBe(rest) // the background transitions: read it once it has settled
   // not shorter than the tallest card in its grid row
   const row = await page.locator('.app-grid').first().evaluate((g, y) => Math.max(...[...g.children].map((k) => k.getBoundingClientRect()).filter((r) => Math.abs(r.top - y) < 2).map((r) => r.height)), c.y)
   expect(c.height).toBeGreaterThanOrEqual(row - 1)

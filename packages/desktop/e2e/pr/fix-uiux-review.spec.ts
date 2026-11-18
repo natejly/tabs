@@ -14,15 +14,15 @@ async function openMemory(page: any, env: Env, text: string) {
   await call(env, 'POST', '/api/memories', { agentId: agents.find((a) => a.name === 'Bot 01')!.id, text })
   // per-Bot memory is the Memory tab of the Bot editor now
   await page.locator(`.rail-bot[data-id="${agents.find((a) => a.name === 'Bot 01')!.id}"]`).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   await page.getByRole('tab', { name: 'Memory', exact: true }).click()
   await expect(page.getByText(text)).toBeVisible()
 }
 
-test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', async ({ page, env }) => {
+test('delete memory: styled dialog opens on Cancel, Cancel keeps, Esc keeps, Delete removes', async ({ page, env }) => {
   await openMemory(page, env, 'likes tea')
   const del = page.getByRole('button', { name: 'Delete likes tea' })
-  const dlg = page.getByRole('dialog', { name: 'Delete memory?' }) // the Bot editor is a dialog too
+  const dlg = page.getByRole('alertdialog', { name: 'Delete memory?' }) // askConfirm is an alertdialog (the Bot editor behind it is a plain dialog)
 
   await del.click()
   await expect(dlg).toBeVisible()
@@ -37,7 +37,7 @@ test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', as
   await expect(page.getByText('likes tea')).toBeVisible()
 
   await del.click()
-  await expect(dlg.getByRole('button', { name: 'Delete', exact: true })).toBeFocused()
+  await expect(dlg.getByRole('button', { name: 'Cancel' })).toBeFocused() // a danger confirm opens on Cancel, so Enter never deletes (ConfirmHost)
   await dlg.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page.getByText('likes tea')).toHaveCount(0)
 })
