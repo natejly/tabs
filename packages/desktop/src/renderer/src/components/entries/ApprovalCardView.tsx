@@ -6,7 +6,7 @@ import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
 import { revealCard } from '../../lib/talk/scroll'
 import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
-import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
+import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
 import { PresentationView, TechnicalDetails } from './PresentationView'
@@ -118,12 +118,12 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
         {(id) => (
           <div className="row gap">
             <input id={id} className="input grow mono" type={shown ? 'text' : 'password'} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-            <button type="button" className="btn" onClick={() => setShown((x) => !x)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>
+            <Button type="button" onClick={() => setShown((x) => !x)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</Button>
           </div>
         )}
       </Field>
       )}
-      {defs && defs.some((d) => d.secret) && <button type="button" className="btn sm" onClick={() => setShown((x) => !x)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>}
+      {defs && defs.some((d) => d.secret) && <Button type="button" onClick={() => setShown((x) => !x)} aria-pressed={shown} size="sm">{shown ? 'Hide' : 'Show'}</Button>}
       {request.tools.length > 0 && (
         <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
           {request.tools.map((t) => (
@@ -133,8 +133,8 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
       )}
       <Field label="Allowed sites">{(id) => <input id={id} className="input" value={sites} placeholder="empty = any site" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}</Field>
       <div className="approval-actions">
-        <button className="btn primary" disabled={busy || !(defs ? fieldsBody(fv) : value)} onClick={() => void save()}>Save</button>
-        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny', approval.actionHash ?? '').catch((e) => setErr(approvalErr(e)))}>Decline</button>
+        <Button disabled={busy || !(defs ? fieldsBody(fv) : value)} onClick={() => void save()} variant="primary">Save</Button>
+        <Button disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny', approval.actionHash ?? '').catch((e) => setErr(approvalErr(e)))}>Decline</Button>
       </div>
     </div>
   )
@@ -343,15 +343,15 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         <div className="approval-actions">
           {pending && (
             <>
-              <button className="btn primary" disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)">
+              <Button disabled={busy} onClick={() => resolve('allow-once')} title="Approve (⌘↵)" variant="primary">
                 {Object.keys(edits).length ? 'Approve with changes' : 'Approve'} <Kbd>⌘↵</Kbd>
-              </button>
-              <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Not now: deny this request (Esc)">
+              </Button>
+              <Button disabled={busy} onClick={() => resolve('deny')} title="Not now: deny this request (Esc)">
                 Not now <Kbd>Esc</Kbd>
-              </button>
+              </Button>
               {approval.chatScope && !Object.keys(edits).length && (
                 <>
-                  <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
+                  <Button disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)} variant="ghost">{APPROVAL_CHAT_LABEL}</Button>
                   <span className="approval-hint approval-scope-hint truncate">{chatScopeHint(approval)}</span>
                 </>
               )}
@@ -361,14 +361,14 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
             <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
               <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
               <div className="bar-pop menu">
-                {showRemember && <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember}>{remember}</button>}
+                {showRemember && <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember} variant="ghost">{remember}</Button>}
                 {showAlways && (
-                  <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)}>
+                  <Button disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)} variant="ghost">
                     {APPROVAL_ALWAYS_LABEL}
                     <span className="menu-hint">{grantHint(approval, botName)}</span>
-                  </button>
+                  </Button>
                 )}
-                {showRule && <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={() => { closeMore(); void makeRule() }}>Make this a rule</button>}
+                {showRule && <Button disabled={ruleBusy} loading={ruleBusy} onClick={() => { closeMore(); void makeRule() }} variant="ghost">Make this a rule</Button>}
               </div>
             </details>
           )}

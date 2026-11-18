@@ -16,7 +16,7 @@ import { uploadTarget } from '../lib/drop'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { badgeOf, baseName, panelItemOf, sourceLine } from '../lib/library'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
-import { Avatar, EmptyState, SkeletonList } from '../ui'
+import { Avatar, EmptyState, SkeletonList, Button } from '../ui'
 import { ErrorBanner } from './common'
 
 const key = qlKey
@@ -96,7 +96,7 @@ function BotRow({ a, current, onSelect, onAdd }: { a: Agent; current: boolean; o
   return (
     <li className={`lib-row-wrap bot-scope${drop.over ? ' drop-over' : ''}`} style={botStyleOf(a) as React.CSSProperties} {...drop.handlers}>
       <button type="button" className="lib-row" data-nav-item="" aria-current={current ? 'page' : undefined} onClick={onSelect}><Avatar agent={a} size={20} /><span className="truncate grow">{a.name}</span></button>
-      <button type="button" className="btn ghost sm icon lib-add" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={onAdd}><Icon name="plus" size={14} /></button>
+      <Button type="button" aria-label={`Add a file to ${a.name}'s library`} title={`Add a file to ${a.name}`} onClick={onAdd} variant="ghost" size="sm" className="icon lib-add"><Icon name="plus" size={14} /></Button>
     </li>
   )
 }
@@ -190,7 +190,7 @@ export function Library() {
                 </button>
               ))}
             </div> : <span className="grow" />}
-            <button type="button" className="btn sm lib-upload" disabled={target.kind === 'none'} title={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)}><Icon name="plus" size={14} />Upload</button>
+            <Button type="button" disabled={target.kind === 'none'} title={target.kind === 'none' ? 'Pick a Bot to add files to its library' : dropBot ? `Add files to ${dropBot.name}'s library` : 'Add files to a Bot\'s library'} onClick={() => addFor(null)} size="sm" className="lib-upload"><Icon name="plus" size={14} />Upload</Button>
           </div>
           {dropZone.over && <div className={`lib-drop${dropBot ? ' bot-scope' : ''}`} aria-hidden="true" style={dropBot ? botStyleOf(dropBot) as React.CSSProperties : undefined}>
             {dropBot ? <><Avatar agent={dropBot} size={40} /><span>Drop to add to {dropBot.name}'s library</span></> : <span>Drop to choose which Bot's library</span>}
@@ -202,7 +202,7 @@ export function Library() {
                 {page.items.map((i, n) => <Card key={key(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={beside} onChanged={load} />)}
               </ul>
             ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />}
-            {page && page.total > page.items.length && <button type="button" className="btn sm lib-more" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
+            {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}
           </div>
         </main>
         {pending && <BotPicker bots={bots} title="Add to which Bot's library?" onClose={() => setPending(null)} onPick={(id) => { const f = pending.files; setPending(null); if (f) enqueueUploads(id, f); else choose(id) }} />}

@@ -6,8 +6,8 @@
 .stage-panel .empty-state { padding: var(--s-6) var(--s-3); }
 .stage-panel .file-thumb-tag { display: none; }
 .stage-panel .pane-tile { position: relative; }
-.stage-panel .pane-tile .btn.icon { position: absolute; top: var(--s-2); right: var(--s-2); opacity: 0; background: var(--surface-2); }
-.stage-panel .pane-tile:hover .btn.icon, .stage-panel .pane-tile:focus-within .btn.icon { opacity: 1; }
+.stage-panel .pane-tile .btn.icon, .stage-panel .pane-tile .ui-btn.icon { position: absolute; top: var(--s-2); right: var(--s-2); opacity: 0; background: var(--surface-2); }
+.stage-panel .pane-tile:hover .btn.icon, .stage-panel .pane-tile:focus-within .btn.icon, .stage-panel .pane-tile:hover .ui-btn.icon, .stage-panel .pane-tile:focus-within .ui-btn.icon { opacity: 1; }
 .stage-panel .pane-tile:hover .pane-row .hint, .stage-panel .pane-tile:focus-within .pane-row .hint { visibility: hidden; }
 .stage-panel .card { background: var(--surface-2); }
 .stage-panel .row.wrap { flex-wrap: wrap; }

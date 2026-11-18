@@ -5,6 +5,7 @@ import { notifyError, useApp } from '../context'
 import { latestPlan, pendingApproval, planDiff, planHead, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
 import { Icon } from './icons'
 import './steerplan.css'
+import { Button } from '../ui'
 
 const Svg = ({ children, size = 12, vb = 12 }: { children: React.ReactNode; size?: number; vb?: number }) => <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} aria-hidden="true">{children}</svg>
 const PauseIcon = () => <Svg><rect x="1.5" y="1" width="3.2" height="10" rx="1" fill="currentColor" /><rect x="7.3" y="1" width="3.2" height="10" rx="1" fill="currentColor" /></Svg>
@@ -88,7 +89,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
     <div className="sp-addform">
       <input className="sp-edit" aria-label="New step" placeholder="What should happen?" autoFocus value={adding.draft} maxLength={300} onChange={(e) => setAdding({ ...adding, draft: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addStep(); else if (e.key === 'Escape') setAdding(null) }} />
       <label className="sp-chain"><input type="checkbox" checked={adding.chain} onChange={(e) => setAdding({ ...adding, chain: e.target.checked })} />Wait for the step above</label>
-      <button type="button" className="btn sm" disabled={wait || !adding.draft.trim()} onClick={addStep}>Add</button>
+      <Button type="button" disabled={wait || !adding.draft.trim()} onClick={addStep} size="sm">Add</Button>
     </div>
   )
   const LABEL: Record<StepRow['status'], string> = { done: 'Done', running: 'Running', needs: 'Needs you', next: 'Next', skipped: 'Skipped', failed: 'Failed' }
@@ -112,7 +113,7 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
       {asking !== null && !plan.replan && (
         <div className="sp-ask">
           <input className="sp-edit" aria-label="What changed" placeholder="What changed? (optional)" autoFocus value={asking} maxLength={1000} onChange={(e) => setAsking(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') ask(); else if (e.key === 'Escape') setAsking(null) }} />
-          <button type="button" className="btn sm" disabled={wait} onClick={ask}>Ask {bot.name}</button>
+          <Button type="button" disabled={wait} onClick={ask} size="sm">Ask {bot.name}</Button>
         </div>
       )}
       {writing && <div className="sp-note" role="status">{bot.name} is writing a new plan.</div>}
@@ -129,8 +130,8 @@ export function SteerPlan({ agentId, entries, sessionId, busy }: { agentId: stri
             <div className="sp-diff-foot">
               <span className="sp-sub">{d.kept} step{d.kept === 1 ? '' : 's'} unchanged{rows.some((r) => r.status === 'done') ? '; finished steps stay as they are' : ''}</span>
               <span className="sp-spacer" />
-              <button type="button" className="btn sm" disabled={wait} onClick={() => act(api.steerReplanAnswer(agentId, sessionId, false))}>Keep current</button>
-              <button type="button" className="btn sm primary" disabled={wait} onClick={() => act(api.steerReplanAnswer(agentId, sessionId, true))}>Use this plan</button>
+              <Button type="button" disabled={wait} onClick={() => act(api.steerReplanAnswer(agentId, sessionId, false))} size="sm">Keep current</Button>
+              <Button type="button" disabled={wait} onClick={() => act(api.steerReplanAnswer(agentId, sessionId, true))} variant="primary" size="sm">Use this plan</Button>
             </div>
           </div>
         )

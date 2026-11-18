@@ -6,6 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Button } from '../../ui'
 
 interface DFile { id: string; name: string; size: number; kind: string; version: number }
 const ext = (n: string) => /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toUpperCase() ?? 'FILE'
@@ -33,12 +34,12 @@ function Delivered({ data }: WidgetProps) {
             <Meta>{fmtSize(f.size)}</Meta>
           </button>
           <span className="wg-df-sec">
-            <button type="button" className="btn sm ghost" aria-label={`Save ${displayName(f.name, 60)} as`} onClick={() => guard(saveAs(f.id))}>Save as…</button>
-            <button type="button" className="btn sm ghost" aria-label={`Reveal ${displayName(f.name, 60)}`} onClick={() => guard(reveal(f.id))}>Reveal</button>
+            <Button type="button" aria-label={`Save ${displayName(f.name, 60)} as`} onClick={() => guard(saveAs(f.id))} variant="ghost" size="sm">Save as…</Button>
+            <Button type="button" aria-label={`Reveal ${displayName(f.name, 60)}`} onClick={() => guard(reveal(f.id))} variant="ghost" size="sm">Reveal</Button>
           </span>
         </div>
       ))}
-      {files.length > SHOWN && <Row><button type="button" className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `+${files.length - SHOWN} more`}</button></Row>}
+      {files.length > SHOWN && <Row><Button type="button" onClick={() => setAll(!all)} variant="ghost" size="sm">{all ? 'Show fewer' : `+${files.length - SHOWN} more`}</Button></Row>}
       {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
     </Card>
   )

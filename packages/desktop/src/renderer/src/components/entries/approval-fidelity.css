@@ -13,18 +13,18 @@
 .approval-details > summary:hover { color: var(--text); }
 .approval-details[open] { display: flex; flex-direction: column; gap: var(--s-2); }
 .approval-actions { gap: 8px; justify-content: flex-start; align-items: center; border-top: 0; padding-top: 0; margin-top: 4px; }
-.approval-actions .btn { min-height: 32px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+.approval-actions .btn, .approval-actions .ui-btn { min-height: 32px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
 /* Approve is neutral and the same on every Bot (inverted ink), never the Bot colour */
-.approval-actions .btn.primary { order: 3; background: var(--text); border-color: var(--text); color: var(--bg); }
-.approval-actions .btn.primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); filter: brightness(1.1); }
-.approval-actions .btn:not(.primary):not(.ghost) { order: 2; margin-left: auto; background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
-.approval-actions .btn.ghost { order: 0; padding: 0 8px; font-weight: 500; color: var(--text-2); }
+.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; background: var(--text); border-color: var(--text); color: var(--bg); }
+.approval-actions .btn.primary:hover:not(:disabled), .approval-actions .ui-btn.primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); filter: brightness(1.1); }
+.approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; margin-left: auto; background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
+.approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 0; padding: 0 8px; font-weight: 500; color: var(--text-2); }
 .approval-actions .approval-scope-hint { order: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
 .approval-more { order: 0; margin-left: 0; margin-right: 0; }
 /* key hints only while the card (which owns ⌘↵ and Esc) has focus */
 .approval-actions .kbd { display: none; opacity: 1; }
 .approval:focus-within .approval-actions .kbd { display: inline-flex; }
-.approval-actions .btn.primary .kbd { background: color-mix(in srgb, var(--bg) 18%, transparent); border-color: transparent; color: var(--bg); }
+.approval-actions .btn.primary .kbd, .approval-actions .ui-btn.primary .kbd { background: color-mix(in srgb, var(--bg) 18%, transparent); border-color: transparent; color: var(--bg); }
 /* resolved: one line, no card */
 .approval-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .approval.resolved.open > .approval-row { margin-left: 0; }

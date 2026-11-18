@@ -8,7 +8,7 @@ import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows,
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Switch } from '../ui'
+import { EmptyState, Skeleton, Switch, Button } from '../ui'
 import { SystemPromptView } from './SystemPromptView'
 import type { PanelName as Tab } from '../lib/stage'
 
@@ -214,9 +214,9 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
       <p className="hint">The last request sent to the model, with secrets and tokens removed. Vault values show as placeholders.</p>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <div className="row gap wrap">
-        <button className="btn sm" disabled={!ready || busy} aria-busy={busy} onClick={() => get(false)}>{req ? 'Refresh' : 'View'}</button>
-        <button className="btn sm" disabled={!ready || busy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="btn sm" disabled={!ready || busy} onClick={download}>Download</button>
+        <Button disabled={!ready || busy} loading={busy} onClick={() => get(false)} size="sm">{req ? 'Refresh' : 'View'}</Button>
+        <Button disabled={!ready || busy} onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
+        <Button disabled={!ready || busy} onClick={download} size="sm">Download</Button>
       </div>
       {!ready && <p className="hint">Send a message in this chat first.</p>}
       {req && (
@@ -225,7 +225,7 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
           {block('System blocks', req.system, req.system.length)}
           {block('Tools', req.tools, req.tools.length)}
           {block('Messages', req.messages, req.messages.length)}
-          {req.truncated > 0 && !full && <button className="btn sm ghost" onClick={() => get(true)}>Show all ({req.truncated} shortened)</button>}
+          {req.truncated > 0 && !full && <Button onClick={() => get(true)} variant="ghost" size="sm">Show all ({req.truncated} shortened)</Button>}
         </div>
       )}
     </section>
@@ -249,7 +249,7 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
   return (
     <section className="pane-section">
       <div className="row gap"><h3 className="pane-title grow">Scope for this chat</h3>
-        {customised && <button className="btn sm ghost" disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))}>Reset</button>}
+        {customised && <Button disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))} variant="ghost" size="sm">Reset</Button>}
       </div>
       <p className="hint">Applies to this chat only, from the next message. {base ? 'The Bot\'s own settings are not changed.' : ''}</p>
       <ul className="list compact">

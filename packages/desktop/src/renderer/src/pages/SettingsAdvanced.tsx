@@ -9,7 +9,7 @@ import { ExtLink } from '../components/ExtLink'
 import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
+import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -125,9 +125,9 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
       {st.line && <p className="hint">{st.line}</p>}
       {st.pending && <p className="hint" role="status">{st.pending}</p>}
       <div className="row gap">
-        {st.primary && <button className="btn sm primary" disabled={!!busy} aria-busy={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))}>{st.primary}</button>}
+        {st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
         {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>Manage usage</ExtLink>}
-        {st.secondary && <button className="btn sm ghost danger" disabled={!!busy} aria-busy={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))}>{st.secondary}</button>}
+        {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
       </div>
       {billingShown(st, openaiKey) && (
         <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
@@ -175,7 +175,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
               <input aria-label="Server key" type="password" autoComplete="off" placeholder="Key, if it asks" value={key} onChange={(e) => setKey(e.target.value)} />
-              <button className="btn sm" onClick={saveUrl}>Save</button>
+              <Button onClick={saveUrl} size="sm">Save</Button>
             </div>
           )}
           {err && <div className="error-text" role="alert">{err}</div>}
@@ -214,17 +214,17 @@ function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown
       {editing ? (
         <div className="row gap">
           <input aria-label={`${p.name} API key`} type="password" autoComplete="off" className="grow" placeholder="Paste API key" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()), 'Key saved')}>Save</button>
-          <button className="btn sm ghost" onClick={() => { setEditing(false); setKey('') }}>Cancel</button>
+          <Button disabled={busy || key.trim().length < 8} loading={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()), 'Key saved')} variant="primary" size="sm">Save</Button>
+          <Button onClick={() => { setEditing(false); setKey('') }} variant="ghost" size="sm">Cancel</Button>
         </div>
       ) : (
         <div className="key-line">
           {meta && <div className="hint key-meta">{meta}</div>}
           <div className="key-actions">
             {!k.hasKey && link && <ExtLink href={link}>Get a key</ExtLink>}
-            <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>{k.primary}</button>
-            {k.hasKey && k.canRemove && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
-            {k.hasKey && <button className="btn sm" disabled={busy} aria-busy={busy} onClick={test}>Test</button>}
+            <Button disabled={busy} onClick={() => setEditing(true)} size="sm">{k.primary}</Button>
+            {k.hasKey && k.canRemove && <Button disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')} variant="danger" size="sm">Remove</Button>}
+            {k.hasKey && <Button disabled={busy} loading={busy} onClick={test} size="sm">Test</Button>}
           </div>
         </div>
       )}
@@ -369,7 +369,7 @@ export function ServerSection({ setting }: { setting?: string }) {
         {!cur ? <Skeleton lines={1} /> : cur.error
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
           : <div className="row gap"><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></div>}
-        <div><button className="btn sm" onClick={() => void check()}>Re-check</button></div>
+        <div><Button onClick={() => void check()} size="sm">Re-check</Button></div>
       </div>
       <div className="field">
         <span className="item-title">Mode</span>
@@ -381,8 +381,8 @@ export function ServerSection({ setting }: { setting?: string }) {
           </>
         )}
         <div className="row gap-3">
-          {remote && <button className="btn" disabled={busy || !url || !token} onClick={test}>Test connection</button>}
-          <button className="btn primary" disabled={busy || (remote && (!url || !token))} onClick={saveIt}>Save</button>
+          {remote && <Button disabled={busy || !url || !token} onClick={test}>Test connection</Button>}
+          <Button disabled={busy || (remote && (!url || !token))} onClick={saveIt} variant="primary">Save</Button>
         </div>
         {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
       </div>

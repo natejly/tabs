@@ -1,7 +1,7 @@
 import type { VoiceInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../api'
-import { Field } from '../ui'
+import { Field, Button } from '../ui'
 
 /** The Transcription engine select and, for local whisper, install / Model size / download progress. Shared by Settings > Voice and Apps > Meetings. */
 export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
@@ -28,7 +28,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
       {local && !local.binary && (
         <div className="field" data-setting={setting}>
           {local.brew
-            ? <div className="row gap"><button className="btn sm" disabled={local.installing} aria-busy={local.installing} onClick={() => void act(installWhisper)}>{local.installing ? 'Installing…' : 'Install with Homebrew'}</button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
+            ? <div className="row gap"><Button disabled={local.installing} loading={local.installing} onClick={() => void act(installWhisper)} size="sm">{local.installing ? 'Installing…' : 'Install with Homebrew'}</Button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
             : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
           {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}
         </div>
@@ -40,7 +40,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
               <select id={id} value={local.model} disabled={!!local.download} onChange={(e) => void act(() => setWhisperModel(e.target.value))}>
                 {local.models.map((m) => <option key={m.id} value={m.id}>{m.label} ({m.mb} MB){m.ready ? ' - downloaded' : ''}</option>)}
               </select>
-              {!local.ready && !local.download && <button className="btn sm" onClick={() => void act(() => setWhisperModel(local.model))}>Download</button>}
+              {!local.ready && !local.download && <Button onClick={() => void act(() => setWhisperModel(local.model))} size="sm">Download</Button>}
               {local.download && <div className="row gap"><progress className="grow" max={local.download.total ?? undefined} value={local.download.total ? local.download.received : undefined} /><span className="hint">{Math.round(local.download.received / 1e6)}{local.download.total ? ` / ${Math.round(local.download.total / 1e6)}` : ''} MB</span></div>}
             </>
           )}

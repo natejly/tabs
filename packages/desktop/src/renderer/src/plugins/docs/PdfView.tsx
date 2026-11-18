@@ -3,7 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
-import { Tip } from '../../ui'
+import { Tip, Button } from '../../ui'
 import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { Skeleton } from '../../ui'
@@ -124,9 +124,9 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
   if (err) return <div className="viewer-err error-text" role="alert">{err}</div>
   if (!doc) return <Skeleton lines={6} />
   const pager = <>
-        <button className="btn sm ghost" disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page">‹</button>
+        <Button disabled={cur <= 1} onClick={() => go(cur - 1)} aria-label="Previous page" variant="ghost" size="sm">‹</Button>
         <span className="tnum hint" aria-label={`Page ${cur} of ${doc.numPages}`}>{cur} / {doc.numPages}</span>
-        <button className="btn sm ghost" disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page">›</button>
+        <Button disabled={cur >= doc.numPages} onClick={() => go(cur + 1)} aria-label="Next page" variant="ghost" size="sm">›</Button>
   </>
   const tools = <>
         <select className="select sm" aria-label="Zoom" value={zoom} onChange={(e) => setZoom(e.target.value as typeof zoom)}>
@@ -135,7 +135,7 @@ export default function PdfView({ load, text, bar }: { load(): Promise<ArrayBuff
         {finding || q ? (
           <input className="input sm" type="search" aria-label="Find in document" placeholder="Find…" value={q} autoFocus onChange={(e) => setQ(e.target.value)}
             onBlur={() => { if (!q) setFinding(false) }} onKeyDown={(e) => { if (e.key === 'Enter') step(e.shiftKey ? -1 : 1); else if (e.key === 'Escape' && !q) setFinding(false) }} />
-        ) : <Tip label="Find"><button type="button" className="btn sm ghost icon" aria-label="Find in document" onClick={() => setFinding(true)}><Icon name="search" size={14} /></button></Tip>}
+        ) : <Tip label="Find"><Button type="button" aria-label="Find in document" onClick={() => setFinding(true)} variant="ghost" size="sm" className="icon"><Icon name="search" size={14} /></Button></Tip>}
         {q.trim() && <span className="hint tnum">{hits.length ? `${hit + 1}/${hits.length} pages` : 'No matches'}</span>}
   </>
   return (

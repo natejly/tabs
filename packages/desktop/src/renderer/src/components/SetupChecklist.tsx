@@ -2,7 +2,7 @@ import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Banner, Spinner } from '../ui'
+import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
@@ -61,7 +61,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
           <span className="item-title">{r.title}</span>
           <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>
         </div>
-        {r.action && <button className="btn sm" disabled={working || r.busy} aria-busy={working} onClick={() => void go()}>{r.action.label}</button>}
+        {r.action && <Button disabled={working || r.busy} loading={working} onClick={() => void go()} size="sm">{r.action.label}</Button>}
       </div>
       {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ width: `${Math.round((100 * r.progress.step) / r.progress.steps)}%` }} /></div>}
       {r.lines && r.lines.length > 0 && (

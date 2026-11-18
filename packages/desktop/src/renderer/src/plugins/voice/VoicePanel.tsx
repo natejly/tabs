@@ -15,6 +15,7 @@ import { CALL_VIEW, callStage } from '../../lib/talk/callView'
 import { CallScreen } from './CallScreen'
 import { VoiceLog } from './VoiceLog'
 import { WAVE_BARS, waveLevels, waveSource, type WaveSource } from '../../lib/talk/wave'
+import { Button } from '../../ui'
 
 type WaveWin = Window & { __voiceMockAudio?: boolean; __voiceWave?: { mic?: number; out?: number }; __voicePush?: (who: 'user' | 'assistant' | 'status', text: string) => void }
 
@@ -62,7 +63,7 @@ export function useVoiceThread(): [boolean, () => void] {
 }
 
 export function VoiceThreadButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return <button type="button" className="btn ghost icon" aria-label="Voice thread" aria-pressed={open} onClick={onToggle}><Icon name="chat" size={18} /></button>
+  return <Button type="button" aria-label="Voice thread" aria-pressed={open} onClick={onToggle} variant="ghost" className="icon"><Icon name="chat" size={18} /></Button>
 }
 
 export { VoiceLog }
@@ -142,11 +143,11 @@ export function VoicePanel({ agentId }: { agentId: string }) {
           <Crewmate shape={c.shape} color={c.color} mood={v.mood} talk={v.talk} size={36} seed={seedFromId(agent.id)} track={false} label={`${agent.name}, ${stage}`} />
           <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : null}<VoiceWave /></span>
           <div className="vover-actions">
-            <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={settings} onClick={() => setSettings((v) => !v)}><Icon name="settings" size={18} /></button>
+            <Button type="button" aria-label="Settings" aria-expanded={settings} onClick={() => setSettings((v) => !v)} variant="ghost" className="icon"><Icon name="settings" size={18} /></Button>
             <VoiceThreadButton open={thread} onToggle={toggleThread} />
-            <button type="button" className="btn ghost icon" aria-label="Expand call" onClick={() => setMinimized(false)}><Icon name="expand" size={18} /></button>
-            <button type="button" className={`btn ghost icon${s.muted ? ' on' : ''}`} aria-label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={() => talk.mute(!s.muted)}><Icon name="mic" size={18} /></button>
-            <button type="button" className="btn icon end-call" aria-label="End call" onClick={() => talk.end('owner')}><Icon name="x" size={18} /></button>
+            <Button type="button" aria-label="Expand call" onClick={() => setMinimized(false)} variant="ghost" className="icon"><Icon name="expand" size={18} /></Button>
+            <Button type="button" aria-label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={() => talk.mute(!s.muted)} variant="ghost" className={`icon${s.muted ? ' on' : ''}`}><Icon name="mic" size={18} /></Button>
+            <Button type="button" aria-label="End call" onClick={() => talk.end('owner')} className="icon end-call"><Icon name="x" size={18} /></Button>
           </div>
         </div>
         {settings && <CallSettings />}

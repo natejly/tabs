@@ -12,7 +12,7 @@
  */
 
 /* ---------- materials ---------- */
-.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float {
+.glass, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .chat-float .ui-btn {
   background: var(--surface);
   border: 1px solid var(--glass-border);
   box-shadow: none;
@@ -45,8 +45,8 @@
 .composer { border-radius: var(--radius-xl); box-shadow: none; border-color: var(--control-border); /* the input's boundary stays >= 3:1 (WCAG 1.4.11) */ }
 .composer-model select { border-radius: var(--r-inner); }
 .viewer-head.float { border-radius: var(--radius-full); }
-.chat-float .btn { border-radius: var(--radius-md); } /* a plain header icon button, not a detached circle */
-.viewer-head.float .btn { border-radius: var(--radius-full); }
+.chat-float .btn, .chat-float .ui-btn { border-radius: var(--radius-md); } /* a plain header icon button, not a detached circle */
+.viewer-head.float .btn, .viewer-head.float .ui-btn { border-radius: var(--radius-full); }
 
 
 /* ---------- main window: native sidebar vibrancy ---------- */
@@ -83,8 +83,8 @@ html.vibrant .rail .rail-label, html.vibrant .rail .rail-head, html.vibrant .rai
 .btn.ghost, .btn.ghost:hover:not(:disabled) { box-shadow: none; }
 .btn.ghost { background-color: transparent; border-color: transparent; }
 .btn.ghost:hover:not(:disabled) { background-color: transparent; background-image: linear-gradient(var(--glass-fill-hover), var(--glass-fill-hover)); }
-.chat-float .btn, .viewer-head.float .btn { border-color: transparent; box-shadow: none; }
-.chat-float .btn { background: transparent; }
+.chat-float .btn, .viewer-head.float .btn, .chat-float .ui-btn, .viewer-head.float .ui-btn { border-color: transparent; box-shadow: none; }
+.chat-float .btn, .chat-float .ui-btn { background: transparent; }
 .chat-float, .viewer-head.float { filter: none; }
 
 .chip { border-color: var(--glass-border); background: var(--glass-bg); box-shadow: none; transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
@@ -121,7 +121,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
     --glass-blur: 0px;
     --glass-saturate: 1;
   }
-  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop {
+  .glass, .glass-strong, .glass-capsule, .composer, .chat-float .btn, .viewer-head.float, .palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .quick-card, .selection-quote, .modal-backdrop, .chat-float .ui-btn {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   html.vibrant, html.vibrant body, html.vibrant #root { background: var(--bg); }

@@ -3,6 +3,7 @@ import { api, errText } from '../../api'
 import { useAppOptional } from '../../context'
 import { askPrompt } from '../../lib/fileReview'
 import { useAskTarget } from '../../components/viewer/SelectionBar'
+import { Button } from '../../ui'
 
 /**
  * "Ask <Bot> to change this" for a selected line range: a chip in the Bot's colour that opens a one-line prompt and sends it to that Bot's chat,
@@ -41,8 +42,8 @@ export function AskChange({ range, file, agentId, disabledWhy }: {
       {state === 'sent' ? (
         <>
           <span className="hint">Sent to {target.bot.name}. Its edit will show up here as a diff.</span>
-          <button type="button" className="btn sm ghost" onClick={() => app?.navigate(`chat:${target.bot.id}`)}>Open chat</button>
-          <button type="button" className="btn sm ghost" onClick={close}>Done</button>
+          <Button type="button" onClick={() => app?.navigate(`chat:${target.bot.id}`)} variant="ghost" size="sm">Open chat</Button>
+          <Button type="button" onClick={close} variant="ghost" size="sm">Done</Button>
         </>
       ) : held ? (
         <>
@@ -50,7 +51,7 @@ export function AskChange({ range, file, agentId, disabledWhy }: {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }} />
           <button type="button" className="sel-ask" style={{ background: target.color }} disabled={!draft.trim() || state === 'sending'} onClick={() => void send()}>{state === 'sending' ? 'Sending…' : `Send to ${target.bot.name}`}</button>
-          <button type="button" className="btn sm ghost" onClick={close}>Cancel</button>
+          <Button type="button" onClick={close} variant="ghost" size="sm">Cancel</Button>
           {typeof state === 'object' && <span className="error-text" role="alert">{state.err}</span>}
         </>
       ) : (

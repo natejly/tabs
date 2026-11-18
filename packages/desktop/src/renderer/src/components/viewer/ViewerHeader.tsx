@@ -7,7 +7,7 @@ import { renameKeepingExt } from '../../lib/fileActions'
 import { canPopOut } from '../../lib/popout'
 import type { PanelItem } from '../../lib/panel'
 import { headerPlan, showVersionChip, type ViewerKind } from '../../lib/viewerHeader'
-import { ContextMenu, Segmented, Tip, useNow, type MenuItem } from '../../ui'
+import { ContextMenu, Segmented, Tip, useNow, type MenuItem, Button } from '../../ui'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { FileMenu, type FileAction, type FileRef } from '../FileMenu'
 import { Icon } from '../icons'
@@ -65,8 +65,7 @@ function VersionChip({ version, bot, load, onRestore, onReview }: { version: num
       ...(onReview ? ['sep' as const, { label: 'Review changes', icon: 'activity' as const, onSelect: onReview }] : [])]
   return (
     <>
-      <Tip label="Version history"><button ref={btn} type="button" className="btn sm ghost vh-ver tnum" aria-label={`Version history, version ${version}`} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}>v{version}<span className="vh-caret" aria-hidden="true"><Icon name="chevron" size={10} /></span></button></Tip>
+      <Tip label="Version history"><Button ref={btn} type="button" aria-label={`Version history, version ${version}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-ver tnum">v{version}<span className="vh-caret" aria-hidden="true"><Icon name="chevron" size={10} /></span></Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => { setAt(null); btn.current?.focus() }} />}
     </>
   )
@@ -157,14 +156,13 @@ export function ViewerHeader(p: ViewerHeaderProps) {
         {p.fileRef
           ? <FileMenu f={p.fileRef} trigger="share" extra={plain.length ? () => plain : undefined} hide={['open', 'popout', 'history', ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
           : plain.length > 0 && <>
-            <Tip label="Share and export"><button type="button" className="btn sm ghost vh-share" aria-label="Share" aria-haspopup="menu" aria-expanded={!!menuAt}
-              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 190, y: r.bottom + 4 }) }}><Icon name="share" size={14} /><span className="vh-share-label">Share</span></button></Tip>
+            <Tip label="Share and export"><Button type="button" aria-label="Share" aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: r.right - 190, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>
             {menuAt && <ContextMenu x={menuAt.x} y={menuAt.y} items={plain} onClose={() => setMenuAt(null)} />}
           </>}
-        {p.onExpand && <Tip label={p.expanded ? 'Restore' : 'Expand'}><button type="button" className="btn sm ghost icon" aria-label={p.expanded ? 'Restore' : 'Expand'} aria-pressed={!!p.expanded} onClick={p.onExpand}><Icon name="expand" size={14} /></button></Tip>}
-        {popOk && <Tip label="Pop out"><button type="button" className="btn sm ghost icon" aria-label="Pop out" onClick={() => pop.run()}><Icon name="popout" size={14} /></button></Tip>}
+        {p.onExpand && <Tip label={p.expanded ? 'Restore' : 'Expand'}><Button type="button" aria-label={p.expanded ? 'Restore' : 'Expand'} aria-pressed={!!p.expanded} onClick={p.onExpand} variant="ghost" size="sm" className="icon"><Icon name="expand" size={14} /></Button></Tip>}
+        {popOk && <Tip label="Pop out"><Button type="button" aria-label="Pop out" onClick={() => pop.run()} variant="ghost" size="sm" className="icon"><Icon name="popout" size={14} /></Button></Tip>}
         {p.actions}
-        {p.onClose && <Tip label="Close"><button type="button" className="btn sm ghost icon" aria-label="Close" onClick={p.onClose}><Icon name="x" size={14} /></button></Tip>}
+        {p.onClose && <Tip label="Close"><Button type="button" aria-label="Close" onClick={p.onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={14} /></Button></Tip>}
       </div>
       {pop.view}
     </header>

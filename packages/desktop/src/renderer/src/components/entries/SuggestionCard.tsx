@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { suggestionText } from '../../lib/apps'
-import { Banner } from '../../ui'
+import { Banner, Button } from '../../ui'
 import { Markdown } from '../Markdown'
 
 type Suggestion = Extract<EntryBody, { kind: 'suggestion' }>
@@ -29,7 +29,7 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {s.reason && <div className="approval-sub">{s.reason}</div>}
       {text && (
         <>
-          <button type="button" className="btn sm ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide full text' : 'Show full text'}</button>
+          <Button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? 'Hide full text' : 'Show full text'}</Button>
           {open && (s.payload.kind === 'skill' ? <div className="suggestion-text"><Markdown text={text} /></div> : <pre className="approval-detail">{text}</pre>)}
         </>
       )}
@@ -37,15 +37,15 @@ export function SuggestionCard({ s }: { s: Suggestion }) {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {s.status === 'open' && (
         <div className="approval-actions">
-          <button className="btn primary sm" disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))}>Accept</button>
-          <button className="btn sm" disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))}>Dismiss</button>
+          <Button disabled={busy} onClick={() => act(() => api.acceptSuggestion(s.suggestionId))} variant="primary" size="sm">Accept</Button>
+          <Button disabled={busy} onClick={() => act(() => api.dismissSuggestion(s.suggestionId))} size="sm">Dismiss</Button>
         </div>
       )}
       {s.status === 'accepted' && s.payload.kind === 'integration' && s.note === 'needs connection' && (
-        <div><button className="btn sm primary" onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)}>Connect</button></div>
+        <div><Button onClick={() => navigate(`connect:${(s.payload as { pluginId: string }).pluginId}`)} variant="primary" size="sm">Connect</Button></div>
       )}
       {s.status === 'accepted' && (s.payload.kind === 'skill' || (s.payload.kind === 'integration' && s.note !== 'needs connection')) && (
-        <div><button className="btn sm ghost" onClick={() => navigate('apps')}>Open in Apps</button></div>
+        <div><Button onClick={() => navigate('apps')} variant="ghost" size="sm">Open in Apps</Button></div>
       )}
     </div>
   )

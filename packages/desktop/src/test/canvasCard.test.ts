@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Button } from '../renderer/src/ui/Button'
 import { CanvasCard } from '../renderer/src/plugins/canvas/CanvasCard'
 import { itemFor, stageInit, stageReducer } from '../renderer/src/lib/stage'
 
@@ -22,7 +23,7 @@ test('the card button opens the canvas in the side panel', () => {
   let opened = 0
   const tree = CanvasCard({ ...item, onOpen: () => { opened++ } }) as ReactElement
   const head = (tree.props.children as ReactElement[])[0]!
-  const btn = (head.props.children as unknown[]).find((c) => (c as ReactElement)?.type === 'button') as ReactElement<{ onClick(): void; 'aria-label': string }>
+  const btn = (head.props.children as unknown[]).find((c) => (c as ReactElement)?.type === Button) as ReactElement<{ onClick(): void; 'aria-label': string }>
   assert.equal(btn.props['aria-label'], 'Open in panel')
   btn.props.onClick()
   assert.equal(opened, 1)

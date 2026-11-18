@@ -7,6 +7,7 @@ import { useRecorder } from './hooks'
 import { LiveMeeting } from './LiveMeeting'
 import { NotesView } from './NotesView'
 import { Expanded, More, Transcript } from './parts'
+import { Button } from '../../ui'
 
 /** The meeting in the side viewer: the live screen while recording, then the notes view; "Back to the transcript" shows rough notes and transcript. */
 export function MeetingPage({ item }: { item: PanelItem }) {
@@ -58,11 +59,11 @@ function Past({ id, title }: { id: string; title: string }) {
         </div>
       </div>
       <footer className="mt-foot">
-        {view && <button className="btn" onClick={() => setTranscript(false)}>Notes view</button>}
-        {m?.fileId && <button className="btn" onClick={() => openBeside({ type: 'file', id: m.fileId!, title: `${m.title}.md`, kind: 'md' }, m.agentId)}>Open notes</button>}
+        {view && <Button onClick={() => setTranscript(false)}>Notes view</Button>}
+        {m?.fileId && <Button onClick={() => openBeside({ type: 'file', id: m.fileId!, title: `${m.title}.md`, kind: 'md' }, m.agentId)}>Open notes</Button>}
         {m && m.state !== 'recording' && <More>
-          <button type="button" className="btn sm" role="menuitem" disabled={expanding} onClick={() => void expand()}>Expand</button>
-          <button type="button" className="btn sm" role="menuitem" disabled={busy} aria-busy={busy} onClick={() => void regenerate()}>Regenerate</button>
+          <Button type="button" role="menuitem" disabled={expanding} onClick={() => void expand()} size="sm">Expand</Button>
+          <Button type="button" role="menuitem" disabled={busy} loading={busy} onClick={() => void regenerate()} size="sm">Regenerate</Button>
         </More>}
       </footer>
     </div>

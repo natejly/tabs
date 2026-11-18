@@ -3,7 +3,7 @@ import { formatRelative } from '../lib/format'
 import { oldThreads, threadTitle, useThreads } from '../lib/threads'
 import { useApp } from '../context'
 import { openItem, openPanel } from '../lib/stage'
-import { ContextMenu, Tip, type MenuItem } from '../ui'
+import { ContextMenu, Tip, type MenuItem, Button } from '../ui'
 import { Icon } from './icons'
 
 /** The items behind the chat's ⋯ button and its name pill: Start fresh, Bot settings, Details, and the Bot's old threads (read-only history). */
@@ -27,8 +27,7 @@ export function ChatMenu({ agentId, sessionId, onFresh }: { agentId: string; ses
   const items = useChatItems(agentId, sessionId, onFresh)
   return (
     <>
-      <Tip label="More"><button type="button" className="btn ghost icon" data-testid="chat-menu" aria-label="Chat menu" aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.right - 200, y: r.bottom + 4 }) }}><Icon name="moreH" size={16} /></button></Tip>
+      <Tip label="More"><Button type="button" data-testid="chat-menu" aria-label="Chat menu" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.right - 200, y: r.bottom + 4 }) }} variant="ghost" className="icon"><Icon name="moreH" size={16} /></Button></Tip>
       {at && <ContextMenu x={Math.max(8, at.x)} y={at.y} items={items} onClose={() => setAt(null)} />}
     </>
   )

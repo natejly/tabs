@@ -2,7 +2,7 @@ import type { ProviderInfo } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../api'
 import { keyState } from '../lib/providerStates'
-import { askConfirm, Field } from '../ui'
+import { askConfirm, Field, Button } from '../ui'
 
 /** Common OpenAI-compatible endpoints. Picking one only fills the name and address below; both stay editable. */
 const PRESETS: { name: string; url: string }[] = [
@@ -66,9 +66,9 @@ function ProviderForm({ id, init, keep, submitLabel, onSubmit, onCancel }: {
         {(fid) => <input id={fid} type="password" autoComplete="off" value={key} placeholder={keep ? 'Leave blank to keep the saved key' : 'Optional for local servers'} onChange={(e) => setKey(e.target.value)} />}
       </Field>
       <div className="row gap">
-        <button type="button" className="btn sm" disabled={busy || !validUrl(url)} aria-busy={busy} onClick={test}>Test connection</button>
-        <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !validUrl(url)} onClick={() => run(() => onSubmit({ name: name.trim(), baseUrl: url, key: key.trim() }))}>{submitLabel}</button>
-        {onCancel && <button type="button" className="btn sm ghost" disabled={busy} onClick={onCancel}>Cancel</button>}
+        <Button type="button" disabled={busy || !validUrl(url)} loading={busy} onClick={test} size="sm">Test connection</Button>
+        <Button type="button" disabled={busy || !name.trim() || !validUrl(url)} onClick={() => run(() => onSubmit({ name: name.trim(), baseUrl: url, key: key.trim() }))} variant="primary" size="sm">{submitLabel}</Button>
+        {onCancel && <Button type="button" disabled={busy} onClick={onCancel} variant="ghost" size="sm">Cancel</Button>}
       </div>
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
     </div>
@@ -78,7 +78,7 @@ function ProviderForm({ id, init, keep, submitLabel, onSubmit, onCancel }: {
 /** "Add another provider": a form behind one button. */
 export function AddProvider({ reload }: { reload(): Promise<unknown> }) {
   const [open, setOpen] = useState(false)
-  if (!open) return <div className="row gap"><button type="button" className="btn sm" onClick={() => setOpen(true)}>Add another provider</button></div>
+  if (!open) return <div className="row gap"><Button type="button" onClick={() => setOpen(true)} size="sm">Add another provider</Button></div>
   return (
     <div className="card" role="group" aria-label="Add another provider" data-setting="models.custom-providers">
       <strong>Add another provider</strong>
@@ -116,12 +116,12 @@ export function CustomProviderCard({ p, reload }: { p: ProviderInfo; reload(): P
           {!p.connected && (
             <div className="row gap">
               <input aria-label={`Model name for ${p.name}`} className="grow" placeholder="Model name, exactly as the provider lists it" value={model} onChange={(e) => setModel(e.target.value)} />
-              <button type="button" className="btn sm" disabled={busy || !model.trim()} onClick={() => run(async () => { await api.addCustomModel(p.id, model.trim()); setModel('') })}>Add model</button>
+              <Button type="button" disabled={busy || !model.trim()} onClick={() => run(async () => { await api.addCustomModel(p.id, model.trim()); setModel('') })} size="sm">Add model</Button>
             </div>
           )}
           <div className="row gap">
-            <button type="button" className="btn sm" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
-            <button type="button" className="btn sm ghost danger" disabled={busy} onClick={remove}>Remove</button>
+            <Button type="button" disabled={busy} onClick={() => setEditing(true)} size="sm">Edit</Button>
+            <Button type="button" disabled={busy} onClick={remove} variant="danger" size="sm">Remove</Button>
           </div>
         </>
       )}
