@@ -88,7 +88,7 @@ export function ApprovalBar({ name, pend, body, step, site, labels }: { name: st
 }
 
 /** The popover behind ⓘ: what "Asks first" and "its own logins" meant as chips, in plain words. */
-function AboutPop({ name, chip, onClose, anchor, desktop }: { name: string; chip: string | null; onClose(): void; anchor: HTMLElement | null; desktop: boolean }) {
+function AboutPop({ name, chip, onClose, anchor, desktop, actions }: { name: string; chip: string | null; onClose(): void; anchor: HTMLElement | null; desktop: boolean; /** Take over and Stop, offered here while a draft bar owns the "needs you" prompt. */ actions?: { takeOver(): void; stop(): void; canTake: boolean } }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const down = (e: PointerEvent) => { const t = e.target as Element; if (!ref.current?.contains(t) && !t.closest?.('[aria-label="About this browser"]')) onClose() } // the ⓘ button itself toggles
@@ -102,6 +102,7 @@ function AboutPop({ name, chip, onClose, anchor, desktop }: { name: string; chip
       <div className="bt-pop-r"><strong>Its own logins.</strong> {name} never sees the sites you are signed in to, unless you hand it a page.</div>
       <div className="bt-pop-r"><strong>Asks first.</strong> {name} checks with you before it buys, sends or signs in.</div>
       {chip === 'Allowed site' && <div className="bt-pop-r"><strong>Allowed site.</strong> You allowed this site, so {name} can work here without asking each time.</div>}
+      {actions && <div className="bt-pop-r"><Button size="sm" disabled={!actions.canTake} onClick={() => { onClose(); actions.takeOver() }}>Take over</Button> <Button size="sm" onClick={() => { onClose(); actions.stop() }}>Stop {name}</Button></div>}
     </div>
   )
   return desktop ? <LayerPortal anchor={anchor}>{body}</LayerPortal> : body
@@ -214,6 +215,7 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
   const chip = state ? allowChip(state) : null
   const canBack = state?.desktop ? !!page?.canBack : !!state?.canBack, canFwd = state?.desktop ? !!page?.canForward : !!state?.canForward
   const needs = !!appr.pend // the Bot waits on you in this tab
+  const drafting = needs && !held && !!draftOf(appr.body) // the draft bar answers it
   const driving = working && !held && acted
   const isDone = !!tabId && !!done[tabId] && !held && !working && !needs
   const face = bot ? <Avatar agent={bot} size={20} /> : null
@@ -230,7 +232,8 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
             : <span className="bt-addr-text truncate" title={url}>{url ? <><strong>{addrP.host}</strong><span>{addrP.rest}</span></> : <span>{state?.running || state?.desktop ? 'Blank page' : 'Not open'}</span>}</span>}
         </form>
         {onTakeBack && <Tip label="Open this page in your own browser again, with your logins"><button type="button" className="bt-btn quiet" onClick={() => onTakeBack(url)}>Back to my browser</button></Tip>}
-        <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
+        {/* One prompt per waiting page: while the draft bar (Edit / Send) is showing it is the prompt, and Take over and Stop move into the ⓘ popover. */}
+        {!drafting && <div className={`bt-ctl${held ? ' you' : needs ? ' needs' : isDone ? ' done' : ''}`} role="group" aria-label="Control">
           {held ? <>
             <span className="bt-ctl-t">You have control</span>
             <button type="button" className="bt-btn" onClick={() => ctl(false)}>Give back</button>
@@ -245,10 +248,10 @@ export function BrowserTab({ agentId, tabId, pageKey: fixedKey, openUrl, onTakeB
             <button type="button" className="bt-btn" disabled={!state?.running || !live} onClick={() => ctl(true)}>Take over</button>
             {(driving || needs) && <Tip label={`Stop ${name}`}><button type="button" className="bt-icon" aria-label={`Stop ${name}`} onClick={stop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" fill="currentColor" /></svg></button></Tip>}
           </>}
-        </div>
+        </div>}
         <button type="button" className={`bt-btn steps${drawer ? ' on' : ''}`} aria-expanded={drawer} onClick={() => setSteps((v) => !v)}>Steps{lines.length > 0 && <span className="bt-count">{lines.length}</span>}</button>
         <Tip label="About this browser"><button type="button" className={`bt-icon${info ? ' on' : ''}`} aria-label="About this browser" aria-expanded={info} onClick={() => setInfo((v) => !v)}><Icon name="info" size={16} /></button></Tip>
-        {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} />}
+        {info && <AboutPop name={name} chip={chip} anchor={bar.current} desktop={!!state?.desktop} onClose={() => setInfo(false)} actions={drafting ? { takeOver: () => ctl(true), stop, canTake: !!state?.running && live } : undefined} />}
       </div>
       {held && <div className="bt-held" role="group" aria-label="Your turn" data-testid="held-bar">
         <span className="bt-held-t truncate">{state?.handoff ? `${name} needs you here. Finish, then hand the page back.` : `Your turn. ${name} is waiting.`}</span>
