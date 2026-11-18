@@ -2,7 +2,7 @@ import type { StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { formatSize, patchLineClass, reviewWarnings, summarizeDiff } from '../../lib/plugins'
-import { Banner, Modal, Switch } from '../../ui'
+import { Banner, Modal, Switch, Button } from '../../ui'
 import { AppIcon } from '../apps/AppIcon'
 
 function Hash({ value }: { value: string }) {
@@ -11,7 +11,7 @@ function Hash({ value }: { value: string }) {
   return (
     <div className="row gap wrap">
       <span className="mono pre-wrap grow" aria-label="SHA-256">{value}</span>
-      <button type="button" className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <Button type="button" onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
     </div>
   )
 }
@@ -49,8 +49,8 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
     <Modal
       size="lg" onClose={close} title={`${u && !upToDate ? 'Update' : 'Review'} ${p.name} ${p.version}`}
       footer={done !== null || upToDate
-        ? <button className="btn primary" onClick={close}>Done</button>
-        : <><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={busy} aria-busy={busy} onClick={install}>{u ? 'Update' : 'Install (off)'}</button></>}
+        ? <Button onClick={close} variant="primary">Done</Button>
+        : <><Button onClick={close}>Cancel</Button><Button disabled={busy} loading={busy} onClick={install} variant="primary">{u ? 'Update' : 'Install (off)'}</Button></>}
     >
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="row gap">

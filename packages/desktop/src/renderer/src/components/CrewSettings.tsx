@@ -2,7 +2,7 @@ import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@boathouse/p
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Avatar, Combobox, Field, Modal } from '../ui'
+import { Avatar, Combobox, Field, Modal, Button } from '../ui'
 import { BotFiles } from './BotFiles'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
@@ -38,10 +38,10 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
   return (
     <Modal title="Crew settings" size="lg" onClose={onClose} footer={
       <>
-        <button type="button" className="btn danger" onClick={() => (confirmDelete ? void remove() : setConfirmDelete(true))}>{confirmDelete ? 'Click again to delete the crew' : 'Delete crew'}</button>
+        <Button type="button" onClick={() => (confirmDelete ? void remove() : setConfirmDelete(true))} variant="danger">{confirmDelete ? 'Click again to delete the crew' : 'Delete crew'}</Button>
         <span className="spacer" />
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="crew-settings" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>Save</button>
+        <Button type="button" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">Save</Button>
       </>
     }>
       <form id="crew-settings" className="stack gap-4" onSubmit={save}>
@@ -71,7 +71,7 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
               {members.map((a) => (
                 <li key={a.id} className="row gap">
                   <Avatar agent={a} size="sm" /><span className="truncate grow">{a.name}</span>
-                  <button type="button" className="btn sm ghost" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))}>Remove</button>
+                  <Button type="button" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))} variant="ghost" size="sm">Remove</Button>
                 </li>
               ))}
             </ul>

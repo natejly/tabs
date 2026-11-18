@@ -3,7 +3,7 @@ import type { BoxInfo, CapabilitySlot } from '@boathouse/protocol'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, resetCopy, UPDATE_COPY, type Danger } from './boxes'
-import { Banner, EmptyState, Switch } from '../../ui'
+import { Banner, EmptyState, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 
@@ -135,12 +135,12 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
                   <Switch label={`Dock for ${b.name}`} checked={b.dock} disabled={busy !== null} onChange={(v) => void run(b.agentId, () => api.boxPrefs(b.agentId, { dock: v }).then(() => {}))} />
                 </SettingRow>
                 <div className="row gap">
-                  <button className="btn sm" disabled={off || b.state === 'absent'} onClick={() => void run(b.agentId, async () => { await api.boxAct(b.agentId, 'snapshot'); setNote(`Snapshot saved for ${b.name} (the computer was stopped to take it).`) })}>Snapshot</button>
-                  <button className="btn sm" disabled={off || !on} onClick={() => void run(b.agentId, async () => { const r = await api.boxAct(b.agentId, 'cleanup'); setNote(`Freed ${fmtBytes(r.freedBytes)}.`) })}>Clean up</button>
-                  {mine === 'update' ? <><button className="btn sm danger" disabled={off} onClick={() => arm(b.agentId, 'update', async () => { await api.boxAct(b.agentId, 'update') })}>Confirm update</button><button className="btn sm" onClick={() => setArmed(null)}>Cancel</button></>
-                    : <button className="btn sm" disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'update', async () => {})}>Update</button>}
-                  {mine === 'reset' ? <><button className="btn sm danger" disabled={off} onClick={() => arm(b.agentId, 'reset', async () => { await api.boxAct(b.agentId, 'restore', { wipe: reset.wipe }) })}>Confirm reset</button><button className="btn sm" onClick={() => setArmed(null)}>Keep</button></>
-                    : <button className="btn sm danger" disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'reset', async () => {})}>Reset</button>}
+                  <Button disabled={off || b.state === 'absent'} onClick={() => void run(b.agentId, async () => { await api.boxAct(b.agentId, 'snapshot'); setNote(`Snapshot saved for ${b.name} (the computer was stopped to take it).`) })} size="sm">Snapshot</Button>
+                  <Button disabled={off || !on} onClick={() => void run(b.agentId, async () => { const r = await api.boxAct(b.agentId, 'cleanup'); setNote(`Freed ${fmtBytes(r.freedBytes)}.`) })} size="sm">Clean up</Button>
+                  {mine === 'update' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'update', async () => { await api.boxAct(b.agentId, 'update') })} variant="danger" size="sm">Confirm update</Button><Button onClick={() => setArmed(null)} size="sm">Cancel</Button></>
+                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'update', async () => {})} size="sm">Update</Button>}
+                  {mine === 'reset' ? <><Button disabled={off} onClick={() => arm(b.agentId, 'reset', async () => { await api.boxAct(b.agentId, 'restore', { wipe: reset.wipe }) })} variant="danger" size="sm">Confirm reset</Button><Button onClick={() => setArmed(null)} size="sm">Keep</Button></>
+                    : <Button disabled={off || b.state === 'absent'} onClick={() => arm(b.agentId, 'reset', async () => {})} variant="danger" size="sm">Reset</Button>}
                 </div>
                 {mine === 'update' && <p className="hint" role="status">{UPDATE_COPY}</p>}
                 {mine === 'reset' && <p className="error-text" role="status">{reset.text}</p>}
@@ -151,8 +151,8 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
       )}
       {!agentId && <SettingRow setting="computer.unused-storage" label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
         {orphan
-          ? <><button className="btn sm danger" onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })}>Confirm clean up</button><button className="btn sm" onClick={() => setArmed(null)}>Cancel</button></>
-          : <button className="btn sm" disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})}>Clean up unused storage</button>}
+          ? <><Button onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })} variant="danger" size="sm">Confirm clean up</Button><Button onClick={() => setArmed(null)} size="sm">Cancel</Button></>
+          : <Button disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})} size="sm">Clean up unused storage</Button>}
       </SettingRow>}
     </>
   )

@@ -5,6 +5,7 @@ import { useApp } from '../../context'
 import { connectLabels } from '../../plugins/google/accountsLib'
 import { ConnectMcpDialog } from './ConnectMcpDialog'
 import { signIn } from './signIn'
+import { Button } from '../../ui'
 
 /** The one Connect action for an app that needs it (`row.connect`): sign in, MCP dialog, inline API key, or go to where it is set up. `onOpenApp` is what an 'app' target does (absent on the app's own page: nothing to show). */
 export function ConnectButton({ row, onChanged, onOpenApp, autoStart }: { row: AppRow; onChanged(): void; onOpenApp?(): void; autoStart?: boolean }) {
@@ -34,9 +35,9 @@ export function ConnectButton({ row, onChanged, onOpenApp, autoStart }: { row: A
       {c.kind === 'key' ? (
         <>
           <input ref={keyRef} className="input" type="password" autoComplete="off" aria-label={`${c.label} API key`} placeholder={`${c.label} API key`} value={key} onChange={(e) => setKey(e.target.value)} />
-          <button type="button" className="btn primary sm" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => run(async () => { await api.setProviderKey(c.provider as ProviderId, key.trim()); setKey('') })}>Save</button>
+          <Button type="button" disabled={busy || key.trim().length < 8} loading={busy} onClick={() => run(async () => { await api.setProviderKey(c.provider as ProviderId, key.trim()); setKey('') })} variant="primary" size="sm">Save</Button>
         </>
-      ) : <button type="button" className="btn primary sm" disabled={busy} aria-busy={busy} onClick={go}>{label}</button>}
+      ) : <Button type="button" disabled={busy} loading={busy} onClick={go} variant="primary" size="sm">{label}</Button>}
       {err && <span className="hint" role="alert">{err}</span>}
       {dialog && <ConnectMcpDialog row={row} onClose={() => setDialog(false)} onDone={() => { setDialog(false); onChanged() }} />}
     </span>

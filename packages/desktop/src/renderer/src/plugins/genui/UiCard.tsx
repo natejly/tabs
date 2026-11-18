@@ -5,6 +5,7 @@ import { Icon } from '../../components/icons'
 import { GenUi } from './GenUi'
 import { GenUiHost } from './GenUiHost'
 import { liveUi } from './logic'
+import { Button } from '../../ui'
 
 /** Chat card for a `{kind:'artifact', type:'ui'}` entry: the UI inline (scrolls inside), loaded when first scrolled near. */
 export function UiCard({ agentId, id, title, version }: { agentId: string; id: string; title: string; version?: number }) {
@@ -24,7 +25,7 @@ export function UiCard({ agentId, id, title, version }: { agentId: string; id: s
       <div className="gu-card-head">
         <Icon name="panel" size={13} /> <strong className="truncate grow">{shown}</strong>
         <span className="tnum">v{item?.version ?? version ?? 1}</span>
-        <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'ui', id, title: shown }, agentId)}>Open in panel</button>
+        <Button onClick={() => openInLibrary({ type: 'ui', id, title: shown }, agentId)} variant="ghost" size="sm">Open in panel</Button>
       </div>
       {item?.tainted && <span className="gu-note">Built from untrusted content</span>}
       <div className="gu-card-body">{seen && <GenUiHost id={id} version={version} onItem={setItem} />}</div>

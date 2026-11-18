@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { parseCsv } from '../../lib/csv'
+import { Button } from '../../ui'
 
 const MAX_ROWS = 1000
 const NUM = /^-?[\d,]*\.?\d+%?$/
@@ -15,7 +16,7 @@ export function CsvView({ text, delim = ',' }: { text: string; delim?: string })
     <div className="csv-view">
       <div className="csv-bar">
         <span className="hint tnum">{body.length} row{body.length === 1 ? '' : 's'}, {cols} column{cols === 1 ? '' : 's'}</span>
-        <button type="button" className="btn sm ghost" onClick={() => setSrc((v) => !v)}>{src ? 'View table' : 'View source'}</button>
+        <Button type="button" onClick={() => setSrc((v) => !v)} variant="ghost" size="sm">{src ? 'View table' : 'View source'}</Button>
       </div>
       {src ? <pre className="viewer-source">{text}</pre> : (
         <div className="csv-scroll">

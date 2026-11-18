@@ -21,7 +21,7 @@ import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
-import { Avatar, useNow } from '../../ui'
+import { Avatar, useNow, Button } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { canRetry } from '../Workers'
@@ -64,7 +64,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
     <div className="subagent-result">
       <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
       <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
-      {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
+      {long && <Button type="button" onClick={() => setOpen((v) => !v)} variant="ghost" size="sm">{open ? 'Show less' : 'Show more'}</Button>}
     </div>
   )
 }
@@ -74,7 +74,7 @@ function RetryTask({ id }: { id: string }) {
   const { tasks } = useApp()
   const t = tasks.find((x) => x.id === id)
   if (!t || !canRetry(t)) return null
-  return <button type="button" className="btn sm" onClick={() => { api.retryTask(id).catch(notifyError) }}>Retry</button>
+  return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">Retry</Button>
 }
 
 export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
@@ -143,7 +143,7 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
       actions={gone ? undefined : <>
         <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatShort(entry.createdAt, now)}</span>
         <span className="spacer" />
-        {history || <button type="button" className="btn sm ghost" onClick={onOpen}>Open</button>}
+        {history || <Button type="button" onClick={onOpen} variant="ghost" size="sm">Open</Button>}
         <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={history ? [] : ['open']} />
       </>} />
   )
@@ -333,7 +333,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
-          <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
+          <Button onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)} variant="ghost" size="sm">Open</Button>
         </div>
       )
     case 'artifact':
@@ -366,7 +366,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
           <span className="grow">
             {v.text}
-            {v.retry && again && <button type="button" className="btn sm" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }}>Try again</button>}
+            {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
             {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
           </span>
         </div>

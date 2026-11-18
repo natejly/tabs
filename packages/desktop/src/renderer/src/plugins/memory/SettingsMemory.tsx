@@ -5,7 +5,7 @@ import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, r
 import { ErrorBanner, Sec } from '../../pages/common'
 import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
-import { askConfirm, Field } from '../../ui'
+import { askConfirm, Field, Button } from '../../ui'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
@@ -106,15 +106,15 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
               {edit?.id === row.id ? (
                 <>
                   <input className="input grow" aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
-                  <button type="button" className="btn sm" onClick={() => void save()}>Save</button>
-                  <button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>Cancel</button>
+                  <Button type="button" onClick={() => void save()} size="sm">Save</Button>
+                  <Button type="button" onClick={() => setEdit(null)} variant="ghost" size="sm">Cancel</Button>
                 </>
               ) : (
                 <>
                   <span className="grow">{row.text}</span>
                   {meta && <span className="hint">{meta}</span>}
-                  <button type="button" className="btn sm" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })}>Edit</button>
-                  <button type="button" className="btn sm ghost" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)}>Delete</button>
+                  <Button type="button" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })} size="sm">Edit</Button>
+                  <Button type="button" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)} variant="ghost" size="sm">Delete</Button>
                 </>
               )}
             </li>

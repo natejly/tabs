@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { reviewRange, type VersionLite } from '../../lib/fileReview'
 import { diffLines, diffStats, pairUp, withContext, type DiffOp, type Row } from '../../lib/lineDiff'
-import { askConfirm, Segmented } from '../../ui'
+import { askConfirm, Segmented, Button } from '../../ui'
 
 export type ReviewRange = NonNullable<ReturnType<typeof reviewRange>>
 
@@ -77,12 +77,12 @@ export function ReviewChanges({ file, range, botName, busy, err, onKeep, onRever
           <strong>{who} changed this file</strong>
           <span className="hint tnum fr-sub">v{range.from} to v{range.to}{range.changes > 1 ? ` (${range.changes} changes)` : ''}{before !== null && ` · +${stats.added} −${stats.removed}`}</span>
         </div>
-        <button type="button" className="btn sm primary" disabled={busy} onClick={onKeep} title="Keep the Bot's version and mark it Reviewed">Keep</button>
-        <button type="button" className="btn sm" disabled={busy} onClick={onRevert} title={`Go back to v${range.from}`}>Revert</button>
+        <Button type="button" disabled={busy} onClick={onKeep} title="Keep the Bot's version and mark it Reviewed" variant="primary" size="sm">Keep</Button>
+        <Button type="button" disabled={busy} onClick={onRevert} title={`Go back to v${range.from}`} size="sm">Revert</Button>
         <span className="grow" />
         {wide && <Segmented label="Diff layout" value={layout} options={[{ value: 'unified', label: 'Unified' }, { value: 'side', label: 'Side by side' }]} onChange={setLayout} />}
-        <button type="button" className="btn sm ghost" aria-pressed={full} title={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)}>{full ? 'Changes' : 'All lines'}</button>
-        <button type="button" className="btn sm ghost" onClick={onShowFile} title="Leave the diff and read the file">File</button>
+        <Button type="button" aria-pressed={full} title={full ? 'Show only the changes' : 'Show every line of the file'} onClick={() => setFull((f) => !f)} variant="ghost" size="sm">{full ? 'Changes' : 'All lines'}</Button>
+        <Button type="button" onClick={onShowFile} title="Leave the diff and read the file" variant="ghost" size="sm">File</Button>
       </div>
       {(err || loadErr) && <p className="error-text pad" role="alert">{err ?? loadErr}</p>}
       {before === null && !loadErr ? <p className="hint pad">Loading changes…</p>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatUsd } from '../lib/format'
-import { Switch } from '../ui'
+import { Switch, Button } from '../ui'
 import { Sec, type Save } from './common'
 import { SettingRow } from './settingRow'
 
@@ -29,7 +29,7 @@ export function Spending({ save, onUsage }: { save: Save; onUsage(): void }) {
   return (
     <Sec title="Spending">
       <SettingRow setting="usage.details" label="Today" desc={today === null ? 'Spend by day, Bot, model and plan.' : `${formatUsd(today)} across ${bots} ${bots === 1 ? 'Bot' : 'Bots'}.`}>
-        <button type="button" className="btn sm" onClick={onUsage}>See usage</button>
+        <Button type="button" onClick={onUsage} size="sm">See usage</Button>
       </SettingRow>
       <SettingRow setting="usage.cap-total" label="Daily limit, all Bots" desc="Once Bots together spend this much in a day, they stop (or you get a warning, below).">
         {(id) => <LimitSelect id={id} label="Daily limit, all Bots" value={sb.dailyUsdTotal} onPick={(n) => void save({ budget: { ...sb, dailyUsdTotal: n } })} />}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '../../components/icons'
-import { ContextMenu, Tip, type MenuItem } from '../../ui'
+import { ContextMenu, Tip, type MenuItem, Button } from '../../ui'
 
 /** The viewer's one overflow menu: rare actions live here so the header stays a single thin row. */
 export function ViewerMore({ items }: { items: MenuItem[] }) {
@@ -9,8 +9,7 @@ export function ViewerMore({ items }: { items: MenuItem[] }) {
   if (!items.length) return null
   return (
     <span ref={wrap} style={{ display: 'contents' }}>
-      <Tip label="Options"><button type="button" className="btn ghost sm icon" aria-label="Viewer options" aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.right - 190, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>
+      <Tip label="Options"><Button type="button" aria-label="Viewer options" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.right - 190, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => { setAt(null); wrap.current?.querySelector('button')?.focus() }} />}
     </span>
   )
@@ -25,5 +24,5 @@ export function ViewerMenu({ items, host }: { items: MenuItem[]; host?: MenuHost
 }
 
 export const ViewerClose = ({ onClose }: { onClose(): void }) => (
-  <Tip label="Close"><button type="button" className="btn sm ghost icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button></Tip>
+  <Tip label="Close"><Button type="button" aria-label="Close" onClick={onClose} variant="ghost" size="sm" className="icon"><Icon name="x" size={14} /></Button></Tip>
 )

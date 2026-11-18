@@ -4,7 +4,7 @@ import { errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
-import { Banner, Field, Spinner } from '../../ui'
+import { Banner, Field, Spinner, Button } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
@@ -44,7 +44,7 @@ export function ReposSettings() {
         <h3 className="code-group">Repos</h3>
         {draft.repos.length === 0 && <p className="hint">No repos yet. Add the folder of a git repo to start sessions in it.</p>}
         {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
-        <div><button type="button" className="btn sm" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }}>Add repo</button></div>
+        <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
       <section className="stack gap-3">
         <h3 className="code-group">Limits</h3>
@@ -71,7 +71,7 @@ export function ReposSettings() {
       <PermissionsSection value={draft.permissions ?? DEFAULT_CODE_PERMISSIONS} onChange={(permissions) => { setOk(false); setDraft({ ...draft, permissions }) }} />
       {err && <Banner kind="error">{err}</Banner>}
       <div className="row gap">
-        <button type="button" className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void save()}>Save</button>
+        <Button type="button" disabled={busy} loading={busy} onClick={() => void save()} variant="primary">Save</Button>
         {ok && <span className="hint" role="status">Saved</span>}
       </div>
     </div>
@@ -95,7 +95,7 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
           {(id) => (
             <div className="row gap">
               <input id={id} className="grow mono" value={r.path} placeholder="/Users/you/project" onChange={(e) => patch({ path: e.target.value })} />
-              <button type="button" className="btn sm" onClick={() => void pick()}>Pick folder</button>
+              <Button type="button" onClick={() => void pick()} size="sm">Pick folder</Button>
             </div>
           )}
         </Field>
@@ -105,7 +105,7 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
       <Field label="File edits">
         {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">Ask for each edit (default)</option><option value="edits">Auto-approve in the task worktree (off by default)</option></select><span className="hint">Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.</span></>}
       </Field>
-      <div className="row"><span className="spacer" /><button type="button" className="btn sm danger" onClick={remove}>Remove</button></div>
+      <div className="row"><span className="spacer" /><Button type="button" onClick={remove} variant="danger" size="sm">Remove</Button></div>
     </div>
   )
 }
@@ -128,13 +128,13 @@ function PermissionsSection({ value: p, onChange }: { value: CodePermissions; on
           {(id) => (
             <div className="stack gap-2">
               <div className="row gap wrap">
-                {p.allowedTools.map((t) => <span key={t} className="badge mono">{t} <button type="button" className="btn sm" aria-label={`Remove ${t}`} onClick={() => set({ allowedTools: p.allowedTools.filter((x) => x !== t) })}>×</button></span>)}
+                {p.allowedTools.map((t) => <span key={t} className="badge mono">{t} <Button type="button" aria-label={`Remove ${t}`} onClick={() => set({ allowedTools: p.allowedTools.filter((x) => x !== t) })} size="sm">×</Button></span>)}
                 {p.allowedTools.length === 0 && <span className="hint">None yet: everything but reading asks.</span>}
               </div>
               <div className="row gap">
                 <input id={id} className="grow mono" list="code-tool-suggestions" value={entry} placeholder="Pick or type a tool or command, like git or Edit" onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
                 <datalist id="code-tool-suggestions">{TOOL_SUGGESTIONS.filter((t) => !p.allowedTools.includes(t)).map((t) => <option key={t} value={t} />)}</datalist>
-                <button type="button" className="btn sm" disabled={!entry.trim()} onClick={add}>Add</button>
+                <Button type="button" disabled={!entry.trim()} onClick={add} size="sm">Add</Button>
               </div>
             </div>
           )}

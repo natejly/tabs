@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getSessions, subscribe, type DockSession } from '../lib/dock'
-import { Tip, useNow } from '../ui'
+import { Tip, useNow, Button } from '../ui'
 import { Icon } from './icons'
 
 /** The live sessions plugins have registered (lib/dock.ts). */
@@ -81,15 +81,15 @@ function DockPop({ s, now, anchor, onClose }: { s: DockSession; now: number; anc
           <b>{s.label}</b>
           <span className="hint" role="status" aria-live="off">{statusOf(s, now)}</span>
         </div>
-        <button className="btn ghost icon sm dock-close" aria-label="Close" onClick={() => onClose(true)}><Icon name="x" size={14} /></button>
+        <Button aria-label="Close" onClick={() => onClose(true)} variant="ghost" size="sm" className="icon dock-close"><Icon name="x" size={14} /></Button>
       </div>
       {Detail && <Detail />}
       {s.controls.length > 0 && (
         <div className="row gap wrap">
           {s.controls.map((c) => (
-            <button key={c.id} className={`btn sm${c.danger ? ' danger' : ''}`} aria-pressed={c.pressed} onClick={c.run}>
+            <Button key={c.id} aria-pressed={c.pressed} onClick={c.run} size="sm" variant={c.danger ? 'danger' : undefined}>
               {c.icon && <Icon name={c.icon} size={14} />}{c.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
-import { askConfirm, Banner, Segmented, Switch } from '../ui'
+import { askConfirm, Banner, Segmented, Switch, Button } from '../ui'
 import { AUTONOMY, displayedAutonomy } from '../lib/nav'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
@@ -32,8 +32,8 @@ function KillSwitch() {
         <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
         <span className="grow item-title">{halted ? 'Stopped' : 'Running'}</span>
         {halted
-          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => kill(resume)}>Resume</button>
-          : <button className="btn danger" disabled={busy} aria-busy={busy} onClick={() => kill(stopAll)}>Stop all</button>}
+          ? <Button disabled={busy} loading={busy} onClick={() => kill(resume)} variant="primary">Resume</Button>
+          : <Button disabled={busy} loading={busy} onClick={() => kill(stopAll)} variant="danger">Stop all</Button>}
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
@@ -79,8 +79,8 @@ function LocalExecution() {
             <>
               <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> I understand</label>
               <div className="row gap">
-                <button className="btn danger primary sm" disabled={!confirmed} onClick={() => applyLocal('always')}>Always allow</button>
-                <button className="btn sm" onClick={() => { setPendingAlways(false); setConfirmed(false) }}>Cancel</button>
+                <Button disabled={!confirmed} onClick={() => applyLocal('always')} variant="danger" size="sm">Always allow</Button>
+                <Button onClick={() => { setPendingAlways(false); setConfirmed(false) }} size="sm">Cancel</Button>
               </div>
             </>
           )}
@@ -170,12 +170,12 @@ function TrustedDomains({ save }: { save: Save }) {
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
-          <button type="button" className="btn sm ghost" aria-label={`Remove ${d}`} onClick={() => void save({ trustedDomains: list.filter((x) => x !== d) })}>Remove</button>
+          <Button type="button" aria-label={`Remove ${d}`} onClick={() => void save({ trustedDomains: list.filter((x) => x !== d) })} variant="ghost" size="sm">Remove</Button>
         </div>
       ))}
       <div className="row gap">
         <input className="grow" aria-label="Add a trusted domain" placeholder="github.com or *.example.org" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
-        <button type="button" className="btn sm" onClick={add}>Add</button>
+        <Button type="button" onClick={add} size="sm">Add</Button>
       </div>
     </>
   )
@@ -254,7 +254,7 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
           {rules.map((r, i) => (
             <li key={i} className="row gap">
               <span className="grow pre-wrap">{r}</span>
-              <button className="btn sm ghost" aria-label={`Remove rule: ${r.slice(0, 40)}`} onClick={() => onChange(rules.filter((_, j) => j !== i))}>Remove</button>
+              <Button aria-label={`Remove rule: ${r.slice(0, 40)}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} variant="ghost" size="sm">Remove</Button>
             </li>
           ))}
         </ul>
@@ -268,7 +268,7 @@ function RuleList({ setting, title, rules, onChange }: { setting: string; title:
         placeholder="Add a rule…"
       />
       <div className="row gap">
-        <button className="btn sm" disabled={!draft.trim() || problem !== null} onClick={add}>Add rule</button>
+        <Button disabled={!draft.trim() || problem !== null} onClick={add} size="sm">Add rule</Button>
         <span className="hint tnum">{draft.length}/{AUTO_REVIEW_LIMITS.maxChars}</span>
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>

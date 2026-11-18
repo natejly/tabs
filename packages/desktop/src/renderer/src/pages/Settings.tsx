@@ -6,7 +6,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { themeAttrs } from '../lib/appearance'
-import { Banner, Combobox, Segmented, Switch } from '../ui'
+import { Banner, Combobox, Segmented, Switch, Button } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, visibleSettingsPages, type SettingsPage } from '../lib/nav'
@@ -141,7 +141,7 @@ export function Settings() {
             {blocks}
             <Sec title="Setup">
               <SettingRow setting="general.setup" label="Setup" desc="Walk through connecting a model, importing your browser and meeting your first Bot again.">
-                <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</button>
+                <Button onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Run setup again</Button>
               </SettingRow>
               <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
@@ -265,7 +265,7 @@ function LoopLog() {
     <>
       <Sec title="Loop log" setting="loop.log">
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-        <div><button className="btn sm" onClick={load}>Refresh</button></div>
+        <div><Button onClick={load} size="sm">Refresh</Button></div>
         <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
       </Sec>
       <Sec title="Recent errors" setting="loop.errors">

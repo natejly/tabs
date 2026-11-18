@@ -5,7 +5,7 @@ import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { deviceKindLabel, pairGate, pairLink } from './devices'
 import { formatRelative } from '../../lib/format'
-import { Banner, EmptyState, Field, Spinner, useNow } from '../../ui'
+import { Banner, EmptyState, Field, Spinner, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 
 export function DevicesPage() {
@@ -38,15 +38,15 @@ export function DevicesPage() {
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
                 {devMode && d.canRunAgents && d.online && !isBox && (
-                  <button className="btn sm" onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))}>Set as agent box</button>
+                  <Button onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))} size="sm">Set as agent box</Button>
                 )}
                 {d.revocable && (revoking === d.id
-                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(async () => {
+                  ? <Button onClick={() => { setRevoking(null); void act(async () => {
                     const r = await api.revokeDevice(d.id)
                     // The old notification topic is dead now; the phones still paired must subscribe to the new one.
                     if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Boathouse app.')
-                  }) }} onBlur={() => setRevoking(null)} autoFocus>Really revoke?</button>
-                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Revoke</button>)}
+                  }) }} onBlur={() => setRevoking(null)} autoFocus variant="danger" size="sm">Really revoke?</Button>
+                  : <Button onClick={() => setRevoking(d.id)} size="sm">Revoke</Button>)}
               </li>
             )
           })}
@@ -92,10 +92,10 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
               <span className="hint tnum">Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
             </>
           ) : (
-            <div><button className="btn" disabled={busy} aria-busy={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</button></div>
+            <div><Button disabled={busy} loading={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</Button></div>
           )}
           {window.desktop.tailscaleUnserve && (
-            <div><button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })}>Turn off access</button></div>
+            <div><Button disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })} variant="ghost" size="sm">Turn off access</Button></div>
           )}
         </div>
       )
@@ -111,8 +111,8 @@ export function PairDevice({ setting }: { setting?: string } = {}) {
         )}
         {gate.action === 'serve' && (
           <div className="row gap">
-            <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on access</button>
-            {devMode && <button className="btn sm ghost" onClick={refresh}>Check again</button>}
+            <Button disabled={busy} loading={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))} size="sm">Turn on access</Button>
+            {devMode && <Button onClick={refresh} variant="ghost" size="sm">Check again</Button>}
           </div>
         )}
       </div>
@@ -144,7 +144,7 @@ export function PairWithHome() {
       <Field label="Its address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">
-        <button className="btn" disabled={busy || !url.trim() || code.length !== 6} aria-busy={busy} onClick={go}>Pair</button>
+        <Button disabled={busy || !url.trim() || code.length !== 6} loading={busy} onClick={go}>Pair</Button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
     </Sec>
@@ -169,7 +169,7 @@ export function CaptureSection() {
         <div className="stack gap">
           <code className="mono">{token}</code>
           <span className="hint">Shown once. Paste it into the extension or ~/.boathouse-capture.</span>
-          <div><button className="btn sm" onClick={() => { void navigator.clipboard.writeText(token).then(() => setCopied(true)) }}>{copied ? 'Copied' : 'Copy'}</button></div>
+          <div><Button onClick={() => { void navigator.clipboard.writeText(token).then(() => setCopied(true)) }} size="sm">{copied ? 'Copied' : 'Copy'}</Button></div>
         </div>
       )}
       <Field label="Send captures to">{(id) => (
@@ -178,8 +178,8 @@ export function CaptureSection() {
         </select>
       )}</Field>
       <div className="row gap">
-        <button className="btn" onClick={() => void act(async () => { setCopied(false); setToken((await api.captureToken()).token) })}>{st?.paired ? 'Rotate token' : 'Create token'}</button>
-        {st?.paired && <button className="btn" onClick={() => void act(async () => { setToken(null); await api.revokeCapture() })}>Revoke</button>}
+        <Button onClick={() => void act(async () => { setCopied(false); setToken((await api.captureToken()).token) })}>{st?.paired ? 'Rotate token' : 'Create token'}</Button>
+        {st?.paired && <Button onClick={() => void act(async () => { setToken(null); await api.revokeCapture() })}>Revoke</Button>}
       </div>
     </Sec>
   )

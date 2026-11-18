@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errText, type McpStdioInfo } from '../../api'
 import { ErrorBanner } from '../../pages/common'
+import { Button } from '../../ui'
 
 const STATE: Record<McpStdioInfo['status']['state'], string> = { running: 'Running', stopped: 'Stopped', starting: 'Starting', backoff: 'Restarting', idle: 'Not started (starts when a Bot uses it)' }
 
@@ -27,8 +28,8 @@ export function LocalServer({ id, info: first, onChanged }: { id: string; info: 
       {info.folders.length > 0 && <div className="stack">{info.folders.map((f) => <span key={f.path} className="hint"><span className="mono">{f.path}</span> ({f.write ? 'read and write' : 'read only'})</span>)}</div>}
       {info.envNames.length > 0 && <span className="hint">Variables: {info.envNames.join(', ')} (values are hidden)</span>}
       <div className="row gap">
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => { await api.mcpRestart(id); await refresh(); onChanged() })}>Restart</button>
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => setLog(log === null ? (await api.mcpLog(id)).log || '(empty)' : null))}>{log === null ? 'View log' : 'Hide log'}</button>
+        <Button type="button" disabled={busy} onClick={() => void act(async () => { await api.mcpRestart(id); await refresh(); onChanged() })} size="sm">Restart</Button>
+        <Button type="button" disabled={busy} onClick={() => void act(async () => setLog(log === null ? (await api.mcpLog(id)).log || '(empty)' : null))} size="sm">{log === null ? 'View log' : 'Hide log'}</Button>
       </div>
       {log !== null && <pre className="mono pre-wrap" aria-label="Log">{log}</pre>}
       <ErrorBanner error={err ? errText(err) : null} onDismiss={() => setErr(null)} />

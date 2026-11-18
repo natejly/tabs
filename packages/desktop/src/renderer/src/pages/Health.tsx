@@ -4,7 +4,7 @@ import { useApp } from '../context'
 import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '../lib/health'
 import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
-import { Switch } from '../ui'
+import { Switch, Button } from '../ui'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
@@ -64,7 +64,7 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Raw health" setting="rawhealth.summary" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
+      <Sec title="Raw health" setting="rawhealth.summary" actions={<Button onClick={load} size="sm">Refresh</Button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
           <>
