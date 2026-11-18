@@ -66,7 +66,7 @@ test('reactions, quote and reply bar render inside a bubble', () => {
   const html = renderToStaticMarkup(createElement(ChatEntries.Provider, { value: { entries: [target] } },
     createElement(BubbleWrap, { side: 'agent', tail: true, children: inner })))
   assert.match(html, /class="bub bub-agent bub-tail"/)
-  assert.match(html, /class="quote-line truncate"[^>]*>earlier question</)
+  assert.match(html, /class="quote-line q-user"[^>]*><span class="q-text">earlier question</)
   assert.match(html, /reaction-pill mine/)
   assert.match(html, /reaction-pill bot/)
   assert.match(html, /class="reaction-bar" role="toolbar"/)
