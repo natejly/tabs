@@ -60,6 +60,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
     ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
     ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
   ] : []
+  const openBtn = <Button variant="primary" icon="plus" className="stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}>Open</Button> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
   return (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
@@ -83,11 +84,11 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
               <Button variant="ghost" icon="chevron" className="tr-back" aria-label="Back" tip="Back" disabled={!bar.canBack} onClick={bar.act.back} />
               <Button variant="ghost" icon="chevron" className="tr-fwd" aria-label="Forward" tip="Forward" disabled={!bar.canFwd} onClick={bar.act.forward} />
             </>)}
-            <BrowserStrip bots={bots} />
+            <BrowserStrip bots={bots} end={openBtn} />
           </div>
         )}
         {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
-        <Button variant="primary" icon="plus" className="stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}>Open</Button>
+        {layout === 'hidden' && openBtn}
         <div className="tr-right">
           {handBot && bar?.url && (
             <Tip label={`Hand this page to ${handBot.name}`} side="bottom"><Button variant="ghost" className="tr-hand bot-scope" style={botStyleOf(handBot)} aria-label={`Hand this page to ${handBot.name}`} onClick={() => emit('hand-page', { botId: handBot.id, itemId: webItem!.id })}><Avatar agent={handBot} size={20} /></Button></Tip>
