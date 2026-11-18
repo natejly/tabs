@@ -58,7 +58,7 @@ const openCode: PluginManifest = {
     app.put('/api/opencode/default-engine', async (c) => {
       const no = denyNonOwner(c); if (no) return no
       const b = z.object({ engine: z.enum(CODE_ENGINES) }).safeParse(await c.req.json().catch(() => null))
-      if (!b.success) throw new HttpError(400, 'engine must be claude-code or opencode')
+      if (!b.success) throw new HttpError(400, 'engine must be one of: claude-code, opencode, codex')
       setDefaultEngine(ctx, b.data.engine)
       return c.json(await openCodeStatus(ctx))
     })

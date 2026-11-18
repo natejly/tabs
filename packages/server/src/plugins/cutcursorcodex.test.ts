@@ -58,3 +58,16 @@ test('boot strips cursor and codex from stored plugin lists, and a second boot c
     assert.deepEqual(ctx.agents.get(id)!.plugins, once)
   } finally { cleanup() }
 })
+
+test('the Codex engine plugin is `codex-cli`, so the removed `codex` id stays unknown and boot strips only it', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.ok(ctx.plugins.get('codex-cli'), 'the Codex engine plugin exists under its own id')
+    assert.equal(ctx.plugins.get('codex'), undefined, 'the removed id is still not a plugin (reusing it would let the boot cleanup delete the engine from Bots)')
+    const id = stale(ctx)
+    assert.ok(ctx.agents.get(id)!.plugins!.includes('codex-cli'), 'Bots get the new plugin by default')
+    await recover(ctx)
+    const after = ctx.agents.get(id)!.plugins!
+    assert.ok(!after.includes('codex') && after.includes('codex-cli'))
+  } finally { cleanup() }
+})

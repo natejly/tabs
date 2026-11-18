@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// A scripted stand-in for `codex` (test helper, not the real CLI): `--version` and `app-server` over stdio JSON-RPC, speaking the shapes of Codex 0.164's app-server protocol.
+// It makes no network call and reads no Codex config. FAKE_CODEX_AUTH = chatgpt (default) | apiKey | none. FAKE_CODEX_LOG = a file that gets one JSON line per thread/start, turn/start and approval answer.
+// A turn's prompt is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` asks to run it (and really runs it, in its own process group, once approved), `PATCH: <file>=<text>` asks to write a file, anything else is echoed.
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const args = process.argv.slice(2)
+if (args[0] === '--version') { console.log('codex-cli 0.0.0-fake'); process.exit(0) }
+if (args[0] !== 'app-server') { console.error('fakecodex: only app-server is supported'); process.exit(2) }
+
+const log = (o) => { if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(o) + '\n') }
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+const note = (method, params) => send({ method, params })
+let nextId = 1000
+const waiting = new Map()
+const ask = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ id, method, params }) })
+
+let thread = ''
+let cwd = process.cwd()
+let turn = null // { id, child?, interrupted }
+const marker = path.join(process.env.CODEX_HOME ?? '/nonexistent', 'fake-auth') // a login in this home (or a test seeding it) wins over the env default
+const authNow = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : (process.env.FAKE_CODEX_AUTH ?? 'chatgpt'))
+
+async function runTurn(text) {
+  const t = turn
+  const base = { threadId: thread, turnId: t.id }
+  note('turn/started', { threadId: thread, turn: { id: t.id, status: 'inProgress', items: [], error: null } })
+  const done = (status, error = null) => { note('turn/completed', { threadId: thread, turn: { id: t.id, status, items: [], error } }); turn = null }
+  const msg = (id, body) => { note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'agentMessage', id, text: '', phase: null } }); note('item/agentMessage/delta', { ...base, itemId: id, delta: body }); note('item/completed', { ...base, item: { type: 'agentMessage', id, text: body, phase: null } }) }
+  const usage = () => note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: 30, inputTokens: 20, cachedInputTokens: 5, cacheWriteInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
+  const sh = /SHELL:[ \t]*(.+)/.exec(text)
+  const pa = /PATCH:[ \t]*([^=\s]+)=(.*)/.exec(text)
+  if (sh) {
+    const command = sh[1].trim()
+    const item = { type: 'commandExecution', id: `cmd-${t.id}`, command, cwd, processId: null, source: 'agent', status: 'inProgress', commandActions: [], aggregatedOutput: null, exitCode: null, durationMs: null, pluginId: null, scriptPath: null }
+    note('item/started', { ...base, startedAtMs: Date.now(), item })
+    const r = await ask('item/commandExecution/requestApproval', { ...base, kind: 'command', itemId: item.id, startedAtMs: Date.now(), approvalId: null, environmentId: null, command, cwd })
+    log({ approval: 'command', command, decision: r.decision })
+    if (t.interrupted) return
+    if (r.decision !== 'accept') { note('item/completed', { ...base, item: { ...item, status: 'declined' } }); msg('m1', 'The command was declined.'); usage(); return done('completed') }
+    let out = ''
+    const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    t.child = child
+    log({ ran: command, pid: child.pid })
+    const chunk = (b) => { out += b; note('item/commandExecution/outputDelta', { ...base, itemId: item.id, delta: String(b) }) }
+    child.stdout.on('data', chunk); child.stderr.on('data', chunk)
+    const code = await new Promise((res) => child.once('exit', (c) => res(c)))
+    if (t.interrupted) return
+    note('item/completed', { ...base, item: { ...item, status: code === 0 ? 'completed' : 'failed', aggregatedOutput: out, exitCode: code, durationMs: 1 } })
+    msg('m1', `Ran it (exit ${code}).`); usage(); return done('completed')
+  }
+  if (pa) {
+    const [, file, content] = pa
+    const item = { type: 'fileChange', id: `patch-${t.id}`, changes: [{ path: file, kind: { type: 'add' }, diff: content }], status: 'inProgress' }
+    note('item/started', { ...base, startedAtMs: Date.now(), item })
+    const r = await ask('item/fileChange/requestApproval', { ...base, itemId: item.id, startedAtMs: Date.now(), reason: null, grantRoot: null })
+    log({ approval: 'patch', file, decision: r.decision })
+    if (t.interrupted) return
+    if (r.decision === 'accept') fs.writeFileSync(path.resolve(cwd, file), content)
+    note('item/completed', { ...base, item: { ...item, status: r.decision === 'accept' ? 'completed' : 'declined' } })
+    msg('m1', r.decision === 'accept' ? 'Patched.' : 'The patch was declined.'); usage(); return done('completed')
+  }
+  if (/FAIL/.test(text)) return done('failed', { message: 'The model provider refused the sign-in', codexErrorInfo: 'unauthorized', additionalDetails: null, misalignment: null })
+  msg('m1', `echo: ${text}`); usage(); done('completed')
+}
+
+let buf = ''
+process.stdin.on('data', (b) => {
+  buf += b
+  for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) void handle(JSON.parse(line)) }
+})
+process.stdin.on('end', () => { if (turn?.child) try { process.kill(-turn.child.pid, 'SIGKILL') } catch {} process.exit(0) })
+
+async function handle(m) {
+  if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m.result ?? {}); waiting.delete(m.id); return }
+  const reply = (result) => send({ id: m.id, result })
+  const p = m.params ?? {}
+  switch (m.method) {
+    case 'initialize': return reply({ userAgent: 'fakecodex/0.0.0', codexHome: process.env.CODEX_HOME ?? '', platformFamily: 'unix', platformOs: 'macos' })
+    case 'initialized': return
+    case 'account/read': { const auth = authNow(); return reply({ account: auth === 'none' ? null : auth === 'apiKey' ? { type: 'apiKey' } : { type: 'chatgpt', email: null, planType: 'plus' }, requiresOpenaiAuth: auth === 'none' }) }
+    case 'account/login/start':
+      reply({ type: 'chatgptDeviceCode', loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'FAKE-1234' })
+      return void setTimeout(() => { fs.writeFileSync(marker, 'chatgpt'); note('account/login/completed', { loginId: 'login-1', success: true, error: null, onboardingEntrypoint: null }) }, Number(process.env.FAKE_CODEX_LOGIN_MS ?? 1500))
+    case 'account/login/cancel': return reply({})
+    case 'model/list': return reply({ data: [{ id: 'fake-codex-1', model: 'fake-codex-1', displayName: 'Fake Codex 1', hidden: false, isDefault: true }], nextCursor: null })
+    case 'thread/start': case 'thread/resume':
+      thread = m.method === 'thread/resume' ? p.threadId : `thr-${Date.now().toString(36)}`
+      cwd = p.cwd ?? cwd
+      log({ [m.method]: { approvalPolicy: p.approvalPolicy, sandbox: p.sandbox, model: p.model, cwd } })
+      reply({ thread: { id: thread }, model: p.model ?? 'fake-codex-1', approvalPolicy: p.approvalPolicy, sandbox: { type: 'workspaceWrite' } })
+      return note('thread/started', { thread: { id: thread } })
+    case 'turn/start': {
+      const text = (p.input ?? []).map((x) => x.text ?? '').join('')
+      turn = { id: `turn-${Date.now().toString(36)}`, interrupted: false }
+      log({ turn: text })
+      reply({ turn: { id: turn.id, status: 'inProgress', items: [], error: null } })
+      return void runTurn(text)
+    }
+    case 'turn/interrupt': {
+      reply({})
+      if (!turn) return
+      turn.interrupted = true
+      if (turn.child) try { process.kill(-turn.child.pid, 'SIGKILL') } catch {}
+      note('turn/completed', { threadId: thread, turn: { id: turn.id, status: 'interrupted', items: [], error: null } })
+      turn = null
+      return
+    }
+    default: return send({ id: m.id, error: { code: -32601, message: `fakecodex: no ${m.method}` } })
+  }
+}
