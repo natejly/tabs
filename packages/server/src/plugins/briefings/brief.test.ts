@@ -22,7 +22,7 @@ const booted = async () => (await import('./index.js')).default.booted!
 async function withCtx(fn: (c: { ctx: Ctx; claude: FakeClaude; main: string; root: string }) => Promise<void>, script: ConstructorParameters<typeof FakeClaude>[0] = []) {
   const claude = new FakeClaude(script)
   const m = makeCtx(claude, new FakeBox())
-  m.ctx.settings.put({ timezone: 'UTC' })
+  m.ctx.settings.put({ timezone: 'UTC' }, 'owner')
   const real = { ...sources }
   sources.events = async () => []
   sources.mail = async () => undefined

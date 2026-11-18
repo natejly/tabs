@@ -123,7 +123,7 @@ test('an injected handler observes instead of throwing: approvals read returns t
   try {
     const s = scopeCtx(ctx, { id: 'w' } as PluginManifest, (_p, k) => void warns.push(k))
     assert.equal(s.approvals, ctx.approvals)
-    assert.doesNotThrow(() => s.settings.put({ trustedDomains: ['a.com'] }))
+    assert.doesNotThrow(() => s.settings.put({ trustedDomains: ['a.com'] }, 'owner'))
     assert.deepEqual(ctx.settings.get().trustedDomains, ['a.com'])
     assert.equal(s.approvals, ctx.approvals)
     assert.deepEqual(warns.filter((k) => k === 'approvals').length, 2, 'warn fn called per read (dedupe lives in defaultWarn)')

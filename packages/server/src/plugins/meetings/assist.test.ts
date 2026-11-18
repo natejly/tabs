@@ -72,7 +72,7 @@ test('the answer model is the Background model: provider low tier by default, th
   setRetrieval(s.ctx, { search: async () => [] })
   await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'say' }))
   assert.equal(s.claude.calls[0]!.model, BACKGROUND_DEFAULT)
-  s.ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' })
+  s.ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' }, 'owner')
   const ev = await s.events(await s.req(`/${m.id}/assist`, 'POST', { kind: 'say' }))
   assert.equal(s.claude.calls[1]!.model, 'openai:gpt-5-mini')
   assert.deepEqual(ev.at(-1), { done: true, model: 'openai:gpt-5-mini' })

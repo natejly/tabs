@@ -39,7 +39,7 @@ function mk() {
 
 test('state: allowlist chip comes from the owner site list; page strings are bounded', () => {
   const t = mk()
-  t.ctx.settings.put({ trustedDomains: ['millhall.example'] })
+  t.ctx.settings.put({ trustedDomains: ['millhall.example'] }, 'owner')
   assert.equal(viewState(t.ctx, t.bot.id, { url: 'https://millhall.example/x' }).allowed, true)
   assert.equal(viewState(t.ctx, t.bot.id, { url: 'https://sub.millhall.example/x' }).allowed, false) // exact host, as the gate
   assert.equal(viewState(t.ctx, t.bot.id, { url: 'chrome://settings' }).allowed, false)

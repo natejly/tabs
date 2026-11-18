@@ -37,7 +37,7 @@ function gp(counts: Record<string, number>): PluginManifest {
 function loopRig(script: Record<string, unknown>, counts: Record<string, number>) {
   const r = rig(script)
   const m = makeCtx(r.client, undefined, [gp(counts)])
-  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'gp'] })
   const ask = (text: string) => m.ctx.loop.sendPrompt({ agentId: main.id, messageId: `m${Math.random()}`, text })
@@ -724,7 +724,7 @@ test('Stop all over a real busy run counts it once (run, not run plus child)', a
   const r = rig({ turns: [[{ blocks: [], hang: true }]] })
   const m = makeCtx(r.client, undefined, [{ id: 'cp-halt', name: 'cp', icon: 'x', version: '1', description: '', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, halt: () => r.client.stopAll() }])
   try {
-    m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+    m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
     const main = m.ctx.agents.ensureMain()
     await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => r.of('stdin').length === 1)

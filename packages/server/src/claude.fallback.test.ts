@@ -127,7 +127,7 @@ test('fallback through a real ctx: the chat gets one notice per turn, naming bot
   }
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ fallbackModel: 'anthropic:claude-haiku-5-5' })
+    ctx.settings.put({ fallbackModel: 'anthropic:claude-haiku-5-5' }, 'owner')
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { model: 'openai:gpt-6.1-sol' })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'hello' })

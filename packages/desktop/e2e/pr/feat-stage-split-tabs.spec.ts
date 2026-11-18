@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 
 // Split tabs on the Stage: the chip menu, dragging a chip onto the Stage, the divider, focus, ⌘W on the focused side, unsplit, persistence, stacking, and a web page filling its pane.
 // 127.0.0.1 fixture pages and a Library markdown file only.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/stage-split-tabs'
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/split-headers-pill-outside'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: Server, port = 0
 test.beforeAll(async () => {
@@ -52,6 +52,10 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await expect(page.locator('.stage-item.split[data-slot="0"]')).toHaveAttribute('data-kind', 'file') // the current tab stays on the left
   await expect(page.locator('.stage-item.split[data-slot="1"]')).toHaveAttribute('data-kind', 'web')
   await shot('split')
+  // Panes have no Unsplit or Close buttons (the chips, ⌘W, ⌘⇧\\ and the chip menu do that); a web page has no title header at all, a file keeps a title-only one.
+  await expect(page.locator('.stage-item.split .stage-item-head button')).toHaveCount(0)
+  await expect(page.locator('.stage-item.split[data-kind="web"] .stage-item-head')).toHaveCount(0)
+  await expect(page.locator('.stage-item.split[data-kind="file"] .stage-item-head')).toHaveCount(1)
 
   // 2. The divider: drag, then double-click resets to 50/50. Panes keep their minimum.
   const rect = async (sel: string) => (await page.locator(sel).boundingBox())!
@@ -68,24 +72,26 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await div.dblclick()
   expect(Math.abs((await half()) - 0.5)).toBeLessThan(0.02)
 
-  // 3. A web page in the right pane fills its pane (below the pane header, to the pane's edges).
+  // 3. A web page in the right pane fills its pane (to the pane's edges).
   const fits = async () => {
     for (let i = 0; i < 30; i++) {
-      const p = await rect('.stage-item.split[data-slot="1"]'), h = await rect('.stage-item.split[data-slot="1"] .stage-item-head'), v = await rect('.stage-item.split[data-slot="1"] .web-view')
-      if (Math.abs(v.x - p.x) <= 2 && Math.abs(v.x + v.width - (p.x + p.width)) <= 2 && v.y >= h.y + h.height - 2 && Math.abs(v.y + v.height - (p.y + p.height)) <= 2) return
+      const p = await rect('.stage-item.split[data-slot="1"]'), v = await rect('.stage-item.split[data-slot="1"] .web-view')
+      if (Math.abs(v.x - p.x) <= 2 && Math.abs(v.x + v.width - (p.x + p.width)) <= 2 && v.y >= p.y - 2 && Math.abs(v.y + v.height - (p.y + p.height)) <= 2) return
       await page.waitForTimeout(100)
     }
     throw new Error(`page not on its pane: ${JSON.stringify([await rect('.stage-item.split[data-slot="1"]'), await rect('.stage-item.split[data-slot="1"] .web-view')])}`)
   }
   await fits()
 
-  // 4. Focus: clicking a pane marks it (header tint), the other is not.
+  // 4. Focus: the focused pane is marked (file: tinted header; web page: a top rule), the other is not.
   const head = (n: number) => page.locator(`.stage-item.split[data-slot="${n}"] .stage-item-head`)
-  await expect(head(1)).toHaveAttribute('data-focused', 'true')
-  await expect(head(0)).not.toHaveAttribute('data-focused', 'true')
+  const slot = (n: number) => page.locator(`.stage-item.split[data-slot="${n}"]`)
+  await expect(slot(1)).toHaveClass(/focused/)
+  await expect(slot(0)).not.toHaveClass(/focused/)
   await page.locator('.stage-item.split[data-slot="0"] .md, .stage-item.split[data-slot="0"]').first().click({ position: { x: 40, y: 80 } })
+  await expect(slot(0)).toHaveClass(/focused/)
   await expect(head(0)).toHaveAttribute('data-focused', 'true')
-  await expect(head(1)).not.toHaveAttribute('data-focused', 'true')
+  await expect(slot(1)).not.toHaveClass(/focused/)
   await shot('focus')
 
   // 5. Stacked when the Stage is narrow: shrink it with the keyboard. (a narrow window gives the Stage the whole window, so only the wide layout can get this narrow)
@@ -138,10 +144,12 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await expect(page.locator('.stage-item.split[data-slot="1"]')).toHaveAttribute('data-tab', otherId) // dropped on the right
   await expect(page.locator('.stage-item.split[data-slot="0"]')).toHaveAttribute('data-tab', cur)
 
-  // 9. Unsplit from the pane header, then ⌘⇧\ splits with the previous tab, the chip menu swaps and unsplits.
-  await head(0).getByRole('button', { name: 'Unsplit' }).click()
+  // 9. ⌘⇧\ unsplits, then splits with the previous tab; the chip menu swaps and unsplits.
+  await page.keyboard.press(`${MOD}+Shift+Backslash`)
   await expect(panes).toHaveCount(0)
   await expect(chips).toHaveCount(2)
+  await page.waitForTimeout(400)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // a page's guest keeps the keyboard otherwise
   await page.keyboard.press(`${MOD}+Shift+Backslash`)
   await expect(panes).toHaveCount(2)
   const first = (await page.locator('.stage-item.split[data-slot="0"]').getAttribute('data-tab'))!
@@ -151,5 +159,35 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await group.locator('.bs-tab').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Unsplit' }).click()
   await expect(panes).toHaveCount(0)
+
+  // 10. A split is a group: a tab outside it fills the Stage and leaves the group intact; a grouped chip brings the split back exactly.
+  await page.keyboard.press(`${MOD}+t`)
+  await box.getByRole('combobox').fill('extra-2')
+  await box.getByRole('option').filter({ hasText: 'extra-2.md' }).click()
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
+  await chips.first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Split with current tab' }).click()
+  await expect(panes).toHaveCount(2)
+  await div.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
+  const grouped = await half()
+  await expect(group.locator('.bs-tab')).toHaveCount(2)
+  const ids = await group.locator('.bs-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-tab-id')))
+  const outside = (await chips.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab-id')))).find((x) => !ids.includes(x))!
+  await page.locator(`.top-rail .bs-tab[data-tab-id="${outside}"]`).click()
+  await expect(panes).toHaveCount(0)
+  const lone = page.locator('.stage-item:not(.kept)')
+  await expect(lone).toHaveCount(1)
+  await expect(lone).toHaveAttribute('data-tab', outside)
+  expect((await rect('.stage-item:not(.kept)')).width).toBeGreaterThan((await rect('.stage-body')).width - 4)
+  await expect(group.locator('.bs-tab')).toHaveCount(2) // still one joined group
+  await shot('group-away')
+  await group.locator('.bs-tab').nth(1).click()
+  await expect(panes).toHaveCount(2)
+  expect(Math.abs((await half()) - grouped)).toBeLessThan(0.02)
+  expect((await page.locator('.stage-item.split').evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).sort()).toEqual([...ids].sort())
+  // A new tab opened from inside the split never joins it (it shows alone, the group waits).
+  await page.keyboard.press(`${MOD}+t`)
+  await expect(group.locator('.bs-tab')).toHaveCount(2)
+  await expect(page.locator('.stage-item.split')).toHaveCount(0)
   await showChat(page)
 })

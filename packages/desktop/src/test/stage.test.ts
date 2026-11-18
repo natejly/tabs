@@ -24,15 +24,16 @@ test('open focus:false adds without showing; a browser item id includes its Bot'
   assert.equal(b.items.length, 2)
 })
 
-test('beside: two at most, only when something shows; a third replaces the focused slot', () => {
+test('beside: an explicit split of two; a third beside replaces the group; focus never adds to it', () => {
   assert.deepEqual(shownIds(run([open(f('1'), { beside: true })])), ['file:1']) // nothing showing: a plain open
   let s = run([open(f('1')), open(f('2'), { beside: true })])
   assert.deepEqual(s.split, ['file:1', 'file:2'])
   assert.equal(s.current, 'file:2')
   s = run([open(f('3'), { beside: true })], s)
-  assert.deepEqual(s.split, ['file:1', 'file:3'])
-  s = run([{ t: 'focus', id: 'file:2' }], s) // not in the split: takes the focused slot
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  s = run([{ t: 'focus', id: 'file:1' }], s) // outside the group: shown alone, group intact
+  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.deepEqual(shownIds(s), ['file:1'])
   s = run([{ t: 'close', id: 'file:2' }], s)
   assert.equal(s.split, null)
   assert.equal(s.current, 'file:1')
@@ -287,4 +288,41 @@ test('split restore on a Bot switch can be quiet: a hidden Stage stays hidden', 
   const s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left', quiet: true }], base)
   assert.deepEqual(s.split, ['file:1', 'file:2'])
   assert.equal(s.shown, false)
+})
+
+// ---- a split is a group: leaving it keeps it, coming back restores it ----
+test('group: a tab outside it fills the Stage and the group (sides, divider, focus) waits; either member brings it back', () => {
+  let s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left', focus: 'file:2' }, { t: 'half', half: 0.3 }], three())
+  s = run([{ t: 'focus', id: 'file:3' }], s)
+  assert.deepEqual(shownIds(s), ['file:3'])
+  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.equal(s.half, 0.3)
+  s = run([{ t: 'focus', id: 'file:1' }], s)
+  assert.deepEqual(shownIds(s), ['file:1', 'file:2'])
+  assert.equal(s.half, 0.3)
+})
+
+test('group: a new tab opened from outside never joins it', () => {
+  let s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left' }, { t: 'focus', id: 'file:3' }], three())
+  s = run([open(f('4'))], s)
+  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(shownIds(s), ['file:4'])
+  s = run([{ t: 'replace', id: 'file:4', item: f('5') }], s)
+  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(shownIds(s), ['file:5'])
+})
+
+test('group: closing one tab dissolves it, even while another tab is in front', () => {
+  let s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left' }, { t: 'focus', id: 'file:3' }], three())
+  s = run([{ t: 'close', id: 'file:2' }], s)
+  assert.equal(s.split, null)
+  assert.equal(s.current, 'file:3')
+})
+
+test('group: persists while a tab outside it is in front', () => {
+  const st = mem()
+  saveState(run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left' }, { t: 'focus', id: 'file:3' }], three()), st)
+  const back = loadState(st)
+  assert.deepEqual(back.split, ['file:1', 'file:2'])
+  assert.equal(back.current, 'file:3')
 })
