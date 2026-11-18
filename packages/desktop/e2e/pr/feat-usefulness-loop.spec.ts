@@ -27,7 +27,7 @@ test.afterEach(async ({ env }) => {
 
 const freshBot = async (env: Env, name: string) => {
   const bot = (await api(env, 'POST', '/api/agents', { name: `${name} ${Date.now()}` })) as { id: string; name: string }
-  await expect.poll(async () => ((await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=20`)).entries ?? []).some((e: { body: { kind: string } }) => e.body.kind === 'assistant_text'), { timeout: 30_000 }).toBe(true)
+  // A new Bot no longer opens with a setup turn (onboarding rebuild), so there is nothing to wait out before the first message.
   return bot
 }
 const open = async (page: Page, name: string) => {
@@ -51,7 +51,7 @@ const replied = (env: Env, id: string, text: string) => expect.poll(async () => 
 }, { timeout: 30_000 }).toBe(true)
 const cases = (env: Env) => { const d = join(env.root, 'data', 'insight', 'cases'); return existsSync(d) ? readdirSync(d) : [] }
 // Chat hits that contain the words rank above Actions, so pick the row by its label instead of pressing Enter.
-const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(q); await page.locator('.palette [role="option"]').filter({ hasText: label }).first().click() }
+const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(q); await page.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click() } // anchored: the "Ask <Bot>: <query>" row also contains the label and wins the click while the actions are still loading
 
 test('mark a reply wrong from the card and with /wrong, add a note, undo; the case file follows', async ({ page, env, theme, size }) => {
   const bot = await freshBot(env, 'IX mark')
@@ -68,8 +68,9 @@ test('mark a reply wrong from the card and with /wrong, add a note, undo; the ca
   await shot(page, card, 'action-note', { theme, size })
   await note.press('Enter')
   await expect(note).toHaveCount(0)
-  const state = await api(env, 'GET', `/api/insight/marks/for?agentId=${bot.id}`)
-  expect(state.mark.note).toBe('the outro is missing')
+  const forBot = () => api(env, 'GET', `/api/insight/marks/for?agentId=${bot.id}`)
+  await expect.poll(async () => (await forBot()).mark?.note).toBe('the outro is missing') // the card updates before the save round trip lands
+  const state = await forBot()
   expect(cases(env)).toContain(`${state.mark.id}.json`)
   await card.getByRole('button', { name: 'Marked wrong. Undo' }).click()
   await expect(card.getByRole('button', { name: 'This was wrong' })).toBeVisible()
@@ -117,7 +118,7 @@ test('save a job with /job save, run it from the palette, see it in Settings; op
 
   // saved jobs are on the Bot now: its editor, Routines tab
   await page.locator(`.rail-bot[data-id="${bot.id}"]`).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click() // the rail menu's Edit is now Bot settings
   await page.getByRole('tab', { name: 'Routines', exact: true }).click()
   const sec = page.locator('section[aria-label="Saved jobs"]')
   await expect(sec).toContainText(name)
@@ -133,7 +134,9 @@ test('save a job with /job save, run it from the palette, see it in Settings; op
   await expect(sec.getByText('A saved job is a message you can run again', { exact: false })).toBeVisible()
   await shot(page, sec, 'jobs-empty', { theme, size })
 
-  // the friction report, on demand
+  // the friction report, on demand (the Bot editor is a modal now: close it before ⌘N)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await palette(page, 'Friction report', 'Friction report: last 7 days')
   await expect(page.getByRole('heading', { name: 'Numbers' })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('Working turns:').first()).toBeVisible()

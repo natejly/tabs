@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
-// The rail's small type per the App-Rail mockup (rail-fidelity.css): 10px section legend, 11px count bubble; the crew label stays 12px.
-const SIZE: Record<string, string> = { '.rail-count': '11px', '.rail-legend': '10px', '.rail-head': '10px', '.rail-label': '12px' }
+// The rail's small type (rail-fidelity.css): the section legend and head are 12px sentence case since the rail rework (92272219, 6f7087e6), the count bubble 11px, the crew label 12px.
+const SIZE: Record<string, string> = { '.rail-count': '11px', '.rail-legend': '12px', '.rail-head': '12px', '.rail-label': '12px' }
 
 /** Computed font size of each small rail rule that is on screen, and a clip check on each. */
 async function check(page: import('@playwright/test').Page) {

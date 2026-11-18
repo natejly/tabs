@@ -40,6 +40,8 @@ test('mod+B toggles the sidebar between wide and rail', async ({ page }) => {
 
 test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page }) => {
   if (!(await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide')))) await page.keyboard.press(`${MOD}+b`)
+  await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/) // J before the wide rows mount lands on an icon tile that is then replaced, dropping focus
+  await expect(page.locator('.rail .rail-row').first()).toBeVisible()
   await page.keyboard.press('j')
   const item = page.locator('.rail [data-nav-item]:focus')
   await expect(item).toHaveCount(1)
