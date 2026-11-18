@@ -15,7 +15,7 @@ import { git } from './git.js'
 import { forgeProblem } from './forge/index.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
-import { events, sessions, type Rec } from './store.js'
+import { config, events, sessions, type Rec } from './store.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -126,7 +126,7 @@ export const codeTools: ToolDef[] = [
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
       if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
-      const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
+      const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60), config(c.ctx).branchPrefix)
       const why = await git(repo.path, ['remote', 'get-url', 'origin']).then((url) => forgeProblem(url, repo.forge), () => 'There is no origin remote')
       return { ...mapped, branch, shipPreview: why ? { mode: 'branch', why } : { mode: 'pr', base: `origin/${repo.base.replace(/^origin\//, '')}` } }
     },

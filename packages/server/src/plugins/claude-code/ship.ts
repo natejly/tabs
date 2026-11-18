@@ -27,9 +27,16 @@ export function contractFor(ship: Pick<CodeShip, 'mode' | 'why' | 'base' | 'forg
   ].join('\n')
 }
 
-/** The session runs in a task worktree of its own (named for its branch), never the repo checkout or someone else's worktree. */
-export const ownWorktree = (rec: { cwd: string; branch?: string }): boolean =>
-  !!rec.branch && path.basename(rec.cwd) === rec.branch && rec.cwd.includes(`${path.sep}worktrees${path.sep}`)
+/**
+ * The session runs in a task worktree Boathouse created for it. New records say so in `madeWt` (the created path; '' = this session did not make its worktree: an existing path, or the checkout),
+ * and that is the only proof. Records written before the field existed (undefined) fall back to the exact default layout `<repo>/.claude/worktrees/<branch>`; `repoPath` is that repo when the caller has it.
+ */
+export const ownWorktree = (rec: { cwd: string; branch?: string; madeWt?: string }, repoPath?: string): boolean => {
+  if (!rec.branch) return false
+  if (rec.madeWt !== undefined) return rec.madeWt !== '' && rec.madeWt === rec.cwd
+  const root = repoPath ?? path.dirname(path.dirname(path.dirname(rec.cwd)))
+  return rec.cwd === path.join(root, '.claude', 'worktrees', rec.branch)
+}
 
 /** Plain text only outside single quotes: no expansion, redirect, pipe, chaining, glob, escape or comment can hide there. */
 const PLAIN = /^[\w .\/:=@+'"\t-]*$/
@@ -40,7 +47,7 @@ const isPlain = (cmd: string): boolean => PLAIN.test(cmd.replace(/'[^']*'/g, "''
  * `git push [-u|--set-upstream] origin <task branch>` and the task forge's create command (`gh pr create` with --base <base> [--head <task branch>] [--title/--body/--draft]; the other forges' shapes are in forge/).
  * Anything else (force, base, other remotes, refspecs, `gh pr merge`, other flags) returns false and takes the normal path.
  */
-export function shipAllowed(rec: { cwd: string; branch?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
+export function shipAllowed(rec: { cwd: string; branch?: string; madeWt?: string; ship?: CodeShip }, toolName: string, input: Record<string, unknown>): boolean {
   const { ship, branch } = rec
   const cmd = typeof input.command === 'string' ? input.command.trim() : ''
   if (toolName !== 'Bash' || !cmd || !ship?.authorised || ship.mode !== 'pr' || !branch) return false

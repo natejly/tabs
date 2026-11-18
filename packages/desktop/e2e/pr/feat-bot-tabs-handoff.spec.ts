@@ -125,10 +125,10 @@ test('owner to Bot: the Bot is asked once, then drives the owner\'s very tab (wh
   expect(await inGuest<string>(env, g, 'document.querySelector("#note").value')).toBe('typed by the owner')
   await shot('bot-took-tab')
   // the run ended, so the tab is the owner's again (the grant lasts for the run). Hand it over by hand: the banner shows and Take back ends it.
-  await expect(page.locator('.web-handed')).toHaveCount(0)
+  await expect(page.locator('.wtb-drive')).toHaveCount(0)
   await page.evaluate(([bot, guest]) => window.desktop.botweb!.handTab(bot as string, guest as number), [(await mkApi(env)('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id, g] as const)
-  const banner = page.locator('.web-handed')
-  await expect(banner).toContainText('Bot 05 is driving this tab')
+  const banner = page.locator('.wtb-drive')
+  await expect(banner).toContainText('Bot 05 is driving')
   await expect(page.locator('.web-view').first()).toHaveAttribute('inert', '') // the owner's input pauses while the Bot drives
   await shot('driving-banner')
   await banner.getByRole('button', { name: 'Take back' }).click()
@@ -147,7 +147,7 @@ test('owner to Bot through the hand-off sheet: the Bot reads the owner\'s own ta
   await openBot()
   const g = await ownerTab(page, env, '/form')
   await inGuest(env, g, `(()=>{const n=document.querySelector('#note');n.value='sheet value';n.dispatchEvent(new Event('input',{bubbles:true}))})()`)
-  await page.getByRole('button', { name: /^Hand this page to / }).click()
+  await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
   await sheet.getByLabel(/^What should .* do\?$/).fill('bth finish the form')
   await sheet.getByRole('checkbox', { name: /^Share my login for / }).uncheck()
