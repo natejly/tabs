@@ -173,10 +173,15 @@ test('bubbles: owner 14% Bot tint, Bot raised with no border, radius 16, 2px run
   assert.match(chatCss, /\.bub-agent \.assistant \{[^}]*border: 0; border-radius: 16px; background: var\(--surface\)/)
   assert.match(chatCss, /margin-bottom: calc\(2px - var\(--chat-gap\)\)/)
 })
-test('chat status pulses all use dot-pulse; shimmer text is static', () => {
+test('chat status pulses all use dot-pulse; the status text shimmer is the only text-clipped gradient, neutral colours, off under reduced motion', () => {
   assert.equal([...globalCss.matchAll(/@keyframes (tool|wi|sp|mt|screen)-pulse/g)].length, 0)
   assert.equal([...strip('styles.css').matchAll(/@keyframes dot-pulse/g)].length, 1)
-  assert.match(strip('styles.css'), /\.shimmer \{ color: var\(--text-2\); \}/)
+  const sc = strip('styles.css')
+  const clipped = [...sc.matchAll(/([^{}]+)\{[^{}]*background-clip: text[^{}]*\}/g)].map((m) => m[1]!.trim())
+  assert.deepEqual(clipped, ['.shimmer'])
+  assert.match(sc, /\.shimmer \{[^}]*linear-gradient\(90deg, var\(--text-2\) 0%, var\(--text-2\) 40%, var\(--text\) 50%[^}]*animation: shimmer-text 2s linear infinite/)
+  assert.doesNotMatch(sc, /\.skeleton[^{]*\{[^}]*gradient/)
+  assert.match(sc, /prefers-reduced-motion: reduce\) \{[^\n]*\.shimmer \{ background: none; -webkit-text-fill-color: currentColor; \}/)
 })
 
 // PR fix/cards-needs-you: the one approval card (measured by e2e/pr/fix-cards-needs-you.spec.ts).

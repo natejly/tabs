@@ -498,6 +498,7 @@ Menu panel: mount to open. Up and Down move (wrapping), Home and End jump, typin
 | `icon?` | `IconName` |  |
 | `shortcut?` | `string` |  |
 | `danger?` | `boolean` |  |
+| `desc?` | `string` |  |
 | `checked?` | `boolean` |  |
 | `disabled?` | `boolean` |  |
 | `keepOpen?` | `boolean` |  |

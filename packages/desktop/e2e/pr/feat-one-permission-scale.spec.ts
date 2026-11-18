@@ -1,14 +1,19 @@
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
-test('composer has no permission control; Plan remains its own toggle', async ({ page }) => {
+test('composer has one mode chip; Plan first is a checkable item in its menu', async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
   await expect(page.locator('.composer-meta').getByLabel('Permissions')).toHaveCount(0)
-  const plan = page.locator('.composer-meta').getByRole('button', { name: 'Plan' })
+  const chip = page.locator('.composer-meta').getByRole('button', { name: /^Mode:/ })
+  await chip.click()
+  const plan = page.getByRole('menuitemcheckbox', { name: /^Plan first/ })
   await plan.click()
-  await expect(plan).toHaveAttribute('aria-pressed', 'true')
+  await chip.click()
+  await expect(plan).toHaveAttribute('aria-checked', 'true')
   await plan.click()
-  await expect(plan).toHaveAttribute('aria-pressed', 'false')
+  await chip.click()
+  await expect(plan).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
 })
 
 test('Settings > Approvals & privacy: one 3-option level; per-area modes only in Dev mode', async ({ page }) => {

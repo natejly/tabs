@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { autonomyPatch, chatStep, chatStepPatch } from '@boathouse/protocol'
+import { autonomyPatch, chatStep, chatStepPatch, skipPatch } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 test('a chat step overrides the global level for that chat only, and never lifts a blocked surface', () => {
@@ -24,13 +24,18 @@ test('a chat step overrides the global level for that chat only, and never lifts
   } finally { cleanup() }
 })
 
-test('act = Skip behaviour; legacy flag patches keep the chat level honest; a new chat clears it', () => {
+test('act is not Skip; Skip is its own patch; legacy flag patches keep the chat level honest; a new chat clears it', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const id = ctx.agents.ensureMain().id
     const act = ctx.agents.update(id, chatStepPatch('act'))
-    assert.equal(act.skipPermissions, true)
+    assert.equal(act.skipPermissions, undefined)
+    assert.equal(act.autonomy, 'high')
     assert.equal(chatStep(act, 'careful'), 'act')
+    const skip = ctx.agents.update(id, skipPatch())
+    assert.equal(skip.skipPermissions, true)
+    assert.equal(chatStep(skip, 'careful'), 'act')
+    assert.equal(ctx.agents.update(id, chatStepPatch('review')).skipPermissions, undefined) // picking a level turns Skip off
     // old client: Skip off alone drops the override, back to the global level
     const off = ctx.agents.update(id, { skipPermissions: false, autoMode: false })
     assert.equal(off.autonomy, undefined)
