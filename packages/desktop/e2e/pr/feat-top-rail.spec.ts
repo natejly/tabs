@@ -9,7 +9,7 @@ import { devOn } from '../devMode'
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/top-rail'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 async function newPage(page: Page): Promise<void> {
-  const field = page.getByPlaceholder(/^Search or type an address/)
+  const field = page.getByTestId('newtab').getByRole('combobox')
   await press(page, `${MOD}+t`)
   await field.waitFor({ timeout: 4000 }).catch(() => press(page, `${MOD}+t`)) // the first key after a reload can land before the app listens
   { await field.fill('about:blank'); await field.press('Enter') } // the New tab: a blank page
