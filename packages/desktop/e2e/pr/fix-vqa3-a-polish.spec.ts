@@ -24,10 +24,11 @@ test('long composer placeholder is cut with an ellipsis, routine switch uses the
   const main = ((await call(e, 'GET', '/api/agents')) as { id: string; isMain?: boolean }[]).find((a) => a.isMain)! // routines are on the Bot editor now: the main Bot has the Daily brief
   await page.locator(`.rail-bot[data-id="${main.id}"]`).click()
   await openSettingsPage(page, 'Routines')
-  const sw = page.locator('.routine-item .switch[aria-checked="true"]').first()
-  await sw.waitFor()
+  // the Switch primitive is a hidden checkbox (role=switch) with its colour on the .ui-track beside it
+  const sw = page.locator('.routine-item input[role="switch"][aria-checked="true"]').first()
+  await sw.waitFor({ state: 'attached' })
   await shot(page, `routines-${theme}`)
-  const [a, b] = await page.evaluate(() => [getComputedStyle(document.querySelector('.routine-item .switch[aria-checked="true"]')!).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--accent')])
+  const [a, b] = await page.evaluate(() => [getComputedStyle(document.querySelector('.routine-item input[role="switch"][aria-checked="true"] + .ui-track')!).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--accent')])
   console.log('SWITCH', a, b)
   const probe = await page.evaluate(() => { const d = document.createElement('div'); d.style.background = getComputedStyle(document.documentElement).getPropertyValue('--accent'); document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
   expect(a).toBe(probe)

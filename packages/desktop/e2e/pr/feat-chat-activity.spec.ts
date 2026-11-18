@@ -108,20 +108,20 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
   await shot(page, 'reduced')
 })
 
-test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stays; back on restores it', async ({ page }) => {
-  const toggle = async () => {
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Appearance')
-    await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
-  }
-  await toggle()
+test('f. avatar pref off (no Settings row any more, the per-device key stays): no mini Bot, the text stays; back on restores it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General')
+  await expect(page.locator('.set-row', { hasText: 'Animated avatar' })).toHaveCount(0) // removed from Settings: avatars are animated by default
+  await prefOff(page)
+  await page.reload(); await page.locator('.rail').waitFor()
   const name = bot()
   await ask(page, 'chat activity hold', name)
   await ourTurn(page)
   await expect(page.locator('.typing-row .activity-line')).toContainText('Reading your calendar')
   await expect(page.locator('.ava-mini')).toHaveCount(0)
   await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
-  await toggle()
+  await page.evaluate(() => localStorage.removeItem('boathouse.avatarPresence'))
+  await page.reload(); await page.locator('.rail').waitFor()
   await ask(page, 'chat activity hold', bot())
   await expect(page.locator('.typing-row .ava-mini')).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
