@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, EmptyState, Skeleton, Spinner, useNow } from '../ui'
+import { Avatar, Button, EmptyState, Skeleton, Spinner, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
@@ -32,7 +32,7 @@ import { ThreadSection } from './ThreadSection'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from '../plugins/computer/ScreenCard'
-import { itemFor, openItem, openPanel, type PanelName, type StageItem } from '../lib/stage'
+import { computerItem, itemFor, openItem, openPanel, type PanelName, type StageItem } from '../lib/stage'
 import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
 import './stagepanels.css'
 
@@ -247,6 +247,17 @@ function ComputerTab({ agent }: { agent: Agent }) {
   const hasBox = boxExists(box.state) || box.loading
   return (
     <>
+      {boxExists(box.state) && (
+        <ul className="list compact cs-screen-list">
+          <li className="item-col pane-tile">
+            <Button variant="ghost" className="pane-row" data-testid="computer-screen-row" onClick={(e) => openItem(computerItem(agent), e.metaKey || e.ctrlKey ? { beside: true } : {})}>
+              <span className={`cs-dot ${box.state === 'running' ? 'running' : 'ended'}`} aria-hidden="true" />
+              <span className="grow truncate item-title">{agent.name}'s screen</span>
+              <span className="hint">{box.state === 'running' ? 'Live' : 'Stopped'}</span>
+            </Button>
+          </li>
+        </ul>
+      )}
       {hasBox && (
         <section className="cs-screen" aria-label="Live screen">
           <div className="cs-screen-bar">
