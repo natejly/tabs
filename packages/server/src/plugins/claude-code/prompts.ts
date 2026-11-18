@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import { engineLabel, type CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, ownerTexts, skipFloor } from '../../gateapi.js'
+import { FORGE_VALUE_FLAGS } from '../../destructive.js'
+import { mergeHit, repoDeleteHit } from '../../feel.js'
 import { cap, HttpError, uid } from '../../util.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
@@ -31,7 +33,8 @@ const audit = (ctx: Ctx, rec: Rec, toolName: string, decision: 'allow' | 'deny',
   void ctx.audit.log('claude_code_decision', rec.agentId, { sessionId: rec.id, toolName, decision, decidedBy, reason: reason.slice(0, 300), ...extra })
 
 // ---- session allow list ----
-const MULTI = new Set(['git', 'pnpm', 'npm', 'yarn', 'npx', 'docker', 'cargo', 'go', 'gh', 'make', 'swift', 'xcodebuild', 'kubectl', 'terraform'])
+const MULTI = new Set(['git', 'pnpm', 'npm', 'yarn', 'npx', 'docker', 'cargo', 'go', 'gh', 'glab', 'tea', 'az', 'make', 'swift', 'xcodebuild', 'kubectl', 'terraform'])
+const FORGE_CLI = new Set(['glab', 'tea', 'az'])
 const OPAQUE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'sudo', 'doas', 'env', 'eval', 'xargs', 'exec', 'command', 'nohup', 'time', 'timeout', 'watch'])
 /**
  * What "Always allow for this session" remembers: the tool name, or for Bash `Bash:<program>` / `Bash:<program> <subcommand>` per segment.
@@ -48,8 +51,10 @@ export function allowKeys(toolName: string, input: Record<string, unknown>): str
     const w = words(seg)
     while (/^[A-Za-z_]\w*=/.test(w[0] ?? '')) w.shift()
     if (!w[0] || OPAQUE.has(w[0])) return []
-    const sub = MULTI.has(w[0]) ? w.slice(1).find((x) => !x.startsWith('-')) : undefined
-    keys.push(`Bash:${w[0]}${sub ? ` ${sub}` : ''}`)
+    // the forge CLIs remember the action (`glab mr create`, `tea pulls create`, `az repos pr create`), so an always on one command never covers `glab variable set`, `az rest` or `tea login`
+    const rest = w.slice(1).filter((x, k, all) => !x.startsWith('-') && !FORGE_VALUE_FLAGS.has(all[k - 1] ?? '')) // `tea pulls --repo create merge 3` is pulls merge, not pulls create
+    const subs = MULTI.has(w[0]) ? rest.slice(0, FORGE_CLI.has(w[0]) ? (w[0] === 'az' ? 3 : 2) : 1) : []
+    keys.push(`Bash:${w[0]}${subs.length ? ` ${subs.join(' ')}` : ''}`)
   }
   return keys
 }
@@ -264,7 +269,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   const label = o.displayName ?? toolName
   const who = engineLabel(rec)
-  const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? ' (force-push/hard reset)' : ''}`
+  const heading = plan ? `${who}: approve plan` : `${who}: ${label}${risky ? (mergeHit(typeof input.command === 'string' ? input.command : '') ? ' (merge: the owner decides)' : repoDeleteHit(typeof input.command === 'string' ? input.command : '') ? ' (delete repository: the owner decides)' : ' (force-push/hard reset)') : ''}`
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
