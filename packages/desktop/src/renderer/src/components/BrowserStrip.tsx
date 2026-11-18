@@ -9,7 +9,7 @@ import { pendingFor, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
-import { itemId, stageDispatch, useStage, type StageItem } from '../lib/stage'
+import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar } from '../ui'
@@ -55,7 +55,7 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from) { e.preventDefault(); onDropTab(from, item.id) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
-      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={() => stageDispatch({ t: 'focus', id: item.id })}>
+      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' ? <Icon name={tabIcon(item)} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}

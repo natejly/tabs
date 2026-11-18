@@ -58,6 +58,7 @@ export function ChatStage() {
   // Focus page (browse mode): the Stage fills the window, the chat is a 48px strip, and a drawer slides it back over the page. (At 900px the Stage already has the whole window.)
   const strip = st.shown && st.full && !narrow
   const [drawer, setDrawer] = useState(false)
+  const [half, setHalf] = useState(0.5) // the share of the Stage the left of two items takes
   const D = useRef({ strip, drawer }); D.current = { strip, drawer }
   useEffect(() => { if (!strip) setDrawer(false) }, [strip])
   const shownAt = useRef(0)
@@ -187,6 +188,16 @@ export function ChatStage() {
     const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
   }
+  const clampHalf = (h: number) => Math.min(0.8, Math.max(0.2, h))
+  const splitDivide = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget, r = el.parentElement!.getBoundingClientRect()
+    el.setPointerCapture(e.pointerId)
+    const move = (m: PointerEvent) => setHalf(clampHalf((m.clientX - r.left) / r.width))
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+  }
+  const splitKey = (e: React.KeyboardEvent) => { const d = e.key === 'ArrowLeft' ? -0.02 : e.key === 'ArrowRight' ? 0.02 : 0; if (d) { e.preventDefault(); setHalf((h) => clampHalf(h + d)) } }
   const divideKey = (e: React.KeyboardEvent) => {
     const grow = left ? 'ArrowRight' : 'ArrowLeft', shrink = left ? 'ArrowLeft' : 'ArrowRight'
     const d = e.key === grow ? 0.02 : e.key === shrink ? -0.02 : 0
@@ -211,7 +222,8 @@ export function ChatStage() {
         {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
         <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
           <div className="stage-body" data-panes={ids.length}>
-            {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} focused={front === i.id} />)}
+            {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} half={half} focused={front === i.id} />)}
+            {ids.length === 2 && <div className="stage-divider stage-half" role="separator" aria-orientation="vertical" aria-label="Resize the two items" aria-valuenow={Math.round(half * 100)} tabIndex={0} style={{ left: `${half * 100}%` }} onPointerDown={splitDivide} onKeyDown={splitKey} />}
             {ids.length === 0 && (
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
@@ -226,7 +238,7 @@ export function ChatStage() {
 }
 
 /** One item in the Stage: shown in its slot, or parked invisible at full size (a page that stays mounted). */
-const Item = memo(function Item({ item, slot, count, focused }: { item: StageItem; slot: number; count: number; focused: boolean }) {
+const Item = memo(function Item({ item, slot, count, half, focused }: { item: StageItem; slot: number; count: number; half: number; focused: boolean }) {
   const { agents } = useApp()
   const close = useCloseItem()
   const bot = agents.find((a) => a.id === item.botId)
@@ -244,7 +256,7 @@ const Item = memo(function Item({ item, slot, count, focused }: { item: StageIte
     const stop = restoreScroll(item.id, el)
     return () => { stop(); saveScroll(item.id, el) }
   }, [item.id, item.kind])
-  const box = hidden || count < 2 ? undefined : { left: slot ? '50%' : 0, width: '50%' }
+  const box = hidden || count < 2 ? undefined : { left: slot ? `${half * 100}%` : 0, width: `${(slot ? 1 - half : half) * 100}%` }
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
   return (
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-bot={item.botId} data-kind={item.kind}

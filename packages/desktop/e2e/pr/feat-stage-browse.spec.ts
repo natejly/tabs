@@ -18,9 +18,9 @@ test.afterAll(() => { srv.close() })
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => { if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`); return r.json() as Promise<any> })
 
-async function openPage(page: import('@playwright/test').Page, url = base + '/') {
+async function openPage(page: import('@playwright/test').Page, url = base + '/', avoid?: string) {
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator(avoid ? `.rail .rail-bot:not([data-id="${avoid}"])` : '.rail .rail-bot').first().click() // the Bot that will ask is never the one open (its toast hides then)
   await page.keyboard.press(`${MOD}+t`)
   await page.getByRole('dialog', { name: 'Open' }).getByRole('option', { name: /^New browser page/ }).click()
   await gotoUrl(page, url) // a blank page opens the Open box by itself
@@ -71,7 +71,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await openPage(page)
   const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   const stage = page.locator('.chat-stage')
-  await page.getByRole('button', { name: 'Focus page' }).click()
+  await page.getByTestId('fullscreen').click()
   if (vp.width < 1000) { // 900px: the Stage already has the window, there is no strip to make
     await expect(stage).not.toHaveAttribute('data-full', /.*/)
     return
@@ -99,11 +99,11 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await expect(page.locator('html')).toHaveAttribute('data-rail-hidden', /.*/)
   await page.keyboard.press(`${MOD}+\\`)
   // leave: the button, and a double-click on the toolbar gets in again
-  await page.getByRole('button', { name: 'Leave focus page' }).click()
+  await page.getByTestId('fullscreen').click()
   await expect(stage).not.toHaveAttribute('data-full', /.*/)
   await page.getByRole('toolbar', { name: 'Browser' }).dispatchEvent('dblclick') // a double-click on the toolbar itself (not a control)
   await expect(stage).toHaveAttribute('data-full', 'true')
-  await page.getByRole('button', { name: 'Leave focus page' }).click()
+  await page.getByTestId('fullscreen').click()
 })
 
 test('a page icon dragged onto a Bot in the rail opens the hand-off sheet with that Bot preselected; Hand off moves the page to "Bots are using" with Take back', async ({ page, env, theme, size: vp }) => {
@@ -151,7 +151,7 @@ test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toa
   try {
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-need': { match: 'sbrowse need', tool: 'box_write_file', input: { path: 'sbrowse.txt', content: 'hello' } } }, null, 2))
     await call(env, 'PUT', '/api/settings', { ...cfg, autonomyOverride: true, assistant: { ...cfg.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(cfg.approvalModes).map((k) => [k, 'needs-approval'])) })
-    await openPage(page) // on another Bot's page
+    await openPage(page, undefined, need.id) // on another Bot's page
     await call(env, 'POST', '/api/sendPrompt', { agentId: need.id, messageId: crypto.randomUUID(), text: 'sbrowse need' })
     const toast = page.getByTestId('needs-toast')
     await expect(toast).toContainText('Bot 11 needs you', { timeout: 30_000 })
@@ -177,7 +177,7 @@ test('⌘. stops the run in Focus page, exactly as everywhere: it never opens th
     writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-hold': { match: 'sbrowse hold', tool: 'calendar_list', input: {}, holdMs: 25_000 } }, null, 2))
     await openPage(page)
     const id = (await page.locator('.rail .rail-bot').first().getAttribute('data-id'))!
-    await page.getByRole('button', { name: 'Focus page' }).click()
+    await page.getByTestId('fullscreen').click()
     await call(env, 'POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sbrowse hold' })
     const status = async () => ((await call(env, 'GET', '/api/agents')) as { id: string; status: string }[]).find((a) => a.id === id)!.status
     await expect.poll(status, { timeout: 20_000 }).not.toBe('idle') // the run is going
