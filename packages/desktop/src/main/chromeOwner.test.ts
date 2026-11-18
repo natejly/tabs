@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { favoriteTitle, siteName } from '../shared/siteName'
+import { favoriteTitle, siteName, tabSite } from '../shared/siteName'
 import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
@@ -240,7 +240,7 @@ test('isAuthPage and titleKey', () => {
 })
 
 test('favorite titles are the bookmark title or the site name, never an address', () => {
-  assert.equal(siteName('canvas.yale.edu'), 'Canvas'); assert.equal(siteName('www.github.com'), 'Github'); assert.equal(siteName('127.0.0.1:3000'), '127.0.0.1'); assert.equal(siteName('mail.google.com'), 'Mail')
+  assert.equal(siteName('canvas.yale.edu'), 'Canvas'); assert.equal(siteName('www.github.com'), 'GitHub'); assert.equal(siteName('www.youtube.com'), 'YouTube'); assert.equal(siteName('mail.google.com'), 'Gmail'); assert.equal(tabSite('https://www.example.co.uk/a/b?c=d'), 'Example'); assert.equal(siteName('127.0.0.1:3000'), '127.0.0.1'); assert.ok(true)
   assert.equal(favoriteTitle('Docs', 'https://docs.example.com/'), 'Docs')
   assert.equal(favoriteTitle('https://canvas.yale.edu/courses', 'https://canvas.yale.edu/courses'), 'Canvas')
   assert.equal(favoriteTitle('', 'https://notion.so/x'), 'Notion')
