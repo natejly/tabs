@@ -20,7 +20,7 @@ const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
 const freePort = () => new Promise((res, rej) => { const s = createServer().once('error', rej).listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 async function until(what, ms, fn) {
   const end = Date.now() + ms
-  while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch {} ; await sleep(500) }
+  while (Date.now() < end) { try { const v = await fn(); if (v) return v } catch (e) { if (e.fatal) throw e } ; await sleep(500) }
   fail(`timed out after ${ms / 1000}s waiting for ${what}`)
 }
 const getJson = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null }
@@ -59,10 +59,17 @@ try {
     await until('server /health', 60_000, async () => (await getJson(`http://127.0.0.1:${port}/health`))?.ok)
     console.log(`server healthy on :${port}`)
     // never launch without BOATHOUSE_E2E=1 and the temp HOME: production mode can start colima in HOME
-    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: 'ignore', detached: true })
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
     kids.push(app)
-    const page = await until('renderer page', 30_000, async () => (await getJson(`http://127.0.0.1:${dbg}/json/list`))?.find((p) => p.url?.endsWith('out/renderer/index.html')))
-    console.log(`renderer loaded: ${page.url}`)
+    let exited = null, err = ''
+    app.on('exit', (code, sig) => { exited = `code ${code} signal ${sig}` })
+    app.stderr.on('data', (d) => { err = (err + d).slice(-2000) })
+    const t0 = Date.now()
+    const page = await until('renderer page', 30_000, async () => {
+      if (exited) throw Object.assign(new Error(`app exited (crash?) ${exited} - see ~/Library/Logs/DiagnosticReports\n${err}`), { fatal: true })
+      return (await getJson(`http://127.0.0.1:${dbg}/json/list`))?.find((p) => /out\/renderer\/index\.html(\?|#|$)/.test(p.url ?? ''))
+    })
+    console.log(`renderer loaded in ${((Date.now() - t0) / 1000).toFixed(1)}s: ${page.url}`)
   } finally {
     kids.reverse().forEach(killTree)
     await sleep(1000)
