@@ -464,14 +464,14 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 }
 
 /** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a taint-forced call on the owner's Mac or one that sends data out (taint on the Bot's own box or a notify is waived). Everything else is waived. */
-export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
+export type SkipFloor = 'send' | 'payment' | 'takeover' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (forceOrReset(cmd)) return 'force-push'
   if (o.send || sendHit(name, cmd)) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
-  if (sens === 'payment' || sens === 'send') return sens // a prepared browser action carries its own sensitivity
+  if (sens === 'payment' || sens === 'send' || sens === 'takeover') return sens // a prepared browser action carries its own sensitivity
   if (payHit(name, cmd)) return 'payment'
   return undefined
 }
