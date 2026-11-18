@@ -15,7 +15,7 @@ test('Stage divider: focus shows a solid cue and arrows resize', async ({ page }
 })
 
 // Title and hint ran together ("Logins (cookies)Keeps you signed in...") after the Checkbox primitive wrapped the label.
-test('Chrome import: each choice shows its hint under the title', async ({ page, env }) => {
+test('Chrome import: each choice shows its hint under the title', async ({ page, env, size }) => {
   await page.keyboard.press('ControlOrMeta+,')
   await page.getByRole('button', { name: 'Run setup again' }).click()
   const dlg = page.getByRole('dialog')
@@ -24,6 +24,7 @@ test('Chrome import: each choice shows its hint under the title', async ({ page,
   const strong = dlg.locator('.cis-want strong').first()
   const hint = dlg.locator('.cis-want .cis-s').first()
   try {
+    if (size.width <= 900) { await expect(hint).toBeHidden(); await expect(strong).toBeVisible(); return } // the compact setup (900px or less) drops the hints so the step fits; the title stays
     await expect(hint).toBeVisible()
     expect((await hint.boundingBox())!.y, 'hint sits below the title').toBeGreaterThan((await strong.boundingBox())!.y + 8)
   } finally {

@@ -78,6 +78,14 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
     await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
   }
   await expect(rail.getByRole('button', { name: 'All tabs' })).toBeVisible()
+  // The right group never gives way to the tabs, at any width: Hand to, ⋯, full screen and the layout control are visible, inside the window and not covered (the chips shrink and overflow instead).
+  for (const c of [rail.getByRole('button', { name: /^Hand this page to/ }), rail.getByRole('button', { name: 'More' }), rail.getByTestId('fullscreen'), rail.getByRole('button', { name: /^Layout/ })]) {
+    await expect(c).toBeVisible()
+    const b = (await c.boundingBox())!
+    expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(vp.width); expect(b.width).toBeGreaterThan(0)
+    await c.click({ trial: true })
+  }
+  await shot('right-group')
   await rail.getByRole('button', { name: 'All tabs' }).click()
   await expect(page.getByRole('menu').first().locator('[role^="menuitem"]')).toHaveCount(16)
   await page.keyboard.press('Escape')
