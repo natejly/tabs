@@ -22,7 +22,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.agents.setStatus(main.id, 'idle')
     assert.equal(got.at(-1), null)
 
-    ctx.settings.put({ activity: { enabled: false } })
+    ctx.settings.put({ activity: { enabled: false } }, 'owner')
     const n = got.length
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u2', name: 'web_fetch', input: {}, status: 'running', startedAt: 2 })
     assert.equal(got.length, n)
@@ -40,7 +40,7 @@ test('activity plugin: the static phrase shows at once and the summary runs on t
   ctx.plugins.start()
   try {
     const main = ctx.agents.ensureMain()
-    ctx.settings.put({ model: 'fireworks:llama' })
+    ctx.settings.put({ model: 'fireworks:llama' }, 'owner')
     ctx.agents.setStatus(main.id, 'working')
     ctx.hub.activityViewers = 1
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'bash', input: { command: 'cat /etc/passwd' }, status: 'running', startedAt: 1 })

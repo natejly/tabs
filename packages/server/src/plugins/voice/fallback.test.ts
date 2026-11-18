@@ -18,7 +18,7 @@ afterEach(() => { delete process.env.OPENAI_API_KEY; setTools(undefined) })
 const mk = (model = true) => {
   const m = makeCtx(new FakeClaude([]))
   if (model) { fs.mkdirSync(path.join(m.root, 'whisper'), { recursive: true }); const f = path.join(m.root, 'whisper', 'ggml-base.en.bin'); fs.writeFileSync(f, 'x'); markVerified(f, MODEL_SHA256['base.en']!) }
-  m.ctx.settings.put({ capabilities: { transcriber: 'openai' } })
+  m.ctx.settings.put({ capabilities: { transcriber: 'openai' } }, 'owner')
   return m
 }
 const wav = { bytes: Buffer.from('abc'), mime: 'audio/wav' }

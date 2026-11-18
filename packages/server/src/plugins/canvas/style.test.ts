@@ -21,12 +21,12 @@ test('canvas_style: default, selected, custom and blank custom', async () => {
     const { ctx } = m
     const run = () => style.run({}, { ctx } as never) as Promise<string>
     assert.match(await run(), /^# HIG/)
-    ctx.settings.put({ dashboardStyle: 'editorial' })
+    ctx.settings.put({ dashboardStyle: 'editorial' }, 'owner')
     assert.match(await run(), /^# Editorial/)
-    ctx.settings.put({ dashboardStyle: 'custom', dashboardStylePrompt: 'Use pink.' })
+    ctx.settings.put({ dashboardStyle: 'custom', dashboardStylePrompt: 'Use pink.' }, 'owner')
     const c = await run()
     assert.ok(c.startsWith('Use pink.') && c.includes('no gradients') && c.includes('look again') && !c.includes('skip me'))
-    ctx.settings.put({ dashboardStylePrompt: '  ' })
+    ctx.settings.put({ dashboardStylePrompt: '  ' }, 'owner')
     assert.match(await run(), /^# HIG/)
   } finally {
     m.cleanup()

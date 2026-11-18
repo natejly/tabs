@@ -7,7 +7,7 @@ test('a chat step overrides the global level for that chat only, and never lifts
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ ...autonomyPatch('high'), approvalModes: { ...autonomyPatch('high').approvalModes, host_shell: 'blocked' } })
+    ctx.settings.put({ ...autonomyPatch('high'), approvalModes: { ...autonomyPatch('high').approvalModes, host_shell: 'blocked' } }, 'owner')
     assert.equal(ctx.settings.modeFor(a, 'writes'), 'always-allow')
     const ask = ctx.agents.update(a.id, chatStepPatch('ask'))
     assert.equal(ask.autonomy, 'careful')
@@ -45,9 +45,9 @@ test('act is not Skip; Skip is its own patch; legacy flag patches keep the chat 
     // legacy Auto alone follows the global level, and the classifier is off while that level is Ask first
     ctx.agents.update(id, { skipPermissions: false, autoMode: true })
     assert.equal(chatStep(ctx.agents.get(id), 'careful'), 'ask')
-    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
     assert.equal(ctx.settings.autoFor(ctx.agents.get(id)!), false)
-    ctx.settings.put({ autonomy: 'balanced', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'balanced', autonomyOverride: false }, 'owner')
     assert.equal(ctx.settings.autoFor(ctx.agents.get(id)!), true)
     assert.equal(ctx.settings.autoFor(ctx.agents.update(id, chatStepPatch('ask'))), false)
     ctx.agents.update(id, chatStepPatch('ask'))

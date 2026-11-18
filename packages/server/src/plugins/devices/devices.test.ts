@@ -149,7 +149,7 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
     assert.equal(homeTry.status, 409)
 
     // revoke drops the machine row and the stale agent-box default; no ghost row
-    ctx.settings.put({ agentBox: 'm-dup' })
+    ctx.settings.put({ agentBox: 'm-dup' }, 'owner')
     const perBot = ctx.agents.create({ name: 'PB', agentBox: 'm-dup' })
     const other = ctx.agents.create({ name: 'OT', agentBox: 'm-other' })
     assert.equal((await fetch(base + '/api/devices/m-dup', { method: 'DELETE', headers: owner })).status, 200)

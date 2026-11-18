@@ -151,7 +151,7 @@ test('owner never chose + OpenAI key: dictation defaults to OpenAI; an explicit 
     assert.deepEqual(j.dictation, { available: true })
     assert.deepEqual(j.transcriber, { chosen: 'openai', effective: 'openai', openaiReady: true })
     assert.equal(ctx.plugins.get('voice')!.status!(ctx).state, 'ready')
-    ctx.settings.put({ capabilities: { transcriber: 'local' } })
+    ctx.settings.put({ capabilities: { transcriber: 'local' } }, 'owner')
     const k = (await (await app.request('/api/voice', { headers: h })).json()) as { dictation: unknown }
     assert.deepEqual(k.dictation, { available: false, reason: 'not_installed' })
     assert.equal(ctx.plugins.get('voice')!.status!(ctx).state, 'needs_connection')
