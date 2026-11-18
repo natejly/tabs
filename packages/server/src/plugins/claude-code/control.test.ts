@@ -9,14 +9,13 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { gateDecision } from '../../toolpipeline.js'
-import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { FakeClaude, makeCtx, waitFor, mintTestDevice } from '../../testutil.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
 import { botGive, botTake, ownerGive, ownerHolds, ownerTake, refusalFor, releaseOnEnd, visibleTo } from './control.js'
 import { mem } from './memory.js'
 import { stop } from './runner.js'
 import { cardData, config, DEFAULT_CONFIG, MAX_SESSIONS, saveConfig, sessions, type Rec } from './store.js'
 import { codeTools, WAIT } from './tools.js'
-import { mintLocalDevice } from '../devices/index.js'
 import type { PluginManifest } from '../types.js'
 
 const devPlugin: PluginManifest = {
@@ -316,9 +315,25 @@ t('the chat card Approve and Deny need the approvalId of the ask the card showed
   }
 })
 
+t('routes: a phone may hand a session back only to its starting Bot or one the owner already gave it to', async (x) => {
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  const other = x.ctx.agents.create({ name: 'Other' })
+  const third = x.ctx.agents.create({ name: 'Third' })
+  const s = put(x, { title: 'G' })
+  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id }, 'phone-tok')).status, 403) // some other Bot
+  assert.equal(controlOf(sessions(x.ctx).get(s.id)!).holder, 'owner')
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: s.agentId }, 'phone-tok')).status, 200) // the starter
+  // the owner hands it to `other` on the Mac; later a phone may hand it back to `other`, still not to `third`
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id })).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: third.id }, 'phone-tok')).status, 403)
+  assert.equal((await x.http(`/sessions/${s.id}/give`, 'POST', { botId: other.id }, 'phone-tok')).status, 200)
+})
+
 t('routes: a paired iPhone may take, give and send; another device token and a bad token may not', async (x) => {
-  mintLocalDevice(x.ctx, 'phone', 'Phone', 'ios')
-  mintLocalDevice(x.ctx, 'mac', 'Other Mac', 'darwin')
+  mintTestDevice(x.ctx, 'phone', 'Phone', 'ios')
+  mintTestDevice(x.ctx, 'mac', 'Other Mac', 'darwin')
   const s = put(x, { title: 'R' })
   assert.equal((await x.http(`/sessions/${s.id}/take`, 'POST', undefined, 'phone-tok')).status, 200)
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'hi' }, 'phone-tok')).status, 200)
