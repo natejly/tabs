@@ -318,6 +318,7 @@ export const pageText = (s: Session, targetId: string): Promise<string> => evalI
 /** A bot-check or sign-in wall: handed to the owner, never solved. */
 export const wallOf = (s: Session, targetId: string): Promise<'captcha' | 'login' | null> => evalIn<'captcha' | 'login' | null>(s, targetId, `(()=>{const t=((document.body&&document.body.innerText)||'').slice(0,3000);
 if(document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[src*="challenges.cloudflare"],#cf-challenge-running,.cf-turnstile,.g-recaptcha,.h-captcha')||/verify (that )?you are (a )?human|are you a robot|checking your browser before/i.test(t))return 'captcha';
+if(location.hostname==='accounts.google.com')return 'login';
 return document.querySelector('input[type=password]')?'login':null})()`).catch(() => null)
 export const screenshot = async (s: Session, targetId: string): Promise<string> => ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 }, await sidOf(s, targetId))) as { data: string }).data
 export async function bringToFront(s: Session, targetId: string): Promise<void> {
