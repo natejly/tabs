@@ -283,6 +283,11 @@ test('promisesAction: questions, waiting, later commitments and plain answers ar
   for (const t of ['Want me to send it? Let me know and I\'ll send it.', "I'll send it once you confirm.", "If you'd like, I'll run the tests.", 'Shall I create the file?', "I'll need your approval before I send it.", "I'll remind you tomorrow at 9.", "I'll keep an eye on the build.", "I'll check back in 10 minutes.", "I'll be here if you need anything else.", 'Created hello.txt.', 'The build passed: 3 tests.', "I'll let you know when it finishes.", 'Which one should I use? I will wait for you to pick.', "I'll remember pelican.", 'I will do it myself.', "I'll note that down.", '']) assert.equal(promisesAction(t), false, t)
 })
 
+test('promisesAction: replies conditioned on the owner are waiting, not promises', () => {
+  for (const t of ["I need two things from you: the password and the link.\nSend those and I'll try the download with the saved password.", "Once I have the questions, I'll write the full solutions.", "After I get the file, I'll run the import.", "Please attach the report and I'll summarize it.", "If you send the key, I'll deploy it.", "I'm waiting on you. I'll retry the upload after that.", "I need the token from you. I'll run the check then."]) assert.equal(promisesAction(t), false, t)
+  for (const t of ["I'll create the file now.", 'Let me run the tests:', "Next I'll check the logs.", "Sent the link. Now I'll write the report."]) assert.equal(promisesAction(t), true, t)
+})
+
 test('planBlocked and planNudge', () => {
   assert.equal(planBlocked('Which of these should I do next?'), true)
   assert.equal(planBlocked('Step 2 failed because the file is missing.'), true)
