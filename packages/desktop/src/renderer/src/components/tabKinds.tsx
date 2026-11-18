@@ -12,7 +12,7 @@ import { askConfirm } from '../ui'
 import { Chat } from './Chat'
 import { SubagentTab } from './SubagentTab'
 import { NewTabTab } from './NewTabTab'
-import { CodeTab } from './CodeTab'
+import { codeKinds } from '../plugins/claude-code/tab/kind'
 import { ComputerTab } from './ComputerTab'
 import { FileReview } from '../plugins/docs/FileReview'
 import { StagePanel } from './StagePanels'
@@ -84,7 +84,7 @@ function FileTab(p: TabViewProps) {
   const v = <FileReview inTab fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
   return <div className="wb-item">{expanded ? <FullView onEscape={() => setExpanded(false)}>{v}</FullView> : v}</div> // Expand fills the window (the review editor alone ignored `expanded`; unsaved text comes back from its drafts)
 }
-registerTabKind({ kind: 'code', icon: 'terminal', title: (t) => t.title || 'Coding session', component: CodeTab })
+codeKinds.forEach(registerTabKind) // `code` (session tab; `term:` refs keep CodeTab) and `codeview` (Diff, Terminal, Files beside it)
 registerTabKind({ kind: 'computer', icon: 'computer', title: (t) => t.title || 'Screen', component: ComputerTab })
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })
 registerTabKind({ kind: 'file', icon: 'file', component: FileTab })
