@@ -61,6 +61,7 @@ const api: DesktopApi = {
     handTab: (agentId, guestId) => ipcRenderer.invoke('desktop:botwebHandTab', agentId, guestId),
     takeBackTab: (guestId) => ipcRenderer.invoke('desktop:botwebTakeBackTab', guestId),
     handedTabs: () => ipcRenderer.invoke('desktop:botwebHandedTabs'),
+    ownerTab: (guestId, botId) => ipcRenderer.invoke('desktop:botwebOwnerTab', guestId, botId),
     onHanded: (cb) => sub('botweb:handed', cb),
     onOpenOwner: (cb) => sub('botweb:open-owner', cb),
   },

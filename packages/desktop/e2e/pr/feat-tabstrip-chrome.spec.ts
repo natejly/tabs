@@ -27,7 +27,7 @@ test('chips stay put when another is clicked; Chrome-style chips; ⌄ tab search
   mkdirSync(SHOTS, { recursive: true })
   const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-${name}.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click() // the Bot that owns the seeded Library files
   await expect(page.locator('.cs-chat')).toBeVisible()
   for (let n = 1; n <= 6; n++) { await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/p${n}`); await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(n) }
   const box = page.getByTestId('newtab')
