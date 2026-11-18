@@ -42,7 +42,6 @@ export function onTask(ctx: Ctx, task: Task): void {
 }
 
 export function onRoutine(ctx: Ctx, r: Routine): void {
-  if (r.name.startsWith('Check: ')) return
   const id = `routine:${r.id}`
   const store = watches(ctx)
   if (r.state === 'done') {
@@ -177,7 +176,7 @@ const proactive: PluginManifest = {
   start(ctx) {
     dropConflicts(ctx)
     for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)
-    for (const r of ctx.scheduler.list()) if (r.state === 'active') onRoutine(ctx, r)
+    for (const r of ctx.scheduler.list()) if (r.state === 'active' && !r.internal) onRoutine(ctx, r)
     const off = ctx.hub.subscribe((ch, p) => {
       if (ch === 'task') onTask(ctx, p as Task)
       else if (ch === 'routine') onRoutine(ctx, p as Routine)

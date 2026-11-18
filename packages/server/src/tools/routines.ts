@@ -149,7 +149,7 @@ export const routineTools: ToolDef[] = [
     required: [],
     summary: () => 'List routines',
     async run(_i, c) {
-      const rs = c.ctx.scheduler.list(c.t.tAgentId)
+      const rs = c.ctx.scheduler.list(c.t.tAgentId).filter((r) => !r.internal)
       return rs.length
         ? rs.map((r) => `${r.id} | ${r.name} | ${label(r.trigger)}${r.until ? ' | watch' : ''} (${r.timezone}) | ${when(r)}`).join('\n')
         : 'No routines.'
