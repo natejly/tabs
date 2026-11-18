@@ -109,6 +109,6 @@ export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boole
 export function approvalFor(w: NonNullable<CodeSession['waiting']>, p: PendingApproval): Approval {
   return {
     kind: 'approval', approvalId: w.approvalId!, toolUseId: '', surface: p.surface, title: p.title || w.title, summary: p.summary || w.title, ...(p.intent ? { intent: p.intent } : {}),
-    detail: w.detail ?? '', status: 'pending', actionHash: p.actionHash, ...(p.expiresAt ? { expiresAt: p.expiresAt } : {}), ...(w.canAlways ? { remember: 'Always allow for this session' } : {}),
+    detail: w.detail && !(p.summary || '').includes(w.detail.trim()) ? w.detail : '', status: 'pending', actionHash: p.actionHash, ...(p.expiresAt ? { expiresAt: p.expiresAt } : {}), ...(w.canAlways ? { remember: 'Always allow for this session' } : {}),
   } as Approval
 }

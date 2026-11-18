@@ -5,7 +5,7 @@ import { ApprovalCard } from '../../../components/entries/ApprovalCard'
 import { useApp } from '../../../context'
 import { openItem, stageDispatch } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { Banner, Button, Skeleton, Switch } from '../../../ui'
+import { Banner, Button, Skeleton, Tip } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -99,11 +99,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         <div className="ct-row ct-ctl" data-testid="ct-control">
           <span className={`ct-driver${ctl.mine ? ' me' : ''}`}>{ctl.label}</span>
           <Button size="sm" variant={ctl.mine ? 'secondary' : 'primary'} disabled={busy || noControl} onClick={toggle}>{ctl.actionLabel}</Button>
-          <span className="grow" />
+        </div>
+        <div className="ct-row ct-actions">
           {views.map((v) => <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}
           {header.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
           {s.live && <Button size="sm" variant="ghost" disabled={busy} onClick={stop}>Stop</Button>}
-          <Switch checked={hide} onChange={setHide} label="Hide tool calls" showLabel />
+          <span className="grow" />
+          <Tip label={hide ? 'Show tool calls' : 'Hide tool calls'}><Button size="sm" variant={hide ? 'secondary' : 'ghost'} icon="eyeoff" aria-label="Hide tool calls" aria-pressed={hide} onClick={() => setHide(!hide)} /></Tip>
         </div>
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -122,7 +124,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
         </div>
       )}
-      <CodeComposer s={s} ctl={ctl} queued={queued} canControl={!noControl} busy={busy} onSend={send} onTake={toggle} />
+      <CodeComposer s={s} ctl={ctl} queued={queued} busy={busy} onSend={send} />
     </div>
   )
 }

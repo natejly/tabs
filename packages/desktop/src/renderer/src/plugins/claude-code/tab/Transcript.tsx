@@ -5,14 +5,19 @@ import { Icon } from '../../../components/icons'
 import { buildRows, editedFiles, type Row, type ToolRow } from './model'
 
 function Tool({ r }: { r: ToolRow }) {
+  const head = (
+    <>
+      <Icon name={r.file ? 'edit' : r.command ? 'terminal' : 'tool'} size={14} />
+      <span className="ct-tool-sum truncate">{r.command ? <><span className="ct-prompt">$</span> {r.summary}</> : r.summary}</span>
+      <span className="ct-tool-st">{r.status === 'running' ? 'running' : r.status === 'error' ? 'failed' : 'ok'}</span>
+    </>
+  )
+  const out = r.tail?.trim() // only real output (stdout/stderr, a diff) earns a body; the summary already says the command or file
+  if (!out) return <div className={`ct-tool flat ${r.status}`}><div className="ct-tool-head">{head}</div></div>
   return (
     <details className={`ct-tool ${r.status}`}>
-      <summary>
-        <Icon name={r.file ? 'edit' : r.command ? 'terminal' : 'tool'} size={14} />
-        <span className="ct-tool-sum truncate">{r.command ? <><span className="ct-prompt">$</span> {r.summary}</> : r.summary}</span>
-        <span className="ct-tool-st">{r.status === 'running' ? 'running' : r.status === 'error' ? 'failed' : 'ok'}</span>
-      </summary>
-      <pre className="ct-tail" tabIndex={0}>{[r.command ?? r.file ?? r.name, r.tail].filter(Boolean).join('\n\n')}</pre>
+      <summary>{head}</summary>
+      <pre className="ct-tail" tabIndex={0}>{out}</pre>
     </details>
   )
 }
