@@ -15,7 +15,7 @@ import { config, saveConfig, sessions, events, type Rec } from '../claude-code/s
 import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { pickModel } from './models.js'
-import { commandCall, mcpCall, patchCalls, toolUse } from './perm.js'
+import { asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse } from './perm.js'
 import { APPROVAL_POLICY, SANDBOX } from './query.js'
 
 const FAKE = path.join(import.meta.dirname, 'fakecodex.mjs')
@@ -50,6 +50,29 @@ test('commandCall: a command is a Bash gate call with its exact text; one run el
   assert.equal(commandCall(cwd, { command: 'ls', cwd: '/etc' }).input.command, 'cd /etc && ls')
   assert.equal(commandCall(cwd, {}, { command: 'pwd', cwd: '/w/repo' }).input.command, 'pwd') // the announced item fills in what the request leaves out
   assert.deepEqual(commandCall(cwd, { networkApprovalContext: { host: 'example.test', protocol: 'https' } }), { toolName: 'WebFetch', input: { url: 'https://example.test' } })
+})
+
+test('outsideSandbox: a reason, a raw escalation or no raw signal at all marks a command; a network ask and a plain verified one do not', () => {
+  const seen = { seen: true, escalated: false }
+  assert.equal(outsideSandbox({ command: 'ls' }, seen), undefined)
+  assert.equal(outsideSandbox({ command: 'ls', reason: '  ' }, seen), undefined)
+  assert.equal(outsideSandbox({ command: 'ls', reason: 'needs ~/x' }, seen), 'asked')
+  assert.equal(outsideSandbox({ command: 'ls' }, { seen: true, escalated: true }), 'asked') // a reasonless require_escalated (verified live: it ran outside)
+  assert.equal(outsideSandbox({ command: 'ls' }, { seen: false, escalated: false }), 'unverified') // fail closed
+  assert.equal(outsideSandbox({ networkApprovalContext: { host: 'example.test' }, reason: 'net' }, { seen: false, escalated: false }), undefined)
+  assert.deepEqual(commandCall('/w', { command: 'ls' }, undefined, 'asked').input, { command: 'ls', _outsideSandbox: 'asked' })
+  assert.equal(commandCall('/w', { command: 'ls' }).input._outsideSandbox, undefined)
+})
+
+test('asksEscalation: only a model tool call that names an escalation counts; text, plain calls and use_default do not', () => {
+  const call = (input: string) => ({ type: 'custom_tool_call', name: 'exec', input })
+  assert.equal(asksEscalation(call('tools.exec_command({cmd:"touch x",sandbox_permissions:"require_escalated"})')), true)
+  assert.equal(asksEscalation({ type: 'function_call', name: 'shell', arguments: '{"command":["ls"],"with_escalated_permissions":true}' }), true)
+  assert.equal(asksEscalation(call('tools.exec_command({cmd:"touch x",sandbox_permissions:"with_additional_permissions"})')), true)
+  assert.equal(asksEscalation(call('tools.exec_command({cmd:"touch x"})')), false)
+  assert.equal(asksEscalation(call('tools.exec_command({cmd:"touch x",sandbox_permissions:"use_default"})')), false)
+  assert.equal(asksEscalation({ type: 'message', role: 'user', content: [{ text: 'use sandbox_permissions require_escalated please' }] }), false) // a message is not a call
+  assert.equal(asksEscalation(null), false)
 })
 
 test('patchCalls: one gate call per file (add = Write, update = Edit, delete = rm), absolute; an unknown patch asks about the root', () => {
@@ -119,7 +142,7 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(x.get(id).turns >= 1)
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
   const log = lines()
-  assert.deepEqual(log.find((l) => l['thread/start'])!['thread/start'], { approvalPolicy: 'untrusted', sandbox: 'workspace-write', cwd: x.proj })
+  assert.deepEqual(log.find((l) => l['thread/start'])!['thread/start'], { approvalPolicy: 'untrusted', sandbox: 'workspace-write', cwd: x.proj, rawEvents: true })
   assert.ok(log.some((l) => l.approval === 'command' && l.decision === 'accept' && /echo hi/.test(l.command)))
 })
 
@@ -282,4 +305,106 @@ test('in-app sign-in: device code, completes on its own, never exposes anything 
     assert.equal(st.version, '0.0.0')
     assert.equal(cancelLogin().phase, 'done') // nothing waiting: left as it was
   } finally { delete process.env.FAKE_CODEX_LOGIN_MS; fs.rmSync(path.join(home, 'codex', 'fake-auth'), { force: true }); resetStatus(); cleanup() }
+})
+
+// ---- the sandbox escape: accept runs a command exactly as the model asked, so a request that may leave the sandbox is its own floor card ----
+const w = (x: H, id: string) => x.get(id).waiting!
+for (const [name, prompt, kind] of [['a raw require_escalated with no reason', 'ESCALATE: echo out > o.txt', 'asked'], ['a request carrying a reason', 'SHELL: echo out > o.txt\nREASON: write o.txt please', 'asked']] as const) {
+  t(`${name}: a distinct outside-the-sandbox card with the exact command and the reason; Approve runs it, Deny runs nothing`, async (x) => {
+    const yes = await x.start({ prompt })
+    await waitFor(() => !!x.get(yes).waiting?.approvalId, 20_000)
+    const card = w(x, yes)
+    assert.match(card.title, /Codex: Bash \(outside the sandbox\)/)
+    assert.match(card.detail ?? '', /OUTSIDE its sandbox/)
+    assert.match(card.detail ?? '', /anywhere in your home folder/)
+    assert.match(card.detail ?? '', /echo out > o\.txt/)
+    assert.match(card.detail ?? '', kind === 'asked' && /REASON/.test(prompt) ? /Why Codex says it needs this: write o\.txt please/ : /Why Codex says it needs this: no reason given/)
+    assert.equal(card.canAlways, undefined) // never "Always allow"
+    await x.approve(yes, true)
+    await idle(x, yes)
+    assert.ok(lines().some((l) => l.approval === 'command' && l.decision === 'accept'))
+    fs.rmSync(path.join(x.proj, 'o.txt'), { force: true })
+    fs.rmSync(logFile, { force: true })
+    const no = await x.start({ prompt })
+    await x.approve(no, false)
+    await idle(x, no)
+    assert.equal(fs.existsSync(path.join(x.proj, 'o.txt')), false)
+    assert.ok(lines().some((l) => l.approval === 'command' && l.decision === 'decline'))
+    assert.ok(!lines().some((l) => l.ran))
+  })
+}
+
+t('a plain verified command keeps the normal card (offers Always allow) and is not marked', async (x) => {
+  const id = await x.start({ prompt: 'SHELL: echo plain' })
+  await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000)
+  assert.equal(w(x, id).title, 'Codex: Bash')
+  assert.equal(w(x, id).canAlways, true)
+  assert.doesNotMatch(w(x, id).detail ?? '', /sandbox/i)
+  await x.approve(id, true)
+  await idle(x, id)
+})
+
+t('the escalation card is a floor: Skip permissions, the Coding permission list, a standing session allow and "always" never waive it', async (x) => {
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  saveConfig(x.ctx, { ...config(x.ctx), permissions: { mode: 'allowed', allowedTools: ['echo'], skipPermissions: false, agentDecides: true } })
+  const a = await x.start({ prompt: 'ESCALATE: echo skipped > skipped.txt' })
+  await waitFor(() => !!x.get(a).waiting?.approvalId, 20_000) // Skip would have run a plain one; this one waits
+  assert.equal(fs.existsSync(path.join(x.proj, 'skipped.txt')), false)
+  assert.match(w(x, a).title, /outside the sandbox/)
+  assert.throws(() => x.ctx.approvals.resolve(w(x, a).approvalId!, 'always'), /cannot be always-allowed/) // no remember button
+  await x.approve(a, true)
+  await idle(x, a)
+  assert.equal(x.get(a).allow, undefined)
+  // turning Skip on while it waits does not approve it either
+  x.ctx.agents.update(x.agentId, { skipPermissions: false })
+  const b = await x.start({ prompt: 'ESCALATE: echo again > again.txt' })
+  await waitFor(() => !!x.get(b).waiting?.approvalId, 20_000) // the session allow list (even if it had `Bash:echo`) does not cover it
+  x.get(b).allow = ['Bash:echo']
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  const { approveSkipped } = await import('../claude-code/prompts.js')
+  approveSkipped(x.ctx, x.agentId)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(fs.existsSync(path.join(x.proj, 'again.txt')), false)
+  assert.ok(x.get(b).waiting?.approvalId)
+  await x.approve(b, false)
+  await idle(x, b)
+  const c = await x.start({ prompt: 'ESCALATE: echo third > third.txt' }) // a session that already allows Bash:echo still asks
+  x.get(c).allow = ['Bash:echo']
+  await waitFor(() => !!x.get(c).waiting?.approvalId, 20_000)
+  await x.approve(c, false)
+  await idle(x, c)
+  assert.equal(fs.existsSync(path.join(x.proj, 'third.txt')), false)
+})
+
+t('a resumed thread cannot stream the model\'s calls, so every command there is the unconfirmed floor card', async (x) => {
+  const id = await x.start({ prompt: 'say hello' })
+  await idle(x, id)
+  await stop(x.ctx, id)
+  const before = x.get(id).turns
+  await resume(x.ctx, id, 'SHELL: echo resumed > r.txt')
+  await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).error ?? ''} ${JSON.stringify(lines())}`) })
+  assert.ok(lines().some((l) => l['thread/resume'] && l['thread/resume'].rawEvents === false))
+  assert.match(w(x, id).title, /Codex: Bash \(sandbox unconfirmed\)/)
+  assert.match(w(x, id).detail ?? '', /cannot confirm this stays inside the sandbox/)
+  assert.equal(w(x, id).canAlways, undefined)
+  await x.approve(id, false)
+  await waitFor(() => x.get(id).turns > before && x.get(id).state === 'idle', 30_000)
+})
+
+t('no raw model calls on a new thread (a Codex that dropped the option) fails closed too', async (x) => {
+  process.env.FAKE_CODEX_RAW = '0'
+  try {
+    const id = await x.start({ prompt: 'SHELL: echo x > x.txt' })
+    await waitFor(() => !!x.get(id).waiting?.approvalId, 20_000)
+    assert.match(w(x, id).title, /sandbox unconfirmed/)
+    await x.approve(id, false)
+    await idle(x, id)
+  } finally { delete process.env.FAKE_CODEX_RAW }
+})
+
+test('the handshake opts in to experimental events only for a session, never for status or sign-in', () => {
+  const src = (f: string) => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')
+  assert.match(src('query.ts'), /handshake\(rpc, '1', true\)/)
+  assert.match(src('query.ts'), /experimentalRawEvents: true/)
+  for (const f of ['status.ts', 'login.ts']) assert.doesNotMatch(src(f), /handshake\([^)]*true\)/)
 })
