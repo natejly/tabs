@@ -1,4 +1,4 @@
-import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
+import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
@@ -77,6 +77,7 @@ export class Agents {
     if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'openai-ultrafast' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
     if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
     if (input.codeRunsOn === 'box') agent.codeRunsOn = 'box'
+    if (input.codingEngine && (CODE_ENGINES as readonly string[]).includes(input.codingEngine)) agent.codingEngine = input.codingEngine
     if (input.agentBox) agent.agentBox = input.agentBox
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
@@ -107,6 +108,7 @@ export class Agents {
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
+    if (patch.codingEngine !== undefined) patch.codingEngine && (CODE_ENGINES as readonly string[]).includes(patch.codingEngine) ? (next.codingEngine = patch.codingEngine) : delete next.codingEngine // '' = the global default
     if (patch.codeRunsOn !== undefined) patch.codeRunsOn === 'box' ? (next.codeRunsOn = 'box') : delete next.codeRunsOn // 'mac' is the default and is never stored
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
