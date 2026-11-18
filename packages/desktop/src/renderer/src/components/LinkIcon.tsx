@@ -19,6 +19,18 @@ const decode = (src: string) => new Promise<string | null>((res) => {
   img.src = src
 })
 
+/**
+ * The owner opened this link or page: tell the server it may now fetch that site's icon. The server only fetches icons for sites the owner
+ * knows, so model-written links never cause a request on render. Fire and forget; the icon shows on the next mount.
+ */
+export function noteVisit(href?: string): void {
+  const plan = linkIconPlan(href)
+  if (plan?.kind !== 'fetch') return
+  const key = `domain:${plan.domain}`
+  if (iconCache.get(key) === null) iconCache.delete(key) // a miss recorded before the visit is stale now
+  void rawFetch('/api/favicon/visit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: href }) }).catch(() => {})
+}
+
 function resolve(key: string, href?: string): Promise<string | null> {
   let p = inflight.get(key)
   if (!p) {

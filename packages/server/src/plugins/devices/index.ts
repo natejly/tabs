@@ -67,18 +67,6 @@ function phoneTopic(ctx: Ctx): string {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const PINGS_PER_HOUR = 20
-/**
- * A device row minted by a trusted local caller (the Chrome extension's loopback + Origin-checked pairing, no code).
- * One fixed id per kind, so re-pairing swaps the token hash in place: the old token stops working and no rows pile up.
- */
-export function mintLocalDevice(ctx: Ctx, id: string, label: string, platform: Platform, refuseIfRevoked = false): { deviceId: string; deviceToken: string; expiresAt: number } | undefined {
-  const old = rows(ctx).get(id)
-  if (refuseIfRevoked && old?.revokedAt) return undefined // a revoke must stick against silent re-pairing
-  const deviceToken = crypto.randomBytes(32).toString('hex')
-  const now = Date.now()
-  rows(ctx).put({ id, label, platform, tokenHash: sha(deviceToken), createdAt: old && !old.revokedAt ? old.createdAt : now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
-  return { deviceId: id, deviceToken, expiresAt: now + TOKEN_TTL_MS }
-}
 export const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
 
 /**
@@ -247,7 +235,7 @@ const devices: PluginManifest = {
       return undefined
     }
     if (now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch
-    return { kind: 'device', deviceId: d.id }
+    return { kind: 'device', deviceId: d.id, platform: d.platform }
   },
 }
 export default devices

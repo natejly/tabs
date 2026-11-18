@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner, isLoopback } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -123,8 +124,9 @@ const computer: PluginManifest = {
     app.post('/api/uc/credential', async (c) => {
       const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
       const who = c.get('principal' as never) as Principal
-      if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
-      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
+      if (who.kind !== 'owner' && (who.platform === 'ios' || b.machineId !== who.deviceId)) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      // Home status is a property of the stored credential: only the owner minting on the Mac itself (direct loopback) makes one, never the connection a daemon later says hello from.
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, who.kind === 'owner' && isLoopback(c)) } satisfies CredentialResponse)
     })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
@@ -149,8 +151,8 @@ const computer: PluginManifest = {
       return { state: await box.state(id), provider, label: box.label(id) }
     }
     app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'))))
-    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), 'reset')))
-    app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
+    app.post('/api/agents/:id/box/reset', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'reset')))
+    app.post('/api/agents/:id/box/stop', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
   guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
