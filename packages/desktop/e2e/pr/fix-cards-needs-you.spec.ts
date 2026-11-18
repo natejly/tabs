@@ -46,13 +46,11 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await card.focus()
   await expect(card.locator('.approval-actions .kbd').first()).toBeVisible() // hints appear with focus
 
-  // approve: the write fails (no box in the test server): the card says what failed, not "Done." next to "Partly done"
+  // approve: the write fails (no box in the test server): the run ends without a "Didn't finish" card
   await card.getByRole('button', { name: /^Approve/ }).click()
-  const handoff = page.locator('.wg-card, [data-testid="widget-card"]').filter({ hasText: /failed/i }).first()
-  await expect(handoff).toBeVisible({ timeout: 30_000 })
-  await expect(handoff).toContainText("Didn't finish")
-  await expect(handoff).not.toContainText('Partly done')
-  await expect(handoff).toContainText(/ux\.txt.*failed:/)
+  await expect(page.locator('.approval:not(.resolved)')).toHaveCount(0, { timeout: 30_000 })
+  await page.waitForTimeout(2000) // a card, if any, lands at turn end
+  await expect(page.locator('.wg-card[aria-label="Handoff"]')).toHaveCount(0)
   await shoot(page, e, 'failed', theme)
 
   // deny a second write: one resolved line with Undo, no card
