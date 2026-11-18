@@ -65,8 +65,8 @@ const shipSentence = (i: Record<string, unknown>): string => {
 const startApproved = new Set<string>()
 const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort])
 
-/** The takeover class. `_takeover` is what `destructive` reads; `_sensitive: 'send'` is how a per-call Skip floor reaches the gate (kernel skipFloor honours only send and payment), so Skip permissions still raise the card. ponytail: a 'takeover' floor in feel.ts would be cleaner (core). */
-const TAKEOVER = { _takeover: true, _sensitive: 'send' } as const
+/** The takeover class. `_takeover` is what `destructive` reads; `_sensitive: 'takeover'` is the kernel Skip floor class, so Skip permissions still raise the card. */
+const TAKEOVER = { _takeover: true, _sensitive: 'takeover' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
 const decidesSentence = (who: string): string => `${who} decides what it asks before running commands or editing; Boathouse can't stop them beforehand.`

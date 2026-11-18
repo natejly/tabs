@@ -109,7 +109,7 @@ test('take_owner_tab: asks every time naming the site, refuses a bank before any
   ctx.settings.put({ trustedDomains: ['shop.example.com', 'example.com'] }, 'owner')
   const i = await prepareBrowser(c, { action: 'take_owner_tab', tabId: 'o12' })
   assert.deepEqual([i._site, i._allowed, i._sensitive, i._granted], ['shop.example.com', false, 'takeover', false])
-  assert.equal((browserTool.surface as (i: Record<string, unknown>) => unknown)(i), 'browser')
+  assert.equal((browserTool.surface as (i: Record<string, unknown>) => unknown)(i), 'browser') // the card itself is asserted through the loop (loop.preparegate.test.ts)
   assert.equal(browserTool.destructive!(i), true)
   for (const turn of [{ tainted: false, source: 'user' }, { tainted: true, source: 'user' }, { tainted: true, source: 'task' }]) assert.equal(browserTool.skipApproval!(i, { ctx, t: c.t, tainted: turn.tainted, turn: turn as never } as never), false, JSON.stringify(turn))
   assert.equal(browserTool.taskGrant!(i), false)

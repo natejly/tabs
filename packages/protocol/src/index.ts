@@ -920,7 +920,7 @@ export interface Machine {
 }
 
 /** Who a request is: the owner token, or a paired device's token. */
-export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string }
+export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
 export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
