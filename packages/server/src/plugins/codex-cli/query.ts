@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto'
+import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { ConfigError } from '../../claude.js'
+import type { Ctx } from '../../ctx.js'
+import { errMsg } from '../../util.js'
+import type { Rec } from '../claude-code/store.js'
+import { Chan } from '../opencode/query.js'
+import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
+import { pickModel, type Listed } from './models.js'
+import { commandCall, mcpCall, patchCalls, toolUse, type GateCall } from './perm.js'
+import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. `workspace-write`: even an approved command stays inside the session folder, without network. Never `never`, never full access. */
+export const APPROVAL_POLICY = 'untrusted'
+export const SANDBOX = 'workspace-write'
+export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
+
+const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+const promptText = (m: SDKUserMessage): string => text(m.message.content)
+const input = (t: string) => [{ type: 'text', text: t, text_elements: [] }]
+
+/** A turn failure in plain words; an auth failure also says how to sign in. */
+export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
+  const info = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : ''
+  const msg = e?.message || 'Codex failed'
+  if (info === 'unauthorized') return `${msg}. ${SIGN_IN_HINT}`
+  if (info === 'usageLimitExceeded') return `Codex usage limit reached: ${msg}`
+  return msg
+}
+
+/** Test seam: where the CLI is looked up and how the server starts. */
+export const deps = { resolve: resolveCodex, start: startServer }
+
+/**
+ * The Codex engine as an SDK-shaped query: one `codex app-server` per session, its notifications turned into the messages the runner already reads.
+ * Every approval Codex asks for goes to `options.canUseTool` (the gate); nothing is answered any other way. Codex runs with `approvalPolicy: untrusted`
+ * in a workspace-write sandbox (see APPROVAL_POLICY): Skip permissions is the gate's to apply, never a Codex flag.
+ */
+export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
+  const out = new Chan<SDKMessage>()
+  const cwd = options.cwd ?? rec.cwd
+  const asks = new Set<AbortController>()
+  const items = new Map<string, Record<string, any>>()
+  const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
+  let server: Server | undefined
+  let rpc: Rpc | undefined
+  let tid = ''
+  let turnId = ''
+  let closed = false
+  let turnAt = Date.now()
+  let lastText = ''
+  let interrupting = false
+
+  const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
+  const assistant = (block: Record<string, unknown>): void => msg({ type: 'assistant', parent_tool_use_id: null, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
+  const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
+  const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
+    msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // Codex reports tokens, not dollars
+    lastText = ''
+  }
+  /** Everything that holds a process or a decision: the server (SIGKILL: it and the commands it started), the gate asks in flight. */
+  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill() }
+  const fail = (e: unknown): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
+
+  /** One gate decision; a throw or an abort is a denial. */
+  async function gate(g: GateCall, id: string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
+    const ctl = new AbortController()
+    asks.add(ctl)
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Boathouse could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl) }
+  }
+  /** All calls must be allowed; the first denial wins and nothing after it is asked. */
+  async function allowAll(calls: GateCall[], id: string): Promise<boolean> {
+    const key = JSON.stringify(calls)
+    if (approved.get(id) === key) return true
+    for (const g of calls) if ((await gate(g, id)).behavior !== 'allow') return false
+    if (closed) return false
+    approved.set(id, key)
+    return true
+  }
+
+  async function onRequest(r: ServerRequest): Promise<unknown> {
+    const p = r.params
+    const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
+    switch (r.method) {
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item)], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' } // never acceptForSession or an exec-policy amendment
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'mcpServer/elicitation/request': return { action: (await allowAll([mcpCall(p)], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
+      case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
+      case 'item/tool/requestUserInput': return { answers: {} } // a question for a person Boathouse does not show here
+      // The legacy (v1) approval requests fail closed.
+      case 'execCommandApproval': case 'applyPatchApproval': return { decision: 'denied' }
+      default: throw new RpcError(-32601, `Boathouse does not handle ${r.method}`)
+    }
+  }
+
+  function onNote({ method, params: d }: Notification): void {
+    if (d.threadId && d.threadId !== tid) return // another thread (a sub-agent): not ours to show
+    switch (method) {
+      case 'turn/started': turnAt = Date.now(); turnId = d.turn?.id ?? turnId; interrupting = false; break
+      case 'item/started': {
+        const it = d.item as Record<string, any>
+        items.set(it.id, it)
+        for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t })
+        break
+      }
+      case 'item/commandExecution/outputDelta': if (typeof d.delta === 'string') options.stderr?.(d.delta); break // streams into the session's terminal
+      case 'item/completed': {
+        const it = d.item as Record<string, any>
+        items.set(it.id, it)
+        if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) { lastText = it.text; assistant({ type: 'text', text: it.text }) }
+        else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
+        else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
+        else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
+        break
+      }
+      case 'thread/tokenUsage/updated': {
+        const t = d.tokenUsage?.total ?? {}
+        rec.tokens = { input: Math.max(0, (t.inputTokens ?? 0) - (t.cachedInputTokens ?? 0)), output: (t.outputTokens ?? 0) + (t.reasoningOutputTokens ?? 0), cacheRead: t.cachedInputTokens ?? 0, cacheWrite: t.cacheWriteInputTokens ?? 0 } // tokens only: no ctx.usage.record, the billing source is the owner's own Codex sign-in
+        break
+      }
+      case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
+      case 'turn/completed': {
+        const t = d.turn ?? {}
+        turnId = ''
+        if (t.status === 'failed') result({ subtype: 'error_during_execution', error: failure(t.error) })
+        else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
+        else result({ subtype: 'success' })
+        break
+      }
+    }
+  }
+
+  async function boot(): Promise<void> {
+    const bin = deps.resolve()
+    if (!bin) throw new Error(NOT_INSTALLED)
+    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr })
+    rec.pid = server.pid
+    if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
+    void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`)) })
+    rpc = new Rpc(server)
+    rpc.onNotification = onNote
+    rpc.onRequest = onRequest
+    await handshake(rpc, '1')
+    const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
+    if (!acct) throw new Error(SIGNED_OUT)
+    // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
+    if (acct.type === 'chatgpt' && rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY)
+    const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
+    const pick = pickModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
+    const base = { cwd, approvalPolicy: APPROVAL_POLICY, sandbox: SANDBOX, ...(pick.model ? { model: pick.model } : {}) }
+    const t = options.resume
+      ? await rpc.request<{ thread: { id: string } }>('thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+      : await rpc.request<{ thread: { id: string } }>('thread/start', { ...base, serviceName: 'boathouse' })
+    tid = t.thread.id
+    msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
+    for await (const m of prompt) {
+      if (closed) return
+      const body = input(promptText(m))
+      // A message while a turn runs steers it; otherwise it starts the next turn.
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', { threadId: tid, input: body }))
+      else turnId = (await rpc.request<{ turn: { id: string } }>('turn/start', { threadId: tid, input: body })).turn.id
+    }
+  }
+
+  async function interrupt(): Promise<void> {
+    if (!rpc || !tid || !turnId || interrupting) return
+    interrupting = true
+    for (const c of asks) c.abort()
+    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => undefined)
+  }
+  function close(): void {
+    if (closed) return
+    closed = true
+    teardown()
+    out.close()
+  }
+
+  options.abortController?.signal.addEventListener('abort', close)
+  void boot().catch((e) => fail(e))
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close } as unknown as Query
+}

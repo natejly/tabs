@@ -15,6 +15,12 @@ export const OPENCODE_BIN = ['/opt/homebrew/bin/opencode', '/usr/local/bin/openc
 export const OPENCODE_HOME = mkdtempSync(join(tmpdir(), 'oc-e2e-'))
 if (OPENCODE_BIN) { process.env.BOATHOUSE_OPENCODE_BIN = OPENCODE_BIN; process.env.BOATHOUSE_OPENCODE_HOME = OPENCODE_HOME }
 
+/** Codex is always the scripted fake (server/src/plugins/codex-cli/fakecodex.mjs) in an isolated HOME and CODEX_HOME: never the owner's `codex`, config or sign-in. Set here for the same reason as OpenCode above. */
+export const CODEX_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/codex-cli/fakecodex.mjs')
+export const CODEX_HOME = mkdtempSync(join(tmpdir(), 'codex-e2e-'))
+process.env.BOATHOUSE_CODEX_BIN = CODEX_BIN
+process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
+
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark'; keys: boolean }
 const here = dirname(fileURLToPath(import.meta.url))
 const desktopDir = join(here, '..')

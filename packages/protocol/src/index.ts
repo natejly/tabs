@@ -96,14 +96,18 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
-/** The coding engines a session can run on. Claude Code is the default; OpenCode is the plugin in plugins/opencode. */
-export const CODE_ENGINES = ['claude-code', 'opencode'] as const
+/** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
+export const CODE_ENGINES = ['claude-code', 'opencode', 'codex'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode' }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex' }
 /** What a session's engine is called in copy; a record from before OpenCode has no engine. */
 export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 /** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
 export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Boathouse refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
+/** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
+export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
+/** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
+export interface CodexLogin { phase: 'idle' | 'waiting' | 'done' | 'failed'; url?: string; code?: string; error?: string }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
