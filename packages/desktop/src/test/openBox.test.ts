@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
+import type { OCommand } from '../renderer/src/lib/omnibox'
 import { ago, boxModel, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
@@ -147,4 +148,25 @@ test('New tab, typed: Go, Library, Open pages, Computer, History, Favorites', ()
 
 test('ago: minutes, hours, days', () => {
   assert.deepEqual([ago(0, 30_000), ago(0, 5 * 60_000), ago(0, 3 * 3_600_000), ago(0, 2 * 86_400_000)], ['now', '5 m', '3 h', '2 d'])
+})
+
+const cmd = (id: string, label: string, o: Partial<OCommand> = {}): OCommand => ({ id, label, run: id, ...o })
+const cmds = [cmd('new-bot', 'New bot', { create: true }), cmd('stop-all', 'Stop all Bots', { strict: true }), cmd('toggle-panel', 'Show or hide the panel'), cmd('full-screen', 'Full screen panel'), cmd('preview', 'Open preview…')]
+
+test('> lists app commands; more text narrows them; Stop all needs a deliberate prefix; Open preview is left out', () => {
+  const all = boxModel('>', src({ commands: cmds })).results
+  assert.deepEqual(all.map((r) => r.label).sort(), ['Full screen panel', 'New bot', 'Show or hide the panel', 'Stop all Bots'])
+  assert.ok(all.every((r) => r.group === 'Commands' && r.act.do === 'cmd'))
+  assert.deepEqual(boxModel('> full', src({ commands: cmds })).results.map((r) => r.label), ['Full screen panel'])
+  assert.ok(!boxModel('>st', src({ commands: cmds })).results.some((r) => r.label === 'Stop all Bots'))
+  assert.deepEqual(boxModel('>sto', src({ commands: cmds })).results.map((r) => r.label), ['Stop all Bots'])
+  assert.deepEqual(tabModel('>', src({ commands: cmds })).sections.map((x) => x.title), ['Commands'])
+})
+
+test('New tab: page starters fill the composer about the page last open, and only when there is one', () => {
+  assert.ok(!tabModel('', src()).sections.some((x) => x.id === 'starters'))
+  const s = tabModel('', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.find((x) => x.id === 'starters')!
+  assert.equal(s.rows.length, 3)
+  assert.deepEqual(s.rows[0]!.act, { do: 'prefill', text: 'Summarize this page: https://a.test/x' })
+  assert.ok(!tabModel('hello', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.some((x) => x.id === 'starters'))
 })

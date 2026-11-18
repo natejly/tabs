@@ -1,6 +1,6 @@
 import type { OwnerSite, SearchEngineId } from '@boathouse/protocol'
 import { webLabel, webTarget } from '../../../shared/webUrl'
-import { textScore } from './omnibox'
+import { commandScore, textScore, type OCommand } from './omnibox'
 import { itemFor, type OpenItem, type StageItem } from './stage'
 import type { PanelItem } from './panel'
 
@@ -20,10 +20,12 @@ export type BoxAct =
   | { do: 'screen'; botId: string }
   /** Put text in the chat composer and focus it. Never sends. */
   | { do: 'prefill'; text: string }
+  /** An app command (`>`): lib/useCommands.ts runs it. */
+  | { do: 'cmd'; c: OCommand }
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
-export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting'
+export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Favorites' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -54,6 +56,10 @@ export interface BoxSource {
   engine?: SearchEngineId
   /** The file picker row ("Open a file…") was chosen: list files instead of the actions. */
   fileMode?: boolean
+  /** App commands for `>` (lib/useCommands.ts). */
+  commands?: OCommand[]
+  /** The page the owner was last on, for the New tab's page starters. */
+  page?: { url: string; title: string }
 }
 export interface BoxModel { actions: BoxRow[]; computer: BoxRow[]; favorites: BoxRow[]; recent: BoxRow[]; results: BoxRow[]; all: BoxRow[] }
 
@@ -76,6 +82,10 @@ export function computerRows(c: BoxComputer | undefined, q: string, cap: number)
   const sessions = [...c.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
   return [...c.screens.map(screenRow), ...sessions.map(sessionRow)].filter(ok).slice(0, cap)
 }
+const commandRow = (c: OCommand): BoxRow => ({ id: `cmd-${c.id}`, group: 'Commands', kind: 'command', hint: c.create ? 'New' : 'Command', label: c.label, sub: c.detail, age: c.shortcut, act: { do: 'cmd', c } })
+/** One-line prompts about the page the owner was last on. They fill the chat's composer and send nothing. */
+export const PAGE_STARTERS = ['Summarize this page', 'List the key facts on this page', 'Explain this page in plain words']
+const starterRows = (p: NonNullable<BoxSource['page']>): BoxRow[] => PAGE_STARTERS.map((t, i) => ({ id: `starter-${i}`, group: 'Starters', kind: 'command', hint: 'Ask', label: t, act: { do: 'prefill', text: `${t}: ${p.url}` } }))
 const siteRow = (s: OwnerSite, group: BoxRow['group'], i: number): BoxRow => ({ id: `${group}-${i}-${s.url}`, group, kind: 'page', hint: 'Page', label: s.title || webLabel(s.url), sub: webLabel(s.url), url: s.url, act: { do: 'web', url: s.url } })
 /** A Library item's name for people: a path (`shares/solutions-to-5-1.html`) shows as its file name without the extension. The path stays in the title for search. */
 export const displayName = (title: string): string => (title.includes('/') || /\.html?$/i.test(title) ? title.split('/').pop()!.replace(/\.html?$/i, '') : title)
@@ -91,6 +101,11 @@ export function boxModel(query: string, src: BoxSource): BoxModel {
   const q = query.trim()
   if (src.fileMode) { // "Open a file…": only files, newest first, narrowed by what is typed
     const results = src.files.filter((f) => !q || textScore(q, f.item.title) > 0).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12).map(fileRow)
+    return { actions: [], computer: [], favorites: [], recent: [], results, all: results }
+  }
+  if (q.startsWith('>')) { // `>` lists app commands; what follows narrows them
+    const t = q.slice(1).trim()
+    const results = (src.commands ?? []).filter((c) => c.run !== 'preview').map((c) => ({ c, s: commandScore(t, c) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 40).map((x): BoxRow => commandRow(x.c))
     return { actions: [], computer: [], favorites: [], recent: [], results, all: results }
   }
   if (!q) {
@@ -149,6 +164,7 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
     if (src.computer) computer.push(codeStarter(src.repo))
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'tiles', rows: src.home.favorites.slice(0, 8).map((s, i) => siteRow(s, 'Favorites', i)) },
+      { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'list', rows: libRows, more: { label: 'Show all', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
       { id: 'recent', title: 'Recent', layout: 'list', rows: src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
