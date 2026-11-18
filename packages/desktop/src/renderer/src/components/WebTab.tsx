@@ -21,6 +21,7 @@ import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { Favicon } from './Favicon'
 import { SignInOffer } from './SignInOffer'
+import { googleSignIn } from '../../../shared/googleSignin'
 import { Icon } from './icons'
 
 /** Closes a popover on Escape or a press outside `ref`. */
@@ -273,6 +274,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
+  const google = googleSignIn(url)
   const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
@@ -298,10 +300,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
-      {form && !!offerHost && !offerOff.includes(offerHost) && (
-        <SignInOffer key={offerHost} host={offerHost} saved={saved} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
-          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={() => act.current!.openInChrome()}
-          onBrought={() => { toast(`Signed in to ${offerHost} from Chrome`); wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
+      {(form || !!google) && !driver && !!offerHost && !offerOff.includes(offerHost) && ( // never over a Bot's tab: it hands a sign-in wall to the owner instead
+        <SignInOffer key={offerHost} host={offerHost} saved={saved} google={google} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
+          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={(u) => { void (async () => { const d = window.desktop; const r = d.openInChrome ? await d.openInChrome(u) : (await d.openExternal(u), 'default'); toast(r === 'chrome' ? 'Opened in Chrome' : r === 'bad-url' ? 'That address cannot be opened outside Boathouse' : 'Opened in your browser') })().catch(() => toast('Could not open Chrome')) }}
+          onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       {driver && gid !== null && (
