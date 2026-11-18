@@ -44,7 +44,7 @@ function ItemView({ tab, close, setDirty }: TabViewProps) {
   const [expanded, setExpanded] = useState(false)
   useDirtyEvent(tab.item?.type === 'file' ? tab.item.id : undefined, setDirty)
   if (!tab.item) return null
-  return <div className="wb-item"><ExpandableViewer item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
+  return <div className="wb-item"><ExpandableViewer inTab item={tab.item} expanded={expanded} onExpand={setExpanded} onClose={close} /></div>
 }
 
 function Preview(p: TabViewProps) {
@@ -78,7 +78,7 @@ function FileTab(p: TabViewProps) {
   if (!item || item.type !== 'file') return <ItemView {...p} />
   // ItemView listens for files itself; this branch needs its own listener
 
-  const v = <FileReview fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
+  const v = <FileReview inTab fileId={item.id} agentId={p.tab.botId} title={item.title} expanded={expanded} onExpand={() => setExpanded((x) => !x)} onClose={p.close} />
   return <div className="wb-item">{expanded ? <FullView onEscape={() => setExpanded(false)}>{v}</FullView> : v}</div> // Expand fills the window (the review editor alone ignored `expanded`; unsaved text comes back from its drafts)
 }
 registerTabKind({ kind: 'subagent', icon: 'sparkle', title: (t) => t.title || 'Subagent', component: SubagentTab })

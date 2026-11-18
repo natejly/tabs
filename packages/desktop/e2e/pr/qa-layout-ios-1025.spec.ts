@@ -53,18 +53,17 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Rou
   await expect(pane.getByText('No routines')).toHaveCount(0)
 })
 
-test('fullscreen: the Edit toggle edits, X closes the viewer', async ({ page }) => {
+test('fullscreen: the Edit toggle edits, the tab × closes the viewer', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
-  await expect(full.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+  await expect(full.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // the tab has the ×
   await full.getByRole('radio', { name: 'Edit' }).click() // View | Edit segmented toggle
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
-  await full.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveCount(0)
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toHaveCount(0)
   full = await openFile(page, 'notes.md')
-  await page.keyboard.press('Escape') // Esc leaves the expanded overlay
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('group', { name: / (file|tile)$/ }).getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
+  await page.keyboard.press('Escape') // Esc leaves full screen
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible()
 })
 
 test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', async ({ page, env }) => {
@@ -74,7 +73,7 @@ test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', a
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
   await expect(frame).toHaveAttribute('sandbox', /allow-scripts/)
   await expect(frame).not.toHaveAttribute('sandbox', /allow-same-origin/)
-  await expect(page.frameLocator('.fullview iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
+  await expect(full.frameLocator('iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
   await full.getByRole('radio', { name: 'Edit' }).click()
   await expect(full.locator('iframe.viewer-frame')).toHaveCount(0)
   await full.getByRole('radio', { name: 'View' }).click()

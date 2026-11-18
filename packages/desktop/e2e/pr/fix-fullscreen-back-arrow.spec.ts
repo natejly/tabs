@@ -1,29 +1,26 @@
 import { expect, test } from '../fixtures'
 import { openLibraryFile } from '../library'
 
-// A file opens beside its Bot's chat; Expand makes it fill the window. Either way the header has one Close and no back arrow.
-const expanded = async (page: import('@playwright/test').Page) => {
+// A file opens in a Stage tab; the top bar's full screen makes it fill the window. The header has no back arrow, no Close and no Expand (the tab and the top bar own those).
+const full = async (page: import('@playwright/test').Page) => {
   const pane = await openLibraryFile(page, 'Bot 01', 'notes.md')
-  await pane.getByRole('button', { name: 'Expand', exact: true }).click()
-  const fullview = page.locator('.fullview')
-  await fullview.waitFor()
-  return { pane, fullview }
+  await page.getByTestId('fullscreen').click()
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
+  return pane
 }
 
-test('fullscreen: one Close (X) in the header, no back arrow; Esc leaves the overlay', async ({ page }) => {
-  const { pane, fullview } = await expanded(page)
-  await expect(fullview.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
-  await expect(fullview.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
-  // Esc leaves the expanded overlay; the viewer stays in the Bot panel
+test('fullscreen: no back arrow, Close or Expand in the header; Esc leaves full screen', async ({ page }) => {
+  const pane = await full(page)
+  const head = pane.locator('.viewer-head')
+  await expect(head.getByRole('button', { name: /^(Back|Close|Expand|Restore)$/ })).toHaveCount(0)
+  await expect(head.getByRole('button', { name: 'More', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(fullview).toBeHidden()
-  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.md')
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(pane.locator('.viewer-head')).toBeVisible() // the viewer stays in its tab
 })
 
-test('fullscreen: Close click closes the overlay and the viewer, leaving the Bot chat', async ({ page }) => {
-  const { pane, fullview } = await expanded(page)
-  await fullview.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(fullview).toBeHidden()
-  await expect(pane.getByRole('textbox', { name: 'File name' })).toHaveCount(0)
-  await expect(page.locator('.composer textarea')).toBeVisible()
+test('fullscreen: the tab × closes the viewer', async ({ page }) => {
+  const pane = await full(page)
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(pane).toHaveCount(0)
 })

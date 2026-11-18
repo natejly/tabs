@@ -95,15 +95,15 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
   })
 }
 
-test('path back: card opens a viewer; Expand, Restore, Close shows the list', async ({ page, env, boot }) => {
+test('path back: card opens a viewer; full screen, exit, the tab × shows the list', async ({ page, env, boot }) => {
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
   await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the card opens the file on the Stage
-  await page.getByRole('button', { name: 'Expand', exact: true }).click()
-  await expect(page.locator('.fullview')).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Restore', exact: true }).click()
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByTestId('fullscreen').click() // top-bar full screen: a tab's viewer has no Expand
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Exit full screen', exact: true }).click()
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off') // Close drops the file and the Stage hides, the chat is back
   await expect(page.locator('.composer textarea')).toBeVisible()
 })

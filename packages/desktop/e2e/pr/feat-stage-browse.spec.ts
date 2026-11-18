@@ -78,7 +78,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   }
   await expect(stage).toHaveAttribute('data-full', 'true')
   expect(Math.round((await page.locator('.cs-chat').boundingBox())!.width)).toBe(0) // the chat is the rail's first tab now
-  await expect(page.locator('.top-rail .tr-chat-tab')).toBeVisible() // the Bot's face
+  await expect(page.locator('.top-rail .chat-id')).toBeVisible() // the Bot's face
   const st = (await page.locator('aside.stage').boundingBox())!, cs = (await stage.boundingBox())!
   expect(st.width).toBeGreaterThan(cs.width - 60)
   await shot('focus-page')
@@ -90,7 +90,7 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await shot('focus-drawer')
   await page.keyboard.press(`${MOD}+j`)
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  await page.locator('.top-rail .tr-chat-tab').click() // the Chat tab opens it too; Esc closes it
+  await page.locator('.top-rail .chat-id').click() // the Chat tab opens it too; Esc closes it
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)

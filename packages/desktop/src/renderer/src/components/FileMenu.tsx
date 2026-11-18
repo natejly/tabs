@@ -40,7 +40,7 @@ export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'i
 
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
 export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, trigger = 'more', children }: {
-  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. */ trigger?: 'more' | 'share'; children?: ReactNode
+  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. 'viewer': the Stage-tab header's single "More" ⋯. */ trigger?: 'more' | 'share' | 'viewer'; children?: ReactNode
 }) {
   const { openBeside } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
@@ -87,7 +87,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
     <span style={{ display: 'contents' }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }) }}>
       {children}
       {button && trigger === 'share' && <Tip label="Share and export"><Button type="button" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>}
-      {button && trigger === 'more' && <Tip label="More"><Button type="button" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
+      {button && trigger !== 'share' && <Tip label="More"><Button type="button" aria-label={trigger === 'viewer' ? 'More' : `More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: trigger === 'viewer' ? Math.max(8, r.right - 200) : r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}
       {pop.view}

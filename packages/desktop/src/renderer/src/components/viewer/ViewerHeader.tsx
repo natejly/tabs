@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { useAppOptional } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { renameKeepingExt } from '../../lib/fileActions'
+import { clockText } from '../../lib/canvasLive'
 import { canPopOut } from '../../lib/popout'
 import type { PanelItem } from '../../lib/panel'
 import { headerPlan, showVersionChip, type ViewerKind } from '../../lib/viewerHeader'
@@ -24,6 +25,8 @@ export interface ViewerHost {
   actions?: ReactNode
   /** Already the browser's in-place fullscreen: nothing more to pop out to. */
   noPopOut?: boolean
+  /** Shown in a Stage tab, which already has the title, the × and full screen: the header drops the name, Close and Expand and folds every action into one More menu. */
+  inTab?: boolean
 }
 
 export interface VersionRow { version: number; createdAt: number; author?: string; label?: string; by?: string }
@@ -46,27 +49,31 @@ export function useSourceBot(agentId?: string): Agent | undefined {
 
 const who = (v: VersionRow, bot?: string) => (v.author === 'owner' ? (v.label === 'manual' ? 'You · manual edit' : v.label === 'restore' ? 'You · restored' : 'You') : v.author === 'agent' || v.author === 'bot' ? (v.by ?? bot ?? 'The Bot') : (v.author ?? 'Unknown'))
 
-function VersionChip({ version, bot, load, onRestore, onReview }: { version: number; bot?: string; load(): Promise<VersionRow[]>; onRestore(v: number): Promise<void>; onReview?(): void }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+function VersionMenu({ at, version, bot, load, onRestore, onReview, onClose }: { at: { x: number; y: number }; version: number; bot?: string; load(): Promise<VersionRow[]>; onRestore(v: number): Promise<void>; onReview?(): void; onClose(): void }) {
   const [rows, setRows] = useState<VersionRow[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const now = useNow(60_000, !!at)
-  const btn = useRef<HTMLButtonElement>(null)
+  const now = useNow(60_000, true)
   useEffect(() => {
     if (!at) return
     setErr(null)
     load().then(setRows).catch((e) => setErr(errText(e)))
-  }, [at]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const items: MenuItem[] = err ? [{ label: err, onSelect() {} }]
     : rows === null ? [{ label: 'Loading history…', onSelect() {} }]
     : [...rows.map((v): MenuItem => v.version === version
       ? { label: `v${v.version} · ${who(v, bot)} · ${formatRelative(v.createdAt, now)} · Current`, checked: true, onSelect() {} }
       : { label: `Restore v${v.version} · ${who(v, bot)} · ${formatRelative(v.createdAt, now)}`, onSelect: () => void onRestore(v.version).catch((e) => setErr(errText(e))) }),
       ...(onReview ? ['sep' as const, { label: 'Review changes', icon: 'activity' as const, onSelect: onReview }] : [])]
+  return <ContextMenu x={at.x} y={at.y} items={items} onClose={onClose} />
+}
+
+function VersionChip({ version, bot, load, onRestore, onReview }: { version: number; bot?: string; load(): Promise<VersionRow[]>; onRestore(v: number): Promise<void>; onReview?(): void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const btn = useRef<HTMLButtonElement>(null)
   return (
     <>
       <Tip label="Version history"><Button ref={btn} type="button" aria-label={`Version history, version ${version}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-ver tnum">v{version}<span className="vh-caret" aria-hidden="true"><Icon name="chevron" size={10} /></span></Button></Tip>
-      {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => { setAt(null); btn.current?.focus() }} />}
+      {at && <VersionMenu at={at} version={version} bot={bot} load={load} onRestore={onRestore} onReview={onReview} onClose={() => { setAt(null); btn.current?.focus() }} />}
     </>
   )
 }
@@ -115,6 +122,8 @@ export interface ViewerHeaderProps extends ViewerHost {
   hideFileActions?: FileAction[]
   onChanged?(): void
   onRenamed?(name: string): void
+  /** Canvas only: a routine keeps it current / has paused; appended to the meta line in a Stage tab. */
+  live?: { linked: boolean; paused: boolean }
   /** Thin variant for viewers that start at the very top edge (canvas bleed). */
   className?: string
 }
@@ -128,6 +137,11 @@ export function ViewerHeader(p: ViewerHeaderProps) {
   const popOk = canPopOut(p.item.type) && !p.actions && !p.noPopOut
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
   const plain = p.menuItems ?? []
+  const [histAt, setHistAt] = useState<{ x: number; y: number } | null>(null)
+  const head = useRef<HTMLElement>(null)
+  const tab = !!p.inTab
+  const hist: MenuItem[] = tab && p.history && showVersionChip(p.version)
+    ? [{ label: 'Version history', icon: 'activity', onSelect: () => { const r = head.current?.getBoundingClientRect(); setHistAt({ x: Math.max(8, (r?.right ?? 300) - 260), y: (r?.bottom ?? 40) + 4 }) } }] : []
   const rename = p.renameable && p.fileRef && p.fileRef.type !== 'doc'
     ? async (typed: string) => {
       const f = p.fileRef!
@@ -137,6 +151,30 @@ export function ViewerHeader(p: ViewerHeaderProps) {
       p.onRenamed?.(name)
     }
     : undefined
+  const meta = [bot && `from ${bot.name}`, p.at && `updated ${clockText(p.at, now)}`, p.live?.paused && 'paused'].filter(Boolean).join(' · ')
+  const histView = histAt && p.history && showVersionChip(p.version) ? <VersionMenu at={histAt} version={p.version} bot={bot?.name} load={p.history.load} onRestore={p.history.restore} onReview={p.history.review} onClose={() => setHistAt(null)} /> : null
+  if (tab) {
+    const own: MenuItem[] = [...plain, ...hist]
+    const popItem: MenuItem[] = popOk ? [{ label: 'Pop out', icon: 'panel', onSelect: pop.run }] : []
+    const solo = [...own, ...(own.length && popItem.length ? ['sep' as const] : []), ...popItem]
+    return (
+      <header ref={head} className={`viewer-head vh vh-tab${p.className ? ` ${p.className}` : ''}`}>
+        <div className="vh-id">{meta && <span className="vh-from-text hint truncate" title={meta}>{p.live?.linked && <span className="live-dot" aria-hidden="true" />}{meta}</span>}</div>
+        <div className="vh-act">
+          <span className="viewer-slot vh-slot" ref={p.slot} />
+          {plan.toggle && p.onEditing && <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />}
+          {p.fileRef
+            ? <FileMenu f={p.fileRef} trigger="viewer" extra={own.length ? () => own : undefined} hide={['open', 'history', ...(popOk ? [] : ['popout' as const]), ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
+            : solo.length > 0 && <>
+              <Tip label="More"><Button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={!!menuAt} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenuAt(menuAt ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>
+              {menuAt && <ContextMenu x={menuAt.x} y={menuAt.y} items={solo} onClose={() => setMenuAt(null)} />}
+            </>}
+        </div>
+        {histView}
+        {pop.view}
+      </header>
+    )
+  }
   return (
     <header className={`viewer-head vh${p.className ? ` ${p.className}` : ''}`}>
       <div className="vh-id">

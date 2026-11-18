@@ -28,7 +28,6 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await page.keyboard.press(`${MOD}+t`)
   await expect(field).toBeFocused()
   await page.locator('.top-rail .stage-open').click()
-  await page.locator('.top-rail .bs-new').click()
   await expect(tabs).toHaveCount(1)
   await expect(field).toBeFocused()
 
