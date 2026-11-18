@@ -27,12 +27,12 @@ test.afterEach(async ({ env }) => {
 // Each test gets its own new Bot: the seeded Bots are shared with every other spec on this worker (feat-chat-activity cycles through Bot 05-24 with a failing calendar_list), so a leftover failed-step footer or finished turn would answer for ours.
 const freshBot = async (env: { url: string; token: string }, name: string) => {
   const bot = (await api(env, 'POST', '/api/agents', { name: `${name} ${Date.now()}` })) as { id: string; name: string }
-  // A new Bot starts its own setup turn; let it finish so it cannot swallow or interleave with ours.
-  await expect.poll(async () => (((await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=20`)) as unknown as { entries: { body: { kind: string } }[] }).entries ?? []).some((e) => e.body.kind === 'assistant_text'), { timeout: 30_000 }).toBe(true)
+  // A new Bot no longer opens with a setup turn (onboarding rebuild), so there is nothing to wait out before the first message.
   return bot
 }
 
 async function ask(page: Page, bot: string, text: string) {
+  await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
   await openBotChat(page, bot)
   const box = page.getByRole('textbox', { name: 'Message' })
   await expect(box).toBeVisible()

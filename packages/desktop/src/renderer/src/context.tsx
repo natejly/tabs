@@ -258,6 +258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
   const select = useCallback((id: string, o?: { open?: boolean }) => {
     void o // `open` is kept for callers: the chat is always home now
+    selectedIdRef.current = id // navigate() reads this in the same tick (a memory hit selects its Bot, then opens that Bot's editor)
     setSelectedId(id); setView('chat'); markRead(id)
   }, [markRead])
   useEffect(() => noteSelected(selectedId), [selectedId])
