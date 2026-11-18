@@ -28,7 +28,7 @@ export function openEventLine(open: Open, go: (target: string) => void, reveal: 
       requestPane('Details')
       return
     case 'subagent':
-      requestPane('Subagents', open.id)
+      requestPane('Details')
       return
     case 'code':
       if (openCode && open.id) openCode(open.id) // the task's Log in the side viewer; its card is in the chat
