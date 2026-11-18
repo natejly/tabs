@@ -6,7 +6,6 @@ import { OPEN_LOG as LOG, resetOpenLog } from '../openInChromeStub'
 // Open in Chrome on an owner tab: the opener is stubbed (BOATHOUSE_OPEN_IN_CHROME_STUB logs the target), so no real Chrome is touched.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-open-in-chrome'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
-const EXT = 'ddhfbohjlpendkdhjjbhkbddcnmmfgik'
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
   srv = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>Fixture</title><body style="font:20px sans-serif"><h1>Fixture page</h1>') })
@@ -15,7 +14,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('Open in Chrome opens the page, and with the extension paired its handoff page for this Bot', async ({ page, env }) => {
+test('Open in Chrome opens the page itself (never an extension page)', async ({ page }) => {
   test.setTimeout(90_000)
   test.skip(process.platform !== 'darwin', 'the Chrome launcher is macOS only')
   mkdirSync(SHOTS, { recursive: true }); resetOpenLog()
@@ -30,16 +29,6 @@ test('Open in Chrome opens the page, and with the extension paired its handoff p
 
   await open()
   await expect.poll(lines).toHaveLength(1)
-  expect(lines()[0]).toBe(`chrome ${base}/one`) // not paired: the page itself
-
-  const r = await fetch(`${env.url}/api/chromectl/pair`, { method: 'POST', headers: { origin: `chrome-extension://${EXT}` } })
-  expect(r.ok).toBe(true)
-  await open()
-  await expect.poll(lines).toHaveLength(2)
-  const u = new URL(lines()[1].replace(/^chrome /, ''))
-  expect(u.protocol).toBe('chrome-extension:'); expect(u.host).toBe(EXT); expect(u.pathname).toBe('/handoff.html')
-  expect(u.searchParams.get('url')).toBe(`${base}/one`)
-  expect(u.searchParams.get('bot')).toMatch(/^[\w-]+$/)
-  await expect(page.getByText(/Click the button there/)).toBeVisible()
+  expect(lines()[0]).toBe(`chrome ${base}/one`)
   await page.screenshot({ path: `${SHOTS}/open-in-chrome-dark.png` })
 })

@@ -24,5 +24,5 @@ test('slot errors do not end a sentence twice', async () => {
 })
 
 test('server copy does not name the retired "Bots & Models" page', () => {
-  for (const f of ['plugins/chromectl/decisions-browser.ts', 'providers/openai.ts', 'providers/fireworks.ts', 'loop.ts', 'plugins/health/check.ts']) assert.doesNotMatch(fs.readFileSync(here(f), 'utf8'), /Bots (&|and) Models/, f)
+  for (const f of ['providers/openai.ts', 'providers/fireworks.ts', 'loop.ts', 'plugins/health/check.ts']) assert.doesNotMatch(fs.readFileSync(here(f), 'utf8'), /Bots (&|and) Models/, f)
 })

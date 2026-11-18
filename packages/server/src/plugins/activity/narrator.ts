@@ -54,7 +54,7 @@ export function describe(name: string, input: unknown): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const h = host(i.url), site = typeof i._site === 'string' && host(`https://${i._site}`) || undefined
   const where = h ?? site
-  const m = /^browser_(.+)$/.exec(name)?.[1] ?? (name === 'chrome' && typeof i.action === 'string' ? i.action : undefined)
+  const m = /^browser_(.+)$/.exec(name)?.[1] ?? (name === 'boathouse_browser' && typeof i.action === 'string' ? i.action : undefined)
   if (m) {
     switch (m) {
       case 'navigate': case 'tab_new': case 'new_tab': return h ? `Opening ${h}` : 'Opening a page'
