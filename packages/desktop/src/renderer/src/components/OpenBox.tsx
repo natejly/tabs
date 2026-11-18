@@ -8,6 +8,7 @@ import { panelItemOf } from '../lib/library'
 import { boxModel, groupJump, modeOf, pagesOf, type BoxAct, type BoxComputer, type BoxKind, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { openItem, openPanel, stageDispatch, useStage } from '../lib/stage'
+import { useCommands } from '../lib/useCommands'
 import { terminalsApi } from '../plugins/coding/api'
 import { navigateWeb, newWebTab, webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -16,7 +17,7 @@ import { Icon, type IconName } from './icons'
 import './stage.css'
 
 /** One 16px muted icon per kind of thing a row opens. Pages with an address show their own favicon (the globe until it loads). */
-const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings' }
+const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
 const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
 type Mode = 'open' | 'beside' | 'background'
@@ -71,7 +72,7 @@ export function OpenBox() {
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
-    if (!v.trim() || !o) { setSites({ q: v, rows: [] }); return }
+    if (!v.trim() || v.startsWith('>') || !o) { setSites({ q: v, rows: [] }); return }
     void o.suggest(v).then((r) => {
       setSites({ q: v, rows: r.rows })
       if (!deleting && input.current?.value === v) setComp(suffixOf(v, r.inline)) // only while the field still holds what was asked about
@@ -90,7 +91,8 @@ export function OpenBox() {
     return { screens: boxUp ? [{ botId: owner.id, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp])
   const repo = useMemo(() => computer?.sessions.filter((s) => !s.terminal && s.repo).sort((a, b) => b.startedAt - a.startedAt)[0]?.repo, [computer])
-  const model = useMemo(() => boxModel(text, { sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, repo, settings.searchEngine, fileMode])
+  const cmds = useCommands(open && text.startsWith('>'), text.slice(1).trim())
+  const model = useMemo(() => boxModel(text, { commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine, fileMode }), [text, sites, home, pages, files, computer, repo, settings.searchEngine, fileMode, cmds.commands])
   const { all } = model
   useEffect(() => setIdx(0), [text, fileMode])
   useEffect(() => { document.getElementById(`${listId}-${idx}`)?.scrollIntoView({ block: 'nearest' }) }, [idx, listId])
@@ -105,6 +107,7 @@ export function OpenBox() {
     if (act.do === 'files') { setFileMode(true); setText(''); setComp(''); input.current?.focus(); return }
     if (act.do === 'library') { close(); return navigate('library') }
     close()
+    if (act.do === 'cmd') return cmds.run(act.c)
     if (act.do === 'switch') return void stageDispatch({ t: 'focus', id: act.id })
     if (act.do === 'item') return openItem(act.item, side) // an item already open is switched to, not opened twice (the Stage reducer)
     if (act.do === 'screen') return openPanel(act.botId, 'Computer') // the Computer segment today; TODO(browser-mode 1.7): the `computer` tab kind, which can open beside
@@ -175,7 +178,7 @@ export function OpenBox() {
           {!empty && !model.results.length && <li className="palette-none" role="presentation">{fileMode ? 'No files.' : 'Nothing matches.'}</li>}
         </ul>
         <div className="omni-foot">
-          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span>
+          <span><kbd className="kbd">↵</kbd> open</span><span><kbd className="kbd">⇧↵</kbd> beside</span><span><kbd className="kbd">⌥↵</kbd> background</span><span className="hint"><kbd className="kbd">&gt;</kbd> for commands</span>
         </div>
       </div>
     </div>
