@@ -23,7 +23,7 @@ test('New tab: > lists commands (Stop all Bots among them) and runs one; starter
   const f = body.getByRole('combobox')
   await expect(body.locator('.ntp-head h3', { hasText: 'This page' })).toHaveCount(0) // no page open yet: no starters
   await f.fill(base); await f.press('Enter') // opens the fixture page
-  await expect(page.locator('.top-rail').getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+  await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
 
   await page.keyboard.press(`${MOD}+t`)
   await expect(body.locator('.ntp-head h3', { hasText: 'This page' })).toBeVisible()
