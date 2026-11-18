@@ -12,7 +12,8 @@ import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
-import { Avatar } from '../ui'
+import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { useWebBar } from '../lib/webBar'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
 import { Icon, type IconName } from './icons'
@@ -48,18 +49,31 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
   const needs = !!bot && acted && !!pendingFor(pending, item.botId) // the Bot is waiting on you in this tab
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const title = tabTitle(item)
+  const bar = useWebBar(on && item.kind === 'web' ? item.id : null)
+  const host = (() => { try { return new URL(url ?? '').host.replace(/^www\./, '') } catch { return '' } })()
+  const rest = (() => { try { const u = new URL(url ?? ''); return `${u.pathname === '/' ? '' : u.pathname}${u.search}` } catch { return '' } })()
   return (
-    <div className={`bs-tab bot-scope${on ? ' on' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
+    <div className={`bs-tab bot-scope${on ? ' on' : ''}${bar ? ' field' : ''}`} style={botStyleOf(bot)} data-tab-id={item.id} data-kind={item.kind} data-driving={driving || undefined} data-needs={needs || undefined} data-done={done[item.id] || undefined} data-unread={unread[item.id] || undefined}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.currentTarget) }}
       draggable onDragStart={(e) => { e.dataTransfer.setData(BS_MIME, item.id); e.dataTransfer.setData(PAGE_MIME, item.id); if (item.kind === 'web') e.dataTransfer.setData(HAND_MIME, item.id); e.dataTransfer.effectAllowed = 'copyMove' }}
       onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from) { e.preventDefault(); onDropTab(from, item.id) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
-      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
+      {bar && (
+        <div className="bs-field" role="tab" aria-selected aria-label={title}>
+          <span className="sr-only">{title}</span>
+          <span className="bs-ico web-fav">{url ? <Favicon url={url} size={16} /> : <Icon name="search" size={16} />}</span>
+          <Button variant="ghost" size="sm" className="bs-addr truncate" aria-label={bar.url ? `Address: ${bar.url}` : 'Address'} title={bar.url || undefined} onClick={bar.act.openAddr}>
+            {bar.url ? <><strong>{host}</strong><span className="bs-path">{rest}</span></> : <span className="bs-path">Search or type an address</span>}
+          </Button>
+          <Button variant="ghost" size="sm" icon={bar.loading ? 'x' : 'routines'} aria-label={bar.loading ? 'Stop' : 'Reload'} tip={bar.loading ? 'Stop' : 'Reload'} onClick={bar.loading ? bar.act.stop : bar.act.reload} />
+        </div>
+      )}
+      {!bar && <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={title} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'newtab' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name={PANE_ICON.Subagents!} size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
-      </button>
+      </button>}
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
       {unread[item.id] && <span className="bs-ud" role="img" aria-label="Unread" />}
       {(driving || needs) && <span className={`bs-under${needs ? ' needs' : ''}`} aria-hidden="true" />}
@@ -75,15 +89,24 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active])
-  if (!tabs.length) return null
+  const [more, setMore] = useState(false) // tabs overflow: a chevron lists them all (this is the old "N open" switcher, folded into the strip)
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    const check = () => setMore(el.scrollWidth > el.clientWidth + 1)
+    check()
+    const ro = new ResizeObserver(check); ro.observe(el)
+    return () => ro.disconnect()
+  }, [tabs.length])
   const ids = tabs.map((t) => t.id)
   return (
     <div className="bs" data-testid="browser-strip">
-      <div className="bs-list" role="tablist" aria-label="Browser tabs" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
+      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
         {tabs.map((t, i) => <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}<Tab item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} /></Fragment>)}
-      </div>
+      </div>}
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
-      <button type="button" className="bs-new" aria-label="New tab" title="New tab" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /></button>
+      {more && <MenuTrigger label="All tabs" items={tabs.map((t): MenuEntry => ({ label: tabTitle(t), icon: tabIcon(t), checked: t.id === active, onSelect: () => stageDispatch({ t: 'focus', id: t.id }) }))}>{(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-more" aria-label="All tabs" tip="All tabs" />}</MenuTrigger>}
+      <Button variant="ghost" size="sm" icon="plus" className="bs-new" aria-label="New tab" tip="New tab" onClick={() => emit('new-tab')} />
     </div>
   )
 }

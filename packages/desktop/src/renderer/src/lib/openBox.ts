@@ -23,7 +23,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Favorites' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; url?: string; status?: SessionStatus; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Favorites' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -63,12 +63,12 @@ const ACTIONS: BoxRow[] = [
   { id: 'lib', group: 'Open', kind: 'doc', hint: 'Library', label: 'From Library', sub: 'Browse everything', act: { do: 'library' } },
 ]
 /** The "New coding session" row: it fills the composer with a starter and starts nothing. */
-const codeStarter = (repo?: string): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'New coding session', sub: 'Prefills the chat', act: { do: 'prefill', text: `Start a coding session in ${repo || 'this project'}: ` } })
+const codeStarter = (repo?: string): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code', hint: 'Coding', label: 'Start a coding task…', sub: 'Writes the request in the chat', act: { do: 'prefill', text: `Start a coding session in ${repo || 'this project'}: ` } })
 /** The one place a session becomes a Stage item. TODO(browser-mode 1.6): a dedicated `code` tab kind replaces the viewer item (kind 'viewer', ref `code:<id>`) with the attached terminal. */
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title'>): OpenItem => itemFor({ type: 'code', id: s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
-const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s computer`, sub: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
-const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), status: s.status, act: { do: 'item', item: sessionItem(s) } })
+const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s screen`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
+const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
 /** The Computer group: screens, then sessions (running first, then newest), narrowed by the typed text. */
 export function computerRows(c: BoxComputer | undefined, q: string, cap: number): BoxRow[] {
   if (!c) return []
@@ -77,7 +77,9 @@ export function computerRows(c: BoxComputer | undefined, q: string, cap: number)
   return [...c.screens.map(screenRow), ...sessions.map(sessionRow)].filter(ok).slice(0, cap)
 }
 const siteRow = (s: OwnerSite, group: BoxRow['group'], i: number): BoxRow => ({ id: `${group}-${i}-${s.url}`, group, kind: 'page', hint: 'Page', label: s.title || webLabel(s.url), sub: webLabel(s.url), url: s.url, act: { do: 'web', url: s.url } })
-const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', label: f.item.title, sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) } })
+/** A Library item's name for people: a path (`shares/solutions-to-5-1.html`) shows as its file name without the extension. The path stays in the title for search. */
+export const displayName = (title: string): string => (title.includes('/') || /\.html?$/i.test(title) ? title.split('/').pop()!.replace(/\.html?$/i, '') : title)
+const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) } })
 
 export function boxModel(query: string, src: BoxSource): BoxModel {
   const q = query.trim()
@@ -136,14 +138,12 @@ export function tabModel(query: string, src: BoxSource, now = Date.now()): TabMo
   let sections: TabSection[]
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
-    const libRows = lib.slice(0, 4).map((f) => { const r = fileRow(f); return { ...r, sub: [r.sub, f.updatedAt ? ago(f.updatedAt, now) : ''].filter(Boolean).join(' · ') } })
-    const pages: BoxRow[] = src.pages.map((p) => ({ id: `page-${p.tabId}`, group: 'Pages open', kind: 'page', hint: 'Page', label: p.title || p.host, sub: p.driven ? `${p.host} · a Bot is driving` : p.host, url: p.url, act: { do: 'switch', id: p.tabId } }))
+    const libRows = lib.slice(0, 5).map((f) => ({ ...fileRow(f), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
     if (src.computer) computer.push(codeStarter(src.repo))
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'tiles', rows: src.home.favorites.slice(0, 8).map((s, i) => siteRow(s, 'Favorites', i)) },
-      { id: 'library', title: 'Library', layout: 'grid', rows: libRows, more: { label: 'Show all', act: { do: 'library' } } },
-      { id: 'pages', title: 'Open pages', layout: 'list', rows: pages },
+      { id: 'library', title: 'Library', layout: 'list', rows: libRows, more: { label: 'Show all', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
       { id: 'recent', title: 'Recent', layout: 'list', rows: src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
     ]
