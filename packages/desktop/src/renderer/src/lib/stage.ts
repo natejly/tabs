@@ -18,6 +18,8 @@ export interface StageItem {
   /** What the item shows, unique within its kind: a canvas/file id, a URL, a panel name. */
   ref: string
   title: string
+  /** The tab's tooltip when the title is not enough (a session's engine and repo). */
+  hint?: string
   /** Unsaved edits: the default `canClose` asks. An item component sets it with `setDirty`. */
   dirty?: boolean
   /** Viewer payload for canvas, file and viewer items. */
@@ -54,7 +56,7 @@ export type StageAction =
   | { t: 'hide' }
   | { t: 'full'; on?: boolean }
   | { t: 'unsplit' }
-  | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'dirty' | 'item'>> }
+  | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
   | { t: 'step'; dir: 1 | -1 }
   | { t: 'recent' }
   | { t: 'ratio'; ratio: number }
@@ -118,7 +120,7 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       const cur = s.items.find((i) => i.id === a.id)
       if (!cur) return s
       const next = { ...cur, ...a.patch }
-      if (next.title === cur.title && next.dirty === cur.dirty && next.item === cur.item) return s
+      if (next.title === cur.title && next.hint === cur.hint && next.dirty === cur.dirty && next.item === cur.item) return s
       return { ...s, items: s.items.map((i) => (i.id === a.id ? next : i)) }
     }
     case 'step': {

@@ -35,6 +35,19 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
   // The session's own tab is open and in front; nothing was asked.
   await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
+  // The tab is named by the task alone; engine and repo are its tooltip.
+  const tab = page.locator('.top-rail .bs-tab.on [role="tab"]')
+  await expect(tab).toHaveAttribute('aria-label', 'Add farewell')
+  await expect(tab).toHaveAttribute('title', 'Claude Code · known-repo', { timeout: 10_000 })
+  // The running card never shows a timer before it counts, and the chip and the line agree.
+  await showChat(page)
+  const run = page.getByRole('group', { name: /^Coding "Add farewell"/ })
+  await expect(run).toBeVisible()
+  const first = await run.innerText()
+  expect(first).toContain('Add farewell') // title and repo are still on the card
+  expect(first).toContain('known-repo')
+  expect(first).not.toMatch(/Starting ·|00:00/)
+  expect(first).not.toMatch(/Running[\s\S]*Starting|Starting[\s\S]*Running/)
   await expect(page.getByText('Choose repo')).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Choose a repo folder' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Allow', exact: true })).toHaveCount(0)
@@ -45,6 +58,10 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
   await showChat(page)
   const card = page.locator('.wg').filter({ hasText: /Let Throwaway work in .*fresh-repo\?/ })
   await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.locator('.wg-title')).toHaveText('Let Throwaway work in fresh-repo?') // the folder name, not its path
+  await expect(card).toContainText('/fresh-repo') // the path is the muted second line, full path on hover
+  await expect(card.locator('[title$="fresh-repo"]')).toHaveCount(1)
+  await expect(card).toContainText('Task: Add notes')
   expect((await sessions()).filter((s) => s.title === 'Add notes')).toHaveLength(0) // nothing starts before Allow
   expect((await call(env, 'GET', '/api/claude-code/config')).repos.map((r: any) => r.label)).not.toContain('fresh-repo')
   await expect(page.getByText('Choose folder')).toHaveCount(0)
