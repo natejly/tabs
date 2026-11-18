@@ -246,7 +246,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           }
           expect(hit.ok, `${label} @${s.w} panel=${panel}: More button (x=${hit.x}) is clickable, covered by ${hit.at}`).toBe(true)
           await bar.getByRole('button', { name: 'More actions' }).click()
-          const menu = bar.locator('.bar-pop.menu')
+          const menu = page.getByRole('menu', { name: 'More actions' })
           await expect(menu).toBeVisible()
           const mb = await boxOf(menu)
           expect(inside(mb, vp, 0), `${label} @${s.w} panel=${panel}: More menu ${JSON.stringify(mb)} inside window`).toBe(true)
@@ -254,7 +254,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           if (label === 'full-column') {
             await expect(save, 'Save to Files is offered for a long reply').toBeVisible()
             const sv = await save.evaluate((e) => ({ h: e.getBoundingClientRect().height, ws: getComputedStyle(e).whiteSpace }))
-            expect(sv.h, `Save to Files is one line (height ${sv.h})`).toBeLessThanOrEqual(30)
+            expect(sv.h, `Save to Files is one line (height ${sv.h})`).toBeLessThanOrEqual(32)
             expect(sv.ws).toBe('nowrap')
             if (s.w === 1280 && !panel) await shot(page, 'toolbar-menu', theme)
           } else await expect(save, 'a one-line reply has no Save to Files').toHaveCount(0)

@@ -22,7 +22,7 @@
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
 }
-.palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .version-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu, .version-list {
+.palette, .toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename, .selection-quote, .thread-menu, .mp-pop, .cc-menu {
   background: var(--overlay-bg);
   border: 1px solid var(--overlay-border);
   box-shadow: var(--overlay-shadow);
@@ -38,7 +38,7 @@
 
 /* Concentric corners: outer radius minus the padding between it and the child. */
 .palette { border-radius: var(--radius-xl); }
-.toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .version-list, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
+.toast, .bar-pop, .slash-pop, .ctx-pop, .thread-menu, .mp-pop, .cc-menu, .dock-pop, .bot-picker, .cmp-suggest, .bench-panel, .rail-rename { border-radius: var(--radius-lg); }
 .quick-card { border-radius: var(--radius-xl); }
 .palette-list li { border-radius: calc(var(--radius-xl) - var(--s-2)); }
 .slash-pop li, .bot-picker li, .cmp-suggest li, .bar-pop button, .thread-opt { border-radius: calc(var(--radius-lg) - var(--s-2)); } /* menu 16, inset 8, item 8 */

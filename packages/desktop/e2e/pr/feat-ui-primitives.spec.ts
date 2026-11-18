@@ -126,6 +126,22 @@ test('popover flips and shifts to stay inside the viewport', async ({ page }) =>
   await expect(pop).toHaveCount(0)
 })
 
+test('PopoverTrigger: opens on click, aria-expanded follows, Escape closes and returns focus, the content can close it', async ({ page }) => {
+  const t = page.getByTestId('p-poptrigger')
+  await expect(t).toHaveAttribute('aria-expanded', 'false')
+  await t.click()
+  const pop = page.getByRole('dialog', { name: 'History' })
+  await expect(pop).toBeVisible()
+  await expect(t).toHaveAttribute('aria-expanded', 'true')
+  await expect(t).toHaveAttribute('aria-controls', (await pop.getAttribute('id'))!)
+  await page.keyboard.press('Escape')
+  await expect(pop).toHaveCount(0)
+  await expect(t).toBeFocused()
+  await t.click()
+  await pop.getByRole('button', { name: 'Close history' }).click()
+  await expect(pop).toHaveCount(0)
+})
+
 test('dialog: widths 400/520/720, radius 16, padding 24, focus trapped, background inert, scroll locked, Escape closes and returns focus', async ({ page }) => {
   for (const [size, w] of [['sm', 400], ['md', 520], ['lg', 720]] as const) {
     const opener = page.getByTestId(`p-dlg-${size}`)
