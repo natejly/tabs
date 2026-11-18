@@ -625,6 +625,7 @@ Pick one from a known list of 2 to 8 options, no search: a 32px trigger that ope
 | `placeholder?` | `string` |  |
 | `setting?` | `string` |  |
 | `className?` | `string` |  |
+| `group?` | `string` | Options sharing a `group` render under that heading (keep them adjacent). |
 
 ```tsx
 <Select label="Model" value={model} options={['fast', 'balanced', 'deep']} onChange={setModel} />
@@ -640,6 +641,23 @@ Searchable pick-one for 9 or more options or a long list: a 32px input that filt
 
 ```tsx
 <Combobox label="Timezone" value={tz} options={zones} onChange={setTz} />
+```
+
+### `Tabs`
+
+Tab strip for switching one panel: role tablist with a tab per item. Tab lands on the selected tab; Left, Right, Home and End move and select. Give the panel `role="tabpanel"` and the `panelId`.
+
+| Prop | Type | Notes |
+|---|---|---|
+| `label` | `string` |  |
+| `value` | `T` |  |
+| `tabs` | `TabItem<T>[]` |  |
+| `onChange` | `(v: T) => void` |  |
+| `panelId?` | `string` |  |
+| `className?` | `string` |  |
+
+```tsx
+<Tabs label="Sections" value={tab} tabs={[{ value: 'general', label: 'General' }, { value: 'memory', label: 'Memory' }]} onChange={setTab} panelId="editor-panel" />
 ```
 
 ### `Tooltip`
