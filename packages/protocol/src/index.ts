@@ -262,9 +262,11 @@ export const autonomyOfStep = (s: PermissionStep): Autonomy => PERMISSION_STEPS.
 export const nextPermissionStep = (s: PermissionStep): PermissionStep => PERMISSION_STEPS[(PERMISSION_STEPS.findIndex((x) => x.id === s) + 1) % PERMISSION_STEPS.length]!.id
 export const ACT_ON_OWN_CONFIRMATION_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets, and anything done after it reads outside content (mail, web pages, fetched files). Routines and background runs still ask.'
 export const needsActConfirmation = (from: PermissionStep, to: PermissionStep): boolean => from !== 'act' && to === 'act'
-/** The step a chat shows: act when Skip is on, else its override, else the global level. */
+/** The step a chat shows: act when Skip is on, else its override, else the global level; Auto only while the reviewer (`autoMode`) is on. */
 export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): PermissionStep {
-  return a?.skipPermissions ? 'act' : a?.autonomy ? stepOfAutonomy(a.autonomy) : stepOfAutonomy(global)
+  if (a?.skipPermissions) return 'act'
+  const step = a?.autonomy ? stepOfAutonomy(a.autonomy) : stepOfAutonomy(global)
+  return step === 'review' && a?.autoMode === false ? 'ask' : step // Auto means the reviewer is on: Normal (reviewer off) reads as Ask first
 }
 /** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (review = the Auto classifier). It always clears Skip permissions, which is its own switch (`skipPatch`). */
 export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: false, autoMode: s === 'review' })
@@ -491,6 +493,8 @@ export interface Agent {
   autonomy?: Autonomy
   /** Auto: a classifier allows, asks or denies each gated call on owner turns; floors always ask. Default for new Bots and new chats. */
   autoMode?: boolean
+  /** `autoMode` as the Bot had it before a per-chat pick (Ask, Act, Skip) changed it; a new chat puts it back. */
+  autoBase?: boolean
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
   allowTools?: string[]
   lastHeartbeatAt?: number
