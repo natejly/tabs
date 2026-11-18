@@ -5,8 +5,10 @@ import { denyNonOwner } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { handlers, needCard } from './card.js'
 import { act, createMission, doneDecision, forkMission, haltMissions, onTurnDone, patchMission, pauseMission, paused, recoverMissions, replanDecision, resumeMission, reviewStep, schedule, startMission, stopMission, stopTicks, tick, tuning, turnNote } from './runner.js'
-import { getMission, missions, viewOf } from './store.js'
+import { getMission, missionOfSession, missions, viewOf } from './store.js'
 import { missionTools } from './tools.js'
+
+const MISSION_TOOLS = new Set(missionTools.map((t) => t.name))
 
 const budget = z.object({ totalUsd: z.number().positive().max(100_000).optional(), dailyUsd: z.number().positive().max(100_000).optional() })
 const stepIn = z.object({
@@ -41,7 +43,13 @@ const plugin: PluginManifest = {
   collections: ['missions', 'mission_events'],
   widgets: { 'missions.need': needCard },
   ownsSession: (ctx, sid) => missions(ctx).list().some((m) => m.leadThreadId === sid || m.plan.some((s) => s.sessionId === sid)),
-  denyTool: (ctx, t, def) => (!def.readOnly && paused(ctx, t.mSessionId) ? 'Mission paused: the owner paused or stopped this mission, so this action did not run. Do not retry it.' : undefined),
+  denyTool: (ctx, t, def) => {
+    if (def.readOnly) return undefined
+    if (paused(ctx, t.mSessionId)) return 'Mission paused: the owner paused or stopped this mission, so this action did not run. Do not retry it.'
+    // Step turns run as the owner's (initiator 'user'), so the Bot's Skip permissions would waive every card here too. Skip is for the chat the owner is watching, not an unattended step that reads colleagues' outputs.
+    if (ctx.agents.get(t.agent.id)?.skipPermissions && !MISSION_TOOLS.has(def.name) && missionOfSession(ctx, t.mSessionId)) return `Skip permissions is on for ${t.agent.name}, and mission steps never run under Skip, so this action did not run. Say so in mission_step_done; the owner turns Skip off to let the step run with approvals.`
+    return undefined
+  },
   async notes(ctx, _agent, m) {
     const text = m.t ? turnNote(ctx, m.t.mSessionId) : undefined
     return text ? { text } : undefined
