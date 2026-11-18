@@ -19,7 +19,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
-import { reactTools } from './react.js'
+import { dropEmojiEcho, reactTools } from './react.js'
 import { skillRoutes } from './skillroutes.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
@@ -39,6 +39,7 @@ const core: PluginManifest = {
   tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, submitPlan, ...reactTools, ...ctxTools],
   hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
+  turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
   defaultEnabled: true,
   guide: CORE_GUIDE,
   migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },

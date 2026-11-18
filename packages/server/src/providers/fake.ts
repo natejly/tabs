@@ -7,7 +7,7 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: with `steps`, the text said after the last step (default Done.). */ final?: string; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -42,7 +42,7 @@ export function createFakeClaude(): ClaudeClient {
           const rounds = req.messages.slice(req.messages.length - prompt).filter((m) => m.role === 'assistant').length
           const step = e.steps![rounds]
           if (step?.holdMs) await hold(step.holdMs, req.signal)
-          if (!step) { h.start('text'); h.delta('text', 'Done.'); return msg(req, [{ type: 'text', text: 'Done.', citations: null }], 'end_turn', 1) }
+          if (!step) { const t = e.final ?? 'Done.'; h.start('text'); h.delta('text', t); return msg(req, [{ type: 'text', text: t, citations: null }], 'end_turn', 1) }
           // Test only: "$snapshotId" in a step's input becomes the snapshotId the previous tool result printed (read_page/find), so a script can click and type.
           const prev = [...req.messages].reverse().find((m) => m.role === 'user' && Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result'))
           const snap = /snapshotId: (s[a-z0-9]+)/.exec(JSON.stringify(prev?.content ?? ''))?.[1] ?? ''
