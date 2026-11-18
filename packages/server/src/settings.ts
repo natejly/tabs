@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
@@ -301,7 +301,7 @@ export class SettingsStore {
     return out
   }
 
-  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
+  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
   migrateOpenAiModels(): void {
     const raw = kvGet(this.db, 'settings')
     if (!raw) return
@@ -408,7 +408,7 @@ export class SettingsStore {
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
-    const chosen = m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    const chosen = (m === DEFAULT_MODEL || m === LEGACY_DEFAULT_MODEL) && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
     return knownModelProvider(chosen) ? chosen : DEFAULT_MODEL
   }
 

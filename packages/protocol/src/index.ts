@@ -40,7 +40,11 @@ export const SURFACE_TITLES: Record<Surface, string> = {
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
-export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+/** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
+export const DEFAULT_MODEL = 'anthropic:claude-opus-5-5'
+/** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
+export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
+/** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
 export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'bot'] as const

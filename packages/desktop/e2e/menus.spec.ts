@@ -171,7 +171,7 @@ test.describe('select-like controls', () => {
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     await openSettingsPage(page, 'Models')
-    const model = page.locator('.settings-body').getByRole('combobox', { name: 'Default model', exact: true }) // not .first() of the optgroup selects: the Background model renders before the provider list loads and has 4 options
+    const model = page.locator('.settings-body').getByRole('combobox', { name: 'Main model', exact: true }) // not .first() of the optgroup selects: the Background model renders before the provider list loads and has 4 options
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)
     await sweepSelects(page, page.locator('.settings-body'))

@@ -148,8 +148,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('routines.run-now', 'Run a check now', 'advanced/server', { tier: 'dev', kw: ['sweep'] }),
 
   // Models (the Models page; per-Bot models live on Bots)
-  e('models.default', 'Main model', 'models', { scope: 'bot', key: 'model', kw: ['llm', 'claude', 'gpt'] }),
-  e('models.reviewer', 'Background model', 'advanced', { key: 'reviewerModel', kw: ['cheap model', 'quick checks', 'titles', 'auto approval', 'safety check', 'risky actions', 'reviewer'], was: ['Safety check model', 'Reviewer', 'Reviewer model', 'Activity line model', 'Quick checks', 'Quick check model'] }),
+  e('models.default', 'Main model', 'models', { key: 'model', kw: ['llm', 'claude', 'gpt', 'default model'], was: ['Default model'] }),
+  e('models.reviewer', 'Background model', 'models', { key: 'reviewerModel', kw: ['cheap model', 'quick checks', 'titles', 'auto approval', 'safety check', 'risky actions', 'reviewer'], was: ['Safety check model', 'Reviewer', 'Reviewer model', 'Activity line model', 'Quick checks', 'Quick check model'] }),
   e('models.effort', 'Thinking effort', 'advanced', { key: 'effort', kw: ['thinking', 'reasoning', 'effort'], was: ['Effort'] }),
   e('models.per-bot', 'Bot models', 'bot/model', { scope: 'bot', kw: ['override', 'model per bot'], was: ['Per Bot'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
