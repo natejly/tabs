@@ -173,7 +173,6 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Health (System)
   e('health.checklist', 'Bot computer checklist', 'advanced/engines', { tier: 'dev', cond: true, scope: 'mac', kw: ['docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
-  e('health.attention', 'Needs attention', 'general', { cond: true, kw: ['errors', 'failed', 'problems', 'health'] }),
   e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
   e('health.local-exec', 'Commands on this Mac', 'advanced/tuning', { tier: 'dev', scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
@@ -247,6 +246,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Waiting on you', was: ['inbox', 'requests'], where: 'Removed: waiting Bots ask in their chat' },
   { label: 'Check-in options', was: ['check-in options', 'checkin schema'], where: 'Removed: each Bot has its own check-in settings' },
   { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },
+  { label: 'Needs attention', was: ['errors', 'failed', 'problems', 'health'], where: 'Removed from General: errors are under Dev mode, Server and logs' },
   { label: 'Bot picker on Memory', was: ['memory bot'], where: 'Memory is on each Bot' },
 ]
 

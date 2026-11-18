@@ -6,6 +6,7 @@ import { log } from '../../log.js'
 import { accounts, net, sealRefresh } from '../google/client.js'
 import { pickAll, pickReadable } from '../google/accounts.js'
 import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import proactive from './index.js'
 import type { Signal } from './rules.js'
@@ -148,7 +149,7 @@ test('sweepDue honors the interval, and one idle check-in follows a quiet stretc
     assert.equal(sweepDue(ctx, NOW + 2 * HOUR), false)
     assert.equal(sweepDue(ctx, NOW + 3 * HOUR), true)
     setConfig(ctx, { ...getConfig(ctx), everyHours: 12 })
-    recordOwnerMessage(ctx, 'a', 'hello there', NOW + HOUR)
+    recordOwnerMessage(ctx, NOW + HOUR)
     assert.equal(sweepDue(ctx, NOW + 5 * HOUR), false)
     assert.equal(sweepDue(ctx, NOW + 8 * HOUR), true)
     await runSweep(ctx, NOW + 8 * HOUR)
@@ -156,15 +157,23 @@ test('sweepDue honors the interval, and one idle check-in follows a quiet stretc
   })
 })
 
-test('the same ask on three different days becomes one routine offer, once', async () => {
+test('migrate drops the retired repeat-offer log and dismisses only its open routine cards', async () => {
   await run(async ({ ctx, main }) => {
-    for (const d of [0, 1, 2]) recordOwnerMessage(ctx, main, 'Summarize my unread newsletters!', NOW - d * 24 * HOUR)
-    await runSweep(ctx, NOW)
-    await runSweep(ctx, NOW + HOUR)
-    const open = ctx.suggestions.list(main, 'open')
-    assert.equal(open.length, 1)
-    assert.equal(open[0]!.kind, 'routine')
-    assert.equal(ctx.scheduler.list(main).length, 0)
+    const agent = ctx.agents.get(main)!
+    const t = { agent, tAgentId: main, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
+    const mk = (name: string, cron: string, reason: string) => ctx.suggestions.create(t, turn, { kind: 'routine', name, prompt: name, cron }, reason)
+    const offer = mk('summarize my unread newsletters', '0 9 * * *', 'You asked this on 3 different days. Run it every morning? x')
+    const other = mk('check the build', '0 9 * * *', 'A background task finished') // same name and cron as a pattern record, but not this feature's reason
+    kvSet(ctx.db, 'proactive:msgs', '{}')
+    nudges(ctx).put({ id: 'pattern:abc', agentId: main, kind: 'pattern' as never, source: 'app' as never, title: 'summarize my unread newsletters', why: 'Repeated ask', next: '', at: NOW, fp: '', status: 'handled', near: false, firstSeenAt: NOW, surfacedAt: NOW, updatedAt: NOW })
+    nudges(ctx).put({ id: 'pattern:def', agentId: main, kind: 'pattern' as never, source: 'app' as never, title: 'check the build', why: 'Repeated ask', next: '', at: NOW, fp: '', status: 'handled', near: false, firstSeenAt: NOW, surfacedAt: NOW, updatedAt: NOW })
+    await proactive.migrate!(ctx)
+    await proactive.migrate!(ctx) // idempotent
+    assert.equal(ctx.suggestions.get(offer.id)!.status, 'dismissed')
+    assert.equal(ctx.suggestions.get(other.id)!.status, 'open')
+    assert.equal(kvGet(ctx.db, 'proactive:msgs'), undefined)
+    assert.equal(nudges(ctx).list().filter((n) => n.id.startsWith('pattern:')).length, 0)
   })
 })
 

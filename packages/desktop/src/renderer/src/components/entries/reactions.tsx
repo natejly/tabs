@@ -20,12 +20,14 @@ function scrollToEntry(id: string) {
   setTimeout(() => el.classList.remove('entry-flash'), 2200)
 }
 
-/** One-line quote of the replied-to message above a bubble; click jumps to it. Nothing when the target is not loaded. */
+/** iMessage-style mini bubble above a reply, in the quoted message's own style and side, hooked to the reply; click jumps to the original. Nothing when the target is not loaded. */
 export function QuoteLine({ replyTo }: { replyTo?: string }) {
   const { entries } = useContext(ChatEntries)
   const q = quoteOf(entries, replyTo)
   if (!q || !replyTo) return null
-  return <Tip label={q}><button type="button" className="quote-line truncate" onClick={() => scrollToEntry(replyTo)}>{q}</button></Tip>
+  const b = entries.find((e) => e.entryId === replyTo)?.body
+  const side = b?.kind === 'user_message' && !b.from ? 'user' : 'agent'
+  return <Tip label={quoteOf(entries, replyTo, 2000)!}><button type="button" className={`quote-line q-${side}`} onClick={() => scrollToEntry(replyTo)}><span className="q-text">{q}</span></button></Tip>
 }
 
 /** Pills under a bubble: the owner's toggle on click; the Bot's are marked and read-only. */
