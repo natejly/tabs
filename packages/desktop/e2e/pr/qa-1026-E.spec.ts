@@ -25,7 +25,7 @@ test('md fullscreen: view switch, live preview edit, file menu export, no Source
   for (const b of ['Live preview', 'Side by side', 'History', 'Source', 'View source']) expect(mdButtons).not.toContain(b) // View | Edit is a segmented toggle (radios), the rest is in the Share menu
   await expect(full.getByRole('radio', { name: 'Edit' })).toBeVisible()
   await openViewerMenu(full)
-  const mdItems = await page.getByRole('menuitem').allInnerTexts()
+  const mdItems = await page.getByRole('menuitem').or(page.getByRole('menuitemcheckbox')).allInnerTexts() // Side by side is a menuitemcheckbox
   for (const b of ['Side by side', 'Rename', 'Download']) expect(mdItems.map((t) => t.trim())).toContain(b)
   for (const b of ['Live preview', 'History', 'Source', 'View source', 'Edit']) expect(mdItems.map((t) => t.trim())).not.toContain(b) // history is the version chip
   await page.keyboard.press('Escape')
@@ -34,7 +34,7 @@ test('md fullscreen: view switch, live preview edit, file menu export, no Source
   const img = full.locator('img').first()
   await expect(img).toHaveCSS('width', '120px') // |120 sizing syntax
   // file menu
-  const more = full.getByRole('button', { name: /^Share/ })
+  const more = full.getByRole('button', { name: /^(Share|More$)/ }) // a Stage tab's header calls it More
   await expect(more).toHaveCount(1)
 })
 

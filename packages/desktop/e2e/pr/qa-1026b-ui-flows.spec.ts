@@ -51,9 +51,8 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
 
 test('Mod+F inside a file editor does not hijack into the switcher', async ({ page }) => {
   const main = await openLibraryFile(page, 'Bot 01', 'notes.md')
-  await main.getByRole('radio', { name: 'Edit' }).click()
-  await viewerMenu(page, main, 'Side by side') // the source editor beside the preview
-  await main.getByLabel('Edit notes.md').click()
+  await viewerMenu(page, main, 'Side by side') // the source editor beside the preview (it renders outside the file pane, so look on the page)
+  await page.getByLabel('Edit notes.md').click()
   await page.keyboard.press(`${MOD}+f`)
   await page.waitForTimeout(400)
   await expect(page.getByRole('dialog', { name: 'Open anything' })).toHaveCount(0)
