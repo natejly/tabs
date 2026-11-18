@@ -53,6 +53,8 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .tr-back, .tr-fwd { width: 28px; height: 28px; padding: 0; flex: none; }
 .tr-back svg { transform: rotate(180deg); }
 .top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 32px; max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
+.top-rail:not([data-layout='hidden']) .tr-right { min-width: 164px; justify-content: flex-end; } /* room for Hand to, More, full screen, layout and close even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
+.tr-back:disabled, .tr-fwd:disabled { opacity: .35; }
 .top-rail .bs-tab.field { flex-direction: row; gap: 0; /* the global .field (styles.css) is a column with a gap: the address field and the × stacked and overflowed the chip */ } /* same 160px as every chip (no wider field chip) */
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
 .bs-field { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-1); padding: 0 2px 0 var(--s-2); color: var(--text); }
