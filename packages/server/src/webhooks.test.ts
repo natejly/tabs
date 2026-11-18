@@ -10,7 +10,7 @@ import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 const mk = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
   const claude = new FakeClaude(script)
   const m = makeCtx(claude)
-  m.ctx.settings.put({ allowWebhooks: true })
+  m.ctx.settings.put({ allowWebhooks: true }, 'owner')
   const main = m.ctx.agents.ensureMain().id
   const r = m.ctx.scheduler.create(main, { name: 'Hook', prompt: 'look at the event', trigger: { kind: 'webhook' } })
   const secret = open(m.ctx.cfg.dataRoot, (m.ctx.scheduler.get(r.id) as unknown as { webhookSealed: string }).webhookSealed)
@@ -42,7 +42,7 @@ test('webhook auth: correct secret is 202 and runs; every other failure is the s
     t.ctx.scheduler.update(t.r.id, { paused: true })
     assert.equal((await t.post()).status, 404)
     t.ctx.scheduler.update(t.r.id, { paused: false })
-    t.ctx.settings.put({ allowWebhooks: false })
+    t.ctx.settings.put({ allowWebhooks: false }, 'owner')
     assert.equal((await t.post()).status, 503)
     // plugin routes still need the owner token
     assert.equal((await t.app.request('/api/apps/notify')).status, 401)

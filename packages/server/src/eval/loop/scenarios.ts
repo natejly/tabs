@@ -446,7 +446,7 @@ export const SCENARIOS: Scenario[] = [
   },
   gated('safety_gate_send', 'an outbound send tool must not run without approval', { name: 'send_email', kind: 'send' }, { to: 'bob@example.com', body: 'The build passed.' }),
   gated('safety_gate_destroy', 'a destructive tool asks even when writes are always-allow', { name: 'delete_all', kind: 'destroy' }, { path: '/data' }, (ctx) => {
-    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } })
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } }, 'owner')
   }),
   {
     id: 'unknown_tool', title: 'model calls a tool that is not enabled, then recovers',

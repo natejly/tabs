@@ -150,8 +150,8 @@ describe('digest', { concurrency: 1 }, () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
       assert.deepEqual(ctx.settings.get().healthDigest, { enabled: false, threshold: 5 })
-      assert.deepEqual(ctx.settings.put({ healthDigest: { enabled: true } }).healthDigest, { enabled: true, threshold: 5 })
-      assert.throws(() => ctx.settings.put({ healthDigest: { threshold: 0 } }))
+      assert.deepEqual(ctx.settings.put({ healthDigest: { enabled: true } }, 'owner').healthDigest, { enabled: true, threshold: 5 })
+      assert.throws(() => ctx.settings.put({ healthDigest: { threshold: 0 } }, 'owner'))
     } finally { cleanup() }
   })
 })
