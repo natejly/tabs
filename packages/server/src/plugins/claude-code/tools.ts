@@ -15,7 +15,7 @@ import { git } from './git.js'
 import { ghProblem } from './gh.js'
 import { measuredLine, prLine } from './facts.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
-import { botGive, botTake, drives, ownerHolds, heldElsewhere, refusalFor, visibleTo } from './control.js'
+import { botGive, botTake, drives, ownerHolds, clashOf, startCwd, refusalFor, visibleTo } from './control.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
@@ -27,7 +27,7 @@ const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boole
 /** A Bot's message, finish or stop on a session the owner drives: refused in plain words, thrown so no approval card is raised. */
 const notDriving = (c: Pick<ToolCtx, 'ctx' | 't'>, s: Rec): void => { const r = refusalFor(c.ctx, s, c.t.agent.id); if (r) throw new Error(`Not sent: ${r.error}`) }
 /** A start on a worktree or SDK session another party holds is refused: a second worker would fight the holder. */
-const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const h = heldElsewhere(c.ctx, c.t.agent.id, cwd, resume); if (h) throw new Error(`Not started: ${cwd && h.cwd === cwd ? 'that worktree' : 'that session'} belongs to "${h.title}" (${controlOf(h).holder === 'owner' ? 'the owner is driving it' : 'another Bot drives it'}). Ask the owner; a second worker there would collide.`) }
+const noClash = (c: Pick<ToolCtx, 'ctx' | 't'>, cwd: string | undefined, resume: string | undefined): void => { const why = clashOf(c.ctx, c.t.agent.id, cwd, resume); if (why) throw new Error(`Not started: ${why}.`) }
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...c.turn.sources])]; save(c.ctx, r) }
 /** Worker output is untrusted content whatever it read (we do not detect that): the turn and the chat are tainted like a web read, with 'claude-code' plus the sources of the turns that started or steered it. An outbound call here or in the next owner turn needs its card. */
@@ -148,7 +148,7 @@ export const codeTools: ToolDef[] = [
     // The card must say what the owner's approval authorises: fix the branch name now and resolve whether it may open a PR. Anything unclear is refused here, before a card.
     async prepare(i, c) {
       const act = actionOf(i)
-      const { _sensitive: _never, _takeover: _no, ...clean } = i // the model never supplies the takeover class
+      const { _sensitive: _never, _takeover: _no, _holder: _nh, ...clean } = i // the model never supplies the takeover class
       if (act === 'message' || act === 'finish') {
         const s = which(c, i.session)
         notDriving(c, s)
@@ -158,7 +158,8 @@ export const codeTools: ToolDef[] = [
       if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); if ('s' in s) notDriving(c, s.s); return clean }
       if (act === 'take' || act === 'give') {
         const s = which(c, i.session)
-        return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'take' && !drives(s, c.t.agent.id) ? TAKEOVER : {}) }
+        if (act === 'take' && drives(s, c.t.agent.id)) throw new Error(`You already drive "${s.title}"; there is nothing to take.`) // thrown here, so no card (skipApproval is for built-ins only)
+        return { ...clean, session: s.id, about: `"${s.title}" in ${s.repoId}`, ...(act === 'take' && !drives(s, c.t.agent.id) ? { ...TAKEOVER, _holder: controlOf(s).holder === 'owner' ? 'the owner' : (c.ctx.agents.get(controlOf(s).botId ?? '')?.name ?? 'another Bot') } : {}) }
       }
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
@@ -176,7 +177,7 @@ export const codeTools: ToolDef[] = [
       const mapped = { ...rest, engine: eng, ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
       const w = opt(q.worktree)
-      if (repo) noClash(c, w === 'none' ? repo.path : w && w !== 'new' ? w : undefined, opt(q.resume))
+      if (repo) noClash(c, startCwd(repo.path, w, opt(q.resume)), opt(q.resume)) // the same default create() uses
       if (!repo || opt(q.resume) || (w && w !== 'new')) return mapped
       const branch = defaultBranch(opt(q.title) ?? String(q.prompt ?? '').trim().split('\n')[0]!.slice(0, 60))
       const why = await git(repo.path, ['remote', 'get-url', 'origin']).then(() => ghProblem(), () => 'There is no origin remote')
@@ -185,7 +186,7 @@ export const codeTools: ToolDef[] = [
     summary: (i, x) => {
       const act = actionOf(i)
       if (act === 'stop') return `Stop coding session ${String(i.session ?? '')}`.trim()
-      if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from the owner, who is driving it`
+      if (act === 'take') return `Take over coding session ${String(i.about ?? i.session)} from ${String(i._holder ?? 'its holder')}, who is driving it`
       if (act === 'give') return `Give coding session ${String(i.about ?? i.session)} to the owner`
       if (act === 'message') return `Message coding session ${String(i.about ?? i.session)}`
       if (act === 'finish') return `Finish coding session ${String(i.about ?? i.session)}: commit, push its task branch and open the pull request when allowed`
@@ -240,7 +241,7 @@ export const codeTools: ToolDef[] = [
       }
       const repo = r.repo
       const wt = opt(i.worktree)
-      noClash(c, wt === 'none' ? repo.path : wt && wt !== 'new' ? wt : undefined, resume)
+      noClash(c, startCwd(repo.path, wt, resume), resume)
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
