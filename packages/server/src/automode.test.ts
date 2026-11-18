@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { ALLOW_BAR, AUTO_CACHE_MS, UNAVAILABLE, autoClock, autoFloor, classify, clearAutoCache } from './automode.js'
+import { Agents } from './agents.js'
+import { chatStep, chatStepPatch, skipPatch } from '@boathouse/protocol'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
@@ -223,4 +225,26 @@ test('an Auto ask on an auto-review surface is a card; the old reviewer is never
       assert.deepEqual(s.fake.reviews.map((r) => r.source), ['auto-mode']) // the classifier is the only model check; the old reviewer is never called
     } finally { s.done() }
   }
+})
+
+test('mode truth: picking Act or Skip then New chat gives back the Auto the Bot had; a restart leaves Skip as Ask first', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.create({ name: 'A' })
+    assert.equal(a.autoMode, true)
+    ctx.agents.update(a.id, chatStepPatch('act'))
+    assert.equal(ctx.agents.get(a.id)!.autoMode, false)
+    ctx.agents.update(a.id, chatStepPatch('ask')) // a second pick must not overwrite what the Bot had before
+    assert.equal(ctx.agents.fresh(a.id).autoMode, true, 'a new chat inherits the Bot\'s own Auto, not the flag Act left behind')
+    // an explicit Normal (autoMode false, no per-chat pick) still survives New chat
+    const n = ctx.agents.create({ name: 'N', autoMode: false })
+    assert.equal(ctx.agents.fresh(n.id).autoMode, false)
+    // Skip, then a restart: the same state as picking Ask first by hand
+    const s = ctx.agents.create({ name: 'S' })
+    ctx.agents.update(s.id, skipPatch())
+    const after = new Agents(ctx.db, ctx.hub, ctx.tx).get(s.id)!
+    assert.deepEqual([after.skipPermissions, after.autonomy, after.autoMode], [undefined, 'careful', false])
+    assert.equal(chatStep(after, 'high'), 'ask')
+    assert.equal(ctx.agents.fresh(s.id).autoMode, true) // and the next new chat is Auto again
+  } finally { cleanup() }
 })
