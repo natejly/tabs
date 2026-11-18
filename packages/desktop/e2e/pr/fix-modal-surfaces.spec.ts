@@ -38,10 +38,10 @@ test('modal-like surfaces are opaque and share one scrim', async ({ page, theme 
   await bot.click()
   const ta = page.locator('.composer textarea').first()
   await ta.fill('/')
-  await surface(page, 'slash-pop', '.slash-pop', theme)
+  await surface(page, 'slash-pop', '.slash-list', theme)
   await ta.fill('')
   await page.locator('.mp-trigger').first().click()
-  await surface(page, 'model-picker', '.mp-pop', theme)
+  await surface(page, 'model-picker', '.mp-card', theme)
   await esc()
   // toast: sileo draws the surface as an SVG fill, so check the fill is opaque rather than a CSS background
   await page.keyboard.press('ControlOrMeta+Shift+t')

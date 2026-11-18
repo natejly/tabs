@@ -59,8 +59,8 @@
 .chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--surface-hover); color: var(--text-2); }
 .chat .tool-group-label { color: var(--text); font-weight: 500; white-space: nowrap; }
 .chat .tool-group-note { opacity: 1; max-width: 48ch; }
-.chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bot); }
-.chat .tool-dot.running { animation: dot-pulse 1.4s ease-in-out infinite; }
+.chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); } /* done is neutral: a red Bot's finished group must not read as failed */
+.chat .tool-dot.running { background: var(--bot); animation: dot-pulse 1.4s ease-in-out infinite; }
 .chat .tool-dot.waiting { background: var(--needs); }
 .chat .tool-dot.failed { background: var(--bad); }
 .chat .tool-group-head .chev:not(.lead-chev) { margin-left: auto; }
@@ -82,8 +82,8 @@
 @container (max-width: 760px) { .chat .chat-jump { right: auto; left: 50%; translate: -50% 0; } }
 
 /* ---- slash menu (F22): 32px rows, 360px wide ---- */
-.chat .slash-pop { max-width: 360px; align-self: flex-start; }
-.chat .slash-pop li:not(.pop-foot) { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
+.slash-opts > [role='option'] { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
 
 /* the transcript's bottom room follows the composer once a draft grows it past 168px (Composer sets --composer-h), so a card pinned above the composer stays clear of it */
 .chat .transcript.transcript { padding-bottom: max(168px, calc(var(--composer-h, 0px) + 24px)); scroll-padding-bottom: max(168px, calc(var(--composer-h, 0px) + 24px)); }
+.chat .tool-group-failed { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; }

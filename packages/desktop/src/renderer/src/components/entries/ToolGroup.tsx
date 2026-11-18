@@ -6,7 +6,7 @@ import { Markdown } from '../Markdown'
 import { Collapse } from './Collapse'
 import { Thinking } from './EntryView'
 import { EntryView } from './EntryView'
-import { ToolCard } from './ToolCard'
+import { describeTool, ToolCard } from './ToolCard'
 
 /** Leading slot: a neutral dot swaps to the chevron on hover, focus and open (CSS). A state dot (running, waiting, failed) never hides, so those rows keep a trailing chevron. */
 function Lead({ open, state }: { open: boolean; state?: string }) {
@@ -27,7 +27,10 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
   if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
   const running = tools.some((t) => t.body.status === 'running')
   const waiting = tools.some((t) => t.body.status === 'pending_approval')
-  const failed = tools.filter((t) => t.body.status === 'error').length
+  const failedTools = tools.filter((t) => t.body.status === 'error')
+  const failed = failedTools.length
+  // One failure is named ("pnpm migrate failed"); several stay a count.
+  const failedText = failed === 1 ? (() => { const d = describeTool(failedTools[0].body); const n = d.preview.replace(/^\$ /, '').trim() || d.label; return `${n} failed` })() : `${failed} failed`
   const state = running ? 'running' : waiting ? 'waiting' : failed ? 'failed' : undefined
   return (
     <div className="tool-group">
@@ -37,7 +40,7 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
         {note && <span className="tool-group-note">{note}</span>}
         {running && <span className="spinner sm" role="img" aria-label="Running" />}
         {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
-        {failed > 0 && <span className="badge bad">{failed} failed</span>}
+        {failed > 0 && <span className="badge bad tool-group-failed" title={failedText}>{failedText}</span>}
         {state && <Trail open={open} />}
       </button>
       <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} />

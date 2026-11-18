@@ -477,7 +477,7 @@ export class Loop {
     const agent = ctx.agents.get(req.agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
-    if (req.sessionId && req.sessionId !== agent.currentSessionId) throw new HttpError(409, 'This chat is read-only.')
+    if (req.sessionId && req.sessionId !== agent.currentSessionId && !ctx.plugins.list().some((p) => p.ownsSession?.(ctx, req.sessionId!))) throw new HttpError(409, 'This chat is read-only.')
     if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
     const initiator = req.initiator ?? 'user'
     if (initiator === 'user' || initiator === 'agent') ctx.agents.touch(agent.id)
@@ -1794,10 +1794,16 @@ export class Loop {
       if (down) return finish('error', `${u.name} is unavailable right now: ${down.st.state === 'needs_connection' ? ctx.plugins.connectNote(down.m, down.st.hint) : `${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'})`}. It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
     }
     if (!def) {
-      const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && d.when?.(ctx, t.agent) === false)
+      const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && d.when?.(ctx, t.agent, t.mSessionId) === false)
       if (hidden) return finish('error', `${u.name} is off for you right now: ${hidden.whenNot ?? 'a setting or a missing key turns it off'}. It is not a permission denial; tell the owner if it is needed.`, true)
     }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
+    // A plugin may refuse a call (a paused mission): the reason goes back to the model as a tool error.
+    for (const m of ctx.plugins.list()) {
+      let why: string | undefined
+      try { why = m.denyTool?.(ctx, t, def) } catch (e) { log.error('plugin', `[plugin ${m.id}] denyTool failed: ${errMsg(e)}`) }
+      if (why) return finish('error', why, true)
+    }
 
     if ((isMacHostTool(def, snap.owner.get(u.name)) || def.ownerMac) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
 
@@ -1882,7 +1888,7 @@ export class Loop {
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, taint: !!tainted && (outbound || onMacSurface(ctx, snap.owner.get(u.name), gateSurface)), ...(autoVet ? { autoOnly: true } : {}),
             skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
-            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input),
+            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
           })
           if (!skip) {

@@ -4,14 +4,15 @@ import { isPublicSuffix, registrableDomain, type ChromeCookie, type OwnerLoginIn
 import { PROFILE_RE, WIN_EPOCH_S, decryptValue } from '@boathouse/protocol/chromecrypto'
 import { randomUUID } from 'node:crypto'
 import { isWebUrl } from '../shared/webUrl'
+import { favoriteTitle, looksLikeUrl } from '../shared/siteName'
 import { jarDetails } from './webGuard'
 
 export interface OwnerLogin { id: string; origin: string; username: string; password: string }
 /** What main keeps, sealed with Electron safeStorage in one file. `cookies` are names and addresses only (no values), kept so "Remove imported Chrome data" can take them back out. */
 /** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
 export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
-export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[] }
-export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [] })
+export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string> }
+export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
 export const HISTORY_DAYS = 90
 export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }
 
@@ -92,7 +93,7 @@ export function bookmarksOf(json: string): OwnerSite[] {
 }
 
 /** The favorites: the bookmarks-bar items only, in Chrome's order (what the Open box lists). */
-export const favoritesOf = (store: Pick<OwnerStore, 'bookmarks'>, limit = 12): OwnerSite[] => store.bookmarks.filter((b) => b.bar).slice(0, limit).map((b) => ({ kind: b.kind, title: b.title, url: b.url, at: b.at, bar: true }))
+export const favoritesOf = (store: Pick<OwnerStore, 'bookmarks'>, limit = 12): OwnerSite[] => store.bookmarks.filter((b) => b.bar).slice(0, limit).map((b) => ({ kind: b.kind, title: favoriteTitle(b.title, b.url), url: b.url, at: b.at, bar: true }))
 
 /** `urls` rows (newest first) to history rows: the last 90 days, web addresses only. */
 export function historyOf(rows: Row[], nowMs: number): HistoryRow[] {
@@ -113,14 +114,32 @@ const siteOf = (host: string): string => registrableDomain(host.replace(/^www\./
 /** What the renderer is told about a saved login: where and which account. The password is not a field of this type. */
 export const loginInfo = (l: OwnerLogin): OwnerLoginInfo => ({ id: l.id, site: siteOf(hostOf(l.origin)), host: hostOf(l.origin), username: l.username })
 
-/** A login may be offered or filled on a page only when the page is https and its host is the login's host or shares its registrable domain (never a substring: evil-example.com is not example.com). */
-export function loginMatches(l: { origin: string }, pageUrl: string): boolean {
+const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/
+/** A page's host when a login may be offered or filled there: https, or plain http on this Mac itself (a secure context, and nothing crosses a network). No address with a user or password in it. */
+export function siteHost(pageUrl: string): string | null {
   let u: URL
-  try { u = new URL(pageUrl) } catch { return false }
-  if (u.protocol !== 'https:' || u.username || u.password) return false
-  const a = u.hostname.toLowerCase(), b = hostOf(l.origin)
-  return !!b && (a === b || (registrableDomain(a) === registrableDomain(b) && /\./.test(registrableDomain(a))))
+  try { u = new URL(pageUrl) } catch { return null }
+  if (u.username || u.password || !(u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.test(u.hostname)))) return null
+  return u.hostname.toLowerCase()
 }
+/** The same host, or one registrable domain (never a substring: evil-example.com is not example.com). */
+const hostsMatch = (a: string, b: string): boolean => !!b && (a === b || (registrableDomain(a) === registrableDomain(b) && /\./.test(registrableDomain(a))))
+
+/** A login may be offered or filled on a page only when the page passes siteHost and shares the login's host or registrable domain. */
+export function loginMatches(l: { origin: string }, pageUrl: string): boolean {
+  const a = siteHost(pageUrl)
+  return !!a && hostsMatch(a, hostOf(l.origin))
+}
+
+/** What "bring this site from Chrome" keeps of a read: the cookies and saved logins for the page's site, nothing else. */
+export function forSite<L extends { origin: string }>(pageUrl: string, cookies: ChromeCookie[], logins: L[]): { cookies: ChromeCookie[]; logins: L[] } {
+  const a = siteHost(pageUrl)
+  if (!a) return { cookies: [], logins: [] }
+  return { cookies: cookies.filter((c) => hostsMatch(a, c.host.replace(/^\./, '').toLowerCase())), logins: logins.filter((l) => loginMatches(l, pageUrl)) }
+}
+
+/** The page script that says whether a sign-in form (a visible password field) is showing. Runs in the isolated world and returns only true or false. ponytail: a username-only first step (no password field yet) is not detected. */
+export const LOGIN_FORM_SCRIPT = `(() => [...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }))()`
 
 /** The page script for one fill. Runs in an isolated world (its own copy of the DOM wrappers: the page's scripts cannot see its variables or patched setters). Returns only a status word. */
 export function fillScript(username: string, password: string): string {
@@ -199,13 +218,43 @@ export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: 
   return { rows, ...(inline ? { inline } : {}) }
 }
 
-/** What the Open box shows before anything is typed: the first bookmarks as favorites, and the latest distinct visited pages. Empty when nothing is imported. */
+const AUTH_HOST = /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|appleid\.apple\.com|idmsa\.apple\.com|signin\.aws\.amazon\.com|id\.atlassian\.com|[^.]+\.okta(preview)?\.com|[^.]+\.auth0\.com|[^.]+\.onelogin\.com)$/i
+const AUTH_PATH = /\/(signin|sign-in|sign_in|login|log-in|logout|logoff|signout|sign-out|oauth2?|sso|saml|callback|consent|authorize)(\/|$)|accountchooser/i
+const AUTH_PARAM = /[?&](continue|redirect_uri|return_to|returnto|next|redirect_url)=/i
+/** A sign-in or redirect step, not a page the owner wanted: known identity hosts, sign-in paths, and addresses carrying a redirect target. */
+export function isAuthPage(url: string): boolean {
+  let u: URL
+  try { u = new URL(url) } catch { return false }
+  return AUTH_HOST.test(u.hostname) || AUTH_PATH.test(u.pathname) || AUTH_PARAM.test(u.search)
+}
+/** A title with the noise that differs between two visits of the same page ("(3)", the account's email, separators) removed, for deduping. */
+export const titleKey = (t: string): string => t.toLowerCase().replace(/\(\d+\)/g, ' ').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, ' ').replace(/[\s\-–—|·:]+/g, ' ').trim()
+
+/** What the New tab shows before anything is typed: the first bookmarks as favorites (titles never an address), and the latest distinct visited pages (no sign-in or redirect pages, none without a title, one per site and title). Empty when nothing is imported. */
 export function homeSites(store: Pick<OwnerStore, 'bookmarks' | 'history'>, favorites = 8, recent = 6): { favorites: OwnerSite[]; recent: OwnerSite[] } {
   const seen = new Set<string>()
   const pick = (s: OwnerSite): OwnerSite => ({ kind: s.kind, title: s.title, url: s.url, at: s.at })
-  const fav = store.bookmarks.filter((s) => isWebUrl(s.url)).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, favorites).map(pick)
-  const rec = [...store.history].filter((s) => isWebUrl(s.url)).sort((a, b) => b.at - a.at).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, recent).map(pick)
+  const fav = store.bookmarks.filter((s) => isWebUrl(s.url)).filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) }).slice(0, favorites).map((s) => ({ ...pick(s), title: favoriteTitle(s.title, s.url) }))
+  const sites = new Set<string>()
+  const rec = [...store.history].filter((s) => isWebUrl(s.url) && !isAuthPage(s.url) && !!s.title.trim() && !looksLikeUrl(s.title)).sort((a, b) => b.at - a.at)
+    .filter((s) => { const k = urlKey(s.url); return !seen.has(k) && !!seen.add(k) })
+    .filter((s) => { const k = `${siteOf(hostOf(s.url))}|${titleKey(s.title)}`; return !sites.has(k) && !!sites.add(k) })
+    .slice(0, recent).map(pick)
   return { favorites: fav, recent: rec }
+}
+
+/** Chrome's `Favicons` rows (page address, bitmap width, hex PNG) to one small icon per origin, for the origins asked for: the width nearest 32, PNGs only, 24 KB at most, 400 icons at most. */
+export function iconsOf(rows: Row[], origins: ReadonlySet<string>): Record<string, string> {
+  const best = new Map<string, { w: number; hex: string }>()
+  for (const r of rows) {
+    let o = ''
+    try { o = new URL(str(r.page_url, 2000)).origin } catch { continue }
+    const hex = str(r.img, 1 << 17).toLowerCase() // sqlite's hex() is upper case
+    if (!origins.has(o) || !hex.startsWith('89504e47') || hex.length > 48_000) continue
+    const w = num(r.width), cur = best.get(o)
+    if (!cur || Math.abs(w - 32) < Math.abs(cur.w - 32)) best.set(o, { w, hex })
+  }
+  return Object.fromEntries([...best].slice(0, 400).map(([o, v]) => [o, `data:image/png;base64,${Buffer.from(v.hex, 'hex').toString('base64')}`]))
 }
 
 /** Bookmarks and visited pages for a typed query (the ⌘T / ⌘K rows). */

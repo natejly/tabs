@@ -61,9 +61,6 @@ export function zoomedLevel(key: string, level: number): number | null {
   return d ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((level + d) * 2) / 2)) : null
 }
 
-/** Every permission a page can ask for is refused (camera, mic, location, notifications, midi, clipboard-read, ...) except `fullscreen` in an owner tab (a video or element filling the window; Esc leaves it). A Bot's tab never gets it: a Bot can supply the user gesture over CDP, and a fullscreen page takes over the whole window. */
-export const webPermission = (permission: string, bot = false): boolean => permission === 'fullscreen' && !bot
-
 /** Electron's default user agent minus the ` Electron/x` token and the app's own ` <name>/x` token: what a plain Chrome sends (sites such as WhatsApp Web and Google sign-in refuse Electron). */
 export function chromeUA(ua: string, appName: string): string {
   const name = appName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*')

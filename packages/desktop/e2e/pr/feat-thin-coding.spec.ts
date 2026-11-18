@@ -148,7 +148,7 @@ test('the card shows only its current phase: one chip word, the right sections a
   // Needs you, question or terminal prompt: one Answer.
   for (const [k, t] of [['question', 'Pick a base branch'], ['terminal', 'Trust the folder']] as const) {
     await expect(chip(t)).toHaveText('Needs you')
-    await expect(wg(page, t).locator('.wg-actions > button')).toHaveText(['Answer'])
+    await expect(wg(page, t).locator('.wg-actions > button')).toHaveText(['Answer', 'Open'])
     await expect(btn(t, 'Approve')).toHaveCount(0)
     await shot(k, t)
   }
@@ -264,7 +264,7 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   await br.getByRole('button', { name: 'Open diff', exact: true }).click()
   const panel = page.locator('.stage-item[data-kind="viewer"]:not(.kept)')
   await expect(panel).toBeVisible()
-  await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /Diff · Refactor the paging code/)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Diff · Refactor the paging code/)
   await expect(panel.getByLabel('Diff')).toContainText('3 files against origin/main')
   await expect(panel.locator('.cd-path')).toHaveText(['src/hello.ts', 'src/main.ts', 'assets/logo.png'])
   await expect(panel.locator('.cd-file').first().locator('.cd-count')).toHaveText('+3 −0')
@@ -278,20 +278,20 @@ test('Diff and Log open on demand in the side viewer; the diff is read-only per-
   // Log: the existing terminal view for the session (the pty or the event log).
   await more(wg(page, 'Refactor the paging code'))
   await wg(page, 'Refactor the paging code').getByRole('button', { name: 'Log', exact: true }).click()
-  await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /Log · Refactor the paging code/)
-  await expect(page.locator('.stage-item[data-kind="viewer"]:not(.kept)').getByTestId('code-term')).toBeVisible()
-  await expect.poll(() => page.locator('.stage-item[data-kind="viewer"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Log · Refactor the paging code/)
+  await expect(page.locator('.stage-item[data-kind="code"]:not(.kept)').getByTestId('code-term')).toBeVisible()
+  await expect.poll(() => page.locator('.stage-item[data-kind="code"]:not(.kept) .xterm').count()).toBeGreaterThan(0)
   await page.waitForTimeout(600)
-  await snap(page.locator('.stage-item[data-kind="viewer"]:not(.kept)'), 'viewer-log', theme, size)
+  await snap(page.locator('.stage-item[data-kind="code"]:not(.kept)'), 'viewer-log', theme, size)
 
   // A terminal prompt's Answer goes to the Log; a PR card's overflow Diff opens that task's diff.
   await showChat(page)
   await wg(page, 'Trust the folder').getByRole('button', { name: 'Answer', exact: true }).click()
-  await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /Log · Trust the folder/)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Log · Trust the folder/)
   const pr = wg(page, 'Ship the theme tokens')
   await more(pr)
   await pr.getByRole('button', { name: 'Diff', exact: true }).click()
-  await expect(page.locator('.top-rail [role="tab"][aria-selected="true"]')).toHaveAttribute('aria-label', /Diff · Ship the theme tokens/)
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /Diff · Ship the theme tokens/)
 })
 
 for (const dev of [false, true]) {

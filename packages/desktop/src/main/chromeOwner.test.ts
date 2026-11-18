@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { bookmarksOf, cookieToDetails, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
+import { favoriteTitle, siteName } from '../shared/siteName'
+import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
 const PASSWORD = 'fake-keychain-password'
@@ -23,6 +24,8 @@ const enc = (plain: string, host = '', v24 = false): string => {
 }
 const sql = (db: string, s: string) => execFileSync('/usr/bin/sqlite3', [db], { input: s })
 const SECRET = 'SENTINEL_PASSWORD_VALUE'
+/** A 1x1 PNG, hex: the fixture's favicon. */
+const PNG = '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc0f01f0005000201a5f645400000000049454e44ae426082'
 
 /** A fixture Chrome root in a temp dir (never the real profile). */
 function fixture() {
@@ -45,6 +48,9 @@ function fixture() {
     INSERT INTO urls VALUES('https://news.example.org/a','News',4,${usec(NOW_S - 3600)});
     INSERT INTO urls VALUES('https://ancient.com/','Old',1,${usec(NOW_S - 200 * 86400)});
     INSERT INTO urls VALUES('file:///etc/passwd','x',1,${usec(NOW_S - 60)});`)
+  sql(join(p, 'Favicons'), `CREATE TABLE icon_mapping(id INTEGER PRIMARY KEY, page_url TEXT, icon_id INTEGER); CREATE TABLE favicon_bitmaps(id INTEGER PRIMARY KEY, icon_id INTEGER, width INTEGER, image_data BLOB);
+    INSERT INTO icon_mapping VALUES(1,'https://docs.example.com/',1); INSERT INTO icon_mapping VALUES(2,'https://news.example.org/a',2); INSERT INTO icon_mapping VALUES(3,'https://unrelated.example.net/',3);
+    INSERT INTO favicon_bitmaps VALUES(1,1,16,X'${PNG}'); INSERT INTO favicon_bitmaps VALUES(2,1,32,X'${PNG}'); INSERT INTO favicon_bitmaps VALUES(3,2,16,X'${PNG}'); INSERT INTO favicon_bitmaps VALUES(4,3,16,X'${PNG}');`)
   return root
 }
 const want = { cookies: true, passwords: true, bookmarks: true, history: true }
@@ -199,7 +205,7 @@ test('homeSites skips addresses that are not web pages', () => {
 
 test('homeSites: first bookmarks and the latest distinct pages; nothing imported is empty', () => {
   assert.deepEqual(homeSites({ bookmarks: [], history: [] }), { favorites: [], recent: [] })
-  const h = (url: string, at: number): HistoryRow => ({ kind: 'visited', title: url, url, at, visits: 1 } as HistoryRow)
+  const h = (url: string, at: number): HistoryRow => ({ kind: 'visited', title: `Page ${new URL(url).host}`, url, at, visits: 1 } as HistoryRow)
   const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'Mail', url: 'https://mail.test/', at: 1 }], history: [h('https://mail.test/', 9), h('https://a.test/', 5), h('https://b.test/', 7)] })
   assert.deepEqual(r.favorites.map((x) => x.title), ['Mail'])
   assert.deepEqual(r.recent.map((x) => x.url), ['https://b.test/', 'https://a.test/']) // newest first, the bookmarked address is not repeated
@@ -213,4 +219,56 @@ test('under BOATHOUSE_E2E=1 the real Chrome folder is never used: no override me
   assert.equal(readProfiles(e2e)[0]?.email, undefined)
   assert.equal(resolveChromeRoot({ BOATHOUSE_E2E: '1', BOATHOUSE_CHROME_ROOT: '/fixture' }), '/fixture')
   assert.equal(resolveChromeRoot({}), undefined)
+})
+
+test('homeSites drops sign-in and redirect pages, pages without a title, and repeats of one site and title', () => {
+  const h = (url: string, title: string, at: number): HistoryRow => ({ kind: 'visited', title, url, at, visits: 1 } as HistoryRow)
+  const r = homeSites({ bookmarks: [], history: [
+    h('https://accounts.google.com/v3/signin/identifier?continue=https://mail.google.com', 'Sign in - Google Accounts', 9),
+    h('https://example.okta.com/app/x', 'Okta', 9), h('https://login.microsoftonline.com/common/oauth2/authorize', 'Sign in', 9),
+    h('https://shop.test/callback?code=1', 'Back', 9), h('https://news.test/story?return_to=%2Fhome', 'Story', 9), h('https://untitled.test/', '', 9), h('https://untitled2.test/', 'https://untitled2.test/', 9),
+    h('https://mail.google.com/mail/u/0/#inbox', 'Inbox (3) - me@gmail.com - Gmail', 8), h('https://mail.google.com/mail/u/1/#inbox', 'Inbox - you@gmail.com - Gmail', 7),
+    h('https://docs.test/a', 'Plan', 6),
+  ] })
+  assert.deepEqual(r.recent.map((x) => x.url), ['https://mail.google.com/mail/u/0/#inbox', 'https://docs.test/a'], 'one Gmail (the newest), the sign-in and redirect rows gone')
+})
+
+test('isAuthPage and titleKey', () => {
+  for (const u of ['https://accounts.google.com/', 'https://x.auth0.com/u/login', 'https://site.test/login', 'https://site.test/oauth/authorize?x=1', 'https://site.test/a?continue=/b', 'https://site.test/accountchooser'] as const) assert.ok(isAuthPage(u), u)
+  for (const u of ['https://site.test/blog/logging-in-tips', 'https://site.test/', 'https://docs.test/consenting-adults'] as const) assert.ok(!isAuthPage(u), u)
+  assert.equal(titleKey('Inbox (3) - me@gmail.com - Gmail'), titleKey('Inbox – Gmail'))
+})
+
+test('favorite titles are the bookmark title or the site name, never an address', () => {
+  assert.equal(siteName('canvas.yale.edu'), 'Canvas'); assert.equal(siteName('www.github.com'), 'Github'); assert.equal(siteName('127.0.0.1:3000'), '127.0.0.1'); assert.equal(siteName('mail.google.com'), 'Mail')
+  assert.equal(favoriteTitle('Docs', 'https://docs.example.com/'), 'Docs')
+  assert.equal(favoriteTitle('https://canvas.yale.edu/courses', 'https://canvas.yale.edu/courses'), 'Canvas')
+  assert.equal(favoriteTitle('', 'https://notion.so/x'), 'Notion')
+  const r = homeSites({ bookmarks: [{ kind: 'bookmark', title: 'canvas.yale.edu', url: 'https://canvas.yale.edu/', at: 1 }, { kind: 'bookmark', title: 'Mail', url: 'https://mail.test/', at: 1 }], history: [] })
+  assert.deepEqual(r.favorites.map((x) => x.title), ['Canvas', 'Mail'])
+})
+
+test('Chrome favicons: the widest-nearest-32 PNG per wanted origin, sealed with the store; others and non-PNGs are ignored', async () => {
+  const rows = [{ page_url: 'https://a.test/x', width: 16, img: PNG }, { page_url: 'https://a.test/y', width: 32, img: PNG + '00' }, { page_url: 'https://b.test/', width: 16, img: 'ffd8ffe0' }, { page_url: 'https://c.test/', width: 16, img: PNG }]
+  const icons = iconsOf(rows, new Set(['https://a.test', 'https://b.test']))
+  assert.deepEqual(Object.keys(icons), ['https://a.test'])
+  assert.match(icons['https://a.test']!, /^data:image\/png;base64,/)
+  if (process.platform !== 'darwin') return
+  const r = await readChrome('Default', { cookies: false, passwords: false, bookmarks: true, history: true }, { root: fixture(), now: () => NOW })
+  assert.deepEqual(Object.keys(r.icons).sort(), ['https://docs.example.com', 'https://news.example.org'], 'only bookmarked and recent sites, not the unrelated one')
+})
+
+test('sign-in offer: siteHost allows https and loopback http only; forSite keeps only that site', async () => {
+  const { siteHost, forSite, LOGIN_FORM_SCRIPT } = await import('./chromeOwnerLogic')
+  assert.equal(siteHost('https://Accounts.Example.com/login'), 'accounts.example.com')
+  assert.equal(siteHost('http://127.0.0.1:4000/login'), '127.0.0.1')
+  assert.equal(siteHost('http://localhost/login'), 'localhost')
+  for (const u of ['http://example.com/', 'https://u:p@example.com/', 'file:///etc/passwd', 'not a url', 'http://127.0.0.1.evil.com/']) assert.equal(siteHost(u), null, u)
+  const ck = (host: string) => ({ host, name: 'n', value: 'v', path: '/', secure: true, httpOnly: false, sameSite: 'Lax' as const })
+  const lg = (origin: string) => ({ origin })
+  const r = forSite('https://login.example.com/', [ck('.example.com'), ck('www.example.com'), ck('.evil-example.com'), ck('.other.org')], [lg('https://example.com'), lg('https://evil-example.com'), lg('https://other.org')])
+  assert.deepEqual(r.cookies.map((c) => c.host), ['.example.com', 'www.example.com'])
+  assert.deepEqual(r.logins.map((l) => l.origin), ['https://example.com'])
+  assert.deepEqual(forSite('http://example.com/', [ck('.example.com')], [lg('https://example.com')]), { cookies: [], logins: [] })
+  assert.ok(!/password_value|\.value\b/.test(LOGIN_FORM_SCRIPT)) // the detector reads no field values
 })

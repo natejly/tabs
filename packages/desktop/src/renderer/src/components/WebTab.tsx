@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { ChromeWebShare, OwnerLoginInfo } from '@boathouse/protocol'
+import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
+import { wantsText } from '../../../shared/sitePermLabels'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
@@ -13,7 +14,10 @@ import { emit, on } from '../lib/bus'
 import { replaceItem, stageDispatch } from '../lib/stage'
 import { Avatar, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
+import { setWebBar, type WebBar } from '../lib/webBar'
+import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { Favicon } from './Favicon'
+import { SignInOffer } from './SignInOffer'
 import { Icon } from './icons'
 
 /** Closes a popover on Escape or a press outside `ref`. */
@@ -25,6 +29,11 @@ function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: ()
     document.addEventListener('pointerdown', down); document.addEventListener('keydown', key); window.addEventListener('blur', close) // a click inside the page moves focus to the webview, not a pointerdown here
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); window.removeEventListener('blur', close) }
   }, [open, ref, close])
+}
+
+/** "http://" muted, the host bold (punycode as is), so a long or lookalike origin is read by its host. */
+function permOrigin(origin: string) {
+  try { const u = new URL(origin); return <><span className="web-perm-scheme">{u.protocol}//</span><strong>{u.host}</strong></> } catch { return origin }
 }
 
 /** The subset of Electron's <webview> element this tab uses. */
@@ -47,7 +56,7 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, navigate, settings, select } = useApp()
+  const { agents, toast, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
@@ -60,6 +69,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
+  const [form, setForm] = useState(false) // the page shows a sign-in form
+  const [offerOff, setOfferOff] = useState<string[]>([]) // hosts the owner said "Not now" to
+  const [importing, setImporting] = useState(false) // the full import sheet
   const keyRef = useRef<HTMLDivElement>(null)
   const closeKey = useCallback(() => setKeyOpen(false), [])
   const [title, setPageTitle] = useState('')
@@ -82,6 +94,16 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const botsRef = useRef<HTMLDivElement>(null)
   const site = siteOfUrl(url)
   const closePop = useCallback(() => setPop(false), [])
+  // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
+  const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
+  const answerPerm = useCallback((allow: boolean | null) => { if (!perm) return; setPerm(null); void window.desktop.web?.permissionAnswer(perm.reqId, allow).catch(() => {}) }, [perm])
+  const dismissPerm = useCallback(() => answerPerm(null), [answerPerm])
+  // Clickjacking guard (as Chrome): the buttons ignore input for the first half second, so a click aimed at the page cannot land on Allow.
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { setArmed(false); if (!perm) return; const t = setTimeout(() => setArmed(true), 500); return () => clearTimeout(t) }, [perm?.reqId]) // eslint-disable-line react-hooks/exhaustive-deps -- re-arm per request only
+  useEffect(() => { if (!perm) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissPerm() }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k) }, [perm, dismissPerm]) // a bar, not a popover: a click into the page must not answer it
+  useEffect(() => window.desktop.web?.onPermission((e) => { if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPerm({ reqId: e.reqId, origin: e.origin, kinds: e.kinds }) }), [])
+  useEffect(() => window.desktop.web?.onPermissionEnd((e) => setPerm((p) => (p?.reqId === e.reqId ? null : p))), [])
   const closeSheet = useCallback(() => setSheet(false), [])
   useDismiss(pop, popRef, closePop)
   const closeMore = useCallback(() => setMore(false), [])
@@ -96,9 +118,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
 
   useDismiss(keyOpen, keyRef, closeKey)
   useEffect(() => {
-    setKeyOpen(false)
+    setKeyOpen(false); setForm(false)
     if (loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading) setSaved([]); return }
     let dead = false
+    try { void window.desktop.chromeOwner.loginForm(wv.current.getWebContentsId()).then((f) => { if (!dead) setForm(f) }).catch(() => {}) } catch { /* not attached */ }
     try { void window.desktop.chromeOwner.autofill.list(wv.current.getWebContentsId()).then((l) => { if (!dead) setSaved(l) }).catch(() => { if (!dead) setSaved([]) }) } catch { setSaved([]) }
     return () => { dead = true }
   }, [url, loading])
@@ -193,86 +216,51 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const e = d as { botId: string; url: string }
     if (e.url === url && tab.id === currentPage()?.key) { rememberWebBot(e.botId); moveToBot(e.botId, e.url) }
   }), [focused, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
+  const act = useRef<WebBar['act'] | null>(null)
+  act.current = {
+    back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), openAddr,
+    find: () => (finding ? closeFind() : openFind()),
+    copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
+    openInChrome: () => {
+      void (async () => {
+        const paired = await api.chromeControlStatus().then((s) => s.extensionPaired === true).catch(() => false)
+        const d = window.desktop
+        const r = d.openInChrome ? await d.openInChrome(url, bot?.id ?? tab.botId, paired) : (await d.openExternal(url), 'default')
+        toast(r === 'chrome' ? (paired ? 'Opened in Chrome. Click the button there to bring this Bot\u2019s chat along' : 'Opened in Chrome') : 'Opened in your browser')
+      })().catch(() => toast('Could not open the page'))
+    },
+    inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
+    importLogins: () => setImporting(true),
+    fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
+    stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
+  }
+  const proxy = useMemo<WebBar['act']>(() => ({
+    back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), openAddr: () => act.current!.openAddr(), find: () => act.current!.find(),
+    copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
+    fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id),
+  }), [])
+  useEffect(() => {
+    setWebBar(tab.id, { url, title, loading, canBack: nav.back, canFwd: nav.fwd, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy })
+  }, [tab.id, url, title, loading, nav.back, nav.fwd, saved, shared, proxy])
+  useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
+  const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
     <div className="wb-item web">
-      <div className="web-bar" role="toolbar" aria-label="Browser" title={browserWho('you')} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button, input, a, [role="menu"], .web-fav')) stageDispatch({ t: 'full' }) }}>
-        <Tip label="Back"><button type="button" className="btn ghost icon" aria-label="Back" disabled={!nav.back} onClick={() => wv.current?.goBack()}><span className="web-flip"><Icon name="chevron" size={14} /></span></button></Tip>
-        <Tip label="Forward"><button type="button" className="btn ghost icon" aria-label="Forward" disabled={!nav.fwd} onClick={() => wv.current?.goForward()}><Icon name="chevron" size={14} /></button></Tip>
-        <Tip label={loading ? 'Stop' : 'Reload'}><button type="button" className="btn ghost icon" aria-label={loading ? 'Stop' : 'Reload'} onClick={() => (loading ? wv.current?.stop() : wv.current?.reload())}><Icon name={loading ? 'x' : 'routines'} size={14} /></button></Tip>
-        <div className="web-addr">
-          <span className={`web-lock${secure ? ' ok' : ''}`} aria-hidden="true"><Icon name={url ? (secure ? 'lock' : url.startsWith('http:') ? 'info' : 'globe') : 'search'} size={14} /></span>
-          {url && <span className="web-fav" draggable title="Drag onto a Bot in the sidebar to hand this page over" aria-label="Page icon: drag onto a Bot to hand this page over" onDragStart={(e) => { e.dataTransfer.setData(HAND_MIME, tab.id); e.dataTransfer.effectAllowed = 'copy' }}><Favicon url={url} size={16} /></span>}
-          <button type="button" className="web-addr-show truncate" aria-label={url ? `Address: ${url}` : 'Address'} title={url || undefined} onClick={openAddr}>
-            {url ? <><strong>{shown.host}</strong><span>{shown.rest}</span></> : <span className="web-addr-ph">Type a web address, search, or a file name</span>}
-          </button>
-          {label && (
-            <div className="web-share-wrap" ref={popRef}>
-              <button type="button" className="web-share" aria-label={`${label}, details`} aria-expanded={pop} onClick={() => setPop((v) => !v)}>
-                <span className="web-share-dot" aria-hidden="true" />{label}
-              </button>
-              {pop && (
-                <div className="web-pop" role="dialog" aria-label="Shared login">
-                  {shared.map((g) => (
-                    <div key={g.id} className="web-pop-row bot-scope" style={botStyleOf(agents.find((a) => a.id === g.agentId))}>
-                      <div className="web-pop-t"><span className="web-share-dot" aria-hidden="true" />{g.agentName} can use your login for {g.site}</div>
-                      <div className="web-pop-s">Shared {formatRelative(g.importedAt, Date.now())}. {SHARE_NOTE(g.agentName)}</div>
-                      <button type="button" className="btn sm" onClick={() => void stopSharing(g)}>Stop sharing</button>
-                    </div>
-                  ))}
-                  <button type="button" className="web-pop-link" onClick={() => { setPop(false); navigate('settings:general') }}>Manage in Settings, Browser</button>
-                </div>
-              )}
-            </div>
-          )}
-          <span className="web-who" title={browserWho('you')}>{browserWho('you')}</span>
+      {perm && (
+        <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
+          <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in Settings, Browser.</span></span>
+          <span className="web-perm-act">
+            <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
+            <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>
+            <button type="button" className="btn sm ghost icon" aria-label="Not now" onClick={dismissPerm}><Icon name="x" size={12} /></button>
+          </span>
         </div>
-        {/* Slot for page actions that sit before the overflow menu: the saved-password key (lit only when Chrome-imported logins match this page). */}
-        <div className="web-slot" data-slot="web-actions">
-          {saved.length > 0 && (
-            <div className="web-menu-wrap" ref={keyRef}>
-              <Tip label="Fill a saved login"><button type="button" className="btn ghost icon on" aria-label="Fill a saved login" aria-haspopup="menu" aria-expanded={keyOpen} onClick={() => setKeyOpen((v) => !v)}><Icon name="key" size={16} /></button></Tip>
-              {keyOpen && (
-                <div className="web-menu" role="menu" aria-label="Saved logins">
-                  {saved.map((l) => <button key={l.id} type="button" role="menuitem" className="web-menu-item" onClick={() => void fillLogin(l)}><span className="truncate">{l.username || 'No username'}</span><kbd>{l.host}</kbd></button>)}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="web-menu-wrap" ref={moreRef}>
-          <Tip label="More"><button type="button" className={`btn ghost icon${finding ? ' on' : ''}`} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}><Icon name="moreH" size={16} /></button></Tip>
-          {more && (
-            <div className="web-menu" role="menu" aria-label="More">
-              <button type="button" role="menuitem" className="web-menu-item" onClick={() => { setMore(false); finding ? closeFind() : openFind() }}>
-                <span>Find in page</span><kbd>{mac ? '\u2318F' : 'Ctrl+F'}</kbd>
-              </button>
-            </div>
-          )}
-        </div>
-        {bot && (
-          <div className="web-bot bot-scope" style={botStyleOf(bot)}>
-            <div className="web-split" ref={botsRef}>
-              <Tip label={`Your logins on this page don't carry over unless you choose to share them. ${name} opens this address in its own browser.`}><button type="button" className={`btn web-hand-btn${bots.length > 1 ? '' : ' solo'}`} aria-label={`Hand this page to ${name}`} aria-expanded={sheet} disabled={!url} onClick={openHand}>Hand to<span className="web-name">{name}</span></button></Tip>
-              {bots.length > 1 && (
-                <button type="button" className="btn web-caret" aria-label="Choose which Bot to work with" aria-haspopup="menu" aria-expanded={pickOpen} disabled={!url} onClick={() => setPickOpen((v) => !v)}><span className="web-down"><Icon name="chevron" size={12} /></span></button>
-              )}
-              {pickOpen && (
-                <div className="web-menu right" role="menu" aria-label="Choose which Bot to work with">
-                  {bots.map((a) => (
-                    <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === bot.id} className="web-menu-item" onClick={() => { pickBot(a.id); setPickOpen(false) }}>
-                      <Avatar agent={a} size={18} /><span className="web-menu-name">{a.name}</span>{a.id === bot.id && <Icon name="check" size={12} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      )}
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
         <div className="web-find" role="search">
@@ -282,6 +270,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
+      {form && !!offerHost && !offerOff.includes(offerHost) && (
+        <SignInOffer key={offerHost} host={offerHost} saved={saved} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
+          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={() => act.current!.openInChrome()}
+          onBrought={() => { toast(`Signed in to ${offerHost} from Chrome`); wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
+      )}
+      {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}

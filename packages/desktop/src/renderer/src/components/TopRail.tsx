@@ -8,10 +8,11 @@ import { boxExists } from '../lib/stagePanes'
 import { useBoxState } from './useBoxState'
 import { api } from '../api'
 import { emit } from '../lib/bus'
-import { Avatar, Tip } from '../ui'
+import { Avatar, Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
+import { useWebBar } from '../lib/webBar'
 import { useStageScope } from './useStageScope'
 import './toprail.css'
 
@@ -46,6 +47,18 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
     ...((hasComputer && boxExists(box.state)) || sessions.length > 0 ? [{ name: 'Computer' as const, icon: 'computer' as const }] : []),
     { name: 'Library', icon: 'library' },
   ]
+  const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
+  const bar = useWebBar(webItem?.id)
+  const handBot = bot ?? members[0]
+  const moreItems: MenuEntry[] = bar ? [
+    { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
+    { label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome },
+    { label: 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
+    { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
+    { label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins },
+    ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
+    ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
+  ] : []
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has it
   return (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
@@ -65,16 +78,26 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
               return <Tip key={p.name} label={p.name} side="bottom"><button type="button" role="tab" className={`tr-tab tr-pin${on ? ' on' : ''}`} aria-selected={on} aria-label={p.name} data-pin={p.name.toLowerCase()} onClick={(e) => openPanel(owner, p.name, { beside: e.metaKey || e.ctrlKey })}><Icon name={p.icon} size={16} /></button></Tip>
             })}
             {owner && <span className="tr-div" role="separator" aria-orientation="vertical" />}
+            {bar && (<>
+              <Button variant="ghost" icon="chevron" className="tr-back" aria-label="Back" tip="Back" disabled={!bar.canBack} onClick={bar.act.back} />
+              <Button variant="ghost" icon="chevron" className="tr-fwd" aria-label="Forward" tip="Forward" disabled={!bar.canFwd} onClick={bar.act.forward} />
+            </>)}
             <BrowserStrip bots={bots} />
           </div>
         )}
         {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
-        <button type="button" className="btn primary stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}><Icon name="plus" size={14} /><span>Open</span></button>
+        <Button variant="primary" icon="plus" className="stage-open" aria-label="Open" data-shortcut="thread" onClick={() => emit('new-tab')}>Open</Button>
         <div className="tr-right">
-          {layout !== 'hidden' && !narrow && (
-            <Tip label={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} side="bottom"><button type="button" className={`btn ghost icon tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} onClick={() => stageDispatch({ t: 'full' })}><Icon name={strip ? 'collapse' : 'expand'} size={16} /></button></Tip>
+          {handBot && bar?.url && (
+            <Tip label={`Hand this page to ${handBot.name}`} side="bottom"><Button variant="ghost" className="tr-hand bot-scope" style={botStyleOf(handBot)} aria-label={`Hand this page to ${handBot.name}`} onClick={() => emit('hand-page', { botId: handBot.id, itemId: webItem!.id })}><Avatar agent={handBot} size={20} /></Button></Tip>
           )}
-          <Tip label={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} side="bottom"><button type="button" className="btn ghost icon tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} onClick={() => cycleLayout(narrow)}><Icon name={LAYOUT[lay].icon} size={16} /></button></Tip>
+          {bar && (
+            <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
+          )}
+          {layout !== 'hidden' && !narrow && (
+            <Button variant="ghost" icon={strip ? 'collapse' : 'expand'} className={`tr-full${strip ? ' on' : ''}`} data-testid="fullscreen" aria-label={strip ? 'Exit full screen' : 'Full screen'} aria-pressed={strip} tip={`${strip ? 'Exit full screen' : 'Full screen'} · ${MOD}${SHIFT}B`} onClick={() => stageDispatch({ t: 'full' })} />
+          )}
+          <Button variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-shortcut="details" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} · ${MOD}${SHIFT}B`} onClick={() => cycleLayout(narrow)} />
         </div>
       </div>
     </div>

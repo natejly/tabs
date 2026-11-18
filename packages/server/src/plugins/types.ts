@@ -125,6 +125,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
   opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
+  /** A side chat this plugin runs for a Bot (a mission step): a send to it is allowed although it is not the Bot's one open chat. */
+  ownsSession?(ctx: Ctx, sessionId: string): boolean
+  /** Refuses a tool call before it is gated or run: return the reason (the model sees it as a tool error), undefined to let it through. Can only deny. Sync and cheap; errors are logged and treated as no refusal. */
+  denyTool?(ctx: Ctx, t: Target, def: ToolDef): string | undefined
   /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
   turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
   /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */

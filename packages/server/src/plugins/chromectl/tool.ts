@@ -19,12 +19,15 @@ const NEEDS_DEBUGGER = new Set(['click', 'type', 'key', 'scroll', 'screenshot'])
 const NEEDS_PAGE = new Set(['read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot'])
 
 const short = (t: unknown) => { const s = String(t ?? ''); return s.length > 24 ? `${s.slice(0, 24)}…` : s }
+/** The element's own name (set by prepare, never by the model), one line and capped. A bare ref id means nothing to the owner. */
+export const nameOf = (i: Record<string, unknown>): string => { const s = String(i._target ?? '').replace(/\s+/g, ' ').trim(); return s.length > 40 ? `${s.slice(0, 40)}…` : s }
 export const label = (i: Record<string, unknown>): string => {
-  const at = i.ref ? ` [${String(i.ref)}]` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : ''
+  const n = nameOf(i)
+  const at = n ? ` "${n}"` : Array.isArray(i.coordinate) ? ` (${i.coordinate.join(', ')})` : ''
   switch (i.action) {
     case 'navigate': return `Open ${short(i.url)}`
     case 'tab_new': return i.url ? `New tab ${short(i.url)}` : 'New tab'
-    case 'click': return `Click${at}`
+    case 'click': return `Click${at || ' an element'}`
     case 'type': return `${i.append ? 'Add' : 'Type'} "${short(i.text)}"${at ? ` into${at}` : ''}`
     case 'key': return `Press ${short(i.keys)}`
     case 'handoff': return `Hand over to the owner${i.reason ? ` (${String(i.reason)})` : ''}`

@@ -24,13 +24,13 @@ test('top scrim, composer backing, chrome sizes and slash rows', async ({ page, 
   expect(m.backingH).toBe(m.composerH); expect(m.backingBg).not.toMatch(/rgba\(.*, 0\)/); expect(m.fadeAbove).toBe('24px')
   expect(m.dots).toEqual([32, 32, 16])
 
-  // slash menu: /clear first, 32px rows, at most 360 wide
+  // slash menu: /clear first, 32px rows, as wide as the composer, at most 720
   await page.locator('.composer textarea').fill('/')
-  const pop = page.locator('.slash-pop')
+  const pop = page.locator('.slash-list')
   await expect(pop).toBeVisible()
-  await expect(pop.locator('li').first()).toContainText('/clear')
-  expect((await pop.locator('li').first().boundingBox())!.height).toBe(32)
-  expect((await pop.boundingBox())!.width).toBeLessThanOrEqual(360)
+  await expect(pop.locator('[role=option]').first()).toContainText('/clear')
+  expect((await pop.locator('[role=option]').first().boundingBox())!.height).toBe(32)
+  expect((await pop.boundingBox())!.width).toBeLessThanOrEqual(720)
   await page.locator('.composer textarea').fill('')
 
   // the jump button sits on the column's right edge

@@ -6,6 +6,8 @@ import { suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
+import { useCurrentPage } from '../lib/currentPage'
+import { useCommands } from '../lib/useCommands'
 import { useStage } from '../lib/stage'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
@@ -14,7 +16,7 @@ import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
 import './stage.css'
 
-const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings' }
+const KIND_ICON: Record<BoxKind, IconName> = { page: 'globe', file: 'file', doc: 'edit', preview: 'panel', code: 'code', computer: 'computer', terminal: 'terminal', bot: 'user', setting: 'settings', command: 'sparkle' }
 const SESSION_STATUS: Record<string, SessionStatus> = { running: 'running', done: 'done', failed: 'failed', cancelled: 'stopped' }
 const baseName = (p?: string) => p?.replace(/\/+$/, '').split('/').pop() || undefined
 
@@ -63,7 +65,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
   }, [botId]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
-    if (!v.trim() || !o) { setSites({ q: v, rows: [] }); return }
+    if (!v.trim() || v.startsWith('>') || !o) { setSites({ q: v, rows: [] }); return }
     void o.suggest(v).then((r) => {
       setSites({ q: v, rows: r.rows })
       if (!deleting && input.current?.value === v) setComp(suffixOf(v, r.inline))
@@ -82,7 +84,9 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     return { screens: boxUp ? [{ botId, name: owner.name, state: 'running' }] : [], sessions }
   }, [owner, selectedCrew, tasks, terms, boxUp, botId])
   const repo = useMemo(() => computer?.sessions.filter((s) => !s.terminal && s.repo).sort((a, b) => b.startedAt - a.startedAt)[0]?.repo, [computer])
-  const model = useMemo(() => tabModel(text, { sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, repo, settings.searchEngine])
+  const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
+  const page = useCurrentPage()
+  const model = useMemo(() => tabModel(text, { commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, repo, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, repo, settings.searchEngine, cmds.commands, page])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -91,6 +95,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
 
   const pick = (r: BoxRow | undefined, mode: BoxMode) => {
     if (!r) return
+    if (r.act.do === 'cmd') { cmds.run(r.act.c); setText(''); setComp(''); return }
     if (r.id === 'go' && comp) { const t = webTarget(text + comp, settings.searchEngine); if (t) return onPick({ do: 'web', url: t.url }, mode) }
     onPick(r.act, mode)
   }
@@ -107,7 +112,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
   }
-  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.ico === 'spinner' ? <span className="spinner sm" role="img" aria-label="Running" /> : r.ico ? <Icon name={r.ico} size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
   return (
@@ -115,20 +120,20 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
       <div className="ntp-col">
         <div className="ntp-field">
           <Icon name="search" size={16} />
-          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search, type an address, or open something from your Library" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
+          <input ref={input} autoFocus value={text + comp} onChange={type} onFocus={(e) => e.currentTarget.select?.()} placeholder="Search or type an address" aria-label="Search or type an address" role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={all.length ? `${listId}-${idx}` : undefined} aria-autocomplete="both" autoComplete="off" spellCheck={false} />
         </div>
-        <p className="ntp-keys">↵ open here · ⇧↵ open beside · ⌥↵ in background · Tab next group{onClose ? ' · Esc close tab' : ''}</p>
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
-              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} /></span><span className="truncate">{r.label}</span></button>)}</div>}
-              {s.layout === 'grid' && <div className="ntp-grid">{s.rows.map((r) => <div key={r.id} className={`ntp-card${at(r) === idx ? ' sel' : ''}`} {...common(r)}><span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span><span className="ntp-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{r.sub}</span></span></div>)}</div>}
+              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
-                  <span className="ntp-text inline"><span className="truncate">{r.status && <i className={`ob-dot ${r.status}`} aria-hidden="true" />}{r.label}</span>{r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
-                  <span className="ntp-hint">{r.hint}</span>
+                  <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
+                  {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
+                  {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />Live</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
+                  {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
                 </div>
               ))}</div>}
             </section>

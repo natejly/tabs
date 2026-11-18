@@ -6,7 +6,7 @@ import type { ChromeCookie, OwnerProfile, OwnerSite } from '@boathouse/protocol'
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bookmarksOf, cookiesFromRows, historyOf, loginsFromRows, profilesOf, HISTORY_DAYS, type HistoryRow, type OwnerLogin } from './chromeOwnerLogic'
+import { bookmarksOf, cookiesFromRows, historyOf, iconsOf, loginsFromRows, profilesOf, HISTORY_DAYS, type HistoryRow, type OwnerLogin } from './chromeOwnerLogic'
 
 type Row = Record<string, unknown>
 export interface ReadOpts {
@@ -18,7 +18,7 @@ export interface ReadOpts {
   now?: () => number
 }
 export interface Want { cookies: boolean; passwords: boolean; bookmarks: boolean; history: boolean }
-export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[] }
+export interface Read { cookies: ChromeCookie[]; skippedCookies: number; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's favicons for the bookmarked and recent sites (origin to data: URL). */ icons: Record<string, string> }
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
 
 export const chromeRoot = (): string => join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
@@ -57,7 +57,7 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
   const dir = join(root, profile)
   if (!existsSync(dir)) throw new Error('Chrome has no data for that profile.')
   const key = want.cookies || want.passwords ? deriveKey(await (o.keychain ?? defaultKeychain)()) : undefined
-  const out: Read = { cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [] }
+  const out: Read = { cookies: [], skippedCookies: 0, logins: [], bookmarks: [], history: [], icons: {} }
   if (want.cookies && key) {
     onStep('cookies')
     const r = await withCopy([join(dir, 'Network', 'Cookies'), join(dir, 'Cookies')], tmp, async (db) => ({
@@ -80,6 +80,12 @@ export async function readChrome(profile: string, want: Want, o: ReadOpts = {}, 
     const since = Math.round((nowMs / 1000 - HISTORY_DAYS * 86_400 + 11_644_473_600) * 1_000_000) // WebKit microseconds
     const rows = await withCopy([join(dir, 'History')], tmp, (db) => sqlite(db, `SELECT url, title, visit_count, last_visit_time FROM urls WHERE last_visit_time > ${since} ORDER BY last_visit_time DESC LIMIT 20000`))
     if (rows) out.history = historyOf(rows, nowMs)
+  }
+  if (want.bookmarks || want.history) { // Chrome's own icons for those sites, so a favorite shows its icon without a fetch; a profile without the file just has none
+    const origins = new Set<string>()
+    for (const s of [...out.bookmarks, ...out.history]) { try { origins.add(new URL(s.url).origin) } catch { /* skip */ } }
+    const rows = await withCopy([join(dir, 'Favicons')], tmp, (db) => sqlite(db, 'SELECT m.page_url AS page_url, b.width AS width, hex(b.image_data) AS img FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id')).catch(() => undefined)
+    if (rows) out.icons = iconsOf(rows, origins)
   }
   return out
 }

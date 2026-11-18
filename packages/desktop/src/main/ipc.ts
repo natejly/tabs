@@ -3,6 +3,7 @@ import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { extensionFolder } from './extensionFolder'
 import { openInEditor } from './openInEditor'
+import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -27,6 +28,7 @@ import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
+import { registerSitePermsIpc } from './sitePermsMain'
 import { webFavicon, webPageText, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { sealer } from './seal'
@@ -220,6 +222,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (!url) throw new Error('Unsupported pane')
     await shell.openExternal(url)
   })
+  // Owner gesture from the app window only (not in POPOUT_CHANNELS); a Bot tab has no preload, so a page cannot reach it.
+  handle('desktop:openInChrome', (url, botId, paired) => openInChrome(url, botId, paired === true, process.platform, chromeLauncher((u) => shell.openExternal(u))))
   handle('desktop:openExternal', (url) => {
     if (typeof url !== 'string' || !openExternalSafe(url)) throw new Error('Unsupported URL')
   })
@@ -229,6 +233,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
+  registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
   handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
   handle('plugins:refresh', () => deps.syncPlugins())

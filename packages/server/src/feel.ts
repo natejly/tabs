@@ -123,6 +123,10 @@ export const PROMISE_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, 
 const ANNOUNCE = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m about to|let me|next,? i(?:'|’)ll|now,? i(?:'|’)ll)\s+(?:(?:also|now|first|just|then|go ahead and|quickly)\s+)*(?:create|write|run|execute|check|look|search|find|open|read|fetch|pull|grab|update|edit|change|fix|patch|add|remove|delete|rename|move|install|build|test|start|draft|make|set up|send|save|apply|generate|try)\b/i
 // Waiting on the owner: a question, an offer, or a request for approval.
 const WAITING = /\b(?:once you|when you|after you|if you(?:'|\u2019)?d|if you would|if you want|if you like|if you prefer|let me know|want me to|would you like|shall i|should i|do you want|your (?:ok|okay|go-ahead|approval|confirmation|call|decision)|approv|permission|confirm|before i (?:send|proceed|go ahead))/i
+// The last sentence is conditioned on the owner ("Once I have the files, I'll...", "Send those and I'll...").
+const OWNER_COND = /\b(?:(?:once|after|when) i (?:have|get|receive|hear|see)|if you (?:send|attach|share|paste|give|upload|tell|reply))\b|^(?:please )?(?:send|attach|tell|paste|share|give|reply|confirm|let me know|upload|turn on)\b[^.!?]*\band i(?:'|\u2019)ll\b/i
+// The reply says outright that it is blocked on the owner.
+const BLOCKED_ON_YOU = /\bi(?:'|\u2019)?m waiting (?:on|for) you\b|\bi need\b[^.!?\n]*\bfrom you\b/i
 // A commitment for later or for the background, not for right now.
 const LATER = /\b(?:tomorrow|tonight|later|next (?:week|month|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:evening|afternoon|weekend)|at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|in (?:\d+|a few|an?) (?:minutes?|hours?|days?|weeks?)|remind you|keep an eye|monitor|check back|whenever|every (?:day|morning|week|hour))\b/i
 
@@ -135,7 +139,7 @@ const lastSentence = (text: string): string => {
 /** The reply announces an action the model would do now but made no tool call. Not a question, not waiting on the owner, not a later commitment. */
 export function promisesAction(text: string): boolean {
   const t = text.trim()
-  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || LATER.test(lastSentence(t))) return false
+  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || OWNER_COND.test(lastSentence(t)) || BLOCKED_ON_YOU.test(t) || LATER.test(lastSentence(t))) return false
   return ANNOUNCE.test(lastSentence(t)) || t.endsWith(':')
 }
 

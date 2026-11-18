@@ -111,9 +111,10 @@ test('a tool call publishes the phrase, not the command or path', async () => {
 
 test('shimmer is static text under prefers-reduced-motion', () => {
   const css = readFileSync(new URL('../../../../desktop/src/renderer/src/styles.css', import.meta.url), 'utf8')
-  const m = /@media \(prefers-reduced-motion: reduce\) \{ \.shimmer \{([^}]*)\}/.exec(css)
+  // the rule now also lists .status-flip: `.status-flip, .status-flip.shimmer, .shimmer { animation: none; } .shimmer { background: none; ...currentColor }`
+  const m = /@media \(prefers-reduced-motion: reduce\) \{[^{}]*\.shimmer \{ animation: none; \} \.shimmer \{([^}]*)\}/.exec(css)
   assert.ok(m, 'reduced-motion rule for .shimmer')
-  assert.match(m![1]!, /animation: none/)
+  assert.match(m![1]!, /background: none/)
   assert.match(m![1]!, /text-fill-color: currentColor/)
 })
 

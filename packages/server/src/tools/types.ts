@@ -118,8 +118,8 @@ export interface ToolDef {
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
   readOnly?: boolean
-  /** Offered only while this returns true (default: always). */
-  when?(ctx: Ctx, agent: Agent): boolean
+  /** Offered only while this returns true (default: always). `session` is the model session of the turn building its tool list (undefined when none is known). */
+  when?(ctx: Ctx, agent: Agent, session?: string): boolean
   /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
   whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
@@ -147,6 +147,8 @@ export interface ToolDef {
   /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
   /** Repeat approvals with the same key in one run share one card (each call is still asked and resolved on its own). */
   coalesceKey?(input: Record<string, unknown>): string | undefined
+  /** The page tab this call acts on (a relay tab id), carried on the pending approval so the owner's tab strip can mark that tab. */
+  tabKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
   approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
