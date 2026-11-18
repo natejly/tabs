@@ -17,7 +17,7 @@ import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gat
 import { triage } from '../../decisions.js'
 import { forgeRule } from './forge/index.js'
 
-export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string; /** The HOME the session's shell really sees, when an engine gives it a private one (`~` and $HOME resolve here, not to the owner's). */ home?: string; /** The server's data folder (server.json holds the owner token). */ dataRoot?: string; /** Where relative paths resolve from when a `cd` earlier in the command moved away from `cwd`. */ from?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
@@ -50,18 +50,19 @@ const otherHome = (abs: string, rl: string): boolean => { const base = path.dirn
 const secretBelow = (i: PolicyInput, abs: string, rl: string): boolean => secretRoots(i).some((d) => d !== abs && d !== rl && (d.startsWith(abs + path.sep) || d.startsWith(rl + path.sep) || abs === path.sep))
 const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|\s|$)/
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
-export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>): boolean => {
+export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string): boolean => {
   const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
-  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot))
+  // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
+  return OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))
 }
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
 /** `~`, `$HOME` and `~me` are this user's home; any other `~name` is left as it is and asks (another user's home). */
-const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(os.homedir(), p.slice(m[0].length)) : p }
+const expand = (p: string, home?: string): string => { const m = /^(~|\$HOME|\$\{HOME\}|~([\w.-]+))(?=\/|$)/.exec(p); return m && (!m[2] || m[2] === os.userInfo().username) ? path.join(home ?? os.homedir(), p.slice(m[0].length)) : p }
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
-  const q = expand(p)
+  const q = expand(p, i.home)
   if (q === '/dev/null') return A('discarded output')
   if (/[$`]/.test(q)) return Q('path uses a shell variable or substitution')
   if (/^~[^/]/.test(q)) return Q(`another user's home folder (${q.slice(0, 40)})`)
@@ -179,7 +180,7 @@ function globLeak(dir: string, rest: string[], own: string, budget = { n: 4000 }
 }
 /** One operand through the path rule. A glob is judged by where it can reach: a secret folder its segments could match, or a symlink out of the worktree among its matches; `deep` for a tree walk; `follow` for a walk that enters links. */
 function opRule(i: PolicyInput, x: string, write: boolean, deep: boolean, follow = false): R {
-  const e = expand(x) // ${HOME} before the brace of a glob is looked for
+  const e = expand(x, i.home) // ${HOME} before the brace of a glob is looked for
   const glob = /[*?[{]/.test(e)
   if (!glob) {
     const r = pathRule(i, e, write, deep)
@@ -346,7 +347,9 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
-    if (rm.some((x) => { const e = expand(x); return /^\/\*?$/.test(e) || e.replace(/\/?\*?$/, '') === os.homedir() })) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
+    // The owner's real home is never wipeable, even from a session whose shell has a private HOME (`~` there is the private one, but `/Users/me` is still the real one): either, and their real paths.
+    const homes = [os.homedir(), ...(i.home ? [i.home] : [])].flatMap((h) => [h, real(h)])
+    if (rm.some((x) => [expand(x, i.home), expand(x)].some((e) => { const t = e.replace(/\/?\*?$/, ''); return /^\/\*?$/.test(e) || homes.includes(t) || homes.includes(real(t)) }))) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
     if (!rm.length || rm.some((x) => /[*?[]/.test(x) && !/^[\w./-]*\*[\w.*-]*$/.test(x))) return Q('rm with an unclear target')
     const bad = rm.map((x) => pathRule(i, x, true)).find((x) => x.r !== 'allow')
     if (bad) return bad
@@ -538,7 +541,7 @@ export function classify(i: PolicyInput): R {
     case 'Read': case 'Glob': case 'Grep': case 'LS': {
       // a Glob pattern or Grep glob can itself name a folder (`~/.ssh/**`): its fixed prefix is judged like a path
       const extraP = i.toolName === 'Glob' ? s(i.toolInput.pattern) : i.toolName === 'Grep' ? s(i.toolInput.glob) : ''
-      const ps = [p, extraP ? globBase(expand(extraP)) || '.' : ''].filter(Boolean) // a relative pattern can run through a symlink in the worktree too
+      const ps = [p, extraP ? globBase(expand(extraP, i.home)) || '.' : ''].filter(Boolean) // a relative pattern can run through a symlink in the worktree too
       return ps.length ? worst(ps.map((x) => pathRule(i, x, false, i.toolName === 'Glob' || i.toolName === 'Grep'))) : A('read-only search in the worktree')
     }
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p ? pathRule(i, p, true) : Q('edit without a path')
@@ -597,7 +600,7 @@ export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
 export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}) })
+export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
 /**
