@@ -25,7 +25,7 @@ import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
-import { savedSize, Splitter, usePane } from './Splitter'
+import { Splitter, usePane } from './Splitter'
 import { appKey } from '../lib/inEditor'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
@@ -105,6 +105,7 @@ function loadCollapsed(): Group[] {
 function saveCollapsed(l: Group[]) { try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(l)) } catch { /* storage unavailable */ } }
 
 const WIDE_W = 264
+try { if (!localStorage.getItem('boathouse.railIcons1')) { localStorage.setItem('boathouse.railIcons1', '1'); for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWide']) localStorage.removeItem(k) } } catch { /* private mode */ } // one-time: the old full rail state (#1021 ⌘B stop) becomes the icon rail
 /** Default width: the old expand toggle ('rail-expanded') seeds wide for users who never dragged. */
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
@@ -405,17 +406,13 @@ export function Sidebar() {
 
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   const wide = rail.size >= RAIL_SNAP
-  // ⌘B: wide -> icon rail -> hidden -> wide; the wide width comes back.
-  // Persisted: collapsed, the stored rail width is the icon rail, so a reload would otherwise forget the wide one.
-  const lastWide = useRef(0)
-  if (!lastWide.current) { try { lastWide.current = savedSize(localStorage.getItem('boathouse.railWide'), WIDE_W, RAIL_SNAP) } catch { lastWide.current = WIDE_W } }
-  if (wide && lastWide.current !== rail.size) { lastWide.current = rail.size; try { localStorage.setItem('boathouse.railWide', String(rail.size)) } catch { /* private mode etc. */ } }
+  // ⌘B: icons <-> hidden. The wide rail is reached by dragging the rail edge (or the divider past RAIL_SNAP), never by ⌘B.
   const railRef = useRef(rail)
   railRef.current = rail
   useEffect(() => on('toggle-sidebar', () => {
-    const r = railRef.current, step = nextRailStep(railHidden(), r.size >= RAIL_SNAP)
+    const r = railRef.current, step = nextRailStep(railHidden())
     if (step === 'hidden') setRailHidden(true)
-    else { setRailHidden(false); r.set(step === 'icons' ? r.min : lastWide.current) }
+    else { setRailHidden(false); r.set(r.min) }
   }), [])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
