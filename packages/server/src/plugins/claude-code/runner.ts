@@ -26,6 +26,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
+import { ownerHolds, releaseOnEnd } from './control.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
@@ -482,6 +483,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   l.unwatch?.()
   denyWaiting(ctx, s)
   delete s.step
+  if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s) // the hold ends with the session
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -857,6 +859,21 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
 }
 
+/** The owner types into a session they hold (POST /sessions/:id/send). `steer` interrupts the running turn; otherwise it queues behind it. A session whose process closed is resumed with the text. 409 unless the owner holds it. */
+export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean): Promise<{ queued: boolean }> {
+  const s = need(ctx, id)
+  if (!ownerHolds(s)) throw new HttpError(409, `The owner does not hold "${s.title}". Take control first.`)
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  if (!livesOf(ctx).has(id)) {
+    const r = await resume(ctx, id, text)
+    if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
+    return { queued: false }
+  }
+  const busy = s.state === 'running' || s.state === 'waiting'
+  await steer(ctx, id, text, steerNow ? 'now' : 'next')
+  return { queued: busy && !steerNow }
+}
+
 /** Internal: Stop all (haltSessions) and the stop path use it. No tool or route exposes it. */
 export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
   const s = need(ctx, id)
@@ -878,6 +895,7 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   if (!l) {
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
+    releaseOnEnd(ctx, s)
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
   }
