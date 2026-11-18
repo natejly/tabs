@@ -64,6 +64,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
 
   // 1. The Bot opens a page: a Stage item appears, in the background (the focused tab does not change), and the page is really loaded.
+  await page.locator(`.rail .rail-bot[data-id="${id}"]`).click() // its pages are tabs only while its chat is open (there is no list of other Bots' items)
   await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')

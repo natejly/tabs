@@ -4,7 +4,7 @@ import { expect, test } from '../fixtures'
 const TSX = `import { Section, Checkbox } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Offsite tasks"><Checkbox id="c1" label="Book coach" /></Section>)\n}\n`
 
 // A canvas's header (Updated status, refresh, pin, Share, Expand, Pop out, Close) overflowed the pane and clipped Pop out and Close.
-test('canvas pane header keeps Pop out and Close inside the pane', async ({ page, env, boot }) => {
+test('canvas pane header keeps its More button inside the pane', async ({ page, env, boot }) => {
   const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
   script['ct-create'] = { match: 'make the canvas tools page', tool: 'canvas_create', input: { title: 'Offsite tasks', tsx: TSX } }
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
@@ -18,7 +18,7 @@ test('canvas pane header keeps Pop out and Close inside the pane', async ({ page
   const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
   const p = (await pane.boundingBox())!
-  for (const name of ['Pop out', 'Close']) {
+  for (const name of ['More']) { // a Stage tab's header has one More menu (Pop out lives in it); the tab owns Close
     const b = (await pane.getByRole('button', { name, exact: true }).boundingBox())!
     expect(b.x + b.width, `${name} right edge`).toBeLessThanOrEqual(p.x + p.width)
   }

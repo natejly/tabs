@@ -45,7 +45,8 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
   await expect(rail.locator('.bs-tab.field')).toBeVisible()
   await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
-  await expect(rail.locator('.stage-open')).toHaveCount(0)
+  await expect(rail.locator('.stage-open')).toHaveCount(1) // the one New tab control, after the last tab; no separate +
+  await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(rail.getByRole('button', { name: 'Back' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Forward' })).toBeVisible()

@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react'
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
-import { emit } from '../lib/bus'
 import { HAND_MIME, PAGE_MIME } from '../lib/pageAttach'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingForTab, useBrowserStates } from '../lib/browserStates'
@@ -10,6 +10,7 @@ import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { groupTabs, isBotPage, lit, moveTab, orderSnapshot, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
+import { emit } from '../lib/bus'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
@@ -81,14 +82,14 @@ function Tab({ item, on, onDropTab, onClose, onMenu }: { item: StageItem; on: bo
   )
 }
 
-/** The Browser segment's tab strip: web pages only. New tab (+ or ⌘T), × or middle-click or ⌘W to close, drag to reorder, and it scrolls once tabs reach 64px. */
-export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
+/** The Browser segment's tab strip: web pages only. New tab (Open or ⌘T), × or middle-click or ⌘W to close, drag to reorder, and it scrolls once tabs reach 64px. */
+export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The new-tab control: it sits in the scroller right after the last chip, sticky at the edge once they overflow. */ end?: ReactNode }) {
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
   const list = useRef<HTMLDivElement>(null)
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
-  useEffect(() => { list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active])
+  useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
   const [more, setMore] = useState(false) // tabs overflow: a chevron lists them all (this is the old "N open" switcher, folded into the strip)
   useEffect(() => {
     const el = list.current
@@ -101,11 +102,11 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   const ids = tabs.map((t) => t.id)
   return (
     <div className="bs" data-testid="browser-strip">
-      <div className="bs-scroll" ref={list}>
+      <div className="bs-scroll" ref={list} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs" onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && e.target === e.currentTarget) setOrder(moveTab(ids, from, null)) }}>
         {tabs.map((t, i) => <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}<Tab item={t} on={t.id === active} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, before) => setOrder(moveTab(ids, from, before))} /></Fragment>)}
       </div>}
-      <Button variant="ghost" size="sm" icon="plus" className="bs-new" aria-label="New tab" tip="New tab" onClick={() => emit('new-tab')} />
+      {end}
       </div>
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
       {more && <MenuTrigger label="All tabs" items={tabs.map((t): MenuEntry => ({ label: tabTitle(t), icon: tabIcon(t), checked: t.id === active, onSelect: () => stageDispatch({ t: 'focus', id: t.id }) }))}>{(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-more" aria-label="All tabs" tip="All tabs" />}</MenuTrigger>}
