@@ -1,4 +1,4 @@
-// Unit tests for the shared primitives (renderer/src/ui). No DOM library is installed, so: pure logic (focus, typeahead, placement, toast store) runs directly,
+// Unit tests for the shared primitives (renderer/src/ui). No DOM library is installed, so: pure logic (focus, typeahead, placement) runs directly,
 // ARIA/markup runs through react-dom/server, and everything that needs a live document (focus trap, inert, Escape layering, tooltip timing) is in e2e/pr/feat-ui-primitives.spec.ts.
 // Some cases are adapted from MIT-licensed tests (THIRD_PARTY_NOTICES.md): utils/typeaheadMatch.test.ts, hooks/useListFocus.test.tsx, SegmentedControl.test.tsx.
 import assert from 'node:assert/strict'
@@ -9,7 +9,6 @@ import { renderToStaticMarkup as html } from 'react-dom/server'
 import { findItemIndex, rovingTarget, tabTarget } from '../renderer/src/ui/focus'
 import { computePosition } from '../renderer/src/ui/position'
 import { createTypeahead, findTypeaheadMatch, foldForTypeahead, nextTypeaheadBuffer, typeaheadPrefixMatch } from '../renderer/src/ui/typeahead'
-import { createToastStore, defaultDuration, MAX_TOASTS } from '../renderer/src/ui/Toast'
 import { dialogSize, menuFromLegacy } from '../renderer/src/ui/legacy'
 import { Button, Checkbox, Combobox, RadioGroup, SegmentedControl, Select, Switch } from '../renderer/src/ui/index'
 
@@ -89,22 +88,6 @@ test('computePosition places on the preferred side, flips when it does not fit, 
   const point = computePosition({ anchor: { left: 790, top: 590, right: 790, bottom: 590 }, w: 200, h: 100, ...vp, offset: 0 })
   assert.ok(point.x + 200 <= 792 && point.y + 100 <= 592) // a context menu at the corner stays on screen
   assert.ok(computePosition({ anchor: low, w: 200, h: 900, ...vp }).maxHeight >= 96)
-})
-
-test('toast store: newest first, capped at 3, errors persist, dismiss removes', () => {
-  const s = createToastStore()
-  let n = 0
-  s.subscribe(() => n++)
-  const ids = [1, 2, 3, 4].map((i) => s.add(`t${i}`))
-  assert.equal(s.get().length, MAX_TOASTS)
-  assert.deepEqual(s.get().map((t) => t.text), ['t4', 't3', 't2'])
-  const e = s.add('boom', { kind: 'error' })
-  assert.equal(s.get()[0]!.duration, 0)
-  assert.equal(defaultDuration('info'), 5000)
-  s.dismiss(e); s.dismiss(e)
-  assert.equal(s.get().length, 2)
-  assert.equal(n, 6) // 4 adds + error add + one effective dismiss
-  void ids
 })
 
 test('Button: icon-only keeps its name, loading is busy but focusable, variants map to classes', () => {

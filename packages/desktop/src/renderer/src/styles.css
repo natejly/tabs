@@ -22,7 +22,7 @@
  *   Data     .badge [.ok|.warn|.bad|.info|.accent] .card [.interactive] .list(> li / .list-item) .table (sticky thead; td.num)
  *            .progress > .progress-bar [.ok|.warn|.bad] (set width inline)
  *   Feedback .banner [.error|.warn|.info] > .banner-text + .banner-actions ; .skeleton .skeleton-line ; .spinner
- *            .empty-state > .empty-icon .empty-title .empty-desc ; .toast (.toast-region) ; .splash
+ *            .empty-state > .empty-icon .empty-title .empty-desc ; .splash
  *   Identity  *            .dot (+.idle .thinking .working .waiting .ok .warn .bad) ; .unread-dot
  *   Overlay  .modal-backdrop > .modal [.sm|.lg|.xl] > .modal-head .modal-body .modal-foot
  *   Text     .mono .muted .hint .pre-wrap .sr-only .tnum .truncate .error-text
@@ -484,10 +484,14 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .splash h1 { color: var(--text); font-size: var(--fs-4); }
 .splash p { max-width: 48ch; overflow-wrap: anywhere; }
 
-.toast-region { position: fixed; right: var(--s-4); bottom: var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); z-index: 60; }
-.toast { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); padding: var(--s-2) var(--s-4); font-size: var(--fs-1); animation: rise var(--dur-2) var(--ease); }
-.toast { display: flex; align-items: center; }
-.toast-undo { margin: calc(var(--s-1) * -1) calc(var(--s-2) * -1) calc(var(--s-1) * -1) var(--s-3); font-weight: 600; }
+/* sileo toasts (lib/toast.tsx). Its blob is a goo-filtered SVG, so the surface is the fill, not a background; its text colours assume a white/black blob (Toaster's `theme` prop is unused: its data-theme attribute would re-scope our tokens). */
+[data-sileo-viewport] { z-index: 150; }
+[data-sileo-viewport] :is([data-sileo-pill], [data-sileo-body]) { fill: var(--surface-2); }
+[data-sileo-viewport] [data-sileo-svg] { filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.28)); }
+[data-sileo-viewport] [data-sileo-title] { text-transform: none; color: var(--text); } /* sentence case survives; tone stays on the badge */
+[data-sileo-viewport] [data-sileo-description] { color: var(--text-2); }
+/* Action button: a neutral pill, not sileo's full-width state-tinted bar. */
+[data-sileo-viewport] [data-sileo-button][data-state] { display: inline-flex; --sileo-btn-color: var(--text); --sileo-btn-bg: var(--surface); --sileo-btn-bg-hover: var(--surface-hover); border: 1px solid var(--border-strong); text-decoration: none; font-weight: 600; }
 
 /* ---------- identity ---------- */
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st-idle); display: inline-block; flex: none; }

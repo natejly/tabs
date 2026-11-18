@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, getConnection, speakResponse, transcribe, voiceInfo, voiceLive, voiceTurn, errText } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
+import { showError, showToast } from '../lib/toast'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
 import { cloudWithLocalFallback } from '../lib/talk/cloudSpeech'
 import { closeAudioClock, createAudioClock, playLocalSpeech, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
@@ -253,7 +254,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         const fail = (e: unknown) => {
           if (my !== gen || signal.aborted) return
           cont.settled()
-          h.toast(errText(e))
+          showError(errText(e))
           dispatch({ type: 'botBusy', busy: false })
         }
         const onDelta = (d: string) => { if (my !== gen) return; if (d.trim()) heardAny = true; markLat('token'); speakDelta(d, false) }
@@ -353,7 +354,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         h.onPhase?.('thinking')
         dispatch({ type: 'utterance', text })
         flushBack()
-      }).catch((e) => h.toast(errText(e)))
+      }).catch((e) => showError(errText(e)))
     },
     onDiscard: () => {
       ownerSpeaking = false; stt.reset(); discardTurnStt(); flushBack()
@@ -415,8 +416,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
 type Call = Awaited<ReturnType<typeof openCall>>
 
 export function TalkProvider({ children, live = true }: { children: ReactNode; live?: boolean }) {
+  const say = (m: string) => showToast(m, { ms: 3500 })
   const [call, setCall] = useState<{ agentId: string; startedAt: number } | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
   const callRef = useRef<Call | null>(null)
   const opening = useRef(false)
   const level = useRef(0)
@@ -428,14 +429,13 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const place = useRef({ view, page })
   place.current = { view, page }
 
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
   const liveRef = useRef(live)
   liveRef.current = live
   const start = useCallback(async (agentId: string) => {
     if (!liveRef.current || callRef.current || opening.current) return
     const v = window.desktop?.voice
-    if (!v) return setToast('Talk mode needs the Boathouse desktop app')
+    if (!v) return say('Talk mode needs the Boathouse desktop app')
     opening.current = true
     try {
       let mic = await v.micStatus()
@@ -444,10 +444,10 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       else if (mic === 'not-determined' && (await v.askMic())) mic = 'granted'
       const info = await voiceInfo().catch(() => null)
       const hint = micHint({ dictation: info?.dictation ?? { available: true }, mic })
-      if (hint && mic !== 'granted') return setToast(hint.text)
-      if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
+      if (hint && mic !== 'granted') return say(hint.text)
+      if (info && !info.dictation.available) return say('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
-        level, held: heldRef, dev, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }), onCaption: (caption) => patchPanel({ caption }),
+        level, held: heldRef, dev, toast: say, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }), onCaption: (caption) => patchPanel({ caption }),
         onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, caption: '', lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
@@ -456,7 +456,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })
     } catch (e) {
-      setToast(e instanceof Error && /denied|permission/i.test(e.message) ? 'Microphone is off for Boathouse' : "Couldn't start the call")
+      say(e instanceof Error && /denied|permission/i.test(e.message) ? 'Microphone is off for Boathouse' : "Couldn't start the call")
     } finally { opening.current = false }
   }, [])
   const end = useCallback((reason = 'owner') => {
@@ -495,7 +495,6 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
     <Ctx.Provider value={value}>
       {children}
       {call && <TalkStream agentId={call.agentId} callRef={callRef} />}
-      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
     </Ctx.Provider>
   )
 }
