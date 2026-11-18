@@ -173,6 +173,12 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
     expect(msgs, `opener receives postMessage (${name})`).toEqual([expect.objectContaining({ d: { from: 'B' } })])
     expect(child?.ownerSession, `popup uses the owner session (${name})`).toBe(true)
     expect(child?.title).toMatch(/^(127\.0\.0\.1|localhost)(:\d+)? — /)
+    if (name === 'same') { // a link / window.open from inside the popup opens a Browser tab in the opener's window
+      const t = await page.locator('.bs-tab').count()
+      await env.app.evaluate(({ webContents }, a: { n: string; u: string }) => { const w = webContents.getAllWebContents().find((x) => x.getType() === 'window' && x.getURL().includes(`n=${a.n}`))!; void w.executeJavaScript(`window.open('${a.u}','_blank');1`, true) }, { n: name, u: `${B}/p?k=nested` })
+      await expect(page.locator('.bs-tab')).toHaveCount(t + 1, { timeout: 8000 })
+      popups.nested = { tabs: [t, t + 1] }
+    }
     await ev(g, `window.__w.close();1`); await sleep(500)
   }
   out.popups = popups
