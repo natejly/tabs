@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { loadCheckpoint, saveCheckpoint } from '../../checkpoint.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { addStep, answerReplan, apply, askReplan, captureProposal, dropUnanswered, editStep, latestCard, loadSteer, markPause, moveStep, pendingNote, removeStep, replanNote, retryStep, saveSteer, skipStep } from './steer.js'
+import { addStep, answerReplan, apply, askReplan, askRevise, captureProposal, dropUnanswered, editStep, latestCard, linkTask, loadSteer, markPause, moveStep, pendingNote, planReminder, removeStep, replanNote, retryStep, saveSteer, settleTask, skipStep, takeRevise } from './steer.js'
 
 /** Waiting loops by chat: Resume (or Stop, through the signal) lets them go. */
 const holds = new Map<string, Set<() => void>>()
@@ -32,7 +33,17 @@ const steerplan: PluginManifest = {
     if (!card || !card.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) return
     const todos = card.body.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const, reason: 'Stopped before it finished' } : x)
     ctx.tx.update(card.entryId, { todos, stopped: true })
+    // The checkpoint too: the boundary that still follows a Stop repaints the card from it, and would put the step back on the spinner.
+    const cp = loadCheckpoint(ctx.db, t.agentId)
+    if (cp && cp.sessionId === t.sessionId) saveCheckpoint(ctx.db, t.agentId, { ...cp, todos: cp.todos.map((x) => x.status === 'in_progress' ? { ...x, status: 'pending' as const } : x) })
   },
+  // A worker started under a running step belongs to that step; when it ends the step follows (and the Bot is told, on its wake message).
+  taskEvent(ctx, { event, task }) {
+    if (event === 'started') return linkTask(ctx, task)
+    if (event === 'finished' || event === 'failed') return settleTask(ctx, task, event === 'finished' ? 'done' : 'failed')
+  },
+  // The owner spoke into a running turn: ask for a plan revision at its next boundary.
+  onSteer(ctx, t) { askRevise(ctx, t.agentId, t.sessionId) },
   routes(app, ctx) {
     app.post('/api/steerplan/skip', async (c) => {
       const no = denyNonOwner(c); if (no) return no
@@ -126,16 +137,20 @@ const steerplan: PluginManifest = {
     }
     notes.push(...apply(ctx, t.agent.id, sid, t.tSessionId)) // what changed while it was held
     if (loadSteer(ctx, sid).replan?.status === 'proposed' && latestCard(ctx, t.agent.id, t.tSessionId)?.body.replan) notes.push('<replan-request>The owner will review your new plan. Do not run any step. Reply with one short sentence.</replan-request>')
+    const revise = takeRevise(ctx, t.agent.id, t.tSessionId)
+    if (revise) notes.push(revise)
     return notes.length ? { notes } : undefined
   },
   /** The owner's next turn after changes made while nothing ran, and the replan request itself. */
   async notes(ctx, agent, m) {
     if (!m.t || !m.owner) return undefined
-    const text = [replanNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId, m.messageId), pendingNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId)].filter(Boolean).join('\n')
+    const own = [replanNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId, m.messageId), pendingNote(ctx, agent.id, m.t.mSessionId, m.t.tSessionId)].filter(Boolean)
+    const text = own.length ? own.join('\n') : planReminder(ctx, agent.id, m.t.tSessionId) // an open plan the Bot has not touched since is reminded; the owner's own changes already carry the plan
     return text ? { text } : undefined
   },
   /** A turn that ended with a pause still pending (no boundary came) must not leave the next one paused. */
   turnEnd: async (ctx, t) => {
+    takeRevise(ctx, t.agent.id, t.tSessionId) // a revise ask that met no boundary is stale by the next turn (its notes carry the plan)
     if (!captureProposal(ctx, t.agent.id, t.mSessionId, t.tSessionId)) dropUnanswered(ctx, t.agent.id, t.mSessionId, t.tSessionId)
     const st = loadSteer(ctx, t.mSessionId)
     if (!st.paused) return
