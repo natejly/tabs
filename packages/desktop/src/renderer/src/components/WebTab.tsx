@@ -14,7 +14,9 @@ import { replaceItem, stageDispatch } from '../lib/stage'
 import { Avatar, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
+import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { Favicon } from './Favicon'
+import { SignInOffer } from './SignInOffer'
 import { Icon } from './icons'
 
 /** Closes a popover on Escape or a press outside `ref`. */
@@ -48,7 +50,7 @@ const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
  * ponytail: driving this same session together with the Bot (CDP into the webview, one shared login) is a later phase; today the Bot gets its own browser.
  */
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, navigate, settings, select } = useApp()
+  const { agents, toast, settings, select } = useApp()
   const wv = useRef<Webview | null>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
@@ -61,6 +63,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
+  const [form, setForm] = useState(false) // the page shows a sign-in form
+  const [offerOff, setOfferOff] = useState<string[]>([]) // hosts the owner said "Not now" to
+  const [importing, setImporting] = useState(false) // the full import sheet
   const keyRef = useRef<HTMLDivElement>(null)
   const closeKey = useCallback(() => setKeyOpen(false), [])
   const [title, setPageTitle] = useState('')
@@ -97,9 +102,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
 
   useDismiss(keyOpen, keyRef, closeKey)
   useEffect(() => {
-    setKeyOpen(false)
+    setKeyOpen(false); setForm(false)
     if (loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading) setSaved([]); return }
     let dead = false
+    try { void window.desktop.chromeOwner.loginForm(wv.current.getWebContentsId()).then((f) => { if (!dead) setForm(f) }).catch(() => {}) } catch { /* not attached */ }
     try { void window.desktop.chromeOwner.autofill.list(wv.current.getWebContentsId()).then((l) => { if (!dead) setSaved(l) }).catch(() => { if (!dead) setSaved([]) }) } catch { setSaved([]) }
     return () => { dead = true }
   }, [url, loading])
@@ -202,7 +208,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
     openInChrome: () => { void window.desktop.openExternal(url).catch(() => {}) },
     inspect: () => { try { (wv.current as unknown as { openDevTools(): void } | null)?.openDevTools() } catch { /* not ready */ } },
-    importLogins: () => navigate('settings:general'),
+    importLogins: () => setImporting(true),
     fill: (id) => { const l = saved.find((x) => x.id === id); if (l) void fillLogin(l) },
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
   }
@@ -217,6 +223,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
+  const offerHost = (() => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } })()
   const shown = (() => { try { const u = new URL(url); return { host: u.host.replace(/^www\./, ''), rest: `${u.pathname === '/' ? '' : u.pathname}${u.search}` } } catch { return { host: url, rest: '' } } })()
   useEffect(() => registerWebNav(tab.id, go), [tab.id, go])
   return (
@@ -230,6 +237,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           <button type="button" className="btn sm ghost icon" aria-label="Close find" onClick={closeFind}><Icon name="x" size={12} /></button>
         </div>
       )}
+      {form && !!offerHost && !offerOff.includes(offerHost) && (
+        <SignInOffer key={offerHost} host={offerHost} saved={saved} guestId={() => (ready.current && wv.current ? wv.current.getWebContentsId() : null)}
+          onFill={(l) => { void fillLogin(l); setForm(false) }} onChrome={() => act.current!.openInChrome()}
+          onBrought={() => { toast(`Signed in to ${offerHost} from Chrome`); wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
+      )}
+      {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span></div>}
