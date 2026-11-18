@@ -138,10 +138,10 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   // Side by side is a way of editing markdown, so it sits in the share menu next to the page's other options instead of in a mode menu of its own.
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
   // In a Stage tab the header has no slot buttons, so a canvas's Reload and Keep-updated live in its More menu (Pin comes from the file actions).
-  const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'routines', sub: keep.items }] : []) : isFile
+  const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'calendar', sub: keep.items }] : []) : isFile
     ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
     : [
-      { label: 'Reload', onSelect: () => { setNonce((n) => n + 1); void load() } },
+      { label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } },
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
       { label: copied ? 'Copied' : 'Copy', onSelect: copy, keepOpen: true },
     ]

@@ -46,8 +46,8 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.reload(); await page.locator('.rail').waitFor()
   const botItem = page.locator('.stage-item[data-kind="botweb"]')
   const active = () => page.locator('.chat-stage').getAttribute('data-stage') // whether the Stage is showing
-  /** Show an item by title from the switcher (the menu closes on pick). */
-  const show = async (title: string) => { await page.locator('.sw-btn').first().click(); await page.getByRole('menu', { name: 'Open on the Stage' }).locator('.sw-pick', { hasText: title }).click() }
+  /** Show an item by title: its tab in the rail (every Stage item has one). */
+  const show = async (title: string) => { if ((await active()) === 'off') await page.locator('.top-rail .tr-layout').click();  await page.locator('.top-rail .bs-tab[data-kind="botweb"] .bs-body').first().click(); void title } // its title is the address until the page loads
 
   /** Sends a prompt, approves what the Bot asks (a loopback address is never pre-trusted), and waits for the run to end. */
   const run = async (text: string) => {
@@ -64,10 +64,11 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   const outputs = async (): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
 
   // 1. The Bot opens a page: a Stage item appears, in the background (the focused tab does not change), and the page is really loaded.
+  await page.locator(`.rail .rail-bot[data-id="${id}"]`).click() // its pages are tabs only while its chat is open (there is no list of other Bots' items)
   await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')
-  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /1 open/, { timeout: 20_000 }) // listed under "Bots are using"; a background page is not mounted until shown
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('boathouse.stage') ?? ''), { timeout: 20_000 }).toContain('botweb') // the page is a Stage item (it gets a tab once the Stage is shown); a background page is not mounted until shown
   expect(await active(), 'a Bot page never steals focus').toBe(focusedBefore)
   expect(loads['/']).toBe(1)
   const outs = await outputs()
