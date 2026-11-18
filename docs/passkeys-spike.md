@@ -132,3 +132,14 @@ Not run: `credentials.create()` or `.get()` (needs entitlements and a real relyi
 2. If yes: a small PR that, for **signed release builds only**, adds the entitlements (main app only), the provisioning profile, `configureWebAuthn({ touchID, platformPasskeys })` inside `whenReady()`, and a try/catch that logs when it fails. Test on a real signed build with a **test** relying party (for example a local test site or `webauthn.io` with a throwaway key, never the owner's accounts). Settle the question of whether third-party sites can see system passkeys at all.
 3. Add a DRM-failure and sign-in-host banner to owner tabs that offers Open in Chrome (design rows 1.x), independent of the above.
 4. Update the design doc's findings table: passkeys are "Sourced and API checked on 45.3.4; needs real signing, not yet usable".
+
+## Recommendation table
+
+| What to build | Size | Needs the owner |
+|---|---|---|
+| Sign-in-host and DRM-failure banner on owner tabs offering Open in Chrome (never on Bot tabs) | S | Nothing |
+| Touch ID passkeys: `keychain-access-groups` entitlement (main app only), `configureWebAuthn({ touchID })` in `whenReady()`, signed release builds only | M | Apple Developer account (Team ID) and a Developer ID Application certificate |
+| iCloud and platform passkeys: associated-domains entitlement, `application-identifier`, provisioning profile, `platformPasskeys: true`, `select-webauthn-authenticator` handling | L | Same as above, plus provisioning profile from the account. Third-party sites will probably not list our app, so value is uncertain. Test on a signed build first |
+| Notarized release pipeline (prerequisite for the two rows above) | M | Apple Developer account fee, certificate, notarization credentials in CI secrets |
+| Google sign-in | S (banner only, covered by row 1) | Nothing. No supported in-app path, so keep Open in Chrome |
+| Widevine through castLabs Electron fork plus EVS VMP signing | L | Free castLabs EVS account, plus a decision to track a lagging fork. Not recommended now |
