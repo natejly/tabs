@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { browse, clearRegistryCache, deps, MAX_ENTRIES, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
+import { browse, clearRegistryCache, deps, MAX_ENTRIES, NATIVE_NOTE, parseEntry, parseIndex, validArg, validCommand } from './registry.js'
 
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, 'registry.fixture.json'), 'utf8')
 const good = { id: 'ok-agent', name: 'OK', version: '1.0.0', description: 'd', distribution: { npx: { package: '@s/ok-agent@1.0.0', args: ['--acp'] } } }
@@ -66,7 +66,9 @@ test('browse: fetched once on first open and cached in memory; fresh refetches; 
     clearRegistryCache()
     deps.fetchText = async () => { calls++; return FIXTURE }
     assert.equal(calls, 0, 'nothing is fetched until browse is called')
-    assert.equal((await browse()).length, 2)
+    const b = await browse()
+    assert.equal(b.entries.length, 2)
+    assert.equal(b.note, NATIVE_NOTE)
     await browse()
     assert.equal(calls, 1)
     await browse(true)
@@ -83,7 +85,7 @@ test('browse: fetched once on first open and cached in memory; fresh refetches; 
     await browse()
     assert.equal(calls, before + 1, 'a failed fetch cached nothing')
     // an agent whose command is not on this Mac says so
-    assert.ok((await browse()).every((e) => e.installed === false))
+    assert.ok((await browse()).entries.every((e) => e.installed === false))
   } finally { Object.assign(deps, saved); clearRegistryCache() }
 })
 
@@ -92,7 +94,14 @@ test('browse reads a huge index safely: far more entries than the cap, all valid
   try {
     clearRegistryCache()
     deps.fetchText = async () => JSON.stringify({ agents: Array.from({ length: 5000 }, (_, i) => (i % 2 ? { ...good, id: `a-${i}` } : { id: `a-${i}`, name: 'x'.repeat(5000) })) })
-    const l = await browse()
+    const l = (await browse()).entries
     assert.ok(l.length > 0 && l.length <= MAX_ENTRIES)
   } finally { deps.fetchText = saved; clearRegistryCache() }
+})
+
+test('Claude Code and Codex adapters are hidden from Browse (the built-in engines cover them), with a note', () => {
+  const list = parseIndex(JSON.parse(FIXTURE))
+  assert.ok(!list.some((e) => /claude|codex/i.test(e.id) || /claude|codex/i.test(e.command)))
+  assert.equal(list.hiddenNative, 2)
+  assert.equal(parseIndex({ agents: [good] }).hiddenNative, undefined)
 })

@@ -14,6 +14,10 @@ export const MAX_BYTES = 5_000_000
 export const MAX_ENTRIES = 500
 const TTL_MS = 60 * 60_000
 
+/** Adapters for agents Boathouse already connects natively with real approvals: hidden from Browse, with a note. */
+const NATIVE = /^(claude|claude-code|claude-acp|claude-code-acp|claude-agent-acp|codex|codex-acp)$/i
+export const NATIVE_NOTE = 'Claude Code and Codex are not listed here: use the built-in Claude Code / Codex connection.'
+
 export interface RegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; /** What the owner runs in Terminal to install it. */ install: string; installed: boolean }
 
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -65,17 +69,21 @@ export function parseEntry(raw: unknown): Omit<RegistryEntry, 'installed'> | und
 }
 
 /** The entries that validate, at most MAX_ENTRIES, one per id, sorted by name. An index that is not `{ agents: [...] }` is an error, not an empty list. */
-export function parseIndex(raw: unknown): Omit<RegistryEntry, 'installed'>[] {
+export function parseIndex(raw: unknown): Omit<RegistryEntry, 'installed'>[] & { hiddenNative?: number } {
   const list = raw && typeof raw === 'object' ? (raw as { agents?: unknown }).agents : undefined
   if (!Array.isArray(list)) throw new Error('The ACP Registry answered with something unexpected.')
   const seen = new Set<string>()
   const out: Omit<RegistryEntry, 'installed'>[] = []
+  let hidden = 0
   for (const r of list.slice(0, MAX_ENTRIES * 2)) {
     const e = parseEntry(r)
+    if (e && (NATIVE.test(e.id) || NATIVE.test(e.command))) { hidden++; continue }
     if (e && !seen.has(e.id)) { seen.add(e.id); out.push(e) }
     if (out.length >= MAX_ENTRIES) break
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name))
+  const sorted: Omit<RegistryEntry, 'installed'>[] & { hiddenNative?: number } = out.sort((a, b) => a.name.localeCompare(b.name))
+  if (hidden) sorted.hiddenNative = hidden
+  return sorted
 }
 
 export const deps = {
@@ -95,14 +103,15 @@ export const deps = {
   now: Date.now,
 }
 
-let cache: { at: number; entries: Omit<RegistryEntry, 'installed'>[] } | undefined // memory only, never written to disk
+let cache: { at: number; entries: Omit<RegistryEntry, 'installed'>[]; note?: string } | undefined // memory only, never written to disk
 export const clearRegistryCache = (): void => void (cache = undefined)
 
-export async function browse(fresh = false): Promise<RegistryEntry[]> {
+export async function browse(fresh = false): Promise<{ entries: RegistryEntry[]; note?: string }> {
   if (!cache || fresh || deps.now() - cache.at > TTL_MS) {
     let raw: unknown
     try { raw = JSON.parse(await deps.fetchText()) } catch (e) { throw new Error(e instanceof SyntaxError ? 'The ACP Registry answered with something unexpected.' : e instanceof Error ? e.message : 'The ACP Registry could not be reached.') }
-    cache = { at: deps.now(), entries: parseIndex(raw) }
+    const entries = parseIndex(raw)
+    cache = { at: deps.now(), entries: [...entries], ...(entries.hiddenNative ? { note: NATIVE_NOTE } : {}) }
   }
-  return cache.entries.map((e) => ({ ...e, installed: !!findBinary(e.command, false, true) }))
+  return { entries: cache.entries.map((e) => ({ ...e, installed: !!findBinary(e.command, false, true) })), ...(cache.note ? { note: cache.note } : {}) }
 }

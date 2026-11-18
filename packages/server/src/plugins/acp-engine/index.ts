@@ -55,7 +55,7 @@ const acp: PluginManifest = {
     // Fetched only when the owner opens Browse (never in the background); cached in memory.
     app.get('/api/acp/registry', async (c) => {
       const no = denyNonOwner(c); if (no) return no
-      try { return c.json({ entries: await browse(c.req.query('fresh') === '1') }) } catch (e) { throw new HttpError(503, e instanceof Error ? e.message : 'The ACP Registry could not be reached.') }
+      try { return c.json(await browse(c.req.query('fresh') === '1')) } catch (e) { throw new HttpError(503, e instanceof Error ? e.message : 'The ACP Registry could not be reached.') }
     })
     // Owner only: the command is run as the owner, so it never comes from a Bot or from model output.
     app.put('/api/acp/agents', async (c) => {
