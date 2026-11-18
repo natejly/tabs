@@ -20,6 +20,7 @@ import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { setWebBar, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import { Favicon } from './Favicon'
+import { noteVisit } from './LinkIcon'
 import { SignInOffer } from './SignInOffer'
 import { googleSignIn } from '../../../shared/googleSignin'
 import { Icon } from './icons'
@@ -115,6 +116,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const moreRef = useRef<HTMLDivElement>(null)
   const botsRef = useRef<HTMLDivElement>(null)
   const site = siteOfUrl(url)
+  useEffect(() => { if (url && !driver) noteVisit(url) }, [url, !!driver]) // eslint-disable-line react-hooks/exhaustive-deps -- a page the owner has open, never one a Bot is driving
   const closePop = useCallback(() => setPop(false), [])
   // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
   const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)

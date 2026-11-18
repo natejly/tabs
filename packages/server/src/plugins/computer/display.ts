@@ -213,18 +213,19 @@ export function displayUpgrades(ctx: Ctx) {
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       wss.handleUpgrade(req, socket, head, (ws) => {
         ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
-        void proxy(ctx, id, ws)
+        void proxy(ctx, id, ws, principal.kind === 'owner')
       })
     },
   }]
 }
 
-async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
+/** `canType`: raw keys and pointer events go through only for the owner. The HTTP input route checks for a focused password field; this stream cannot, so a device only watches. */
+async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Promise<void> {
   const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
   set.add(ws)
   ctx.audit.log('display_view', id, { agentId: id, open: true })
   const control = controlFor(ctx)
-  const filter = new RfbClientFilter(() => control.active(id))
+  const filter = new RfbClientFilter(() => canType && control.active(id))
   const sb = sandboxFor(ctx, id)
   let stream: DisplayStream | undefined
   let idle: NodeJS.Timeout

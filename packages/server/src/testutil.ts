@@ -1,7 +1,8 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { SlotId } from '@boathouse/protocol'
+import type { Platform, SlotId } from '@boathouse/protocol'
 import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
 import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
@@ -9,6 +10,7 @@ import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
+import { TOKEN_TTL_MS } from './plugins/devices/index.js'
 
 // readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
 const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
@@ -100,4 +102,12 @@ export async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
 /** Puts an online macOS daemon on the bridge, so `mac`'s local-exec slot is available (no frames are answered). */
 export function addMac(ctx: Ctx, id = 'm1'): void {
   ctx.bridge.hello(id, { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+}
+
+/** A paired-device row and its token, for tests (the app itself only mints one through pairing). */
+export function mintTestDevice(ctx: Ctx, id: string, label: string, platform: Platform): { deviceId: string; deviceToken: string } {
+  const deviceToken = crypto.randomBytes(32).toString('hex')
+  const now = Date.now()
+  ctx.store<{ id: string }>('devices').put({ id, label, platform, tokenHash: crypto.createHash('sha256').update(deviceToken).digest('hex'), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS } as never)
+  return { deviceId: id, deviceToken }
 }
