@@ -29,6 +29,9 @@ export function previewOf(p: Approval['presentation']): { label: string; text: s
   return { label: f.label, text, mono: PREVIEW_MONO.test(f.label), long: text.split('\n').length > PREVIEW_LINES || text.length > 320 }
 }
 
+/** "Bot wants to use your location on X" over "Use your location on X" says one thing twice: drop the line that the title already contains. */
+export const repeatsTitle = (line: string, title: string): boolean => { const n = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return !!n(line) && n(title).includes(n(line)) }
+
 /** The summary line with its target: the recipients or the path, unless the line already says them. */
 export function summaryLine(p: Approval['presentation'], summary: string): string {
   const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
@@ -328,7 +331,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
       </div>
       {compact ? (
         <>
-          {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
+          {oneLine && !repeatsTitle(oneLine, title) && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {preview && <Preview view={preview} />}
           {(pres || approval.detail || approval.intent || hasDetails) && (
             <ApprovalDetails startOpen={detailsOpen}>
