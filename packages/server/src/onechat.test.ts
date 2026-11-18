@@ -21,7 +21,7 @@ const TOKEN = 'tok'.repeat(20)
 function setup() {
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast, new FakeBox(), [mail])
-  ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never)
+  ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never, 'owner')
   const ann = ctx.agents.create({ name: 'Ann', instructions: 'Ann' })
   ctx.agents.update(ann.id, { plugins: [...ctx.plugins.idsFor(ann), 'acme'], autoMode: false } as never)
   const send = async (id: string, text: string) => { await ctx.loop.sendPrompt({ agentId: ann.id, messageId: id, text }); await ctx.loop.idle(ann.id) }

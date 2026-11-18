@@ -204,13 +204,13 @@ test('labels: a crewmate\'s words reach the next Bot labelled by name as a colle
 }))
 
 test('brake: the cost cap stops the thread (Dev mode › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
-  ctx.settings.put({ crew: { costCapUsd: 0.01 } })
+  ctx.settings.put({ crew: { costCapUsd: 0.01 } }, 'owner')
   cast.say(a.id, { text: 'long answer @Ben', usage: { input_tokens: 150_000, output_tokens: 20_000 } })
   await owner('@Ann write a lot', 'c1')
   await idle()
   assert.deepEqual(notices(), [PAUSED_NOTICE])
   assert.equal(said().length, 0) // the over-budget turn is dropped, not posted
-  ctx.settings.put({ crew: { costCapUsd: 5 } })
+  ctx.settings.put({ crew: { costCapUsd: 5 } }, 'owner')
   cast.say(a.id, { text: 'carrying on' })
   await owner('continue', 'c2', [{ type: 'mention', id: a.id, name: 'Ann' }])
   await idle()
@@ -312,7 +312,7 @@ test('budget: a Bot-started room pauses at the per-crew hourly cap, says so, and
   const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
   const published: Record<string, unknown>[] = []
   ;(ctx as unknown as { inbox: unknown }).inbox = { publish: (p: Record<string, unknown>) => published.push(p) }
-  ctx.settings.put({ crew: { botHourlyUsd: 0.01 } })
+  ctx.settings.put({ crew: { botHourlyUsd: 0.01 } }, 'owner')
   cast.say(a.id, { text: 'long answer', usage: BIG })
   await botMsg(s, outsider, s.crew.id, '@Ann please write a lot', 'b1')
   await idle()
@@ -336,7 +336,7 @@ test('budget: the global Bot-to-Bot cap spans crews', run(async (s) => {
   const { cast, ctx, a, idle } = s
   const outsider = ctx.agents.create({ name: 'Zed', instructions: 'Zed things' })
   const other = createCrew(ctx, { name: 'Other', memberIds: [s.b.id] })
-  ctx.settings.put({ crew: { botHourlyUsd: 100, botGlobalHourlyUsd: 0.01 } })
+  ctx.settings.put({ crew: { botHourlyUsd: 100, botGlobalHourlyUsd: 0.01 } }, 'owner')
   cast.say(a.id, { text: 'long answer', usage: BIG })
   await botMsg(s, outsider, s.crew.id, '@Ann write', 'g1')
   await idle()

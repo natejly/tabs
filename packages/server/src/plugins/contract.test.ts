@@ -114,7 +114,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
       trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
-    for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }), `settings.${k}`)
+    for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }, 'owner'), `settings.${k}`)
     assert.deepEqual(ctx.settings.get(), before, 'no safety write applied')
 
     const id = ctx.agents.ensureMain().id
@@ -123,7 +123,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
 
     // non-safety keys still work
-    s.settings.put({ model: ctx.settings.get().model })
+    s.settings.put({ model: ctx.settings.get().model }, 'owner')
     assert.equal(s.settings.get().autonomy, ctx.settings.get().autonomy)
     s.agents.update(id, { name: 'Main' })
     assert.equal(ctx.agents.get(id)?.name, 'Main')
@@ -160,7 +160,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     // an injected handler observes instead of throwing, and the call goes through (tests of the hook wiring use this)
     const seen: string[] = []
     const o = scopeCtx(ctx, { id: 'observer' } as PluginManifest, (p, k) => void seen.push(`${p}:${k}`))
-    o.settings.put({ trustedDomains: ['seen.example'] })
+    o.settings.put({ trustedDomains: ['seen.example'] }, 'owner')
     void o.approvals
     assert.deepEqual(seen, ['observer:settings.trustedDomains', 'observer:approvals'])
     assert.deepEqual(ctx.settings.get().trustedDomains, ['seen.example'])

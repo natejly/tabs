@@ -20,7 +20,7 @@ const Edit = z.object({ name: z.string().trim().min(1).max(60), baseUrl: httpUrl
 const Test = z.object({ baseUrl: httpUrl, key: keyField.optional(), id: z.string().optional() })
 
 const providerOf = (ctx: Ctx, i: string): CustomProvider => ctx.settings.get().customProviders.find((p) => p.id === i) ?? (() => { throw new HttpError(404, 'No such provider') })()
-const save = (ctx: Ctx, list: CustomProvider[]) => ctx.settings.put({ customProviders: list })
+const save = (ctx: Ctx, list: CustomProvider[]) => ctx.settings.put({ customProviders: list }, 'owner')
 /** Bots and global settings that point at this provider's models. */
 function users(ctx: Ctx, i: string): { bots: string[]; settings: string[] } {
   const on = (m?: string) => !!m && m.startsWith(`${i}:`)
@@ -118,7 +118,7 @@ const providers: PluginManifest = {
       for (const a of ctx.agents.list()) if (on(a.model)) ctx.agents.update(a.id, { model: '' })
       const s = ctx.settings.get()
       const overrides = Object.fromEntries(Object.entries(s.modelOverrides).filter(([m]) => !on(m)))
-      ctx.settings.put({ customProviders: s.customProviders.filter((p) => p.id !== cp.id), modelOverrides: overrides, ...(on(s.model) ? { model: DEFAULT_MODEL } : {}), ...(on(s.reviewerModel) ? { reviewerModel: REVIEWER_MODEL } : {}), ...(on(s.fallbackModel) ? { fallbackModel: '' } : {}) })
+      ctx.settings.put({ customProviders: s.customProviders.filter((p) => p.id !== cp.id), modelOverrides: overrides, ...(on(s.model) ? { model: DEFAULT_MODEL } : {}), ...(on(s.reviewerModel) ? { reviewerModel: REVIEWER_MODEL } : {}), ...(on(s.fallbackModel) ? { fallbackModel: '' } : {}) }, 'owner')
       removeKey(ctx, cp.id)
       forgetModels(ctx, cp.id)
       return c.json({ ok: true })
