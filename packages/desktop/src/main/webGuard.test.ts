@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, chromeUA, forwardsKey, popupDecision, popupTitle, zoomedLevel, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -21,12 +21,9 @@ test('attach: preferences are overwritten, preload dropped, partition pinned; a 
   assert.equal(guardWebAttach({}, {}), true) // blank start
 })
 
-test('popups: a web address opens as a tab, anything else is dropped; every permission is refused', () => {
+test('popups: a web address opens as a tab, anything else is dropped (permissions: sitePerms.test.ts)', () => {
   assert.deepEqual(webPopup('https://example.com/a'), { open: true, url: 'https://example.com/a' })
   for (const u of ['javascript:void(0)', 'file:///x', 'data:text/html,x', 'chrome://gpu', '']) assert.deepEqual(webPopup(u), { open: false }, u)
-  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'clipboard-sanitized-write', 'openExternal', 'unknown']) assert.equal(webPermission(p), false, p)
-  assert.equal(webPermission('fullscreen'), true); assert.equal(webPermission('fullscreen', false), true) // owner tab
-  assert.equal(webPermission('fullscreen', true), false) // a Bot's tab never
 })
 
 test('address bar: URL or search', () => {

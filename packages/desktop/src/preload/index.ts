@@ -40,6 +40,14 @@ const api: DesktopApi = {
     share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
     take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
     pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
+    onPermission: (cb) => sub('web:permission', cb),
+    onPermissionEnd: (cb) => sub('web:permission-end', cb),
+    permissionAnswer: (reqId, allow) => ipcRenderer.invoke('web:permission-answer', reqId, allow),
+    sitePermissions: {
+      get: () => ipcRenderer.invoke('web:sitePermissions:get'),
+      set: (origin, kind, value) => ipcRenderer.invoke('web:sitePermissions:set', origin, kind, value),
+      forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
+    },
   },
   botweb: {
     onOpen: (cb) => sub('botweb:open', cb),

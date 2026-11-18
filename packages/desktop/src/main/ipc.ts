@@ -28,6 +28,7 @@ import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
 import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
+import { registerSitePermsIpc } from './sitePermsMain'
 import { webFavicon, webPageText, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
 import { sealer } from './seal'
@@ -232,6 +233,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPageText', (guestId) => webPageText(Number(guestId)))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
+  registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
   handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
   handle('plugins:refresh', () => deps.syncPlugins())
