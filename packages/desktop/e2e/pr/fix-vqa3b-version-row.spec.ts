@@ -23,7 +23,8 @@ test('version history rows keep their full "who · when" text in a narrow pane',
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
   const id = (await (await fetch(`${env.url}/api/canvases?agentId=${bots.find((b) => b.name === 'Bot 02')!.id}`, { headers: h })).json() as { id: string }[])[0]!.id
   await fetch(`${env.url}/api/canvases/${id}/rename`, { method: 'POST', headers: h, body: JSON.stringify({ title: 'Offsite tasks 2' }) })
-  await pane.getByRole('button', { name: /^Version history/ }).click()
+  await pane.getByRole('button', { name: 'More', exact: true }).click() // a tab viewer has one More menu; Version history is an item in it (9e7c362b)
+  await page.getByRole('menuitem', { name: 'Version history' }).click()
   await page.getByRole('menuitem', { name: /Review changes/ }).click()
   const list = pane.locator('.viewer-history')
   await expect(list).toBeVisible()
