@@ -180,7 +180,6 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       ctx.inbox.publish(rowOf(ctx, rec))
       posted++
     }
-    offerPatterns(ctx, main, now)
     return posted
   } finally { running.delete(ctx) }
 }
@@ -196,46 +195,24 @@ export function sweepDue(ctx: Ctx, now: number): boolean {
   return cfg.idleCheckin && owner > 0 && now - owner >= IDLE_MS && last < owner
 }
 
-// ---- pattern -> automation offers ----
-
-interface Seen { text: string; agentId: string; days: string[] }
-const KEEP_DAYS = 14
-
-const dayOf = (ctx: Ctx, now: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.settings.timezone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)
-const hashOf = (s: string): string => { let h = 5381; for (const ch of s) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0; return h.toString(36) }
-const readSeen = (ctx: Ctx): Record<string, Seen> => { try { return JSON.parse(kvGet(ctx.db, 'proactive:msgs') ?? '{}') } catch { return {} } }
-
-/** Owner messages kept 14 days (normalized, one entry per distinct day) so the sweep can see a slow repeat. */
-export function recordOwnerMessage(ctx: Ctx, agentId: string, text: string, now = Date.now()): void {
+/** The owner just wrote: the idle check-in measures quiet from here. */
+export function recordOwnerMessage(ctx: Ctx, now = Date.now()): void {
   kvSet(ctx.db, 'proactive:lastOwner', String(now))
-  const t = norm(text)
-  if (t.split(' ').length < 3) return
-  const seen = readSeen(ctx), day = dayOf(ctx, now), cutoff = dayOf(ctx, now - KEEP_DAYS * 24 * HOUR)
-  const h = hashOf(t)
-  const cur = seen[h] ?? { text: t, agentId, days: [] }
-  if (!cur.days.includes(day)) cur.days.push(day)
-  seen[h] = cur
-  for (const [k, v] of Object.entries(seen)) { v.days = v.days.filter((d) => d >= cutoff); if (!v.days.length) delete seen[k] }
-  kvSet(ctx.db, 'proactive:msgs', JSON.stringify(seen))
 }
 
-/** An exact repeat on 3+ different days becomes one routine offer; nothing is scheduled until the owner says yes. ponytail: exact text only. */
-function offerPatterns(ctx: Ctx, main: Agent, now: number): void {
+/**
+ * One-time cleanup of the retired repeated-ask routine offer: drop its kv log and dismiss its still-open cards.
+ * Cards are found through the `pattern:*` records it left (title = the card's routine name); only an open 'routine'
+ * card of that Bot with that name at the fixed '0 9 * * *' cron and the offer's own reason text qualifies. Idempotent.
+ */
+export function dropRepeatOffers(ctx: Ctx): void {
   const store = nudges(ctx)
-  for (const [h, s] of Object.entries(readSeen(ctx))) {
-    const id = `pattern:${h}`
-    const agent = ctx.agents.get(s.agentId) ?? main
-    if (s.days.length < 3 || store.get(id)) continue
-    try {
-      const name = s.text.slice(0, 80)
-      ctx.suggestions.create(
-        { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId },
-        { quiet: false, tainted: false, sources: new Set(), source: 'user' },
-        { kind: 'routine', name, prompt: s.text, cron: '0 9 * * *' },
-        `You asked this on ${s.days.length} different days. Run it every morning? ${name}`.slice(0, 200),
-      )
-    } catch { /* duplicate or at the open limit */ }
-    store.put({ id, agentId: agent.id, kind: 'pattern', source: 'app', title: s.text.slice(0, 80), why: 'Repeated ask', next: 'Offered a routine', at: now, fp: '', status: 'handled', near: false, firstSeenAt: now, surfacedAt: now, updatedAt: now })
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run('proactive:msgs')
+  for (const rec of store.list().filter((r) => r.id.startsWith('pattern:'))) {
+    for (const s of ctx.suggestions.list(rec.agentId, 'open')) {
+      if (s.payload.kind !== 'routine' || s.payload.cron !== '0 9 * * *' || s.payload.name !== rec.title || !s.reason.startsWith('You asked this on ')) continue
+      try { ctx.suggestions.dismiss(s.id) } catch (e) { log.error('proactive', `[proactive] drop repeat offer: ${errMsg(e)}`) }
+    }
+    store.del(rec.id)
   }
 }

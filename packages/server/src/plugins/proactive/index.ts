@@ -8,7 +8,7 @@ import { promiseOf, followUp } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { transition, type Act } from './state.js'
-import { getConfig, HOURS, nudges, dropConflicts, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
+import { getConfig, HOURS, nudges, dropConflicts, dropRepeatOffers, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -84,7 +84,7 @@ export function sweep(ctx: Ctx, now = Date.now()): void {
 
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
-  recordOwnerMessage(ctx, e.agentId, e.messageText)
+  recordOwnerMessage(ctx)
   if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
@@ -173,6 +173,7 @@ const proactive: PluginManifest = {
     app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
   },
   turnDone: onTurn,
+  migrate: dropRepeatOffers,
   start(ctx) {
     dropConflicts(ctx)
     for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)
