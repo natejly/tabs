@@ -19,6 +19,7 @@ import { BotWebHost } from './BotWebHost'
 import { Icon } from './icons'
 import { useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
+import { FloatingChat } from './FloatingChat'
 import { BrowserStateDriver } from './BrowserStateDriver'
 import { useStageScope } from './useStageScope'
 import { TileClose } from './TileClose'
@@ -228,6 +229,7 @@ export function ChatStage() {
               <div className="stage-empty"><p className="hint">Nothing open. Press Open, or {MAC ? '⌘' : 'Ctrl+'}T.</p></div>
             )}
           </div>
+          {strip && !drawer && <FloatingChat onOpen={() => setDrawer(true)} />}
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
         <BotWebHost />
