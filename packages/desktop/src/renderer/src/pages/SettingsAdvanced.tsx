@@ -20,34 +20,35 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 /** Default model. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, agents, devMode } = useApp()
   const { list } = useProviders()
+  const own = agents.filter((a) => a.model && !a.archived).length
   const usable = list ? modelOptions(list) : []
   const cur = settings.model.includes(':') ? settings.model : `anthropic:${settings.model}`
   const label = (id: string) => (list ? modelName(list)(id) : undefined) ?? id.slice(id.indexOf(':') + 1)
   return (
     <Sec title="Models">
-      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider above.</Banner>}
+      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider below.</Banner>}
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
-      <SettingRow setting="models.default" label="Default model" desc="Used by every Bot that has no model of its own. A Bot can pick its own in its settings.">
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Default model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.default" label="Main model" desc="Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.">
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      {own > 0 && <p className="hint">{own === 1 ? '1 Bot uses its own model.' : `${own} Bots use their own model.`}</p>}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+      <LocalFallbackHint feature="background" />
     </Sec>
   )
 }
 
-/** Advanced: the background model (titles, activity summaries, safety checks) and thinking effort. */
+/** Advanced: thinking effort. */
 export function ModelsAdvanced({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
-  const { list } = useProviders()
+  const { settings } = useApp()
   return (
     <>
-      <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
-        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (the Bot's cheapest model)" }]} groups={groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })).filter((g) => g.options.length)} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
-      </SettingRow>
-      <LocalFallbackHint feature="background" />
       <SettingRow setting="models.effort" label="Thinking effort" desc="Higher thinks longer and costs more.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>

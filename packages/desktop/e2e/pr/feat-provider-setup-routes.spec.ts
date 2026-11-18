@@ -46,14 +46,14 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
   await expect(s.getByText('Nothing is connected yet')).toHaveCount(0)
   await expect(s.getByText('Your main model is not connected')).toHaveCount(0)
   await expect(s.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
-  await expect(s.getByText('Used by every Bot that has no model of its own. A Bot can pick its own in its settings.')).toBeVisible()
-  await expect(s.getByRole('combobox', { name: 'Default model', exact: true })).toBeVisible()
+  await expect(s.getByText("Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.")).toBeVisible()
+  await expect(s.getByRole('combobox', { name: 'Main model', exact: true })).toBeVisible()
 
   // The Background model and Thinking effort are on Advanced now; the Backup model and Models on this Mac are Dev mode only
   await expect(s.getByLabel('Backup model', { exact: true })).toHaveCount(0)
   await expect(s.getByLabel('Models on this Mac')).toHaveCount(0)
-  await openSettingsPage(page, 'Advanced')
   await expect(s.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // the quick, safety and activity-line models are one Background model now
+  await openSettingsPage(page, 'Advanced')
   await expect(s.getByLabel('Thinking effort', { exact: true })).toBeVisible()
   await expect(s.getByLabel('Backup model', { exact: true })).toHaveCount(0)
   await expect(s.getByLabel('Quick check model')).toHaveCount(0)

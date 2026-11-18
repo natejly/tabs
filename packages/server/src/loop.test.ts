@@ -54,7 +54,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     // volatile date context rides in the (persisted) user message, not the system prompt
     assert.match(JSON.stringify(second[0].content), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
     assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
-    assert.equal(claude.calls[0].model, 'anthropic:claude-sonnet-5-5') // Bot model '' -> settings.model
+    assert.equal(claude.calls[0].model, 'anthropic:claude-opus-5-5') // Bot model '' -> settings.model
     // tools prefix is stable across rounds (prompt caching)
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
 
@@ -234,6 +234,7 @@ test('loop: the final assistant text carries cumulative turn stats (tokens, cost
   claude.stream = async (req, h) => ({ ...(await stream(req, h)), usage: { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as never
   const { ctx, cleanup } = makeCtx(claude)
   try {
+    ctx.settings.put({ model: 'anthropic:claude-sonnet-5-5' }) // priced at $2 / $10 so usd stays 6 and under the daily cap
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'm1', 'go')
     await ctx.loop.idle(main.id)
@@ -297,18 +298,18 @@ test('loop: a spoken chit-chat turn runs on the fast model for that turn only; s
     const main = ctx.agents.ensureMain()
     const sp = async (id: string, msg: string, model: 'auto' | 'same' | 'fast') => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice: { model } }); await ctx.loop.idle(main.id) }
     await sp('v1', 'hey how are you', 'auto')
-    assert.equal(claude.calls[0].model, 'anthropic:claude-haiku-5-5')
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5') // override gone
+    assert.equal(claude.calls[0].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5') // override gone
     await sp('v2', 'hey how are you', 'same')
-    assert.equal(claude.calls[1].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(claude.calls[1].model, 'anthropic:claude-opus-5-5')
     await send(ctx, main.id, 'v3', 'hey how are you') // a typed turn is never routed
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls[2].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(claude.calls[2].model, 'anthropic:claude-opus-5-5')
     assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId) // same provider: the session continued
     await sp('v4', "what's on my calendar", 'auto') // tools: stays on the Bot's model; the script is exhausted, so this turn errors
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5')
     await sp('v5', 'thanks a lot', 'fast') // errors too (script empty): the override must still clear
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-sonnet-5-5')
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5')
   } finally {
     cleanup()
   }
@@ -324,17 +325,17 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
     await sp('f1', 'hey how are you', { model: 'fast' })
     await sp('f2', 'hey how are you', { model: 'same' })
     const [fast, same] = claude.calls
-    assert.equal(fast.model, 'anthropic:claude-haiku-5-5')
+    assert.equal(fast.model, 'anthropic:claude-sonnet-5-5')
     assert.deepEqual(fast.tools, same.tools) // the Bot's tools, unchanged
     const noModel = (s: typeof fast.system) => s.filter((b) => !(b as { text: string }).text.startsWith('You are running on ')) // the serving-model line names the turn's model, so it differs on purpose
     assert.deepEqual(noModel(fast.system), noModel(same.system)) // persona, memory, context
-    assert.match((fast.system.at(-1) as { text: string }).text, /running on anthropic:claude-haiku-5-5/)
+    assert.match((fast.system.at(-1) as { text: string }).text, /running on anthropic:claude-sonnet-5-5/)
     assert.ok(fast.system.some((b: { cache_control?: unknown }) => b.cache_control), 'system keeps its cache breakpoint on the small model')
     assert.ok(fast.tools.some((t) => (t as { cache_control?: unknown }).cache_control), 'the tools keep their cache breakpoint on the small model')
     // fast turn reaches for a tool: not run on Haiku, the Bot's model takes over
     await sp('f3', 'hey how are you', { model: 'fast', heard: 'Well, it' })
-    assert.equal(claude.calls[2].model, 'anthropic:claude-haiku-5-5')
-    assert.equal(claude.calls[3].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(claude.calls[2].model, 'anthropic:claude-sonnet-5-5')
+    assert.equal(claude.calls[3].model, 'anthropic:claude-opus-5-5')
     assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /They heard only up to: \\"Well, it\\"/)
     const calls = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call')
     assert.deepEqual(calls.map((e) => e.body.kind === 'tool_call' && e.body.status), ['cancelled'])

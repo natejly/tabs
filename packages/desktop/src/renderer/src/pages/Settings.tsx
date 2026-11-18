@@ -124,7 +124,7 @@ export function Settings() {
           )}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><ProvidersSec /><ModelDefaults save={save} /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><ModelDefaults save={save} /><ProvidersSec /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
