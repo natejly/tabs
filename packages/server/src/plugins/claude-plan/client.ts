@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Effort } from '@boathouse/protocol'
-import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
@@ -33,6 +33,7 @@ const SIGNED_OUT = 'Claude sign-in expired or missing. Go to Settings → Bots &
 const OFF = 'Turn on Claude plan in Settings → Models first.'
 /** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
+const UNATTENDED = 'Your Claude plan only runs chats you are watching, so it cannot do background work.'
 const MAX_LIVE = 4
 const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
@@ -619,12 +620,12 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
 
   const gate = (source: string | undefined): void => {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (!source || !ATTENDED.has(source)) throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
+    if (!source || !ATTENDED.has(source)) throw new NeedsUnattendedModel(UNATTENDED)
   }
 
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (req.source === 'routine' || req.source === 'heartbeat') throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
+    if (req.source === 'routine' || req.source === 'heartbeat') throw new NeedsUnattendedModel(UNATTENDED)
     req.paid = { billing: 'subscription' }
     const env = cliEnv()
     const w = work(req.system)

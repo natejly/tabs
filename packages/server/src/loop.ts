@@ -18,6 +18,7 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
+import { unattendedAgent } from './providers/background.js'
 import { providerOf, warmable } from './providers/models.js'
 import { capsOf } from './providers/caps.js'
 import { afterFresh, pruneImages, stubImages } from './transcript.js'
@@ -1371,6 +1372,7 @@ export class Loop {
   private async converse(o: ConversationOpts, seen: Seen): Promise<string> {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
+    o.t = { ...o.t, agent: unattendedAgent(ctx, o.t.agent, o.source ?? 'user') } // a plan/OpenCode Bot's background runs use the Background model
     const { t, signal } = o
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'

@@ -1,3 +1,4 @@
+import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
 import { repeatedErrors, wakeRuns } from '../../errors.js'
@@ -61,7 +62,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
-    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model for that Bot in its settings, or turn the job off.` })
+    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick the API-key model to run them on, or turn the job off.` })
   }
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
@@ -128,6 +129,7 @@ export function publishHealth(ctx: Ctx, findings: Finding[]): void {
   const resume = findings.some((f) => f.id === 'halt-paused-routines')
   ctx.inbox.publish({
     id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, href: `chat/${main.id}`, revision,
+    ...(findings.some((f) => f.id === 'unattended') ? { fix: { code: NEEDS_UNATTENDED_MODEL } } : {}),
     ...(resume ? { actionable: true, actions: [{ id: RESUME_HALT, label: 'Resume routines', style: 'primary' as const, ownerOnly: true }] } : { actionable: false }),
   })
 }
@@ -176,7 +178,7 @@ export function watchUnattended(ctx: Ctx, run: () => void, delayMs: number): () 
     for (const j of fresh) {
       const a = ctx.agents.get(j.agentId)
       if (!a) continue
-      ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `This Bot's model can't run its ${j.part.startsWith('heartbeat') ? 'heartbeat' : `routine "${j.label}"`} in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.` })
+      ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `This Bot's model can't run its ${j.part.startsWith('heartbeat') ? 'heartbeat' : `routine "${j.label}"`} in the background, so it will be refused. Choose a Background model below, or turn it off.` })
       ctx.agents.update(a.id, { markedUnread: true })
     }
     clearTimeout(timer)

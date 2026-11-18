@@ -1,6 +1,7 @@
 import { PreviewCard } from '../PreviewCard'
 import { ProviderLogo } from '../ProviderLogo'
-import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
+import { BackgroundModelFix } from '../BackgroundModelFix'
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
@@ -370,6 +371,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {v.text}
             {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
             {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+            {b.code === NEEDS_UNATTENDED_MODEL && <BackgroundModelFix lead="" retry={b.routineId ? () => api.runRoutine(b.routineId!) : again ? () => api.sendPrompt(entry.agentId, again) : undefined} />}
           </span>
         </div>
       )
