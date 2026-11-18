@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openBotSettings } from '../settingsNav'
 import { PANE, openStagePanel } from '../stage'
 
 const api = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
@@ -46,26 +46,29 @@ test('a seeded routine is listed; Run and Delete live in one More menu, keyboard
   // Delete confirms first; Cancel keeps it, confirming removes it
   await more.click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByRole('alertdialog') // a danger confirm
   await expect(dlg).toContainText('Delete routine?')
   await dlg.getByRole('button', { name: 'Cancel' }).click()
   expect(((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(true)
   await more.click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/routines')) as any[]).some((x) => x.id === r.id)).toBe(false)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane).not.toContainText('Nothing running') // deleting the last routine leaves no heading and no empty text (the "This thread" section, 98febe61, stays)
 })
 
-test('the Routines page keeps its own Run and Delete buttons', async ({ page, env }) => {
+test('the Bot editor Routines tab keeps its own Run and Delete buttons', async ({ page, env }) => {
   const id = await bot(env, 'Bot 02')
   const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'Page routine', prompt: 'x', trigger: { kind: 'cron', cron: '0 8 * * *' } })
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Routines')
-  await expect(page.getByRole('button', { name: 'Run Page routine now' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Delete Page routine' })).toBeVisible()
+  await page.locator('.rail-tile[aria-label="Bot 02"]').click()
+  await expect(page.getByRole('region', { name: 'Chat with Bot 02' })).toBeVisible()
+  await openBotSettings(page, 'routines') // Routines live on the Bot now (Settings > "On each Bot")
+  const dlg = page.getByRole('dialog')
+  await dlg.getByRole('tab', { name: 'Routines' }).click()
+  await expect(dlg.getByRole('button', { name: 'Run Page routine now' })).toBeVisible()
+  await expect(dlg.getByRole('button', { name: 'Delete Page routine' })).toBeVisible()
   await api(env, 'DELETE', `/api/routines/${r.id}`)
 })
 
