@@ -15,8 +15,13 @@ const autoOpened = new Set<string>()
 const FRESH_MS = 20_000
  // the server sends the first 1,500 characters of the worker's message
 
-/** Elapsed time, ticking once a second while the task runs. */
-const Clock: FC<{ since: number }> = ({ since }) => <span className="tnum">{formatElapsed(Math.max(0, useNow(1000) - since))}</span>
+/** The running line: the step (not the bare "Starting", the chip says that) and an elapsed clock once a second has passed. Nothing while there is nothing to say. */
+const Status: FC<{ since: number; step?: string }> = ({ since, step }) => {
+  const ms = Math.max(0, useNow(1000) - since)
+  const what = step && step !== 'Starting' ? step : undefined
+  const ticking = ms >= 1000
+  return what || ticking ? <Row><Meta>{what}{what && ticking ? ' · ' : ''}{ticking && <span className="tnum">{formatElapsed(ms)}</span>}</Meta></Row> : null
+}
 
 /** One living card per coding task, for its CURRENT phase only (`cardModel` decides what shows). Log and Diff open on demand in the side viewer. */
 const CodingCard: FC<WidgetProps> = ({ data, act }) => {
@@ -35,9 +40,9 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
   useEffect(() => {
     if (!selectedId || autoOpened.has(d.sessionId) || !d.live || Date.now() - d.startedAt > FRESH_MS) return
     autoOpened.add(d.sessionId)
-    openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId)
+    openBeside({ type: 'code', id: d.sessionId, title: d.title }, selectedId)
   }, [d.sessionId, d.live, d.startedAt, d.title, selectedId, openBeside])
-  const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: `Log · ${d.title}` }, selectedId ?? undefined)
+  const openLog = () => openBeside({ type: 'code', id: d.sessionId, title: d.title }, selectedId ?? undefined)
   const openDiff = () => openBeside({ type: 'code', id: `diff:${d.sessionId}`, title: `Diff · ${d.title}` }, selectedId ?? undefined)
   // approve/deny name the ask this card shows, so a late click never answers the next one
   const run: Record<ActionId, () => void> = {
@@ -56,7 +61,7 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
       <Row><strong className="wg-title truncate">{m.title}</strong><Chip tone={m.chip.tone}>{m.chip.label}</Chip></Row>
       <Row><Meta>{m.where}</Meta></Row>
       {m.editsLine && <Row><Meta>{m.editsLine}</Meta></Row>}
-      {m.clock && <Row><Meta>{m.step ? `${m.step} · ` : ''}<Clock since={d.startedAt} /></Meta></Row>}
+      {m.clock && <Status since={d.startedAt} step={m.step} />}
       {m.wait && <div className="cc-wait"><strong>{m.wait.title}</strong>{m.wait.detail && <span className="cc-detail">{m.wait.detail}</span>}</div>}
       {m.error && <div className="cc-error" role="alert">{m.error}</div>}
       {m.facts && <div className="cc-facts"><span className="cc-label">Measured</span> {m.facts}</div>}
@@ -106,15 +111,16 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
 ;(CodingCard as FC<WidgetProps> & { alwaysEnabled?: boolean; ownFailure?: boolean }).alwaysEnabled = true // Open PR, Diff and Log still work once the card is done
 ;(CodingCard as FC<WidgetProps> & { ownFailure?: boolean }).ownFailure = true // the chip and the error line say it failed; the frame's red "Failed" bar would repeat it
 
-interface AllowData { brief: { prompt: string; title?: string }; path: string; label: string; question: string; result?: { sessionId: string; repo: string; title: string }; declined?: true }
+interface AllowData { brief: { prompt: string; title?: string }; path: string; shown?: string; label: string; question: string; result?: { sessionId: string; repo: string; title: string }; declined?: true }
 
 /** The Bot wants to work in a folder that is not approved yet: one plain question, and Allow adds the folder and starts the session. */
 const AllowRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
   const d = data as AllowData
   return (
     <Card>
-      <Row><strong className="wg-title truncate" title={d.path}>{d.question}</strong></Row>
-      <Row><Meta>{d.brief.title || d.brief.prompt.split('\n')[0]}</Meta></Row>
+      <Row><strong className="wg-title truncate">{d.question}</strong></Row>
+      <Row><Meta><span className="truncate" title={d.path}>{d.shown ?? d.path}</span></Meta></Row>
+      <Row><Meta>Task: {d.brief.title || d.brief.prompt.split('\n')[0]}</Meta></Row>
       {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
       {d.declined && <Row><Meta>Not now</Meta></Row>}
       {state === 'active' && (
