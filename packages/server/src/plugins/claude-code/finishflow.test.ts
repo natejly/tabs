@@ -415,7 +415,7 @@ h('legacy report: advice per session, read-only (no file, ref or worktree change
 h('wake-gap guard: a tick gap far beyond the interval resets live activity clocks instead of failing a healthy session', async (x) => {
   const gate = new Gate()
   installFake([[init(), say('working'), { wait: gate.promise }]])
-  x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } })
+  x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } }, 'owner')
   const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Sleeper' }) as Rec
   await waitFor(() => liveRec(x.ctx, s.id)?.state === 'running')
   tick(x.ctx) // establishes the tick clock
