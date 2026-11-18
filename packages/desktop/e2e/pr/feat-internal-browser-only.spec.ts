@@ -109,7 +109,7 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
   await openBot(a)
   await run(a, 'ib a before import')
   await pagesChip(1)
-  const first = (await outputs(a))[0]!
+  const first = (await outputs(a)).find((o) => o.includes('Whoami'))! // other specs may have used this Bot before
   expect(first).toContain('Whoami')
   expect(first).not.toContain('lost your tab') // the app's tab (relay), not the hidden fallback
   expect(first).toContain('cookie: none')
@@ -143,7 +143,7 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
     expect((await outputs(a)).at(-1)).toContain('cookie: sid=[secret hidden]') // the Bot sees that it is signed in, never the value
     await openBot(b)
     await run(b, 'ib b after share')
-    const bOut = (await outputs(b))[0]!
+    const bOut = (await outputs(b)).find((o) => o.includes('Whoami'))!
     expect(bOut).toContain('cookie: none')
     expect(bOut).not.toContain('other-site-cookie')
     expect(seen).toEqual(['', 'sid=fixture-session-A', '']) // what the site really received: A signed out, A after the share, B signed out; no other site's cookie anywhere
