@@ -228,7 +228,7 @@ export function loadState(st: Store = localStorage): StageState {
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
     if (!s.items.length) return st.removeItem(KEY)
-    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => i), current: s.current, split: s.split, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, shown: s.shown, ratio: s.ratio, mru: s.mru }))
   } catch { /* private mode */ }
 }
 

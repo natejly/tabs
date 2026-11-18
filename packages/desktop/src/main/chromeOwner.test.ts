@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
-import { favoriteTitle, siteName } from '../shared/siteName'
+import { favoriteTitle, siteName, tabSite } from '../shared/siteName'
 import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
@@ -107,6 +107,12 @@ test('autofill matching: https only, same host or same registrable domain, never
   assert.ok(!loginMatches(l, 'not a url'))
   assert.ok(!loginMatches({ origin: 'https://a.github.io' }, 'https://b.github.io/'))
   assert.ok(loginMatches({ origin: 'https://localhost:3000' }, 'https://localhost:3000/'))
+  // a router's saved password must not be offered on another address
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://10.0.0.1/'))
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://203.0.113.1/'))
+  assert.ok(!loginMatches({ origin: 'https://10.0.0.1' }, 'http://127.0.0.1:8080/'))
+  assert.ok(!loginMatches({ origin: 'https://192.168.1.1' }, 'https://1.1/'))
+  assert.ok(loginMatches({ origin: 'https://192.168.1.1' }, 'https://192.168.1.1/login'))
 })
 
 test('what the renderer gets about a login has no password; the fill script carries it as data only', () => {
@@ -240,7 +246,7 @@ test('isAuthPage and titleKey', () => {
 })
 
 test('favorite titles are the bookmark title or the site name, never an address', () => {
-  assert.equal(siteName('canvas.yale.edu'), 'Canvas'); assert.equal(siteName('www.github.com'), 'Github'); assert.equal(siteName('127.0.0.1:3000'), '127.0.0.1'); assert.equal(siteName('mail.google.com'), 'Mail')
+  assert.equal(siteName('canvas.yale.edu'), 'Canvas'); assert.equal(siteName('www.github.com'), 'GitHub'); assert.equal(siteName('www.youtube.com'), 'YouTube'); assert.equal(siteName('mail.google.com'), 'Gmail'); assert.equal(tabSite('https://www.example.co.uk/a/b?c=d'), 'Example'); assert.equal(siteName('127.0.0.1:3000'), '127.0.0.1'); assert.ok(true)
   assert.equal(favoriteTitle('Docs', 'https://docs.example.com/'), 'Docs')
   assert.equal(favoriteTitle('https://canvas.yale.edu/courses', 'https://canvas.yale.edu/courses'), 'Canvas')
   assert.equal(favoriteTitle('', 'https://notion.so/x'), 'Notion')
@@ -271,4 +277,27 @@ test('sign-in offer: siteHost allows https and loopback http only; forSite keeps
   assert.deepEqual(r.logins.map((l) => l.origin), ['https://example.com'])
   assert.deepEqual(forSite('http://example.com/', [ck('.example.com')], [lg('https://example.com')]), { cookies: [], logins: [] })
   assert.ok(!/password_value|\.value\b/.test(LOGIN_FORM_SCRIPT)) // the detector reads no field values
+})
+
+test('reader: a corrupt History or Login Data db costs that one part, not the bookmarks or the import', darwin, async () => {
+  const root = fixture()
+  writeFileSync(join(root, 'Default', 'History'), 'this is not a sqlite database')
+  writeFileSync(join(root, 'Default', 'Login Data'), 'neither is this')
+  const r = await readChrome('Default', { cookies: true, passwords: true, bookmarks: true, history: true }, { root, now: () => NOW, keychain: async () => PASSWORD })
+  assert.ok(r.bookmarks.length > 0, 'bookmarks still read')
+  assert.ok(r.cookies.length > 0, 'cookies still read')
+  assert.deepEqual([r.history.length, r.logins.length], [0, 0])
+  assert.deepEqual([...r.failed].sort(), ['history', 'passwords'], 'the parts that could not be read are named')
+})
+
+test('a stored import with the wrong shape never breaks the New tab or suggestions', async () => {
+  const { cleanStore } = await import('./chromeOwnerLogic')
+  const s = cleanStore({ importedAt: 'x', bookmarks: null, history: [{ kind: 'visited', title: 5, url: 'https://ok.example/a', at: NOW, visits: 2 }, null, 'str', { url: 7 }, { kind: 'visited', title: 'Fine', url: 'https://fine.example/', at: NOW }], logins: 'no', cookies: {}, icons: [] })
+  assert.deepEqual(s.bookmarks, [])
+  assert.deepEqual(s.logins, [])
+  assert.equal(s.importedAt, 0)
+  assert.deepEqual(s.history.map((h) => h.url), ['https://ok.example/a', 'https://fine.example/'])
+  assert.equal(typeof s.history[0]!.title, 'string')
+  assert.doesNotThrow(() => { homeSites(s); suggest(s, 'fi', NOW) })
+  assert.deepEqual(cleanStore(null).history, [])
 })

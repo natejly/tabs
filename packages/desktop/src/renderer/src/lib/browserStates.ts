@@ -22,6 +22,8 @@ export const clearDone = (id: string): void => put({ ...state, done: drop(state.
 /** The tab was opened (it is in front now). */
 export const clearUnread = (id: string): void => put({ ...state, unread: drop(state.unread, id) })
 export const forgetTab = (id: string): void => put({ done: drop(state.done, id), unread: drop(state.unread, id) })
+/** Tabs with a Done or Unread mark that are not in `open`: nothing else would ever clear them. */
+export const staleTabs = (s: S, open: ReadonlySet<string>): string[] => [...new Set([...Object.keys(s.done), ...Object.keys(s.unread)])].filter((id) => !open.has(id))
 export const browserStatesNow = (): S => state
 export const useBrowserStates = (): S => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), browserStatesNow)
 export const resetBrowserStates = (): void => put({ done: {}, unread: {} })

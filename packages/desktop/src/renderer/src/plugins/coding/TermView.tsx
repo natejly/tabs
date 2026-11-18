@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { TERM_PAGE, takeChunk } from './termbuf'
+import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -60,7 +60,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
       if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'resize', cols, rows }))
       else sizeRef.current(cols, rows)
     }
-    const pull = async () => {
+    const pull = singleFlight(async () => {
       try {
         let guard = 0
         let page: TermPage
@@ -74,7 +74,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
         } while (page.text.length >= TERM_PAGE && ++guard < 8)
         if (!writing) pump()
       } catch { /* next tick */ }
-    }
+    })
     const poll = () => { void pull(); timer = setInterval(() => void pull(), 400) }
     void (async () => {
       const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-unicode11'), import('@xterm/xterm/css/xterm.css')])
@@ -133,7 +133,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
       size = ''
       fit()
     })()
-    return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); ws?.close(); term?.dispose(); termRef.current = undefined }
+    return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); if (ws) { ws.onmessage = null; ws.onclose = null; ws.close() } term?.dispose(); termRef.current = undefined }
   }, [])
   return <div ref={host} className="code-term" data-testid="code-term" role="log" aria-label="Session terminal" />
 }

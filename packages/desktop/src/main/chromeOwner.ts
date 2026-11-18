@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
-import { cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
+import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
+import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
 
 /**
@@ -21,11 +22,17 @@ let sealOk = false
 /** The seal is async now, so the store is read once, on first use (never at launch: nothing touches the Keychain until the owner browses or imports). IPC handlers wait for it; `visited` skips visits until it is loaded. */
 let ready: Promise<void> | undefined
 const ensure = (): Promise<void> => (ready ??= (async () => {
-  sealOk = await sealer.available().catch(() => false)
-  try { cache = existsSync(file()) ? { ...emptyStore(), ...(JSON.parse(await sealer.open(readFileSync(file()))) as Partial<OwnerStore>) } : emptyStore() } catch { cache = emptyStore() }
+  const r = await openSealedJson(sealer, () => (existsSync(file()) ? readFileSync(file()) : undefined), emptyStore)
+  cache = cleanStore(r.value)
+  sealOk = r.writable
+  if (!sealOk) ready = undefined // read again on next use; until then nothing is written over the file
 })())
 const load = (): OwnerStore => cache ?? (cache = emptyStore())
-const save = async (s: OwnerStore): Promise<void> => { cache = s; writeFileAtomic(file(), await sealer.seal(JSON.stringify(s))) }
+const save = async (s: OwnerStore): Promise<void> => {
+  if (!sealOk) throw new Error('Imported data could not be read or protected (Keychain unavailable), so nothing was changed.')
+  cache = s
+  writeFileAtomic(file(), await sealer.seal(JSON.stringify(s)))
+}
 let timer: NodeJS.Timeout | null = null
 const flush = (): Promise<void> => { if (!timer) return Promise.resolve(); clearTimeout(timer); timer = null; return cache ? save(cache).catch(() => {}) : Promise.resolve() }
 let quitting = false
@@ -73,7 +80,8 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     try {
       const read = await readChrome(String(profile), w, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) }, (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
       const s = load()
-      if (w.cookies) {
+      const ok = (k: keyof OwnerWant) => w[k] && !read.failed.includes(k) // a part that could not be read keeps what was imported before
+      if (ok('cookies')) {
         await removeCookies(s) // a second import replaces the first
         for (const c of read.cookies) {
           const d = cookieToDetails(c, Date.now() / 1000)
@@ -82,15 +90,15 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
           c.value = ''
         }
       }
-      if (w.passwords) s.logins = read.logins
+      if (ok('passwords')) s.logins = read.logins
       if (w.bookmarks) s.bookmarks = read.bookmarks
       if (w.bookmarks || w.history) s.icons = { ...s.icons, ...read.icons } // Chrome's own icons, sealed with the bookmarks
-      if (w.history) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
+      if (ok('history')) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
       s.importedAt = Date.now()
       await save(s)
       const n = counts(s)
-      console.log(`[desktop] chrome import: ${importSummary(n, w)}`) // counts only
-      return { ok: true, counts: n, skipped: read.skippedCookies }
+      console.log(`[desktop] chrome import: ${importSummary(n, w)}${read.failed.length ? ` (could not read: ${read.failed.join(', ')})` : ''}`) // counts only
+      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.failed.length ? { failed: read.failed } : {}) }
     } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
   handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported

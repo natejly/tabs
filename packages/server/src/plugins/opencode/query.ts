@@ -90,7 +90,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     for (const c of asks.values()) c.abort()
     server?.kill()
   }
-  const fail = (e: unknown): void => { if (closed) return; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
+  const fail = (e: unknown): void => { if (closed) return; closed = true; out.fail(e instanceof Error ? e : new Error(errMsg(e))); teardown() } // the runner does not close a query that threw: its server must not outlive it
 
   async function permit(a: Asked): Promise<void> {
     if (!api || answered.has(a.id)) return
@@ -163,6 +163,7 @@ export function openCodeQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt:
     const bin = deps.resolve()
     if (!bin) throw new Error(NOT_INSTALLED)
     server = await deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr })
+    if (closed) return void server.kill() // Stop (or a failure) came while it was starting: teardown ran before there was a server to kill
     rec.pid = server.pid
     void server.exited.then((code) => fail(new Error(`OpenCode exited unexpectedly (status ${code})`)))
     api = ocApi(server.url, server.password)

@@ -946,7 +946,7 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     s.live = false
-    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { env.kill(s.pid); note(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
+    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); note(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
     delete s.pid
     const cut = s.state === 'running' || s.state === 'waiting'
     if (cut || s.state === 'idle') s.state = 'idle'

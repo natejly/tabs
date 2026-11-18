@@ -17,7 +17,7 @@ test('⌘T opens a browser page; links with target=_blank open beside; Ask and H
     { const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter') } // the New tab: a blank page
     await gotoUrl(page, url) // a blank page opens the Open box on its own
     await expect(page.locator('.bs-tab', { hasText: 'Fixture' }).first()).toBeVisible()
-    await expect(page.locator('.bs-field .bs-addr strong')).toHaveText('127.0.0.1:' + new URL(url).port) // site in bold; the full address shows when the pill is focused
+    await expect(page.locator('.bs-field .bs-addr strong')).toHaveText('127.0.0.1') // the site name only; the full address is in the Open box when the field is clicked
     await page.locator('.bs-field .bs-addr').click() // the address is the Open box, started on this address
     await expect(page.getByRole('dialog', { name: 'Open' }).getByRole('combobox')).toHaveValue(url)
     await page.keyboard.press('Escape')

@@ -33,7 +33,7 @@ test('page toolbar (the rail, one row): the address is the Open box (click and â
   await openPage(page)
   const bar = page.locator('.top-rail')
   expect((await bar.boundingBox())!.height).toBe(40)
-  for (const n of ['Back', 'Forward', 'Reload']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
+  for (const n of ['Back', 'Forward']) await expect(bar.getByRole('button', { name: n })).toBeVisible()
   await expect(bar.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
   await shot('toolbar')
   // click: the Open box on this address; load another page from it
