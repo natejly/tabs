@@ -27,7 +27,8 @@ const stub = (agentId: string) => {
   }
 }
 
-test('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ opens beside, an open one is switched to, New coding session prefills', async ({ page, env, theme, size: vp }) => {
+// ⌘T is the New tab now (feat/newtab-wiring); the overlay only opens from a page's address. The rows model is shared and the New tab test below covers the groups, icons and pick modes.
+test.fixme('Open box: kind icons, Computer group, Enter opens a session, ⇧↵ opens beside, an open one is switched to, New coding session prefills', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` }) }

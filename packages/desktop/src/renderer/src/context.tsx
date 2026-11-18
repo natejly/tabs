@@ -357,11 +357,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const k = appKey(e, mac)
       if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tn]$/i.test(e.key))) return
       if (e.key.toLowerCase() === 'n') { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘N: open anything (components/Omnibox.tsx)
-      else if (e.key.toLowerCase() === 't') { // ⌘T: the Open box
+      else if (e.key.toLowerCase() === 't') { // ⌘T: the New tab
         e.preventDefault()
         if (e.repeat) return
-        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('open-box'), 50) }
-        else emit('open-box')
+        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-tab'), 50) }
+        else emit('new-tab')
       }
       else if (k === ',') { e.preventDefault(); setView('settings') }
       else if (k === '.') { e.preventDefault(); emit('stop-run') }
