@@ -399,7 +399,7 @@ export class Approvals {
         autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: redactValue(p.auditInput ?? p.input) as Record<string, unknown>, ownerMessages: ownerTexts(ctx, t.tAgentId, 3), intent: p.intent?.trim() || deterministicIntent(p.toolName, p.input), agentId: t.agent.id })
         log(autoV)
         // No key (or the check timed out): the call cards, and the owner hears it once per Bot per day instead of Auto silently doing nothing.
-        if (autoV.reason === UNAVAILABLE) ctx.inbox.publish({ id: `classifier_unavailable:${t.agent.id}:${new Date().toISOString().slice(0, 10)}`, pluginId: 'core', agentId: t.agent.id, kind: 'info', title: 'Auto check unavailable', summary: 'Auto mode could not check a command (no key for the Background model, or it timed out), so it asked you instead. Check Settings > Models.', href: `chat/${t.agent.id}`, actionable: false })
+        if (autoV.reason === UNAVAILABLE) ctx.inbox.publish({ id: `classifier_unavailable:${t.agent.id}:${new Date().toISOString().slice(0, 10)}`, pluginId: 'core', agentId: t.agent.id, kind: 'info', title: 'Auto check unavailable', summary: 'Auto mode could not check this, so it asked you. Check the Background model.', actions: [{ id: 'models', label: 'Open Models settings', navigate: 'settings:models' }], href: `chat/${t.agent.id}`, actionable: false })
         if (autoV.verdict === 'allow') { autoRemember(hash); return { ok: true, authorizedBy: 'auto-mode' } }
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
