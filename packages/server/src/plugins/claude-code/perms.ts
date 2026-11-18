@@ -111,7 +111,7 @@ const sensitive = (rel: string): boolean => rel.split(path.sep).some((s) => SENS
  *  - no path segment (lexical or after symlinks) is .git*, .claude, .husky, .vscode, .idea, .env*, .npmrc, .yarnrc*, .netrc, package.json,
  *    pnpm-lock.yaml, package-lock.json, yarn.lock, Makefile or scripts
  */
-export function editsAllowed(rec: { cwd: string; branch?: string; tainted?: boolean }, repo: CodeRepo | undefined, toolName: string, input: Record<string, unknown>): boolean {
+export function editsAllowed(rec: { cwd: string; branch?: string; madeWt?: string; tainted?: boolean }, repo: CodeRepo | undefined, toolName: string, input: Record<string, unknown>): boolean {
   const p = pathIn(input)
   if (repo?.permissionMode !== 'edits' || !EDITS.includes(toolName) || !p || rec.tainted || !ownWorktree(rec) || !inside(rec.cwd, p)) return false
   const c = real(path.resolve(rec.cwd))
