@@ -119,3 +119,13 @@ export const progress = (rows: StepRow[]): { done: number; total: number } => {
 /** The card shows while the plan has a step to go or one that failed (so it can be retried, running or not), and while a new plan waits for an answer. */
 export const showCard = (rows: StepRow[], replan?: Replan): boolean =>
   rows.length > 0 && (!!replan || rows.some((r) => r.status === 'running' || r.status === 'needs' || r.status === 'next' || r.status === 'failed' || r.status === 'stopped'))
+
+/** True while the dock above the composer is showing this chat's plan (the same test SteerDock uses for "live"). */
+export function dockShowsPlan(entries: Entry[], busy: boolean): boolean {
+  const plan = latestPlan(entries)
+  return !!plan && showCard(stepRows(plan.todos, pendingApproval(entries), plan.pause === 'held', !busy))
+}
+
+/** Entries the dock already says: every plan card and the "New task"/"Added n tasks" line that only announces it. With no dock showing (a finished plan, a crew or read-only view) the one-line record stays so the plan is not invisible. */
+export const announcedByDock = (e: Entry, dock: boolean): boolean =>
+  dock && (e.body.kind === 'plan' || (e.body.kind === 'event_line' && e.body.open?.kind === 'todo' && /^(Added \d+ tasks|New task )/.test(e.body.text)))

@@ -233,6 +233,35 @@ test('check-in: a background job gets a follow-up that goes away when the job fi
   } finally { cleanup() }
 })
 
+test('check-in: internal, so the owner never sees it, yet it is stored and armed; old ones are marked on migrate by their signature', async () => {
+  const { migrateRoutines } = await import('./plugins/routines/triggers.js')
+  const { Coll } = await import('./db.js')
+  const { searchAll } = await import('./search.js')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  try {
+    const main = ctx.agents.ensureMain()
+    const heard: string[] = []
+    ctx.hub.subscribe((ch, d) => { if (ch === 'routine') heard.push((d as { name?: string }).name ?? '') })
+    const mine = ctx.scheduler.create(main.id, { name: 'Daily brief', prompt: 'Summarise', cron: '0 9 * * *' })
+    const id = scheduleCheckin(ctx, main.id, 'task-1', 'compile the report')
+    assert.equal(ctx.scheduler.get(id)!.internal, true)
+    assert.ok(ctx.scheduler.get(id)!.nextRunAt, 'still armed')
+    const list = await (await app.request('/api/routines', { headers: H })).json() as { id: string }[]
+    assert.deepEqual(list.map((r) => r.id), [mine.id])
+    assert.equal(heard.some((n) => n.startsWith('Check: ')), false)
+    assert.equal((await searchAll(ctx, 'compile')).some((h) => h.kind === 'routine'), false)
+    // An old row (no flag) with the creation signature is marked; a routine the owner called "Check: ..." is not.
+    const coll = new Coll<any>(ctx.db, 'routines')
+    const old = { ...ctx.scheduler.get(id)!, id: 'old1', internal: undefined }
+    coll.put(old)
+    coll.put({ ...ctx.scheduler.get(id)!, id: 'own1', internal: undefined, prompt: 'Check the weather every morning' })
+    migrateRoutines(ctx)
+    assert.equal(coll.get('old1')!.internal, true)
+    assert.equal(coll.get('own1')!.internal, undefined)
+  } finally { cleanup() }
+})
+
 test('feedback: thumbs-down with a note is a bot correction; thumbs-up confirms; a down without a note does not', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')
@@ -342,4 +371,12 @@ test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge'
     try { replaceText('box_edit_file', text, old, 'y', false) } catch (e) { why = (e as Error).message }
     assert.match(errorNudge('box_edit_file', why, 0, 'high', ['another route']), /Fix the input and call box_edit_file again/)
   }
+})
+
+test('recover: sign-in walls, questions and owner waits are not recoverable; plain failure reports are', async () => {
+  const { endsOnRecoverable, recoverNudge } = await import('./feel.js')
+  assert.equal(endsOnRecoverable('The browser is not open.'), true)
+  assert.equal(endsOnRecoverable('I need you to sign in to Google first.'), false)
+  assert.equal(endsOnRecoverable('It failed. Want me to try another way?'), false)
+  assert.match(recoverNudge('computer', 'The browser is not open. Use navigate first.'), /computer: The browser is not open\. Use navigate first\)/)
 })

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadRailHidden, RAIL_HIDDEN_KEY, saveRailHidden } from '../renderer/src/lib/railHidden'
+import { loadRailHidden, nextRailStep, RAIL_HIDDEN_KEY, saveRailHidden } from '../renderer/src/lib/railHidden'
 import { SHORTCUTS, CHEAT_SHEET } from '../renderer/src/lib/shortcuts'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
@@ -16,4 +16,11 @@ test('hidden state persists and defaults to shown', () => {
 test('Cmd+\\ is unique in the registry and listed in the cheat sheet', () => {
   assert.equal(Object.values(SHORTCUTS).filter((s) => s.key === '\\' && !s.shift).length, 1)
   assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k === 'Mod \\')))
+})
+
+test('Cmd+B cycles full -> icons -> hidden -> full', () => {
+  assert.equal(nextRailStep(false, true), 'icons')
+  assert.equal(nextRailStep(false, false), 'hidden')
+  assert.equal(nextRailStep(true, false), 'wide')
+  assert.equal(nextRailStep(true, true), 'wide')
 })

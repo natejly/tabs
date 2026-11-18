@@ -6,7 +6,7 @@ import { PINNED_PANELS, type StageItem } from './stage'
  * `web` (yours), `botweb` (a page a Bot opened) and `browser` (a Bot's browser as one followed page).
  */
 export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
-/** A tab after the rail's divider: a page, a file, a canvas or a session log, or a panel that is not pinned (Context, Meetings, Subagents). A pinned icon is a list; what you open from it is the tab. The pinned panels have their own icon slots, so they are never tabs here. */
+/** A tab after the rail's divider: a page, a file, a canvas or a session log, or a panel that is not pinned (Context, Meetings). A pinned icon is a list; what you open from it is the tab. The pinned panels have their own icon slots, so they are never tabs here. */
 export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
 /** What the Stage shows for the open chat: your own pages always, everything else only when it belongs to the Bot (a crew: its members). */
 export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => i.kind === 'web' || bots.has(i.botId)

@@ -13,13 +13,12 @@ The outcome and its short reason codes go on the trace `turn_end` event and on t
 
 ## The card
 
-- Posted when the outcome is `partial` or `blocked`, or the turn delivered files. `done` and `unverified` turns without files get no card (everyday writes would make it noise); `unverified` is still recorded on the trace and hook payloads. One card per turn.
-- A chip: Done, Partly done, Needs you. A turn that is `done` or `unverified` with files shows only the file rows, each with Open and Reveal; a `partial` or `blocked` one also shows its chip.
-- One line each, only when non-empty: `Done:` (completed todos, 3 then `+N`), `Not done:` (open todos, failed steps in step-phrase words, why the turn stopped), `Needs you:` (what is blocked and why).
+- Posted only when the turn delivered files or is `blocked` (it needs the owner). `partial`, `done` and `unverified` turns without files get no card: the todo dock shows plan progress and the Bot's own reply says what happened. Every outcome is still recorded on the trace and hook payloads. One card per turn.
+- Files show as rows with Open and Reveal. A blocked card also has the `Needs you` chip and a `Needs you:` line (what is blocked and why). Cards written before this change may still show a `Partly done` chip.
 - A new card closes the previous live one ("Continued below"). A continuation started with Approve and resume updates its card instead.
-- Inbox: only for blocked or partial turns that nobody was watching (not an owner message). There is no server-side focus signal, so an owner turn never publishes.
+- Inbox: only for blocked turns that nobody was watching (not an owner message). There is no server-side focus signal, so an owner turn never publishes.
 - Approve and resume appears only when an approval card expired unanswered. It sends "Continue the task; the step that needed approval was: <title>" to the Bot, so the normal gate asks again with the real card (action hash, taint and floors unchanged). Nothing runs before the owner approves.
 
 ## Screenshots
 
-`handoff/partial-light-900.png` (Partly done), `handoff/needs-resume-dark-1600.png` (Needs you with Approve and resume), `handoff/done-file-light-900.png` (done, file only).
+`handoff/needs-resume-dark-1600.png` (Needs you with Approve and resume), `handoff/done-file-light-900.png` (done, file only).

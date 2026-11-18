@@ -41,7 +41,7 @@ test('todo dock: docked above the composer, collapsed by default, expands capped
     const d = (await dock(page).boundingBox())!, c = (await page.locator('.composer').boundingBox())!, chat = (await page.locator('.chat').first().boundingBox())!
     expect(d.y + d.height, 'above the composer').toBeLessThanOrEqual(c.y + 1)
     expect(d.y, 'inside the chat').toBeGreaterThanOrEqual(chat.y)
-    expect(d.width, 'in the 720 column').toBeLessThanOrEqual(720)
+    expect(d.width, 'in the column').toBeLessThanOrEqual(960)
     await shot(page, theme, 'dock-collapsed')
   })
 

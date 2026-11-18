@@ -3,7 +3,7 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
 import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
@@ -138,6 +138,8 @@ export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
 export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|grammar compilation/
 export class ConfigError extends Error {}
+/** A subscription-only model (Claude plan, OpenCode) was asked to run background work. The UI keys off this code, not the words; it offers the API-key models to use instead. */
+export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UNATTENDED_MODEL }
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
 /** Boathouse is stopped: describeApiError shows the real text with code `halted`. */
@@ -571,6 +573,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
   if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
+  if (e instanceof NeedsUnattendedModel) return { message: e.message, code: e.code }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
   if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
