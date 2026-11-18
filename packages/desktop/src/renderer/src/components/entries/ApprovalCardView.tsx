@@ -1,5 +1,5 @@
 import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState, type FC } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
@@ -9,6 +9,7 @@ import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, ty
 import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
+import { Collapse } from './Collapse'
 import { PresentationView, TechnicalDetails } from './PresentationView'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { botStyleOf } from '../../lib/botColor'
@@ -32,6 +33,18 @@ export function previewOf(p: Approval['presentation']): { label: string; text: s
 export function summaryLine(p: Approval['presentation'], summary: string): string {
   const target = p?.fields?.find((x) => /^(to|path|recipients?)$/i.test(x.label))?.value?.trim() || (p?.items ?? []).slice(0, 3).map((i) => i.primary).filter(Boolean).join(', ')
   return target && !summary.includes(target) ? (summary ? `${summary} \u00b7 ${target}` : target) : summary
+}
+
+/** "Details" disclosure: a button plus an animated body (was a native <details>, which cannot animate). */
+function ApprovalDetails({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className={`approval-details${open ? ' open' : ''}`}>
+      <button type="button" className="approval-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>Details</button>
+      <Collapse open={open} lazy id={id}><div className="approval-details-body">{children}</div></Collapse>
+    </div>
+  )
 }
 
 function Preview({ view }: { view: NonNullable<ReturnType<typeof previewOf>> }) {
@@ -298,8 +311,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {oneLine && <div className="approval-sub approval-one" title={oneLine}>{oneLine}</div>}
           {preview && <Preview view={preview} />}
           {(pres || approval.detail || approval.intent || hasDetails) && (
-            <details className="approval-details">
-              <summary>Details</summary>
+            <ApprovalDetails>
               {approval.intent && <div className="approval-intent">{approval.intent}</div>}
               {pres ? <PresentationView p={pres} agents={agents} /> : approval.detail ? <pre className="approval-detail">{approval.detail}</pre> : null}
               {pres && dev && approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
@@ -308,7 +320,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               {approval.note && <div className="approval-hint">{approval.note}</div>}
               {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
               {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
-            </details>
+            </ApprovalDetails>
           )}
         </>
       ) : Review && approval.review ? (
@@ -325,14 +337,13 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       {!compact && (pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {/* Below what the card shows, so a closed disclosure is not read as the header of the fields above it. */}
       {!compact && hasDetails && (
-        <details className="approval-details">
-          <summary>Details</summary>
+        <ApprovalDetails>
           {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
           {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
           {approval.note && <div className="approval-hint">{approval.note}</div>}
           {approval.model && <div className="approval-sub">{bot?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
           {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
-        </details>
+        </ApprovalDetails>
       )}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && showClock && (
