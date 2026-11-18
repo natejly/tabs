@@ -11,9 +11,9 @@ const isWeb = (raw: string): boolean => { try { return ['http:', 'https:'].inclu
  * side panel (Chrome needs a click for that) and then goes on to `url`; otherwise just the page.
  */
 export function chromeTarget(raw: unknown, botId: unknown, paired: boolean): string | null {
-  if (typeof raw !== 'string' || raw.length > 2048 || !isWeb(raw)) return null
+  if (typeof raw !== 'string' || raw.length > 32_768 || !isWeb(raw)) return null
   const page = new URL(raw).href
-  if (!paired || typeof botId !== 'string' || !/^[\w-]{1,64}$/.test(botId)) return page
+  if (!paired || typeof botId !== 'string' || !/^[\w-]{1,64}$/.test(botId) || page.length > 2048) return page // the page rides inside the handoff URL: a long one goes straight to Chrome
   return `chrome-extension://${EXTENSION_ID}/handoff.html?bot=${encodeURIComponent(botId)}&url=${encodeURIComponent(page)}`
 }
 

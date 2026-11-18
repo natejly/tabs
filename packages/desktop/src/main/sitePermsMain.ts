@@ -6,7 +6,7 @@ import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
 import type { IpcHandle } from './ipc'
 import { getSitePermissions, setSitePermissions } from './local-settings'
 import { serverToken, serverUrl } from './server'
-import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
+import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
 
 const PROMPT_MS = 60_000 // no answer = deny this once
 const BOT_MS = 125_000 // the server cancels its card at 120 s
@@ -76,7 +76,9 @@ export const permissionRequest = (bot: boolean) => (wc: WebContents | null, perm
   if (!wc || wc.isDestroyed()) return cb(false)
   const d = (details ?? {}) as PermDetails
   const agentId = bot ? botOf(wc.session) : null
+  const askedFrom = wc.getURL()
   const run = async (): Promise<boolean> => {
+    if (wc.isDestroyed() || !sameOrigin(askedFrom, wc.getURL())) return false // it waited behind another prompt and the page moved on: that page asked for nothing
     const v = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
     if (v.t === 'allow') return v.kinds ? osAllows(v.kinds) : true
     if (v.t === 'deny' || wc.isDestroyed()) return false
