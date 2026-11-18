@@ -53,7 +53,7 @@ test('rich markdown reply fills the column, renders maths, code and GFM; short r
   script['md-short'] = { match: 'md-short-sample', tool: 'none', input: {}, reply: 'Sure thing.' }
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
-    await openBot(page, 'Bot 03')
+    await openBot(page, 'Bot 06')
     const box = page.locator('.composer textarea')
     await box.fill('md-rich-sample')
     await box.press('Enter')

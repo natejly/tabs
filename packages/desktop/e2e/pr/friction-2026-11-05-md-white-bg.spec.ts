@@ -8,6 +8,7 @@ let undo: (() => Promise<void>) | undefined
 test.afterEach(async () => { await undo?.(); undo = undefined })
 import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
+const RAISED = 'rgb(243, 241, 236)' // light bubble = --surface-2 (chat-fidelity.css): a Bot reply is not paper any more
 const SHOTS = '/Users/natejly/.claude/jobs/89b0183b/tmp'
 const SAMPLE = String.raw`# Paper heading
 
@@ -78,9 +79,9 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
     const md = a.locator('.md').first()
 
-    // light: the bubble is the paper. dark: the bubble is a dark surface (the paper checks run on the bubbles-off transcript below)
+    // light: the bubble is the raised surface, its .md transparent on it (still paper-coloured text). dark: the bubble is a dark surface (the paper checks run on the bubbles-off transcript below)
     if (theme === 'light') {
-      expect(await bg(a)).toBe(WHITE)
+      expect(await bg(a)).toBe(RAISED)
       await paperChecks(md, theme)
     } else expect(await bg(a)).not.toBe(WHITE)
 
@@ -117,13 +118,13 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
     } finally { await put(cur) }
 
-    // bubbles on: the bubble is the paper in light, a dark surface in dark
+    // bubbles on: the bubble is the raised surface in light, a dark surface in dark
     await page.reload()
     await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 05')
     const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
     await expect(bub).toBeVisible({ timeout: 30_000 })
-    if (theme === 'light') expect(await bg(bub)).toBe(WHITE)
+    if (theme === 'light') expect(await bg(bub)).toBe(RAISED)
     else expect(await bg(bub)).not.toBe(WHITE)
   } finally {
     writeFileSync(env.fakeScript, raw)
