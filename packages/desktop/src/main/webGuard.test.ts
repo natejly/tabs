@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WEB_PARTITION, isWebNav, isWebUrl, searchUrl, webTarget } from '../shared/webUrl'
-import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
+import { NO_SCROLLBAR_CSS, cookiesForSite, downloadName, forwardsKey, forwardsToApp, guardWebAttach, isWebPartition, jarDetails, siteOfUrl, webPermission, webPopup } from './webGuard'
 
 test('allowed and blocked top-level addresses', () => {
   for (const u of ['https://example.com/', 'http://localhost:3000/x', 'http://192.168.1.2/', 'about:blank']) assert.equal(isWebNav(u), true, u)
@@ -75,7 +75,19 @@ test('only browser-chrome keys leave the page for the app', () => {
   for (const key of ['t', 'n', 'w', 'l', 'r', 'f', '1', '9']) assert.equal(k(key), true, key)
   assert.equal(k('{', 'BracketLeft', true), true)
   assert.equal(k('}', 'BracketRight', true), true)
-  for (const key of ['c', 'v', 'a', 'z', 'x', 'k', ',', '.', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
+  for (const key of ['c', 'v', 'a', 'z', 'x', 'k', ',', '[', ']', 'Enter', 'Tab', 'ArrowLeft']) assert.equal(k(key, key === '[' ? 'BracketLeft' : ''), false, key)
+})
+
+test('⌘⇧B (layout), ⌘J (chat drawer) and ⌘. (stop) leave a focused page for the app; ⌘B alone and Esc stay with the page', () => {
+  assert.equal(forwardsToApp({ key: 'B', code: 'KeyB', shift: true }), true)
+  assert.equal(forwardsToApp({ key: 'j', code: 'KeyJ', shift: false }), true)
+  assert.equal(forwardsToApp({ key: '.', code: 'Period', shift: false }), true)
+  const press = (key: string, code: string, o: { meta?: boolean; control?: boolean; alt?: boolean } = {}) => forwardsKey({ type: 'keyDown', key, code, shift: false, meta: false, control: false, alt: false, ...o }, true)
+  assert.equal(press('.', 'Period', { meta: true }), true, '⌘. is forwarded')
+  assert.equal(press('.', 'Period'), false, 'a plain . stays with the page')
+  assert.equal(press('.', 'Period', { control: true }), false, 'Ctrl+. is the page\'s on macOS')
+  assert.equal(forwardsToApp({ key: 'b', code: 'KeyB', shift: false }), false, 'bold stays with the page')
+  assert.equal(forwardsToApp({ key: 'Escape', code: 'Escape', shift: false }), false, 'Esc is the page\'s (videos, site modals, editors)')
 })
 
 test('bot partitions: `persist:bot-<id>` is a web partition and keeps its own session; any other partition is pinned to the owner\'s or left to the Preview guard', () => {

@@ -247,45 +247,35 @@ export const useStage = (): StageState => useSyncExternalStore(subscribe, get)
 export function stageReset(s: StageState = stageInit): void { state = s; subs.forEach((f) => f()) }
 
 /** Open (or focus) an item from anywhere: a plugin, a chat card, the Library. Select its Bot separately if the chat view is not showing (AppState.openTab does both). */
-export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => { if (opts.focus !== false) setSegment(item.botId, 'Browser'); stageDispatch({ t: 'open', item, ...opts }) }
+export const openItem = (item: OpenItem, opts: { beside?: boolean; focus?: boolean } = {}): void => stageDispatch({ t: 'open', item, ...opts })
 /** A picked choice replaces the blank item `id` in place. */
 export const replaceItem = (id: string, item: OpenItem): void => stageDispatch({ t: 'replace', id, item })
 
-/** The Stage is the ⌘I right panel: Browser (the page view) plus these Bot panels as segments. */
-export const SEGMENTS = ['Browser', 'Computer', 'Details', 'Library', 'Context'] as const
-export type Segment = (typeof SEGMENTS)[number]
-/** Panels that are not segments (Meetings, Subagents: rows at the bottom of Details) open as items in the Browser segment's list. */
+/** The panels a Bot has beside its pages. Details, Computer (the live screen, then the coding and terminal sessions) and Library are pinned in the top rail (icon tabs, never closed); Context (from the context ring), Meetings and Subagents open as ordinary tabs. All stay with their Bot. */
 export const PANEL_NAMES = ['Details', 'Library', 'Meetings', 'Subagents', 'Computer', 'Context'] as const
+export const PINNED_PANELS = ['Details', 'Computer', 'Library'] as const
 export type PanelName = (typeof PANEL_NAMES)[number]
 
-// ---- the segment each Bot's panel was last on (boathouse.pane:<id> tab, as the old right pane kept it) ----
-const segs = new Map<string, Segment>()
-const segSubs = new Set<() => void>()
-const segKey = (id: string): string => `boathouse.pane:${id}`
-const isSeg = (v: unknown): v is Segment => (SEGMENTS as readonly string[]).includes(v as string)
-export function segmentOf(botId: string | null | undefined): Segment {
-  if (!botId) return 'Browser'
-  let v = segs.get(botId)
-  if (!v) {
-    try { const raw = JSON.parse(localStorage.getItem(segKey(botId)) ?? 'null') as { tab?: string } | null; v = isSeg(raw?.tab) ? raw!.tab as Segment : undefined } catch { /* private mode */ }
-    segs.set(botId, v ?? 'Browser')
-    v = segs.get(botId)
-  }
-  return v!
+// ---- layout: split (chat and Stage), full (the Stage fills the window), hidden (chat only) ----
+export type Layout = 'split' | 'full' | 'hidden'
+export const layoutOf = (s: StageState): Layout => (!s.shown ? 'hidden' : s.full ? 'full' : 'split')
+let lastFull = false // what ⌘I brings back: the layout the Stage had when it was hidden
+const setLayout = (l: Layout): void => {
+  if (l === 'hidden') { lastFull = get().full; stageDispatch({ t: 'hide' }); return }
+  stageDispatch({ t: 'show' }); stageDispatch({ t: 'full', on: l === 'full' })
 }
-export function setSegment(botId: string, seg: Segment): void {
-  if (segmentOf(botId) === seg) return
-  segs.set(botId, seg)
-  try { const raw = JSON.parse(localStorage.getItem(segKey(botId)) ?? 'null') ?? {}; localStorage.setItem(segKey(botId), JSON.stringify({ ...raw, tab: seg })) } catch { /* private mode */ }
-  segSubs.forEach((f) => f())
+/** ⌘I and the rail's panel control: hide the Stage, or bring back the split or full view it had. */
+export const toggleStage = (): void => { const s = get(); if (s.shown) { lastFull = s.full; stageDispatch({ t: 'hide' }) } else setLayout(lastFull ? 'full' : 'split') }
+/** ⌘⇧B: split, full, hidden. A narrow window has no split (the Stage takes the window), so it flips full and hidden. */
+export function cycleLayout(narrow = false): void {
+  const l = layoutOf(get())
+  if (l === 'hidden') { setLayout(narrow ? 'full' : 'split'); return }
+  if (l === 'split' && !narrow) { setLayout('full'); return }
+  lastFull = true; stageDispatch({ t: 'hide' }) // full (or, narrow, split: the Stage already has the window)
 }
-export const useSegment = (botId: string | null | undefined): Segment => useSyncExternalStore((f) => (segSubs.add(f), () => void segSubs.delete(f)), () => segmentOf(botId))
-/** ⌘I and the panel button: show or hide the Stage. */
-export const toggleStage = (): void => stageDispatch({ t: get().shown ? 'hide' : 'show' })
+export const nextLayout = (l: Layout, narrow = false): Layout => (l === 'hidden' ? (narrow ? 'full' : 'split') : l === 'split' && !narrow ? 'full' : 'hidden')
 
-/** Open one of a Bot's panels: a segment on the Stage, or (Library, Meetings, Subagents) an item in the Browser segment. */
+/** Open one of a Bot's panels as a tab beside its pages. */
 export function openPanel(botId: string, name: PanelName, opts: { beside?: boolean } = {}): void {
-  if ((SEGMENTS as readonly string[]).includes(name)) { setSegment(botId, name as Segment); stageDispatch({ t: 'show' }); return }
-  setSegment(botId, 'Browser')
   openItem({ kind: 'pane', ref: name, botId, title: name }, opts)
 }

@@ -41,8 +41,10 @@ test('the chat name pill and the ⋯ button open real menus', async ({ page }) =
   await menu.getByRole('menuitem', { name: 'Bot settings' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByTestId('chat-menu').click({ force: true })
+  await pill.click() // the pill is the only menu now (no ⋯ in the chat)
   for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('chat-menu')).toHaveCount(0)
 })
 
 test('crew pill: Members and Crew settings; collapsing Crews keeps the open crew, with a count', async ({ page, env }) => {

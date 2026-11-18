@@ -172,6 +172,9 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.theme" label="Theme">
         <Segmented<string> label="Theme" value={settings.theme === 'light' ? 'light' : 'dark'} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
+      <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
+        <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
+      </SettingRow>
       <SettingRow setting="appearance.accent" label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (

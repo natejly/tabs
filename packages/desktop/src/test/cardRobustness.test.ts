@@ -10,10 +10,10 @@ type A = Extract<EntryBody, { kind: 'approval' }>
 const ap: A = { kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'writes', title: 'T', summary: 'Write a file', detail: '{"path":"x.txt"}', status: 'pending' }
 const html = (a: A, dev = false) => renderToStaticMarkup(createElement(ApprovalCardView, { approval: a, dev }))
 
-test('no presentation: summary visible, raw detail collapsed behind Technical details, buttons intact', () => {
+test('no presentation: summary visible, raw detail collapsed behind Details, buttons intact', () => {
   for (const dev of [false, true]) {
     const h = html(ap, dev)
-    assert.ok(h.includes('Write a file') && h.includes('Technical details') && h.includes('&quot;path&quot;'))
+    assert.ok(h.includes('Write a file') && h.includes('Details') && h.includes('&quot;path&quot;'))
     assert.ok(!/<details[^>]* open/.test(h))
     assert.ok(h.includes('Approve') && h.includes('Not now'))
   }

@@ -67,7 +67,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.locator('.cs-chat').waitFor() // the rail opens the selected Bot's chat; let it settle
   const focusedBefore = await active()
   await run('bt open the page')
-  await expect(page.locator('.sw-btn').first()).toContainText('1 open', { timeout: 20_000 }) // listed under "Bots are using"; a background page is not mounted until shown
+  await expect(page.locator('.sw-btn').first()).toHaveAttribute('aria-label', /1 open/, { timeout: 20_000 }) // listed under "Bots are using"; a background page is not mounted until shown
   expect(await active(), 'a Bot page never steals focus').toBe(focusedBefore)
   expect(loads['/']).toBe(1)
   const outs = await outputs()
@@ -101,7 +101,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await expect(page.locator('.bw-view')).toBeVisible()
   await shot('driving-banner')
   await openStagePanel(page, 'Details') // another item, and back
-  await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
+  await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click() // back to the page from the panel
   await expect(bar).toBeVisible()
   expect(loads['/'], 'switching away and back did not reload the Bot page').toBe(1)
 
@@ -116,7 +116,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await page.keyboard.press('ControlOrMeta+i')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press('ControlOrMeta+i')
-  await page.locator('.stage-seg').getByRole('button', { name: 'Browser' }).click()
+  await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click()
   await expect(bar).toContainText('You have control')
   await expect(page.locator('.bt-stage.held')).toBeVisible()
   await run('bt poke while held')
