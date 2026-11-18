@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
-import { askConfirm, Banner, Segmented, Switch, Button } from '../ui'
+import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
 import { AUTONOMY, displayedAutonomy } from '../lib/nav'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
@@ -77,7 +77,7 @@ function LocalExecution() {
           <strong>Bots can run commands on this Mac without asking.</strong>
           {pendingAlways && (
             <>
-              <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> I understand</label>
+              <Checkbox checked={confirmed} onChange={(v) => setConfirmed(v)} label="I understand" />
               <div className="row gap">
                 <Button disabled={!confirmed} onClick={() => applyLocal('always')} variant="danger" size="sm">Always allow</Button>
                 <Button onClick={() => { setPendingAlways(false); setConfirmed(false) }} size="sm">Cancel</Button>
@@ -210,7 +210,7 @@ function DangerList({ save }: { save: Save }) {
   return (
     <>
       {DANGER_IDS.map((id, i) => (
-        <label key={id} className="check" data-setting={i === 0 ? 'autonomy.danger' : undefined}><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
+        <Checkbox key={id} data-setting={i === 0 ? 'autonomy.danger' : undefined} checked={a.danger.includes(id)} onChange={() => toggle(id)} label={<>{DANGER_LABELS[id]}</>} />
       ))}
     </>
   )
