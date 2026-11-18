@@ -7,5 +7,6 @@ export const openViewerMenu = async (scope: Locator) => {
 /** Click one Share-menu item (Side by side, Download, Rename, ...). */
 export async function viewerMenu(page: Page, scope: Locator, name: string) {
   await openViewerMenu(scope)
-  await page.getByRole('menuitem', { name, exact: true }).click()
+  // Side by side is a checkable item (menuitemcheckbox); the rest are plain menuitems.
+  await page.getByRole(name === 'Side by side' ? 'menuitemcheckbox' : 'menuitem', { name, exact: true }).click()
 }
