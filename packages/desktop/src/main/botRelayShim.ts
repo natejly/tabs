@@ -117,7 +117,7 @@ export class BotShim {
         return {}
       }
     }
-    // Everything else runs on a tab through its session.
+    // Everything else runs on a tab through its session. A click here gives the page user-activation, so execCommand('copy') can write the owner's clipboard (accepted risk, owner decision 2026-11-18; see sitePerms.ts).
     const t = this.ownSid(agentId, req.sessionId)
     if (method === 'Page.bringToFront') return {}
     if (!t.wc.debugger.isAttached()) t.wc.debugger.attach('1.3') // the debugger detached (DevTools, a crash): re-attach, never fail silently
