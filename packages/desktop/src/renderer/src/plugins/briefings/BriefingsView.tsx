@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
 import { ErrorBanner, Sec as CSec } from '../../pages/common'
-import { Field, Switch } from '../../ui'
+import { Field, Switch, Button } from '../../ui'
 
 interface Config {
   agentId: string | null
@@ -30,7 +30,7 @@ function Preview() {
   }
   return (
     <div className="stack">
-      <span className="row"><button className="btn sm" disabled={busy} aria-busy={busy} onClick={run}>Preview</button></span>
+      <span className="row"><Button disabled={busy} loading={busy} onClick={run} size="sm">Preview</Button></span>
       {err && <span className="error-text" role="alert">{err}</span>}
       {text !== undefined && (text?.trim() ? <div className="card pre-wrap">{text}</div> : <p className="hint">Nothing to show right now.</p>)}
     </div>

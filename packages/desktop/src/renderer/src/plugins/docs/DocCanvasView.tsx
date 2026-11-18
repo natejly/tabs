@@ -12,7 +12,7 @@ import { fileViewerKind, type ViewerKind } from '../../lib/viewerHeader'
 import { useApp } from '../../context'
 import { emit } from '../../lib/bus'
 import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
-import { askConfirm, Skeleton, useNow, type MenuItem } from '../../ui'
+import { askConfirm, Skeleton, useNow, type MenuItem, Button } from '../../ui'
 import { Markdown } from '../../components/Markdown'
 import type { ViewerProps } from '../../components/Viewer'
 import { escClose, useSourceBot, ViewerHeader } from '../../components/viewer/ViewerHeader'
@@ -171,7 +171,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
         slot={setSlot} menuItems={menuItems} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
       {isCanvas && canvas && slot && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}
       {isFile && review.range && !showChanges && !editing && mode === 'view' && (
-        <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><button type="button" className="btn sm" onClick={() => setShowChanges(true)}>Review changes</button></div>
+        <div className="fr-pending row gap" role="status"><span className="grow">{fileBot?.name ?? 'The Bot'} changed this file and you have not reviewed it.</span><Button type="button" onClick={() => setShowChanges(true)} size="sm">Review changes</Button></div>
       )}
       {err && loaded && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-cols">
@@ -201,12 +201,12 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
                   <strong className="grow">Version history</strong>
                   {diffs && steps.length > 0 && (
                     <>
-                      <button type="button" className="btn sm ghost" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)}>Prev</button>
-                      <button type="button" className="btn sm ghost" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)}>Next</button>
+                      <Button type="button" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)} variant="ghost" size="sm">Prev</Button>
+                      <Button type="button" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)} variant="ghost" size="sm">Next</Button>
                       <span className="hint">{openRev !== null && steps.includes(openRev) ? `Change ${steps.length - steps.indexOf(openRev)} of ${steps.length}` : `${steps.length} agent change${steps.length === 1 ? '' : 's'}`}</span>
                     </>
                   )}
-                  <button type="button" className="btn sm" onClick={() => setMode('view')}>Done</button>
+                  <Button type="button" onClick={() => setMode('view')} size="sm">Done</Button>
                 </div>
                 <ul className="list viewer-history" tabIndex={diffs ? 0 : undefined} onKeyDown={stepKey}>
                   {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => {
@@ -217,12 +217,12 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
                       <div className="row gap">
                         <span className="tnum">v{v.version}</span>
                         {dv
-                          ? <button type="button" className="btn sm ghost grow truncate docdiff-head" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)}>{revLabel(v)} · {formatRelative(v.createdAt, now)}</button>
+                          ? <Button type="button" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)} variant="ghost" size="sm" className="grow truncate docdiff-head">{revLabel(v)} · {formatRelative(v.createdAt, now)}</Button>
                           : <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>}
-                        {dv && <button type="button" className="btn sm ghost" onClick={() => void revert(v.version)}>Revert this change</button>}
+                        {dv && <Button type="button" onClick={() => void revert(v.version)} variant="ghost" size="sm">Revert this change</Button>}
                         {v.version === curVersion
                           ? <span className="hint">Current</span>
-                          : <button className="btn sm ghost" onClick={() => void restore(v.version).catch((e) => setErr(errText(e)))}>Restore</button>}
+                          : <Button onClick={() => void restore(v.version).catch((e) => setErr(errText(e)))} variant="ghost" size="sm">Restore</Button>}
                       </div>
                       {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
                     </li>

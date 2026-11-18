@@ -14,7 +14,7 @@ import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
 import { Crewmate } from './crewmate/Crewmate'
 import { MOOD_IDS, seedFromId, type Mood } from './crewmate/geometry'
-import { askConfirm, Field, Modal, Spinner, Switch } from '../ui'
+import { askConfirm, Field, Modal, Spinner, Switch, Button } from '../ui'
 import { ModelField, useProviders } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
@@ -128,7 +128,7 @@ function BotPermissions({ agent, devMode, onSaved }: { agent: { id: string; allo
         {tools.map((t) => (
           <div key={t} className="row gap">
             <span className="grow">{devMode ? <code>{t}</code> : <>{toolAction(t) ?? toolLabel(t, {})}</>}</span>
-            <button type="button" className="btn sm ghost" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })}>Remove</button>
+            <Button type="button" aria-label={`Remove ${t}`} onClick={() => void run({ allowTools: tools.filter((x) => x !== t) })} variant="ghost" size="sm">Remove</Button>
           </div>
         ))}
       </fieldset>
@@ -336,8 +336,8 @@ export function BotEditor() {
       <Modal title={`Add this job to ${o.name}`} onClose={() => setAdding(false)} footer={
         <>
           <span className="spacer" />
-          <button type="button" className="btn" onClick={() => setAdding(false)}>Back</button>
-          <button type="button" className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void addJob()}>Add to {o.name}</button>
+          <Button type="button" onClick={() => setAdding(false)}>Back</Button>
+          <Button type="button" disabled={busy} loading={busy} onClick={() => void addJob()} variant="primary">Add to {o.name}</Button>
         </>
       }>
         <div className="stack gap-3">
@@ -354,10 +354,10 @@ export function BotEditor() {
     return (
       <Modal title={title} onClose={close} footer={
         <>
-          <button type="button" className="btn" onClick={() => setStep('form')}>Skip, I&apos;ll fill it in</button>
+          <Button type="button" onClick={() => setStep('form')}>Skip, I&apos;ll fill it in</Button>
           <span className="spacer" />
-          <button type="button" className="btn" onClick={close}>Cancel</button>
-          <button type="submit" form="bot-describe" className="btn primary" disabled={busy || !desc.trim()} aria-busy={busy}>Continue</button>
+          <Button type="button" onClick={close}>Cancel</Button>
+          <Button type="submit" form="bot-describe" disabled={busy || !desc.trim()} loading={busy} variant="primary">Continue</Button>
         </>
       }>
         <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
@@ -399,10 +399,10 @@ export function BotEditor() {
       onClose={close}
       footer={
         <>
-          {existing && !existing.isMain && <button type="button" className="btn danger" onClick={del}>Delete</button>}
+          {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">Delete</Button>}
           <span className="spacer" />
-          <button type="button" className="btn ed-cancel" onClick={close}>Cancel</button>
-          <button type="submit" form="bot-editor" className="btn primary ed-save" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} aria-busy={busy}>{existing ? 'Save' : 'Create'}</button>
+          <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>
+          <Button type="submit" form="bot-editor" style={{ '--ed': tint } as CSSProperties} disabled={busy || !name.trim()} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
         </>
       }
     >
@@ -446,9 +446,9 @@ export function BotEditor() {
                       </div>
                     </div>
                     <div className="av-actions ed-photo">
-                      <button type="button" className="btn" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</button>
+                      <Button type="button" onClick={() => setCrew({ shape: MATE_SHAPES[Math.floor(Math.random() * MATE_SHAPES.length)], color: MATE_COLOR_IDS[Math.floor(Math.random() * MATE_COLOR_IDS.length)] })}>Randomize</Button>
                       <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
-                      {shownAv.photo && <button type="button" className="btn" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</button>}
+                      {shownAv.photo && <Button type="button" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</Button>}
                     </div>
                   </>
                 )}
@@ -473,7 +473,7 @@ export function BotEditor() {
                   {(id) => (
                     <div className="role-row">
                       <input id={id} maxLength={ROLE_MAX} value={role} placeholder={autoRole} onChange={(e) => { setRole(e.target.value); setRoleOwner(true); setRegen(false) }} />
-                      {(roleOwner || role) && <button type="button" className="btn" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</button>}
+                      {(roleOwner || role) && <Button type="button" onClick={() => { setRole(''); setRoleOwner(false); setRegen(true) }}>Regenerate</Button>}
                     </div>
                   )}
                 </Field>

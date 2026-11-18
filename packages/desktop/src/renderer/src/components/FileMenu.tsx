@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
 import { exportMarkdown } from '../lib/exportMd'
 import type { ExportFormat } from '../lib/exportDoc'
-import { Combobox, ContextMenu, Modal, Tip, type MenuItem } from '../ui'
+import { Combobox, ContextMenu, Modal, Tip, type MenuItem, Button } from '../ui'
 import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
@@ -32,8 +32,8 @@ export async function saveFile(f: Pick<FileRef, 'type' | 'id' | 'name'>): Promis
 export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'id' | 'name'>; onClose(): void; done(p: Promise<unknown>): void }) {
   return (
     <Modal size="sm" title={`Move ${displayName(f.name)} to Trash?`} onClose={onClose} footer={<>
-      <button type="button" className="btn" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn danger" onClick={() => { onClose(); done(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id)) }}>Move to Trash</button>
+      <Button type="button" onClick={onClose}>Cancel</Button>
+      <Button type="button" onClick={() => { onClose(); done(f.type === 'file' ? api.deleteFile(f.id) : f.type === 'canvas' ? api.deleteCanvas(f.id) : api.deleteDocument(f.id)) }} variant="danger">Move to Trash</Button>
     </>}><p>Moves to Trash for 30 days.</p></Modal>
   )
 }
@@ -86,10 +86,8 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   return (
     <span style={{ display: 'contents' }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }) }}>
       {children}
-      {button && trigger === 'share' && <Tip label="Share and export"><button type="button" className="btn ghost sm vh-share" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }}><Icon name="share" size={14} /><span className="vh-share-label">Share</span></button></Tip>}
-      {button && trigger === 'more' && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>}
+      {button && trigger === 'share' && <Tip label="Share and export"><Button type="button" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>}
+      {button && trigger === 'more' && <Tip label="More"><Button type="button" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}
       {pop.view}
@@ -110,7 +108,7 @@ function RenameDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onD
     void (f.type === 'file' ? api.renameFile(f.id, name) : api.renameCanvas(f.id, name)).then(() => onDone(name)).catch((e) => setErr(errText(e)))
   }
   return (
-    <Modal size="sm" title="Rename" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" onClick={go}>Rename</button></>}>
+    <Modal size="sm" title="Rename" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={go} variant="primary">Rename</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); go() }}>
         <input className="input" autoFocus aria-label="New name" value={v} onChange={(e) => setV(e.target.value)} />
         {err && <div className="error-text" role="alert">{err}</div>}
@@ -134,7 +132,7 @@ function MoveDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onDon
   }, [dest?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = () => dest && void api.transferFile(f.id, dest.id, dest.crew ? 'crew' : undefined, folder === 'Top level' ? '' : folder).then(onDone).catch((e) => setErr(errText(e)))
   return (
-    <Modal size="sm" title={`Move ${displayName(f.name)} to…`} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" disabled={!dest} onClick={go}>Move</button></>}>
+    <Modal size="sm" title={`Move ${displayName(f.name)} to…`} onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" disabled={!dest} onClick={go} variant="primary">Move</Button></>}>
       <label className="stack gap">Bot or crew<Combobox id="mv-who" label="Bot or crew" value={who} options={owners.map((o) => o.label)} onChange={setWho} /></label>
       <label className="stack gap">Folder<Combobox id="mv-folder" label="Folder" value={folder} options={['Top level', ...folders]} onChange={setFolder} /></label>
       {err && <div className="error-text" role="alert">{err}</div>}
@@ -149,13 +147,13 @@ function HistoryDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; on
   useEffect(() => { void (f.type === 'file' ? api.fileVersions(f.id) : api.canvasVersions(f.id)).then((v) => setVs(v as Ver[])).catch((e) => setErr(errText(e))) }, [f.id, f.type])
   const restore = (v: number) => void (f.type === 'file' ? api.restoreFile(f.id, v) : api.restoreCanvas(f.id, v)).then(onDone).catch((e) => setErr(errText(e)))
   return (
-    <Modal size="sm" title="Version history" onClose={onClose} footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
+    <Modal size="sm" title="Version history" onClose={onClose} footer={<Button type="button" onClick={onClose}>Close</Button>}>
       {err && <div className="error-text" role="alert">{err}</div>}
       {vs === null && !err ? <p className="hint">Loading…</p> : (
         <ul className="list compact">{(vs ?? []).map((v) => (
           <li key={v.version} className="row gap">
             <span className="tnum">v{v.version}</span><span className="hint grow">{new Date(v.createdAt).toLocaleString()}{v.author ? ` · ${v.author}` : ''}</span>
-            {v.version === f.version ? <span className="badge">Current</span> : <button type="button" className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
+            {v.version === f.version ? <span className="badge">Current</span> : <Button type="button" onClick={() => restore(v.version)} variant="ghost" size="sm">Restore</Button>}
           </li>
         ))}</ul>
       )}

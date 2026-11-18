@@ -5,6 +5,7 @@ import { useAppOptional } from '../../context'
 import { emit } from '../../lib/bus'
 import type { Shortcut } from '../../lib/mdShortcuts'
 import { Icon } from '../icons'
+import { Button } from '../../ui'
 
 /** Who "Ask about this" goes to: the file's creating Bot, else the chat's Bot. Null where there is no chat (a pop-out window). */
 export function useAskTarget(agentId?: string) {
@@ -61,7 +62,7 @@ export function SelectionBar({ root, agentId, format }: { root: RefObject<HTMLEl
           <select className="select sm sel-text" aria-label="Text style" value="" onChange={(e) => { if (e.target.value) format(e.target.value as Shortcut) }}>
             <option value="">Text</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option>
           </select>
-          {FORMATS.map((f) => <button key={f.n} type="button" className="btn sm ghost icon" aria-label={f.label} onClick={() => format(f.n)}>{f.node}</button>)}
+          {FORMATS.map((f) => <Button key={f.n} type="button" aria-label={f.label} onClick={() => format(f.n)} variant="ghost" size="sm" className="icon">{f.node}</Button>)}
         </div>
       )}
       {target && (

@@ -6,7 +6,7 @@ import { Icon } from '../../components/icons'
 import { itemFor, openItem } from '../../lib/stage'
 import { buildCron, FREQUENCIES, WEEKDAYS, type Frequency } from '../../lib/routines'
 import { REFRESH_PRESETS, refreshing, statusLine } from '../../lib/canvasLive'
-import { ContextMenu, Modal, Tip, useNow, type MenuItem } from '../../ui'
+import { ContextMenu, Modal, Tip, useNow, type MenuItem, Button } from '../../ui'
 
 const PRESENCE_MS = 4000
 
@@ -33,7 +33,7 @@ function CustomSchedule({ onClose, onPick }: { onClose(): void; onPick(cron: str
   const [time, setTime] = useState('08:00')
   const [dow, setDow] = useState('1')
   return (
-    <Modal size="sm" title="Keep this updated" onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn primary" onClick={() => onPick(buildCron(freq, time, dow))}>Keep updated</button></>}>
+    <Modal size="sm" title="Keep this updated" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={() => onPick(buildCron(freq, time, dow))} variant="primary">Keep updated</Button></>}>
       <div className="stack gap">
         <label className="stack gap">How often<select value={freq} onChange={(e) => setFreq(e.target.value as Frequency)}>{FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>
         {freq === 'weekly' && <label className="stack gap">Day<select value={dow} onChange={(e) => setDow(e.target.value)}>{WEEKDAYS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></label>}
@@ -63,10 +63,8 @@ export function CanvasLiveBar({ canvas, routine }: { canvas: Canvas; routine?: R
   return (
     <>
       <span className="canvas-status hint" title={err ?? text}>{linked && <span className="live-dot" aria-hidden="true" />}<span className="truncate">{err ?? text}</span></span>
-      <Tip label={linked ? 'Keeping this updated' : 'Keep this updated'}><button type="button" className="btn sm ghost icon" aria-label="Keep this updated" aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="routines" size={14} /></button></Tip>
-      <Tip label={canvas.pinned ? 'Unpin' : 'Pin'}><button type="button" className="btn sm ghost icon" aria-label={canvas.pinned ? 'Unpin' : 'Pin'} aria-pressed={!!canvas.pinned}
-        onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(fail)}><Icon name="pin" size={14} /></button></Tip>
+      <Tip label={linked ? 'Keeping this updated' : 'Keep this updated'}><Button type="button" aria-label="Keep this updated" aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="routines" size={14} /></Button></Tip>
+      <Tip label={canvas.pinned ? 'Unpin' : 'Pin'}><Button type="button" aria-label={canvas.pinned ? 'Unpin' : 'Pin'} aria-pressed={!!canvas.pinned} onClick={() => void api.pinCanvas(canvas.id, !canvas.pinned).catch(fail)} variant="ghost" size="sm" className="icon"><Icon name="pin" size={14} /></Button></Tip>
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={() => setAt(null)} />}
       {custom && <CustomSchedule onClose={() => setCustom(false)} onPick={keep} />}
     </>
@@ -98,7 +96,7 @@ export function PinnedCard({ canvasId, agentId }: { canvasId: string; agentId: s
                 {live(c) && <span className="live-dot" role="img" aria-label="Updates automatically" />}
                 <span className="truncate">{c.title}</span>
               </button>
-              <Tip label="Unpin"><button type="button" className="btn sm ghost icon" aria-label={`Unpin ${c.title}`} onClick={() => void api.pinCanvas(c.id, false).catch(() => {})}><Icon name="pin" size={12} /></button></Tip>
+              <Tip label="Unpin"><Button type="button" aria-label={`Unpin ${c.title}`} onClick={() => void api.pinCanvas(c.id, false).catch(() => {})} variant="ghost" size="sm" className="icon"><Icon name="pin" size={12} /></Button></Tip>
             </li>
           ))}
         </ul>

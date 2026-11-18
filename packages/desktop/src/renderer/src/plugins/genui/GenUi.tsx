@@ -1,7 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { errText } from '../../api'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
-import { Combobox, Switch } from '../../ui'
+import { Combobox, Switch, Button as UiButton } from '../../ui'
 import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
@@ -201,10 +201,9 @@ function Button({ el, p, ctx }: CP) {
       try { await ctx.send(label, state) } catch (e) { if (alive.current) setErr(errText(e)) } finally { if (alive.current) setBusy(false) }
     }
   }
-  const v = p.variant === 'primary' ? ' primary' : p.variant === 'danger' ? ' danger' : ''
   return (
     <span className="gu-button">
-      <button type="button" className={`btn${v}`} aria-busy={busy} disabled={busy} onClick={() => void click()}>{show(p.label)}</button>
+      <UiButton type="button" loading={busy} disabled={busy} onClick={() => void click()} variant={p.variant === 'primary' ? 'primary' : p.variant === 'danger' ? 'danger' : undefined}>{show(p.label)}</UiButton>
       {err && <span className="gu-err" role="alert">{err}</span>}
       {o.confirm}
     </span>

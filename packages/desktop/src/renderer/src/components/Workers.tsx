@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { canRetry, workerState } from '../lib/tasks'
-import { useNow } from '../ui'
+import { useNow, Button } from '../ui'
 
 const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }
 
@@ -47,7 +47,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
               </div>
               <div className="row gap">
                 <span className="hint">Failed</span>
-                <button type="button" className="btn sm" onClick={() => onRetry(t.id)}>Retry</button>
+                <Button type="button" onClick={() => onRetry(t.id)} size="sm">Retry</Button>
               </div>
             </div>
           ) : (
@@ -79,10 +79,10 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
             <span className="hint tnum">{KIND[t.kind]} · {status} · {elapsed(t.startedAt, now)} · pid {t.pid ?? '—'}</span>
             {open && <pre className="worker-log">{tails[t.id] ?? '(empty)'}</pre>}
             <span className="row gap">
-              <button type="button" className="btn sm" onClick={() => onLog(t.id)}>{open ? 'Hide log' : 'View log'}</button>
+              <Button type="button" onClick={() => onLog(t.id)} size="sm">{open ? 'Hide log' : 'View log'}</Button>
               {canRetry(t)
-                ? <button type="button" className="btn sm" onClick={() => onRetry(t.id)}>Retry</button>
-                : <button type="button" className="btn sm" onClick={() => onStop(t.id)}>Stop</button>}
+                ? <Button type="button" onClick={() => onRetry(t.id)} size="sm">Retry</Button>
+                : <Button type="button" onClick={() => onStop(t.id)} size="sm">Stop</Button>}
             </span>
           </li>
         )

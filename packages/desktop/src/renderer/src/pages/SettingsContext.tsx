@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
-import { Field, Segmented, Switch } from '../ui'
+import { Field, Segmented, Switch, Button } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
@@ -131,7 +131,7 @@ export function ContextPage({ save }: { save: Save }) {
                 <tr key={a.id}>
                   <td>{a.name}</td>
                   <td>{n ? `${n} custom setting${n === 1 ? '' : 's'}` : 'Uses the settings above'}</td>
-                  <td>{n > 0 && <button className="btn sm ghost" onClick={() => reset(a.id)}>Reset</button>}</td>
+                  <td>{n > 0 && <Button onClick={() => reset(a.id)} variant="ghost" size="sm">Reset</Button>}</td>
                 </tr>
               )
             })}

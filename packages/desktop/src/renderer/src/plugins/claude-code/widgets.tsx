@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FC } from 'react'
 import { useApp } from '../../context'
 import { formatElapsed } from '../../lib/talk/pill'
 import { Markdown } from '../../components/Markdown'
-import { useNow } from '../../ui'
+import { useNow, Button } from '../../ui'
 import { Questions } from '../core/widgets'
 import { ActionButton, Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { cardModel, type ActionId, type MenuId } from './cardModel'
@@ -73,14 +73,14 @@ const CodingCard: FC<WidgetProps> = ({ data, act }) => {
       )}
       {(m.actions.length > 0 || m.menu.length > 0) && (
         <Actions>
-          {m.actions.map((a) => <button key={a.id} type="button" className={`btn sm${a.primary ? ' primary' : ''}`} onClick={run[a.id]}>{a.label}</button>)}
+          {m.actions.map((a) => <Button key={a.id} type="button" onClick={run[a.id]} size="sm" variant={a.primary ? 'primary' : undefined}>{a.label}</Button>)}
           {m.menu.length > 0 && (
             <details className="cc-more" ref={menuRef}>
               <summary aria-label="More">⋯</summary>
               <div className="cc-menu">
                 {m.menu.map((i) => (
                   <div key={i.id} className="cc-menu-row">
-                    {i.id === 'discard' ? <ActionButton label={i.label} confirm onClick={() => menu(i.id)} /> : <button type="button" className="btn sm ghost" onClick={() => menu(i.id)}>{i.label}</button>}
+                    {i.id === 'discard' ? <ActionButton label={i.label} confirm onClick={() => menu(i.id)} /> : <Button type="button" onClick={() => menu(i.id)} variant="ghost" size="sm">{i.label}</Button>}
                     {i.note && <span className="cc-note">{i.note}</span>}
                   </div>
                 ))}
@@ -109,8 +109,8 @@ const PickRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
       {d.result && <Row><Meta>Started in {d.result.repo}</Meta></Row>}
       {open && (
         <Actions>
-          {d.choices.map((c) => <button key={c.path} type="button" className="btn sm" title={c.path} onClick={() => void act('pick', { path: c.path })}>{c.label}</button>)}
-          <button type="button" className="btn sm primary" onClick={() => void choose()}>Choose folder…</button>
+          {d.choices.map((c) => <Button key={c.path} type="button" title={c.path} onClick={() => void act('pick', { path: c.path })} size="sm">{c.label}</Button>)}
+          <Button type="button" onClick={() => void choose()} variant="primary" size="sm">Choose folder…</Button>
         </Actions>
       )}
     </Card>

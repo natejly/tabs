@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { codeApi, type CodeCandidate } from './api'
+import { Button } from '../../ui'
 
 /** Pick the folder a session runs in: recent Claude Code folders in one click, or the native folder dialog. The pick is saved to the approved repos. */
 export function RepoPicker({ onPicked }: { onPicked(repoId: string): void }) {
@@ -20,12 +21,12 @@ export function RepoPicker({ onPicked }: { onPicked(repoId: string): void }) {
           {list.map((c) => (
             <li key={c.path} className="code-row">
               <div className="grow stack"><strong className="truncate">{c.label}</strong><span className="hint truncate mono">{c.path}</span></div>
-              <button type="button" className="btn sm" disabled={busy} onClick={() => void pick(c.path)}>Use</button>
+              <Button type="button" disabled={busy} onClick={() => void pick(c.path)} size="sm">Use</Button>
             </li>
           ))}
         </ul>
       )}
-      <div><button type="button" className="btn sm" disabled={busy} onClick={() => void window.desktop.pickFolder().then(pick).catch((e) => setErr(errText(e)))}>Choose folder…</button></div>
+      <div><Button type="button" disabled={busy} onClick={() => void window.desktop.pickFolder().then(pick).catch((e) => setErr(errText(e)))} size="sm">Choose folder…</Button></div>
       {err && <div className="error-text" role="alert">{err}</div>}
     </div>
   )

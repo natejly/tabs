@@ -13,7 +13,7 @@ import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { modelLine, useProviders } from './ModelSelect'
 import { ErrorBanner } from '../pages/common'
-import { askConfirm, ContextMenu, EmptyState, Switch, useNow, type MenuItem } from '../ui'
+import { askConfirm, ContextMenu, EmptyState, Switch, useNow, type MenuItem, Button } from '../ui'
 
 const REGEN = { title: 'Regenerate secret?', body: 'Regenerate the secret? The old URL stops working.', confirmLabel: 'Regenerate', danger: true }
 
@@ -37,7 +37,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
         </div>
       )}
       {t.status === 'running' && (
-        <div className="row"><button className="btn sm" onClick={() => api.cancelTask(t.id).catch(onError)}>Cancel</button></div>
+        <div className="row"><Button onClick={() => api.cancelTask(t.id).catch(onError)} size="sm">Cancel</Button></div>
       )}
     </li>
   )
@@ -138,7 +138,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
         ))}
       </ul>
       {runs.length > 0 && <ul className="list compact task-list">{runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}</ul>}
-      {completed.length > 0 && <button className="btn sm ghost" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({completed.length})</button>}
+      {completed.length > 0 && <Button aria-expanded={showDone} onClick={() => setShowDone(!showDone)} variant="ghost" size="sm">{showDone ? 'Hide' : 'Show'} completed ({completed.length})</Button>}
       {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </Wrap>
   )
@@ -166,9 +166,9 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <div className="row gap">
         <span className="mono truncate grow webhook-url" title="Webhook URL">{shown && url ? url : maskUrl(`${hint}?k=x`)}</span>
-        <button className="btn sm" onClick={() => (shown ? setShown(false) : void load().then(() => setShown(true)).catch(setErr))}>{shown ? 'Hide' : 'Reveal'}</button>
-        <button className="btn sm" onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="btn sm" onClick={() => void askConfirm(REGEN).then((ok) => { if (ok) void api.regenerateWebhook(r.id).then(load).catch(setErr) })}>Regenerate</button>
+        <Button onClick={() => (shown ? setShown(false) : void load().then(() => setShown(true)).catch(setErr))} size="sm">{shown ? 'Hide' : 'Reveal'}</Button>
+        <Button onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
+        <Button onClick={() => void askConfirm(REGEN).then((ok) => { if (ok) void api.regenerateWebhook(r.id).then(load).catch(setErr) })} size="sm">Regenerate</Button>
       </div>
       {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Allow incoming webhooks" in Settings.</div>}
       <div className="hint">Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.</div>

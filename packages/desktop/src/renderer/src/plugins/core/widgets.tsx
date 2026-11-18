@@ -2,6 +2,7 @@ import { useState, type FC } from 'react'
 import { emit } from '../../lib/bus'
 import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Button } from '../../ui'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
   const d = raw ?? {}
@@ -15,7 +16,7 @@ const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
 
 /** Closes the card without answering (no turn; the Bot is told on its next one). */
 const Dismiss = ({ act }: Pick<WidgetProps, 'act'>) => (
-  <button type="button" className="btn sm ghost wg-dismiss" onClick={() => void act('dismiss')}>Dismiss</button>
+  <Button type="button" onClick={() => void act('dismiss')} variant="ghost" size="sm" className="wg-dismiss">Dismiss</Button>
 )
 
 const Choice: FC<WidgetProps> = ({ data, state, act }) => {
@@ -91,7 +92,7 @@ const Plan: FC<WidgetProps> = ({ data, state, note, act }) => {
       <Head d={data} />
       {data?.summary ? <Row>{String(data.summary)}</Row> : null}
       <ol className="wg-plan-steps">{shown.map((x, i) => <li key={i}>{x}</li>)}</ol>
-      {steps.length > COLLAPSE && <Actions><button type="button" className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${steps.length - COLLAPSE} more`}</button></Actions>}
+      {steps.length > COLLAPSE && <Actions><Button type="button" onClick={() => setAll(!all)} variant="ghost" size="sm">{all ? 'Show fewer' : `Show ${steps.length - COLLAPSE} more`}</Button></Actions>}
       {sec('Files', str(data?.files))}
       {sec('Risks', str(data?.risks))}
       {sec('Assumptions', str(data?.assumptions))}

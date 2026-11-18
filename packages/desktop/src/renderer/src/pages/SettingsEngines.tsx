@@ -4,7 +4,7 @@ import { api, ApiError } from '../api'
 import { InstallDialog } from '../components/plugins/InstallDialog'
 import { ReviewDialog } from '../components/plugins/ReviewDialog'
 import { visibleSlots } from '../lib/capabilities'
-import { SkeletonList, Switch } from '../ui'
+import { SkeletonList, Switch, Button } from '../ui'
 import { useApp } from '../context'
 import { ErrorBanner } from './common'
 import { SettingRow } from './settingRow'
@@ -31,7 +31,7 @@ export function EnginesPage() {
         <div className="stack apps-groups">
           {visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
           <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
-            <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog(true)}>Install from URL or file…</button></div>
+            <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><Button onClick={() => setDialog(true)}>Install from URL or file…</Button></div>
             <SettingRow setting="apps.unsigned" label="Allow unsigned plugins" desc="Plugins not signed by Boathouse can add skills and MCP servers. Only turn this on for plugins you trust.">
               <Switch checked={settings.allowUnsignedPlugins === true} label="Allow unsigned plugins" onChange={(v) => void patchSettings({ allowUnsignedPlugins: v }).catch(onError)} />
             </SettingRow>

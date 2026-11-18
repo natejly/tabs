@@ -3,6 +3,7 @@ import { canPopOut, popOut } from '../lib/popout'
 import { FullView } from './FullView'
 import { Viewer } from './Viewer'
 import { useState } from 'react'
+import { Button } from '../ui'
 
 /** `run()` pops the item out into its own window; without the desktop bridge `view` is the fullscreen viewer to render in place. */
 export function usePopOut(item: PanelItem) {
@@ -18,5 +19,5 @@ export function PopOutButton({ item }: { item: PanelItem }) {
   const p = usePopOut(item)
   if (!canPopOut(item.type)) return null
   const go = (e: { stopPropagation(): void }) => { e.stopPropagation(); p.run() }
-  return <><button type="button" className="btn sm ghost" onClick={go}>Pop out</button>{p.view}</>
+  return <><Button type="button" onClick={go} variant="ghost" size="sm">Pop out</Button>{p.view}</>
 }

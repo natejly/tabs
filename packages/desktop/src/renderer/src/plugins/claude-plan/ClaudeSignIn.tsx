@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { CLAUDE_LOGIN } from './state'
+import { Button } from '../../ui'
 
 /** "Sign in with Claude": the server runs the CLI's own login and opens the browser. A code field appears only when the CLI asks for one. */
 export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { onDone(): void; primary?: boolean; disabled?: boolean }) {
@@ -32,13 +33,13 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
     <div className="stack">
       <div className="row gap">
         <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? 'Waiting for your browser' : 'Sign in with Claude'}</button>
-        {active && <button type="button" className="btn sm ghost" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }}>Cancel</button>}
+        {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">Cancel</Button>}
       </div>
-      {active && url && <p className="hint">Browser didn't open? <button type="button" className="btn sm ghost" onClick={() => void api.claudeSigninOpen().catch((e) => setErr(errText(e)))}>Open sign-in page</button></p>}
+      {active && url && <p className="hint">Browser didn't open? <Button type="button" onClick={() => void api.claudeSigninOpen().catch((e) => setErr(errText(e)))} variant="ghost" size="sm">Open sign-in page</Button></p>}
       {active && needsCode && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); send() }}>
           <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />
-          <button type="submit" className="btn sm" disabled={!code.trim()}>Continue</button>
+          <Button type="submit" disabled={!code.trim()} size="sm">Continue</Button>
         </form>
       )}
       {err && <p className="hint" role="alert">{err} Or run <span className="mono">{CLAUDE_LOGIN}</span> in Terminal.</p>}

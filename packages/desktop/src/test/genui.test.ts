@@ -70,7 +70,7 @@ root = Card("Budget <b>x</b>", [Heading("Hi", 1), Text("<script>alert(1)</script
   assert.match(out, /&lt;script&gt;/)
   assert.doesNotMatch(out, /<script|<b>/)
   assert.match(out, /value="3"/)
-  assert.match(out, /btn primary/)
+  assert.match(out, /ui-btn primary/)
 })
 
 test('streaming: partial spec draws skeletons for unresolved refs', () => {

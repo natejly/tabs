@@ -4,7 +4,7 @@ import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { BotCrewmate } from '../../components/crewmate/BotCrewmate'
 import { Icon } from '../../components/icons'
-import { Tip } from '../../ui'
+import { Tip, Button } from '../../ui'
 import { describePoint, placePopover, pointLine, rectToSurface, type OutlineItem, type PointInfo } from '../../lib/canvasPoint'
 import { parseCanvasMsg } from '../../lib/canvasState'
 
@@ -75,13 +75,13 @@ export function usePointAsk({ frame, z, canvasId, agentId, version, title, enabl
   const toolbar = enabled ? (
     <>
       <Tip label={on ? 'Stop pointing (Esc)' : 'Point at part of the page to ask for a change'}>
-        <button type="button" className="btn sm ghost canvas-point-btn" aria-pressed={on} aria-label="Point at part of the page to ask for a change" style={on ? { background: color, color: INK } : undefined} onClick={() => (on ? off() : setOn(true))}>
+        <Button type="button" aria-pressed={on} aria-label="Point at part of the page to ask for a change" style={on ? { background: color, color: INK } : undefined} onClick={() => (on ? off() : setOn(true))} variant="ghost" size="sm" className="canvas-point-btn">
           <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><polygon points="4,2 4,16 8,12.6 10.6,18 13,16.9 10.4,11.6 15.6,11.4" fill="currentColor" /></svg>Point
-        </button>
+        </Button>
       </Tip>
       {on && items.length > 0 && (
         <div className="canvas-elements">
-          <button type="button" className="btn sm ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>Elements</button>
+          <Button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} variant="ghost" size="sm">Elements</Button>
           {menu && (
             <div className="canvas-elements-menu" role="menu" aria-label="Page elements">
               {items.map((it) => <button key={it.sel} type="button" role="menuitem" className="truncate" onClick={() => { setMenu(false); post({ t: 'canvas-point-select', sel: it.sel }) }}>{it.label}</button>)}
