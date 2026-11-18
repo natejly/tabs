@@ -7,8 +7,8 @@ import { newRec, setup } from './fakesdk.js'
 import { deliver } from './runner.js'
 import { sessions } from './store.js'
 
-// send_thing is `outboundWhenTainted` like claude_code_steer: it asks only after the turn or the chat read something untrusted. Reading a tainted Claude Code session's worker text taints the turn and the chat, like a web read does: an outbound tool in the same turn, or in the next owner turn, needs a card. A clean session adds none.
-const READS: [string, (id: string) => Record<string, unknown>][] = [['claude_code_status', (id) => ({ id })]]
+// send_thing is `outboundWhenTainted` like the code tool: it asks only after the turn or the chat read something untrusted. Reading a tainted Claude Code session's worker text taints the turn and the chat, like a web read does: an outbound tool in the same turn, or in the next owner turn, needs a card. A clean session adds none.
+const READS: [string, (id: string) => Record<string, unknown>][] = [['code_status', (id) => ({ session: id })]]
 
 async function drive(o: { tainted: boolean; tool: string; input: (id: string) => Record<string, unknown>; sameTurn: boolean }): Promise<{ carded: boolean; ran: number }> {
   let ran = 0
