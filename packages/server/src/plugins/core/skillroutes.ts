@@ -54,6 +54,12 @@ export function skillRoutes(app: Hono, ctx: Ctx): void {
     const status = c.req.query('status')
     return c.json(ctx.suggestions.list(c.req.query('agentId') || undefined, status === 'open' || status === 'accepted' || status === 'dismissed' ? status : undefined))
   })
-  app.post('/api/suggestions/:id/accept', async (c) => c.json(await ctx.suggestions.accept(c.req.param('id'))))
+  // A phone may accept only what leaves plugins, skills, tools and autonomy alone: a routine, or a crew of existing Bots. Integration, Bot (carries plugins) and skill cards are the Mac's.
+  app.post('/api/suggestions/:id/accept', async (c) => {
+    const p = ctx.suggestions.get(c.req.param('id'))?.payload
+    const safe = p && (p.kind === 'routine' || ((p.kind === 'group_chat' || p.kind === 'crew') && !p.memberIds.some((m) => m.startsWith('new:'))))
+    if (p && !safe) { const no = denyNonOwner(c, 'Accept this on your Mac'); if (no) return no }
+    return c.json(await ctx.suggestions.accept(c.req.param('id')))
+  })
   app.post('/api/suggestions/:id/dismiss', (c) => c.json(ctx.suggestions.dismiss(c.req.param('id'))))
 }
