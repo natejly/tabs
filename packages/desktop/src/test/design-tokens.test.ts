@@ -104,11 +104,11 @@ test('glass: no highlight, one overlay shadow layer, neutral selected-row overla
   assert.doesNotMatch(css, /--accent-soft:\s*rgba\(190/)
 })
 
-test('backdrop blur only on the Quick panel and the top rail', () => {
+test('backdrop blur only on the Quick panel, the top rail and the plan dock (the dock floats over the transcript)', () => {
   for (const { name, css: c } of allCss)
     for (const d of c.split(/[;{}]/).map((x) => x.trim()).filter((x) => /backdrop-filter\s*:/.test(x) && !/:\s*none/.test(x) && !x.startsWith('@supports'))) {
       const rule = c.slice(0, c.indexOf(d)).split('}').pop() ?? ''
-      assert.match(rule, /quick-card|top-rail/, `${name}: ${d}`)
+      assert.match(rule, /quick-card|top-rail|sp-dock/, `${name}: ${d}`)
     }
 })
 
@@ -196,15 +196,17 @@ test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Ap
   assert.match(approvalCss, /\.approval:focus-within \.approval-actions \.kbd \{ display: inline-flex/)
 })
 
-// PR fix/todo-list: the plan card as the owner's task list (measured by e2e/pr/fix-todo-list.spec.ts).
+// PR feat/todo-dock: the plan dock above the composer (measured by e2e/pr/feat-todo-dock.spec.ts).
 const planCss = strip('components/steerplan.css')
-test('plan card: radius 12 hairline card, 14px status icons (spinner / dashed / check), 15px rows, one spinner, none when reduced', () => {
-  assert.match(planCss, /\.sp-card \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;/)
-  assert.match(planCss, /\.sp-ico \{ width: 14px; height: 22px;/)
-  assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before \{[^}]*border: 1\.5px dashed/)
-  assert.match(planCss, /\.sp-ico\.done \{ color: var\(--ok\)/)
+test('plan dock: radius 12 hairline, frosted, 28px rows of 13px text, 16px icons, one spinner (none when reduced), no inner dividers', () => {
+  assert.match(planCss, /\.sp-dock \{[^}]*border: 1px solid var\(--border\); border-radius: 12px;[^}]*backdrop-filter: blur\(12px\)/)
+  assert.match(planCss, /\.sp-row \{[^}]*min-height: 28px;/)
+  assert.match(planCss, /\.sp-text \{ font-size: 13px; line-height: 20px;/)
+  assert.match(planCss, /\.sp-sub \{ font-size: 12px;/)
+  assert.match(planCss, /\.sp-ico \{ width: 16px; height: 28px;/)
+  assert.match(planCss, /\.sp-ico\.next::before, \.sp-ico\.skipped::before, \.sp-ico\.stopped::before \{[^}]*border: 1\.5px dashed/)
+  assert.match(planCss, /\.sp-row\.st-skipped \.sp-text \{ text-decoration: line-through; \}/)
   assert.match(planCss, /\.sp-ico\.run::before \{[^}]*animation: plan-spin/)
   assert.match(planCss, /prefers-reduced-motion: reduce\) \{[^}]*\.sp-ico\.run::before \{ animation: none/)
-  assert.match(planCss, /\.sp-text \{ font-size: 15px; line-height: 22px;/)
-  assert.doesNotMatch(planCss, /\.sp-head\b/)
+  assert.doesNotMatch(planCss, /border-(top|bottom):/)
 })
