@@ -39,6 +39,8 @@ export function visited(url: string, title: string): void {
   if (!recordVisit(s.history, url, title, Date.now())) return
   if (!timer) timer = setTimeout(flush, 5_000)
 }
+/** Chrome's own icon for a site, if the import found one (a data: URL). */
+export const importedIcon = (origin: string): string | undefined => cache?.icons?.[origin]
 export function visitTitle(url: string, title: string): void {
   if (!sealOk || !cache) return
   setVisitTitle(load().history, url, title)
@@ -82,6 +84,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       }
       if (w.passwords) s.logins = read.logins
       if (w.bookmarks) s.bookmarks = read.bookmarks
+      if (w.bookmarks || w.history) s.icons = { ...s.icons, ...read.icons } // Chrome's own icons, sealed with the bookmarks
       if (w.history) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
       s.importedAt = Date.now()
       await save(s)

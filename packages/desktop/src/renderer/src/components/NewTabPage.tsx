@@ -107,7 +107,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
     else if ((e.key === 'ArrowRight' || e.key === 'End') && comp) { e.preventDefault(); const v = text + comp; setText(v); setComp(''); suggestFor(v, true) }
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); pick(all[idx], modeOf(e)) }
   }
-  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
+  const icon = (r: BoxRow, size: number) => (r.id === 'go' && !r.url ? <Icon name="search" size={size} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={size} probe /> : <Icon name={KIND_ICON[r.kind]} size={size} />)
   const at = (r: BoxRow) => all.indexOf(r)
   const common = (r: BoxRow) => ({ id: `${listId}-${at(r)}`, role: 'option' as const, 'aria-selected': at(r) === idx, 'data-kind': r.kind, onMouseMove: () => setIdx(at(r)), onClick: (e: React.MouseEvent) => pick(r, modeOf(e)) })
   return (
@@ -122,7 +122,7 @@ export function NewTabPage({ botId, onPick, onClose, focusToken }: NewTabPagePro
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
               <header className="ntp-head"><h3>{s.title}</h3>{s.more && <button type="button" className="ntp-more" tabIndex={-1} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</button>}</header>
-              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} /></span><span className="truncate">{r.label}</span></button>)}</div>}
+              {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={24} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'grid' && <div className="ntp-grid">{s.rows.map((r) => <div key={r.id} className={`ntp-card${at(r) === idx ? ' sel' : ''}`} {...common(r)}><span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span><span className="ntp-text"><span className="truncate">{r.label}</span><span className="ntp-sub truncate">{r.sub}</span></span></div>)}</div>}
               {s.layout === 'list' && <div className="ntp-list">{s.rows.map((r) => (
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
