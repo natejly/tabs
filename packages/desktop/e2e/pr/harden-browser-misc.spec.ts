@@ -1,13 +1,9 @@
 import http from 'node:http'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
+import { OPEN_LOG as LOG, resetOpenLog } from '../openInChromeStub'
 
 // Hardening: Open in Chrome on a page with a long address (a search result or an OAuth link) opens it and says so; the opener is stubbed, no real Chrome is touched.
-const LOG = join(mkdtempSync(join(tmpdir(), 'bh-harden-oic-')), 'opened.log')
-writeFileSync(LOG, '')
-process.env.BOATHOUSE_OPEN_IN_CHROME_STUB = LOG
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
@@ -20,6 +16,7 @@ test.afterAll(() => { srv.close() })
 test('Open in Chrome with a 4000 character address opens the page itself and does not claim a browser it did not use', async ({ page, env }) => {
   test.setTimeout(90_000)
   test.skip(process.platform !== 'darwin', 'the Chrome launcher is macOS only')
+  resetOpenLog()
   const long = `${base}/search?q=${'x'.repeat(4000)}`
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()

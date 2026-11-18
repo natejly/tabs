@@ -317,6 +317,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   // Dev mode on: Built-in features, the Voice engines, the Background model on Advanced, and the catalog all on Engines & Macs
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
+  await openSettingsPage(page, 'Advanced') // the Dev mode switch lives on Advanced
   await dev.click()
   await openSettingsPage(page, 'Engines & Macs')
   const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
@@ -338,6 +339,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await expect(page.getByRole('slider', { name: 'Speaking speed' })).toBeVisible()
   await openSettingsPage(page, 'General')
   await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
+  await openSettingsPage(page, 'Advanced') // Dev mode off again: the switch is on Advanced
   await dev.click()
 })
 
