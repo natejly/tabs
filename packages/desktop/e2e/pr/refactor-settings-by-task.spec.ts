@@ -132,11 +132,11 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await tab(page, 'Models')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
-  expect(['Connect', 'Models', 'Spending'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
+  expect(['Models', 'Connect', 'Spending'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
   await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toHaveCount(0) // per-Bot models are on the Bot
-  const pick = await page.getByRole('combobox', { name: 'Default model', exact: true }).boundingBox()
+  const pick = await page.getByRole('combobox', { name: 'Main model', exact: true }).boundingBox()
   const card = await page.getByRole('region', { name: 'Models', exact: true }).boundingBox()
-  expect(pick!.x + pick!.width, 'Default model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
+  expect(pick!.x + pick!.width, 'Main model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
   await expect(page.getByLabel('Models on this Mac')).toHaveCount(0) // stays Dev
   for (const n of ['Backup model', 'Thinking effort']) await expect(page.getByLabel(n, { exact: true })).toHaveCount(0)
   await tab(page, 'Advanced')
@@ -144,7 +144,7 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await expect(page.getByLabel('Backup model', { exact: true })).toHaveCount(0) // Dev mode, on Engines & Macs
   // A Bot with its own model shows it in its editor; choosing "Use default" there clears it.
   await tab(page, 'Models')
-  const opts = await page.getByRole('combobox', { name: 'Default model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+  const opts = await page.getByRole('combobox', { name: 'Main model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
   const own = opts.find((v) => v)!
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bot = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((x) => x.name === 'Bot 01')!
@@ -234,7 +234,7 @@ test('plain mode shows your own controls: appearance extras under More, usage by
   const m = await more(page)
   for (const n of ['Corner radius', 'Chat width', 'Message bubbles']) await expect(m.getByLabel(n, { exact: true })).toBeVisible()
   await tab(page, 'Models')
-  await expect(page.getByText('Used by every Bot that has no model of its own. A Bot can pick its own in its settings.')).toBeVisible()
+  await expect(page.getByText("Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.")).toBeVisible()
   await openUsage(page)
   await expect(page.getByRole('columnheader', { name: 'Bot' }).first()).toBeVisible()
 })

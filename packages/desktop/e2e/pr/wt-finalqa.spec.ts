@@ -34,6 +34,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
   await openSettingsPage(page, 'Advanced') // 'Let other apps start routines' and the Background model are on Advanced
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
+  await openSettingsPage(page, 'Models')
   await expect(page.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // quick checks run on it; no separate switch
   await openSettingsPage(page, 'Voice')
   await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
