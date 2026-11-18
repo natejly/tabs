@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
 import { toastParts } from './toastText'
 
@@ -8,26 +9,30 @@ const ID_CLASS = 'bh-toast-'
 let seq = 0
 // `id` works at runtime (createToast reads it) but is missing from sileo's SileoOptions type.
 const put = (kind: 'info' | 'success' | 'error', o: SileoOptions & { id: string }) => sileo[kind](o)
+// sileo only auto-expands a description when the toast has a duration, and collapses it at duration - 2 s. So the description gets expand 150 ms and collapse at the end,
+// and an error gets a ~24-day duration (a setTimeout's ceiling) instead of null: with null a long error would stay a bare "Failed" until hovered.
+const FOREVER = 2_147_000_000
 let alertSink: ((t: string) => void) | null = null
 
 /** Unique ids stack toasts; sileo's default id would replace the previous one. */
 export function showToast(msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }) {
   const id = `t${++seq}`
   const { title, description } = toastParts(msg, opts?.undo ? 'done' : 'info')
+  const ms = opts?.ms ?? (description ? 8000 : 4000) // a long message needs reading time
   put(opts?.undo ? 'success' : 'info', {
-    id, title, description, duration: opts?.ms ?? 4000, styles: { title: ID_CLASS + encodeURIComponent(id) },
+    id, title, description, duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
     button: opts?.undo && { title: opts.undo.label, onClick: () => { sileo.dismiss(id); opts.undo!.run() } },
   })
 }
 
-/** Errors stay until dismissed (no timer) so a failure is never missed. A repeat of a showing error reuses its toast instead of piling up;
+/** Errors stay until dismissed so a failure is never missed. A repeat of a showing error reuses its toast instead of piling up;
  *  a fresh id otherwise, because sileo's exit timer removes by id and would eat a same-id toast raised right after a dismiss. */
 export function showError(text: string) {
   const key = text.slice(0, 80)
   const showing = live().map(idOf).find((i) => i?.startsWith('e') && i.slice(i.indexOf(':') + 1) === key)
   const id = showing || `e${++seq}:${key}`
   const { title, description } = toastParts(text, 'error')
-  put('error', { id, title, description, duration: null, styles: { title: ID_CLASS + encodeURIComponent(id) } })
+  put('error', { id, title, description, duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) } })
   alertSink?.(text)
 }
 
@@ -47,7 +52,8 @@ export function ToastLayer() {
       if (t && !(e.target as Element).closest('[data-sileo-button]')) { const id = idOf(t); if (id) sileo.dismiss(id) }
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || e.defaultPrevented || hasOpenLayer()) return // dialogs, menus and popovers own Escape
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return // so does a text field
       const t = live().reverse().find((x) => x.getAttribute('data-state') === 'error')
       const id = t && idOf(t)
       if (id) sileo.dismiss(id)
