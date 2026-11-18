@@ -201,6 +201,7 @@ t('routes: GET shape, settings validation, 404 and dismiss', async ({ ctx, root,
   const e = cc(ctx, agentId, root)
   stateOf(ctx).j.setStatus(e.id, 'interrupted', 5)
   const app = new Hono()
+  app.use('*', async (c, next) => { c.set('principal' as never, { kind: 'owner' } as never); await next() }) // the settings route is owner-only
   app.onError((e, c) => c.json({ error: e.message }, e instanceof HttpError ? (e.status as 400) : 500))
   recovery.routes!(app, ctx)
   const get = (await (await app.request('/api/recovery')).json()) as { items: { id: string; status: string }[]; autoResume: string }

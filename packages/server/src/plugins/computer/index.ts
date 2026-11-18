@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -149,8 +150,8 @@ const computer: PluginManifest = {
       return { state: await box.state(id), provider, label: box.label(id) }
     }
     app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'))))
-    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), 'reset')))
-    app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
+    app.post('/api/agents/:id/box/reset', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'reset')))
+    app.post('/api/agents/:id/box/stop', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
   guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",

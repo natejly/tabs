@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { embedServer, LlamaEmbedder, LlamaServer, llamaInfo } from '../retrieval/llama.js'
@@ -198,6 +199,7 @@ const local: PluginManifest = {
       return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
     })
     app.put('/api/local-endpoint', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional() }).parse(await c.req.json())
       if (body.url && !/^https?:\/\/\S+$/.test(body.url)) throw new HttpError(400, 'Enter an http address')
       saveEndpoint(ctx, body.url, body.key)
