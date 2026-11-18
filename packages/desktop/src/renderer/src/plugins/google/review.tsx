@@ -5,7 +5,7 @@ import { AccountChip } from './accounts'
 import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
 import { zoneOf } from './cal'
-import { Button } from '../../ui'
+import { Button, Select } from '../../ui'
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480]
 const durLabel = (m: number) => (m < 60 ? `${m} min` : `${m / 60 === Math.floor(m / 60) ? m / 60 : (m / 60).toFixed(1)} h`)
@@ -96,9 +96,7 @@ export const EventEditor: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
           onChange={(e) => e.target.value && set({ end: e.target.value })} /></label>
         {!f.allDay && (
           <label className="cr-f"><span>Length</span>
-            <select className="select" value={dur} disabled={!editable} onChange={(e) => set({ end: shift(f.start, Number(e.target.value), tz) })}>
-              {durOpts.map((m) => <option key={m} value={m}>{DURATIONS.includes(m) ? durLabel(m) : `Custom (${durLabel(m)})`}</option>)}
-            </select>
+            <Select label="Length" value={String(dur)} disabled={!editable} onChange={(v) => set({ end: shift(f.start, Number(v), tz) })} options={durOpts.map((m) => ({ value: String(m), label: DURATIONS.includes(m) ? durLabel(m) : `Custom (${durLabel(m)})` }))} />
           </label>
         )}
       </div>
@@ -120,10 +118,7 @@ export const EventEditor: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
       </div>
       <div className="cr-time">
         <label className="cr-f"><span>Calendar</span>
-          <select className="select" value={f.calendarId} disabled={!editable || locked.calendar || cals.length < 2} onChange={(e) => set({ calendarId: e.target.value })}>
-            {!cals.some((c) => c.id === f.calendarId) && <option value={f.calendarId}>{f.calendarId === 'primary' ? 'Main calendar' : f.calendarId}</option>}
-            {cals.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <Select label="Calendar" value={f.calendarId} disabled={!editable || locked.calendar || cals.length < 2} onChange={(v) => set({ calendarId: v })} options={[...(cals.some((c) => c.id === f.calendarId) ? [] : [{ value: f.calendarId, label: f.calendarId === 'primary' ? 'Main calendar' : f.calendarId }]), ...cals.map((c) => ({ value: c.id, label: c.name }))]} />
         </label>
         <label className="check cr-meet"><input type="checkbox" checked={f.meet} disabled={!editable || locked.meet} onChange={(e) => set({ meet: e.target.checked })} /><span>Google Meet link</span></label>
       </div>

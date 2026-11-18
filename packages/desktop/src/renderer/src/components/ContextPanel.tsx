@@ -8,7 +8,7 @@ import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows,
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Switch, Button } from '../ui'
+import { EmptyState, Skeleton, Switch, Button, Select } from '../ui'
 import { SystemPromptView } from './SystemPromptView'
 import type { PanelName as Tab } from '../lib/stage'
 
@@ -262,9 +262,7 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
         </li>
         <li className="cp-scope col">
           <div className="stack"><label htmlFor="cp-ts">Tool search</label><span className="hint">How rarely-used tools are loaded</span></div>
-          <select id="cp-ts" className="input sm" value={panel.effective.toolSearch} disabled={busy} onChange={(e) => set({ toolSearch: e.target.value as ToolSearchMode })}>
-            {TOOL_SEARCH_MODES.map((m) => <option key={m} value={m}>{TOOL_SEARCH_LABELS[m]}</option>)}
-          </select>
+          <Select id="cp-ts" label="Tool search" className="inline" value={panel.effective.toolSearch} disabled={busy} onChange={(v) => set({ toolSearch: v as ToolSearchMode })} options={TOOL_SEARCH_MODES.map((m) => ({ value: m, label: TOOL_SEARCH_LABELS[m] }))} />
         </li>
       </ul>
     </section>
