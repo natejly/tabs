@@ -111,6 +111,39 @@ test('coding tab on the real routes: take over, send and steer, approve in the t
   for (const x of await sessions()) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
 
+test('an ask in a background session of the same Bot still raises the toast, above the front tab\'s composer', async ({ page, env }, info) => {
+  test.setTimeout(150_000)
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('bg-repo-a') })
+  await call(env, 'POST', '/api/claude-code/repos', { path: mkRepo('bg-repo-b') })
+  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autonomy: 'careful', skipPermissions: false, autoMode: false })
+  const start = (repo: string, title: string) => ({ match: `zz-${title}`, tool: 'code', input: { action: 'start', repo, prompt: `Do ${title}`, title, worktree: 'none' } })
+  writeFileSync(env.fakeScript, JSON.stringify({ a: start('bg-repo-a', 'alpha'), b: start('bg-repo-b', 'bravo') }))
+  await openBotChat(page, 'Throwaway')
+  await showChat(page)
+  const box = page.locator('.composer textarea')
+  const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
+  const approveChat = async () => { const b = page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
+  for (const t of ['alpha', 'bravo']) {
+    await showChat(page)
+    await box.fill(`zz-${t}`); await box.press('Enter')
+    await expect.poll(async () => { await approveChat(); return (await sessions()).some((x) => x.title === t) }, { timeout: 30_000 }).toBe(true)
+  }
+  const alpha = (await sessions()).find((x) => x.title === 'alpha')
+  // Bravo's tab is in front. The ask is raised by alpha, which no tab in front shows.
+  await expect(page.getByTestId('code-session').locator('.ct-title')).toHaveText('bravo', { timeout: 20_000 })
+  await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/take`)
+  await call(env, 'POST', `/api/claude-code/sessions/${alpha.id}/send`, { text: 'this needs approval' })
+  const toast = page.getByTestId('needs-toast')
+  await expect(toast).toBeVisible({ timeout: 25_000 })
+  await expect(toast).toContainText('needs you')
+  const t = (await toast.boundingBox())!
+  const c = (await page.getByTestId('code-session').locator('.ct-composer').boundingBox())!
+  expect(t.y + t.height).toBeLessThanOrEqual(c.y + 1) // above the composer, not over it
+  await page.screenshot({ path: `${SHOTS}/toast-background-${info.project.name}.png` })
+  await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined)
+  for (const x of await sessions()) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
+})
+
 // The one stubbed test: a server without the control routes (404) leaves the tab read-only with a plain banner.
 test('coding tab: control routes missing (404) keep it read-only', async ({ page, env }, info) => {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]

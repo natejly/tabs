@@ -183,7 +183,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 @media (prefers-reduced-motion: reduce) { .cs-chat.strip .cs-chat-in, .cs-chat.strip.drawer .cs-chat-in, .fp { transition: none; } }
 
 /* Needs you: a compact toast at the Stage's bottom-left. */
-.stage-toast { position: absolute; z-index: 15; left: var(--s-3); bottom: var(--s-3); max-width: calc(100% - 24px); display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-left: 3px solid #f4c64e; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--fs-1); }
+.stage-toast { position: absolute; z-index: 15; left: var(--s-3); bottom: calc(var(--s-3) + var(--stage-toast-lift, 0px)); max-width: calc(100% - 24px); display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 1px solid var(--border-strong); border-left: 3px solid #f4c64e; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-2); font-size: var(--fs-1); }
 .stage-toast-face { position: relative; flex: none; display: inline-flex; }
 .stage-toast-dot { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: var(--radius-full); background: #f4c64e; border: 2px solid var(--surface); box-sizing: content-box; }
 .stage-toast-text { min-width: 0; }
