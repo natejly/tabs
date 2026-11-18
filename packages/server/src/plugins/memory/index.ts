@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -168,7 +169,7 @@ const memory: PluginManifest = {
     app.post('/api/memories', async (c) => {
       const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
       if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
-      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: 'owner' }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? 'owner' : 'device' } /* a paired device's note is labelled unverified to Bots, not the owner's words */) } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
     // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
@@ -179,6 +180,7 @@ const memory: PluginManifest = {
       return c.json({ ok: true })
     })
     app.patch('/api/memories/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // an edit would keep the owner's source on a device's words
       const { text } = z.object({ text: z.string() }).parse(await c.req.json())
       const m = provider()
       if (!m.edit) throw new HttpError(400, 'Not available yet')
@@ -197,6 +199,7 @@ const memory: PluginManifest = {
       return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
     })
     app.post('/api/memories/import', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
       if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
       const rows = raw.split('\n').filter((l) => l.trim()).map((l, n) => {

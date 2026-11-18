@@ -40,7 +40,7 @@ const acp: PluginManifest = {
   name: 'Other agents',
   icon: 'code',
   version: '1.0.0',
-  description: 'Run coding sessions on other Agent Client Protocol agents (Gemini CLI and more), with Boathouse approvals',
+  description: 'Run coding sessions on other ACP agents, such as Gemini CLI, with Boathouse approvals',
   tools: [],
   hot: [],
   outbound: [],
