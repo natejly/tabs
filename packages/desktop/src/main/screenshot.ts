@@ -232,7 +232,7 @@ async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Prom
   }
   const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
   await wc.executeJavaScript('(window.confirm = () => true, 0)') // the take-control confirm dialog would block a headless run
-  wc.on('console-message', (_e, level, message) => { if (level >= 2) console.log('[renderer]', message.slice(0, 300)) })
+  wc.on('console-message', ({ level, message }) => { if (level === 'warning' || level === 'error') console.log('[renderer]', message.slice(0, 300)) })
   await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // the first-run welcome tour
   for (const type of ['keyDown', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Escape' })
   await sleep(500)
@@ -300,7 +300,7 @@ async function markStep(wc: BrowserWindow['webContents'], dir: string): Promise<
  */
 async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   const shot = async (name: string, ms = 1500) => {
     await sleep(ms)
@@ -341,7 +341,7 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
 /** iMessage widgets, the held-send card and the Messages permissions (missing and ready) from fixtures. Fails on console warnings/errors. */
 async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   for (const [name, hash] of [['threads', 'threads'], ['thread', 'thread'], ['permissions', 'permissions'], ['permissions-ok', 'permissions-ok']] as const) {
     for (const theme of ['light', 'dark']) {
@@ -369,7 +369,7 @@ async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Prom
 /** Meetings from #mock fixtures (no server data, no devices): the Start dialog (consent reminder + unavailable providers) and the live page with the rail pill, in both themes. */
 async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   const shot = async (name: string) => {
     await sleep(900)
