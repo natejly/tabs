@@ -89,7 +89,7 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   const list = useRef<HTMLDivElement>(null)
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
-  useEffect(() => { list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active])
+  useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
   const [more, setMore] = useState(false) // tabs overflow: a chevron lists them all (this is the old "N open" switcher, folded into the strip)
   useEffect(() => {
     const el = list.current

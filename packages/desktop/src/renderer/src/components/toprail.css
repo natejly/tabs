@@ -68,6 +68,7 @@ html[data-rail-hidden] .top-rail { padding-left: 84px; } /* the traffic lights s
 .top-rail .bs-more svg { transform: rotate(90deg); }
 /* Connected tabs (as in Chrome): the active tab has the Stage's own surface, no border or gap at its foot, round top corners; the rest stay on the bar. */
 .top-rail .bs-tab, .tr-tabs > .tr-pin { align-self: flex-end; margin-bottom: 2px; border-radius: var(--radius-sm); }
-.top-rail .bs-list { align-items: flex-end; }
+.top-rail .bs { align-items: flex-end; }
+.top-rail .bs-list { align-items: flex-end; align-self: flex-end; }
 .tr-back, .tr-fwd, .tr-div { align-self: center; }
 .top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); box-shadow: none; position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
