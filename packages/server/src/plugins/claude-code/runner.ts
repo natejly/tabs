@@ -27,7 +27,7 @@ import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { clashOf, ownerHolds, releaseOnEnd, reserve } from './control.js'
-import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, useGlobalSetup, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
@@ -93,6 +93,10 @@ interface Live {
   /** The watchdog found Claude Code blocked on a terminal prompt and told the owner. */
   blocked?: boolean
   interrupted?: boolean
+  /** An owner steer at priority `now` reached a turn in flight: the CLI aborts the tool or approval and ends that turn with a result of its own, which is not the end of the work. */
+  steered?: boolean
+  /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
+  steerEnd?: NodeJS.Timeout
   /** Step text without the " · 12s" progress suffix. */
   base?: string
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
@@ -180,6 +184,8 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
 }
 
 // ---- options ----
+/** Coding sessions use only the project's own Claude Code setup: no ~/.claude settings, hooks, plugins, CLAUDE.md, and no MCP servers from user config (the project's .mcp.json is not loaded either: it needs an approval a session cannot give). The subscription login is not a settings file and keeps working. */
+export const isolation = (global: boolean): Pick<Options, 'settingSources' | 'strictMcpConfig'> => (global ? { settingSources: ['user', 'project', 'local'] } : { settingSources: ['project', 'local'], strictMcpConfig: true })
 /** Anti-goals, enforced in code: the runner never auto-approves anything. */
 export function assertSafe(o: Options): void {
   if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
@@ -236,6 +242,7 @@ type Block = { type: string; text?: string; id?: string; name?: string; input?: 
 function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   const s = l.rec
   l.activeAt = clock.now()
+  if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     s.sdkSessionId = m.session_id
     s.model = m.model
@@ -364,9 +371,12 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
   lastFull.delete(s.id)
   try {
     const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
-    cur.result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
-    save(ctx, cur, true)
-    return cur
+    const result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
+    const latest = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? cur
+    latest.result = result
+    save(ctx, latest, true)
+    return latest
   } catch (e) { if (!quiet) log.error('claude-code', '[claude-code] facts failed:', { extra: errMsg(e) }) }
   return s
 }
@@ -422,8 +432,21 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
   else if (r.is_error) err = r.result
   if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
-  const byOwner = l.interrupted
+  const byOwner = !!l.interrupted
   l.interrupted = false
+  if (l.steered && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted: wait for it to answer the steer
+    l.steered = false
+    if (s.state === 'waiting' && !pendingAsks.get(s)?.length) (delete s.waiting, setState(ctx, s, 'running')) // the aborted approval is no longer open
+    delete s.error
+    clearTimeout(l.steerEnd)
+    l.steerEnd = setTimeout(() => { l.steerEnd = undefined; if (!l.done) endResult(ctx, l, r.subtype === 'success' ? err : undefined, false) }, timing.steerGraceMs)
+    l.steerEnd.unref?.()
+    return
+  }
+  endResult(ctx, l, err, byOwner)
+}
+function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
+  const s = l.rec
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
   else delete s.error
   delete s.waiting
@@ -483,6 +506,8 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   delete s.pid
   s.endedAt = clock.now()
   l.unwatch?.()
+  clearTimeout(l.steerEnd)
+  if (state === 'stopped') delete s.error // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
   if (state === 'stopped' || state === 'failed') releaseOnEnd(ctx, s, state) // the hold ends with the session
@@ -573,7 +598,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-      settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...isolation(useGlobalSetup(ctx)), env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
     assertSafe(options)
     let q: Query
@@ -605,7 +630,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
+export const timing = { steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
@@ -695,7 +720,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, effort: s.effort })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -860,6 +885,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
+  if (priority === 'now' && !wake) l.steered = true // the CLI aborts what is in flight and answers with a result: not an end of turn
   l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
   if (!wake) (s.lastBrief = text, save(ctx, s))
   note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)

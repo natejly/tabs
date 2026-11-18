@@ -50,12 +50,41 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
 export function cardDetail(cwd: string, toolName: string, i: Record<string, unknown>): string {
   const d = detailOf(toolName, i)
   if (toolName !== 'Bash') return d
-  const segs = segments(d)
+  const segs = steps(d)
   return `In ${cwd}\n${d}${segs.length > 1 ? `\n\nSteps:\n${segs.map((x, n) => `${n + 1}. ${x}`).join('\n')}` : ''}`
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
 const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+/** The steps of a shell command for DISPLAY (card steps, the intent line): quote-aware, heredoc bodies dropped, `2>&1` / `>&2` / `&>f` not read as a `&`. Policy keeps using `segments` (it splits more, which is stricter). */
+export function steps(cmd: string): string[] {
+  // drop here-doc bodies: everything after the line with `<<TAG` up to the line that is TAG
+  const lines = cmd.replace(/\\\n/g, ' ').split('\n'), kept: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    kept.push(lines[i]!)
+    for (const m of lines[i]!.matchAll(/<<(-?)\s*(?:'([^']+)'|"([^"]+)"|([A-Za-z_]\w*))/g)) {
+      const tag = m[2] ?? m[3] ?? m[4]!
+      let j = i + 1
+      while (j < lines.length && (m[1] ? lines[j]!.trim() : lines[j]) !== tag) j++
+      i = j
+    }
+  }
+  const out: string[] = []
+  let cur = '', q = ''
+  const flush = () => { if (cur.trim()) out.push(cur.trim()); cur = '' }
+  const s = kept.join('\n')
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!
+    if (q) { cur += c; if (c === '\\' && q === '"') cur += s[++i] ?? ''; else if (c === q) q = ''; continue }
+    if (c === '\\') { cur += c + (s[++i] ?? ''); continue }
+    if (c === "'" || c === '"') { q = c; cur += c; continue }
+    if (c === '&' && (s[i + 1] === '>' || s[i - 1] === '>' || s[i - 1] === '<')) { cur += c; continue } // a redirect, not a separator
+    if (c === ';' || c === '\n' || c === '|' || c === '&') { flush(); if ((c === '&' || c === '|') && s[i + 1] === c) i++; continue }
+    cur += c
+  }
+  flush()
+  return out
+}
 export const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
 export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
 
