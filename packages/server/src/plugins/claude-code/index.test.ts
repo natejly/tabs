@@ -32,6 +32,7 @@ test('deleting a Bot prunes its sessions\' clean worktree and merged branch, and
   } finally { fs.rmSync(repo, { recursive: true, force: true }); cleanup() }
 })
 
-test('no "report back" context: a finished session never starts a Bot turn, so nothing is promised or withheld per backend', () => {
-  assert.equal(plugin.context, undefined)
+test('the only context is the repo name list (no "report back" promise: a finished session never starts a Bot turn)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try { assert.equal(await plugin.context!(ctx, {} as never, () => true), undefined) } finally { cleanup() } // no approved repos: no line
 })
