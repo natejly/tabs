@@ -204,3 +204,63 @@ test('a page with a very long title cannot push the saved state past the store q
   assert.equal(back.items.length, 30)
   assert.ok(back.items.every((i) => i.title.length <= 200))
 })
+
+// ---- split tabs: the model behind the chip menu, tab drag, divider and ⌘⇧\ ----
+const three = () => run([open(f('1')), open(f('2')), open(f('3'))]) // 3 focused, mru 3 2 1
+
+test('split: the dragged or chosen tab goes on its side of the focused one and takes focus', () => {
+  let s = run([{ t: 'split', id: 'file:1', side: 'left' }], three())
+  assert.deepEqual(s.split, ['file:1', 'file:3'])
+  assert.equal(s.current, 'file:1')
+  assert.deepEqual(shownIds(s), ['file:1', 'file:3'])
+  s = run([{ t: 'split', id: 'file:2' }], three()) // default side: right
+  assert.deepEqual(s.split, ['file:3', 'file:2'])
+})
+
+test('split with the focused tab itself pairs it with the one viewed before; nothing to pair is a no-op', () => {
+  const s = run([{ t: 'split', id: 'file:3', side: 'right' }], three())
+  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  const one = run([open(f('1'))])
+  assert.equal(run([{ t: 'split', id: 'file:1' }], one), one)
+  assert.equal(run([{ t: 'split', id: 'file:9' }], three()).split, null)
+})
+
+test('split with `with` and `focus`: the previous-tab shortcut keeps the current tab focused', () => {
+  const s = run([{ t: 'split', id: 'file:2', with: 'file:3', side: 'left', focus: 'file:3' }], three())
+  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.equal(s.current, 'file:3')
+})
+
+test('swap flips the sides, unsplit keeps both tabs open, focus stays', () => {
+  let s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'swap' }])
+  assert.deepEqual(s.split, ['file:2', 'file:1'])
+  assert.equal(s.current, 'file:2')
+  s = run([{ t: 'unsplit' }], s)
+  assert.equal(s.split, null)
+  assert.equal(s.items.length, 2)
+  assert.equal(run([{ t: 'swap' }], s), s)
+})
+
+test('closing the focused side ends the split and leaves the other side focused', () => {
+  const s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'close', id: 'file:2' }])
+  assert.equal(s.split, null)
+  assert.equal(s.current, 'file:1')
+  assert.deepEqual(shownIds(s), ['file:1'])
+})
+
+test('focus moves between the two sides without changing the split', () => {
+  const s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'focus', id: 'file:1' }])
+  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.equal(s.current, 'file:1')
+})
+
+test('half is clamped, and persists with the split across a reload', () => {
+  assert.equal(run([{ t: 'half', half: 0.05 }]).half, 0.2)
+  assert.equal(run([{ t: 'half', half: 0.95 }]).half, 0.8)
+  const st = mem()
+  saveState(run([open(f('1')), open(f('2'), { beside: true }), { t: 'half', half: 0.35 }, { t: 'swap' }]), st)
+  const back = loadState(st)
+  assert.deepEqual(back.split, ['file:2', 'file:1'])
+  assert.equal(back.half, 0.35)
+  assert.equal(sanitizeState({ items: [], half: 'x' }).half, 0.5)
+})
