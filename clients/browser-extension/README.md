@@ -16,6 +16,8 @@ The permission highlight (amber rail and ring) is only used by permission cards.
 
 **Auth, no token pasting.** On first open the panel pairs by itself: the service worker `POST`s `/api/chromectl/pair` (`?panel=1` for an install that already has a control token), the same loopback + `chrome-extension://<known ID>` Origin check as below. The server answers with a **device token** and creates one row, "Chrome side panel", in Settings > Devices. It is stored in `chrome.storage.local` as `deviceToken` and sent as a Bearer token. Pairing again replaces that row's token (no pile-up), and revoking the row there makes the panel re-pair on its next open. A device acts as the owner for chat-level controls (it cannot manage devices or change host-level config). A Boathouse on another machine (Tailscale or a custom URL) gets no auto-pairing: the panel says so and points to options; there, use the Boathouse app for chat. Extension pages with `host_permissions` for the server are exempt from CORS, so the server's CORS list is unchanged (checked live against Chromium, including `EventSource`).
 
+**Open in Chrome (handoff).** The app's page menu opens `chrome-extension://<ID>/handoff.html?bot=<id>&url=<page>` in Chrome when the extension is paired (plain page otherwise; macOS only, via `open -a "Google Chrome"`). Chrome only opens a side panel from a click, so that page has one button: it stores `panelBot`, opens the panel and goes on to the page (http/https only, validated by `bhParseHandoff`). Not web-accessible, so no web page can open it.
+
 ## Install and connect (Boathouse on this Mac)
 
 1. In Boathouse, open Apps > **Your Chrome**. It shows these steps, a "Show extension folder" button and the live connection status.
