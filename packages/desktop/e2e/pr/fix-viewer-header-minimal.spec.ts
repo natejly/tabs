@@ -128,7 +128,7 @@ const contrast = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b
 const PANEL_PATH = 'M2.5 3h11v10h-11zM10 3v10' // icons.tsx `panel`
 async function newPage(page: Page) {
   await page.keyboard.press('ControlOrMeta+t')
-  const f = page.getByPlaceholder(/^Search or type an address/); await f.fill('about:blank'); await f.press('Enter')
+  const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter')
   await dismissAddress(page)
 }
 

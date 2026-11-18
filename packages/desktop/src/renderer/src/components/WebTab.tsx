@@ -82,7 +82,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [url, setUrl] = useState(start)
   const [addrTok, setAddrTok] = useState(0) // focuses the address pill in the toolbar row
-  const openAddr = useCallback(() => setAddrTok((n) => n + 1), [])
+  const openAddr = useCallback(() => { wv.current?.blur(); setAddrTok((n) => n + 1) }, []) // the page may hold the keyboard: let go of it first or the field takes focus in name only
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
   const [saved, setSaved] = useState<OwnerLoginInfo[]>([])
   const [keyOpen, setKeyOpen] = useState(false)
@@ -301,6 +301,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
+      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver } : {})}
+        act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
+        onAsk={() => void askBot()} onHand={openHand}
+        onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className={`web-load${loading ? ' on' : ''}`} role="status" aria-label={loading ? 'Loading' : 'Loaded'} />
       {finding && (
         <div className="web-find" role="search">
@@ -316,10 +320,6 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           onBrought={(next) => { toast(`Signed in to ${offerHost} from Chrome`); if (next) void wv.current?.loadURL(next); else wv.current?.reload() }} onClose={() => setOfferOff((o) => [...o, offerHost])} />
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
-      <WebToolbar url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} onBot={pickBot} {...(driver && gid !== null ? { driver } : {})}
-        act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
-        onAsk={() => void askBot()} onHand={openHand}
-        onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
       <div className="web-stage">
         {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view', ...(driver ? { inert: '' } : {}) })}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}

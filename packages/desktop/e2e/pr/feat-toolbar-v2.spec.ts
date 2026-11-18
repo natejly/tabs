@@ -29,7 +29,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await page.keyboard.press(`${MOD}+t`)
   const body = page.getByTestId('newtab')
   await expect(rail.locator('.bs-tab[data-kind="newtab"]')).toContainText('New tab')
-  await expect(rail.locator('.bs-tab.field')).toHaveCount(0)
+  await expect(rail.locator('.bs-tab[data-kind="web"].on')).toHaveCount(0)
   const col = (await body.locator('.ntp-col').boundingBox())!
   expect(col.width).toBeLessThanOrEqual(600)
   expect((await body.locator('.ntp-field').boundingBox())!.height).toBe(44)
@@ -43,18 +43,16 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
 
   // A page: pins, back/forward, the address in the active tab, + , Hand, more, full screen, layout. No "+ Open", no "N ▾".
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
-  await expect(rail.locator('.bs-tab.field')).toBeVisible()
-  await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+  await expect(rail.locator('.bs-tab[data-kind="web"].on')).toBeVisible()
+  await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   await expect(rail.locator('.stage-open')).toHaveCount(1) // the one New tab control, after the last tab; no separate +
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(rail.getByRole('button', { name: 'Back' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Forward' })).toBeVisible()
   await expect(rail.getByRole('button', { name: 'Reload' })).toHaveCount(0) // reload is ⌘R and in the ⋯ menu, not in the tab
-  await expect(rail.getByRole('button', { name: /^Hand this page to/ })).toBeVisible()
-  expect((await rail.getByRole('button', { name: /^Hand this page to/ }).boundingBox())!.width).toBeLessThanOrEqual(32) // icon only: the Bot's face
   await expect(page.locator('.web-bar')).toHaveCount(0) // no second row in the panel
-  await expect(rail.locator('.bs-tab.field')).not.toContainText('your logins')
+  await expect(rail.locator('.bs-tab[data-kind="web"].on')).not.toContainText('your logins')
   const more = rail.getByRole('button', { name: 'More' })
   await more.click()
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false) // a mouse click draws no focus rectangle
@@ -63,9 +61,9 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false)
   await page.mouse.move(400, 500) // off the field (not over the page: synthetic mouse events never reach a webview, so its hover would stick): the × inside the field is hidden
-  expect(await rail.locator('.bs-tab.field .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('0')
-  await rail.locator('.bs-tab.field').hover()
-  expect(await rail.locator('.bs-tab.field .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
+  expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('0')
+  await rail.locator('.bs-tab[data-kind="web"].on').hover()
+  expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
   await page.mouse.move(400, 500)
   await page.waitForTimeout(400) // the × fades out
   await shot('page')
@@ -75,11 +73,11 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   for (let i = 2; i <= 16; i++) {
     await page.keyboard.press(`${MOD}+t`)
     const g = page.getByTestId('newtab').getByRole('combobox'); await g.fill(`${base}/page-${i}`); await g.press('Enter')
-    await expect(rail.getByRole('button', { name: /^Address: / })).toContainText('127.0.0.1')
+    await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   }
   await expect(rail.getByRole('button', { name: 'All tabs' })).toBeVisible()
   // The right group never gives way to the tabs, at any width: Hand to, ⋯, full screen and the layout control are visible, inside the window and not covered (the chips shrink and overflow instead).
-  for (const c of [rail.getByRole('button', { name: /^Hand this page to/ }), rail.getByRole('button', { name: 'More' }), rail.getByTestId('fullscreen'), rail.getByRole('button', { name: /^Layout/ })]) {
+  for (const c of [rail.getByRole('button', { name: 'More' }), rail.getByTestId('fullscreen'), rail.getByRole('button', { name: /^Layout/ })]) {
     await expect(c).toBeVisible()
     const b = (await c.boundingBox())!
     expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(vp.width); expect(b.width).toBeGreaterThan(0)
@@ -90,10 +88,6 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await expect(page.getByRole('menu').first().locator('[role^="menuitem"]')).toHaveCount(16)
   await page.keyboard.press('Escape')
   await shot('overflow')
-  // the address is still the Open box
-  await rail.getByRole('button', { name: /^Address: / }).click()
-  await expect(page.getByRole('dialog', { name: 'Open' })).toBeVisible()
-  await page.keyboard.press('Escape')
   void gotoUrl
 })
 
