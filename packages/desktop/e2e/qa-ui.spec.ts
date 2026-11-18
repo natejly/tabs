@@ -72,7 +72,7 @@ test('a Claude Code task is one card in the chat, with no Coding tab', async ({ 
   await page.locator('.rail').waitFor()
   await openBot(page, 'Code Bot')
   const restore = script(env.fakeScript, {
-    code: { match: 'start a coding session', tool: 'claude_code_start', input: { repo, prompt: 'Add a greeting file', title: 'Add greeting', worktree: 'none', confirm: 'yes' } },
+    code: { match: 'start a coding session', tool: 'code', input: { action: 'start', repo, prompt: 'Add a greeting file', title: 'Add greeting', worktree: 'none', confirm: 'yes' } },
   })
   try {
     await send(page, 'please start a coding session')

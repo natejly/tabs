@@ -74,8 +74,8 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
 
   // The Bot starts a coding session (the fake model calls claude_code_start); it runs on OpenCode.
   script(env.fakeScript, {
-    ok: { match: 'oc-run-approve', tool: 'claude_code_start', input: { repo: repo, prompt: 'SHELL: echo e2e-approved > approved.txt', title: 'OpenCode approve', worktree: 'none', model: 'fake/fake-1' } },
-    no: { match: 'oc-run-deny', tool: 'claude_code_start', input: { repo: repo, prompt: 'SHELL: echo e2e-denied > denied.txt', title: 'OpenCode deny', worktree: 'none', model: 'fake/fake-1' } },
+    ok: { match: 'oc-run-approve', tool: 'code', input: { action: 'start', repo: repo, prompt: 'SHELL: echo e2e-approved > approved.txt', title: 'OpenCode approve', worktree: 'none', model: 'fake/fake-1' } },
+    no: { match: 'oc-run-deny', tool: 'code', input: { action: 'start', repo: repo, prompt: 'SHELL: echo e2e-denied > denied.txt', title: 'OpenCode deny', worktree: 'none', model: 'fake/fake-1' } },
   })
   await page.locator(`.rail-bot[data-id="${bot}"]`).click()
   const sessions = async (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
