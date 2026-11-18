@@ -1,12 +1,15 @@
+import { CODE_ENGINES, type CodeEngineId } from '@boathouse/protocol'
 import type { WidgetType } from '../types.js'
 import { HttpError } from '../../util.js'
 import { addRepo } from './repos.js'
 import { create } from './runner.js'
+import type { Rec } from './store.js'
 
-export interface Brief { prompt: string; title?: string; worktree?: string; branch?: string; model?: string; resume?: string }
+export interface Brief { prompt: string; title?: string; worktree?: string; branch?: string; model?: string; effort?: Rec['effort']; engine?: CodeEngineId; resume?: string }
 /** `data` of the `claude-code.allow_repo` card: the brief waiting on a folder the owner has not approved yet, and the outcome once answered. */
 export interface AllowRepoData { brief: Brief; path: string; /** The path with ~ for the home dir, for the muted second line. */ shown?: string; label: string; question: string; result?: { sessionId: string; repo: string; title: string }; declined?: true }
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
 
 export const allowRepoWidget: WidgetType = {
@@ -16,7 +19,7 @@ export const allowRepoWidget: WidgetType = {
     if (!b || typeof b.prompt !== 'string' || typeof d.path !== 'string' || typeof d.label !== 'string') throw new Error('Invalid allow_repo card')
     const r = d.result
     return {
-      brief: { prompt: b.prompt.slice(0, 50_000), title: text(b.title, 200), worktree: text(b.worktree, 1000), branch: text(b.branch, 64), model: text(b.model, 100), resume: text(b.resume, 100) },
+      brief: { prompt: b.prompt.slice(0, 50_000), title: text(b.title, 200), worktree: text(b.worktree, 1000), branch: text(b.branch, 64), model: text(b.model, 100), effort: EFFORTS.find((x) => x === b.effort), engine: CODE_ENGINES.find((x) => x === b.engine), resume: text(b.resume, 100) },
       path: d.path.slice(0, 1000), ...(typeof d.shown === 'string' ? { shown: d.shown.slice(0, 1000) } : {}), label: d.label.slice(0, 80), question: String(d.question ?? '').slice(0, 300),
       ...(r && typeof r.sessionId === 'string' ? { result: { sessionId: r.sessionId, repo: String(r.repo).slice(0, 80), title: String(r.title).slice(0, 200) } } : {}),
       ...(d.declined ? { declined: true as const } : {}),
