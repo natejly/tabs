@@ -21,7 +21,7 @@ import { TEST_BIN, TEST_HOME } from './cli.js'
 import { startFakeOpenAI, writeFakeConfig, type FakeOpenAI } from './fakeopenai.js'
 import openCode from './index.js'
 import { createOpenCodeClient } from './client.js'
-import { openCodeConfig, resetStatus } from './status.js'
+import { listModels, openCodeConfig, resetStatus } from './status.js'
 
 // The Settings > Models side: the switch, the provider row, the router. REAL OpenCode (isolated HOME) against the local fake model.
 const BIN = process.env[TEST_BIN] ?? ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find((p) => fs.existsSync(p))
@@ -158,4 +158,21 @@ test('through the real loop: a gated tool the model calls waits for the owner\'s
     assert.equal(counts.send_it, 1, 'the loop ran it once')
     assert.ok(JSON.stringify(fake.requests.at(-1)!.messages).includes('ran send_it'), 'the model got the loop\'s result')
   } finally { client.stopAll(); m.cleanup() }
+})
+
+test('listModels: a config-defined provider\'s models are listed in the id form sessions accept, even with no price or window; unconnected providers and the free public one are not', async () => {
+  // shaped like `opencode serve` for an owner whose opencode.json defines providers.fireworks-ai with three models and no cost or limit of its own
+  const fw = (id: string, extra: object = {}) => ({ providerID: 'fireworks-ai', id, name: id.split('/').pop(), enabled: true, status: 'active', capabilities: { tools: true }, ...extra })
+  const rows = [
+    fw('accounts/fireworks/models/ember-1'), fw('accounts/fireworks/models/glm-5p3', { limit: { context: 1048573 }, cost: [{ input: 1.4, output: 4.4 }] }), fw('accounts/fireworks/models/deepseek-v4p1-flash', { name: undefined }),
+    fw('accounts/fireworks/models/old', { status: 'deprecated' }), fw('accounts/fireworks/models/off', { enabled: false }), fw('accounts/fireworks/models/chat-only', { capabilities: { tools: false } }),
+    { providerID: 'opencode', id: 'hy4-flash-free', name: 'Hy4', enabled: true, capabilities: { tools: true }, cost: [{ input: 0, output: 0 }] },
+    { providerID: 'anthropic', id: 'claude-x', name: 'X', enabled: true, capabilities: { tools: true } }, // in the catalog, not signed in
+  ]
+  const out = await listModels({ get: (async (p: string) => (p === '/api/model' ? rows : [])) as never }, ['fireworks-ai'])
+  assert.deepEqual(out.map((m) => m.id).sort(), ['opencode:fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash', 'opencode:fireworks-ai/accounts/fireworks/models/ember-1', 'opencode:fireworks-ai/accounts/fireworks/models/glm-5p3'])
+  const ember = out.find((m) => m.id.endsWith('ember-1'))!
+  assert.deepEqual([ember.label, ember.priceIn, ember.contextWindow], ['ember-1 · fireworks-ai', undefined, undefined], 'shown anyway, price unknown')
+  assert.deepEqual([out.find((m) => m.id.endsWith('glm-5p3'))!.priceIn, out.find((m) => m.id.endsWith('glm-5p3'))!.contextWindow], [1.4, 1048573])
+  assert.equal(out.find((m) => m.id.endsWith('deepseek-v4p1-flash'))!.label, 'accounts/fireworks/models/deepseek-v4p1-flash · fireworks-ai', 'a missing name falls back to the id')
 })

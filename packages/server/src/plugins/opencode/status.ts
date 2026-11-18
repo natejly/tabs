@@ -45,7 +45,7 @@ async function probe(): Promise<Raw> {
 }
 
 /** What the owner's signed-in providers offer that can drive a Bot: tool-capable, enabled, not retired. The free public provider is left out, like it does not count as signed in. */
-async function listModels(api: ReturnType<typeof ocApi>, providers: string[]): Promise<Listed[]> {
+export async function listModels(api: Pick<ReturnType<typeof ocApi>, 'get'>, providers: string[]): Promise<Listed[]> {
   type M = { id: string; providerID: string; name?: string; enabled?: boolean; status?: string; capabilities?: { tools?: boolean }; limit?: { context?: number }; cost?: { input?: number; output?: number }[] }
   const all = (await api.get<M[]>('/api/model', os.tmpdir()).catch(() => [])) ?? []
   return all.filter((m) => providers.includes(m.providerID) && m.enabled !== false && m.status !== 'deprecated' && m.capabilities?.tools !== false).map((m) => ({
