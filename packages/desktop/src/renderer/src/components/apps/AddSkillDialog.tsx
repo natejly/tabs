@@ -1,7 +1,7 @@
 import type { SkillCandidate } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
-import { Banner, Field, Modal, Segmented, Spinner, Button } from '../../ui'
+import { Banner, Field, Modal, Segmented, Spinner, Button, Checkbox } from '../../ui'
 
 /** Two ways in: a folder (native picker on desktop) or skills already in Claude Code. Nothing is enabled for any Bot on install. */
 export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onInstalled(): void }) {
@@ -42,10 +42,7 @@ export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onIn
         <ul className="list">
           {cands.map((c) => (
             <li key={c.name}>
-              <label className="check grow">
-                <input type="checkbox" checked={picked.has(c.name)} disabled={!c.valid || c.installed} onChange={() => toggle(c.name)} />
-                <span className="stack"><span>{c.name}{c.installed && <span className="hint"> · installed</span>}</span><span className="hint app-desc">{c.valid ? c.description : c.reason}</span></span>
-              </label>
+              <Checkbox disabled={!c.valid || c.installed} className="grow" checked={picked.has(c.name)} onChange={() => toggle(c.name)} label={<><span className="stack"><span>{c.name}{c.installed && <span className="hint"> · installed</span>}</span><span className="hint app-desc">{c.valid ? c.description : c.reason}</span></span></>} />
             </li>
           ))}
         </ul>

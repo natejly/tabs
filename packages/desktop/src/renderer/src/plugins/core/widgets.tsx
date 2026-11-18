@@ -2,7 +2,7 @@ import { useState, type FC } from 'react'
 import { emit } from '../../lib/bus'
 import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
-import { Button } from '../../ui'
+import { Button, Checkbox } from '../../ui'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
   const d = raw ?? {}
@@ -34,9 +34,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
           {multi ? (
             <Actions>
               {options.map((o) => (
-                <label key={o.id} className="wg-check check">
-                  <input type="checkbox" checked={picked.includes(o.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} /> {String(o.label)}
-                </label>
+                <Checkbox key={o.id} className="wg-check" checked={picked.includes(o.id)} onChange={(v) => setPicked((p) => (v ? [...p, o.id] : p.filter((x) => x !== o.id)))} label={<>{String(o.label)}</>} />
               ))}
             </Actions>
           ) : (
