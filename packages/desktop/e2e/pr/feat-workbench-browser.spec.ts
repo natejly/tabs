@@ -59,7 +59,7 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await call('POST', `/api/boathouse-browser/${id}/open`, { url: `http://127.0.0.1:${port}/` })
   // In the desktop app the Bot's pages are real tabs in this window (feat-bot-browser-tabs covers Take over and typing); the Browser tab is the shell: address, chips, steps. The screencast frame is the non-desktop fallback.
   await expect(page.locator('.bw-view')).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.bt-addr-text')).toContainText('127.0.0.1')
+  await expect(page.locator('[data-testid=omnibox] .ab-shown')).toContainText('127.0.0.1')
   await page.getByRole('button', { name: 'About this browser' }).click() // "Asks first" is in the ⓘ popover, not a chip
   await expect(page.getByRole('dialog', { name: 'About this browser' })).toContainText('Asks first.')
   await page.keyboard.press('Escape')

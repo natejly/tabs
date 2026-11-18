@@ -99,7 +99,7 @@ test('Google sign-in rejected: banner, Sign in with Chrome opens it there, Bring
     const g = (await env.app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview')!.id))
     const bots = (await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; name: string }[]
     await page.evaluate(([bot, guest]) => window.desktop.botweb!.handTab(bot as string, guest as number), [bots.find((b) => b.name === 'Bot 05')!.id, g] as const)
-    await expect(page.locator('.web-handed')).toBeVisible()
+    await expect(page.locator('.wtb-drive')).toBeVisible()
     await expect(banner).toHaveCount(0)
     await page.screenshot({ path: `${SHOTS}/${tag}-bot-driving-${theme}.png` })
   } finally {
