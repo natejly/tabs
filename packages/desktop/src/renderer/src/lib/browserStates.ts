@@ -33,6 +33,12 @@ export const busy = (s: string | undefined): boolean => s === 'working' || s ===
 export const pendingFor = (list: readonly PendingApproval[], agentId: string): PendingApproval | undefined =>
   list.filter((p) => p.agentId === agentId).sort((a, b) => a.createdAt - b.createdAt)[0]
 
+/** Whether an approval waits on this tab: the tab it names, else (it names none, or the page has no relay id) the tab the Bot last acted on. */
+export const needsHere = (p: Pick<PendingApproval, 'tabKey'>, tab: string | undefined, acted: boolean): boolean => (p.tabKey && tab ? p.tabKey === tab : acted)
+/** The oldest approval this Bot has waiting on this tab. */
+export const pendingForTab = (list: readonly PendingApproval[], agentId: string, tab: string | undefined, acted: boolean): PendingApproval | undefined =>
+  list.filter((p) => p.agentId === agentId && needsHere(p, tab, acted)).sort((a, b) => a.createdAt - b.createdAt)[0]
+
 /** "wants to ..." from the approval's own words: the plain intent, else its title, lower-cased at the start (it follows "<Bot> wants to"). Null when all it says is a question ("Use the Bot's browser?"). */
 export function wantsTo(p: Pick<PendingApproval, 'intent' | 'title' | 'summary'>, presTitle?: string): string | null {
   const t = [p.intent, presTitle, p.title].map((x) => (x ?? '').split('\n')[0]!.trim().replace(/[.]+$/, '')).find((x) => x && !x.endsWith('?'))?.slice(0, 140)

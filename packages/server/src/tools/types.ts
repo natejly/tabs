@@ -147,6 +147,8 @@ export interface ToolDef {
   /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
   /** Repeat approvals with the same key in one run share one card (each call is still asked and resolved on its own). */
   coalesceKey?(input: Record<string, unknown>): string | undefined
+  /** The page tab this call acts on (a relay tab id), carried on the pending approval so the owner's tab strip can mark that tab. */
+  tabKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
   approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
